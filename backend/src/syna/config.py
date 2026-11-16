@@ -1,0 +1,50 @@
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated, Self
+
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+# backend/src/syna/config.py -> repository root
+ROOT_DIR = Path(__file__).resolve().parents[3]
+
+DEV_SECRET_KEY = "change-me-in-production"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="SYNA_",
+        env_file=ROOT_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    database_url: str = "postgresql+psycopg://syna:syna@localhost:5440/syna"
+    secret_key: SecretStr = SecretStr(DEV_SECRET_KEY)
+    public_base_url: str = "http://localhost:5180"
+    session_lifetime_days: int = Field(default=30, gt=0)
+    invite_lifetime_days: int = Field(default=7, gt=0)
+    cors_origins: Annotated[list[str], NoDecode] = []
+    embedding_dimensions: int = Field(default=1536, gt=0)
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _split_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
+
+    @model_validator(mode="after")
+    def _reject_dev_secret_over_https(self) -> Self:
+        if self.secure_cookies and self.secret_key.get_secret_value() == DEV_SECRET_KEY:
+            raise ValueError("SYNA_SECRET_KEY must be set when SYNA_PUBLIC_BASE_URL is https")
+        return self
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.public_base_url.startswith("https://")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
