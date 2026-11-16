@@ -1,0 +1,140 @@
+"""Reading the audit log.
+
+Workspace owners and admins read the events of their workspace. Instance
+admins read the instance-level events (those without a workspace): they never
+see what happens inside workspaces they do not belong to.
+"""
+
+import uuid
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import AwareDatetime, BaseModel, Field
+from sqlalchemy import select, tuple_
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.audit.models import AuditEvent
+from syna.auth.models import User
+from syna.db import SessionDep
+from syna.permissions import (
+    Principal,
+    Role,
+    WorkspaceAccess,
+    require_instance_admin,
+    require_workspace_role,
+)
+
+router = APIRouter(tags=["audit"])
+
+
+class AuditActor(BaseModel):
+    user_id: uuid.UUID
+    name: str | None = Field(description="Null when the account no longer exists.")
+    email: str | None
+    token_id: uuid.UUID | None = Field(description="Set when a personal access token was used.")
+
+
+class AuditEventOut(BaseModel):
+    id: uuid.UUID
+    occurred_at: datetime
+    workspace_id: uuid.UUID | None
+    action: str
+    outcome: Literal["success", "failure"]
+    actor: AuditActor | None = Field(description="Null for anonymous and system events.")
+    target_type: str | None
+    target_id: str | None
+    metadata: dict[str, Any]
+    ip: str | None
+
+
+class AuditPage(BaseModel):
+    items: list[AuditEventOut]
+    next_cursor: uuid.UUID | None = Field(
+        description="Pass it as `cursor` to get the next, older page. Null on the last page."
+    )
+
+
+class AuditFilters(BaseModel):
+    action: str | None = Field(default=None, description="Exact action, e.g. member.change_role.")
+    actor: uuid.UUID | None = Field(default=None, description="User who performed the action.")
+    since: AwareDatetime | None = Field(default=None, description="Events at or after this time.")
+    until: AwareDatetime | None = Field(default=None, description="Events before this time.")
+    cursor: uuid.UUID | None = None
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+async def list_events(
+    session: AsyncSession, workspace_id: uuid.UUID | None, filters: AuditFilters
+) -> AuditPage:
+    """Newest first. ``workspace_id`` None selects the instance-level events."""
+    order = tuple_(AuditEvent.created_at, AuditEvent.id)
+    stmt = select(AuditEvent, User.name, User.email).outerjoin(
+        User, User.id == AuditEvent.actor_user_id
+    )
+    if workspace_id is None:
+        stmt = stmt.where(AuditEvent.workspace_id.is_(None))
+    else:
+        stmt = stmt.where(AuditEvent.workspace_id == workspace_id)
+    if filters.action is not None:
+        stmt = stmt.where(AuditEvent.action == filters.action)
+    if filters.actor is not None:
+        stmt = stmt.where(AuditEvent.actor_user_id == filters.actor)
+    if filters.since is not None:
+        stmt = stmt.where(AuditEvent.created_at >= filters.since)
+    if filters.until is not None:
+        stmt = stmt.where(AuditEvent.created_at < filters.until)
+    if filters.cursor is not None:
+        cursor_time = (
+            select(AuditEvent.created_at).where(AuditEvent.id == filters.cursor).scalar_subquery()
+        )
+        stmt = stmt.where(order < tuple_(cursor_time, filters.cursor))
+    rows = (
+        await session.execute(
+            stmt.order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(
+                filters.limit + 1
+            )
+        )
+    ).all()
+    page = rows[: filters.limit]
+    items = [
+        AuditEventOut(
+            id=event.id,
+            occurred_at=event.created_at,
+            workspace_id=event.workspace_id,
+            action=event.action,
+            outcome=event.outcome,
+            actor=AuditActor(
+                user_id=event.actor_user_id, name=name, email=email, token_id=event.actor_token_id
+            )
+            if event.actor_user_id
+            else None,
+            target_type=event.target_type,
+            target_id=event.target_id,
+            metadata=event.details,
+            ip=event.ip,
+        )
+        for event, name, email in page
+    ]
+    has_more = len(rows) > filters.limit
+    return AuditPage(items=items, next_cursor=items[-1].id if has_more else None)
+
+
+@router.get("/workspaces/{workspace_id}/audit")
+async def list_workspace_audit_events(
+    access: Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))],
+    filters: Annotated[AuditFilters, Query()],
+    session: SessionDep,
+) -> AuditPage:
+    """The audit log of the workspace, newest first."""
+    return await list_events(session, access.workspace_id, filters)
+
+
+@router.get("/instance/audit")
+async def list_instance_audit_events(
+    _: Annotated[Principal, Depends(require_instance_admin)],
+    filters: Annotated[AuditFilters, Query()],
+    session: SessionDep,
+) -> AuditPage:
+    """Instance-level events (sign-ins, users, instance settings), newest first."""
+    return await list_events(session, None, filters)
