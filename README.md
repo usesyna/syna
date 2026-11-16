@@ -199,15 +199,17 @@ make migrate           # apply the Alembic migrations
 make api               # run the API with reload on http://localhost:8010
 ```
 
-Interactive API documentation is served at `http://localhost:8010/api/v1/docs`. On a fresh database, `POST /api/v1/auth/setup` creates the instance admin; `GET /api/v1/auth/status` tells whether that step is still required.
+Interactive API documentation is served at `http://localhost:8010/api/v1/docs`. On a fresh database, `POST /api/v1/auth/setup` creates the instance admin; it requires the setup token, which is `SYNA_SETUP_TOKEN` when set and otherwise a random token written to the API log at startup. `GET /api/v1/instance` tells whether setup is still required and what the instance offers.
+
+The `syna` command line covers recovery, from the `backend` environment (`uv run --directory backend syna ...`): `syna admin setup-token [--rotate]`, `syna admin reset-password <email>` and `syna admin promote <email>`.
 
 Other targets:
 
-- `make test` runs the backend tests against a separate `syna_test` database on the same PostgreSQL service. The database is created on the first run and rebuilt from the migrations on every run.
+- `make test` runs the backend tests against a separate database on the same PostgreSQL service. The database is created on the first run and rebuilt from the migrations on every run. Its name is `syna_test` unless `SYNA_TEST_DATABASE` says otherwise, so two suites can run at the same time: `SYNA_TEST_DATABASE=syna_test_pages make test`.
 - `make lint` checks formatting and lint rules; `make format` fixes what can be fixed automatically.
 - `make openapi` regenerates `backend/openapi.json`, the schema the frontend generates its API types from. Run it after changing an endpoint or a schema and commit the result.
 
-A schema change is a new revision: `uv run --directory backend alembic revision --autogenerate -m "<change>"`.
+A schema change is a new revision: `uv run --directory backend alembic revision --autogenerate -m "<change>"`. Let Alembic choose the revision id. When two branches each added a revision, the history has two heads and a test fails: after merging the branches, run `uv run --directory backend alembic merge heads -m "merge <a> and <b>"` and commit the merge revision.
 
 ## Conventions
 
@@ -215,6 +217,8 @@ A schema change is a new revision: `uv run --directory backend alembic revision 
 - Backend: `ruff format` and `ruff check` must pass; tests run with `pytest` against a real PostgreSQL.
 - Every endpoint goes through `syna.permissions`. Queries returning content always apply the access scope.
 - One Alembic revision per schema change. Applied revisions are never edited.
+- A backend domain is a package `backend/src/syna/<domain>/` and registers nothing by hand (see `syna.domains`): its tables live in `models.py`, its endpoints in `router.py` as an `APIRouter` named `router`, and the capabilities it adds in `CAPABILITIES` of its `__init__.py`. Shared modules (`permissions`, `events`, `extensions`) are changed only when a domain needs a new seam.
+- Every change worth recording calls `syna.events.emit()` in the transaction of the change, with an action named `<target>.<verb>` (for example `page.restore`) and the `workspace_id` it belongs to.
 - Frontend: API types are generated from the OpenAPI schema; every user-facing string goes through i18n (English and Italian); colors, radii and spacing come from design tokens, never hard-coded.
 - Commits: one line, lowercase, at most 15 words, prefixed with `feat:`, `bugfix:`, `hotfix:`, `chore:` or `refactor:`. One logical change per commit.
 
