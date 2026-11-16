@@ -1,0 +1,1059 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Syna Graphite</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* surfaces: graphite elevation ladder */
+    --bg-0: #0F1013;
+    --bg-1: #141619;
+    --bg-2: #1A1C20;
+    --bg-3: #212429;
+    --bg-4: #2A2D33;
+    --line: #25282E;
+    --line-strong: #33373E;
+
+    /* text */
+    --text-1: #ECEEF1;
+    --text-2: #B3B8C1;
+    --text-3: #7F8590;
+    --text-4: #5A5F69;
+
+    /* one accent: signal amber */
+    --accent: #FFB224;
+    --accent-soft: rgba(255, 178, 36, 0.12);
+    --accent-line: rgba(255, 178, 36, 0.45);
+
+    /* status */
+    --st-progress: #5E9EFF;
+    --st-planned: #8B919C;
+    --st-done: #4CC38A;
+    --st-danger: #F06A6A;
+
+    /* confidentiality */
+    --lv-internal: #3FC1C9;
+
+    /* presence */
+    --p-marta: #F27BA5;
+    --p-jonas: #B394F5;
+    --p-me: #E3C38A;
+
+    --sans: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
+    --r-sm: 4px; --r-md: 6px; --r-lg: 8px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg-0);
+    color: var(--text-1);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    font-feature-settings: "ss01", "cv11";
+  }
+  svg { display: block; flex-shrink: 0; }
+  .mono { font-family: var(--mono); font-feature-settings: normal; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  :focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+
+  .app {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr) 340px;
+    height: 100vh;
+    width: 100%;
+  }
+
+  /* ---------- Sidebar ---------- */
+  .sidebar {
+    background: var(--bg-0);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .ws {
+    height: 52px;
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 12px 0 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .ws-btn {
+    flex: 1; display: flex; align-items: center; gap: 10px;
+    padding: 6px; margin-left: -6px; border-radius: var(--r-md);
+    text-align: left; min-width: 0;
+  }
+  .ws-btn:hover { background: var(--bg-2); }
+  .ws-logo {
+    width: 24px; height: 24px; border-radius: 5px;
+    background: #E9EBEE; color: #0F1013;
+    display: grid; place-items: center;
+    font-weight: 700; font-size: 12px; letter-spacing: -0.02em;
+  }
+  .ws-name { font-weight: 600; font-size: 13.5px; letter-spacing: -0.01em; line-height: 1.2; }
+  .ws-sub { color: var(--text-3); font-size: 11px; line-height: 1.3; }
+  .ws-alt {
+    display: flex; align-items: center; gap: 6px;
+    padding: 3px 4px 3px 3px; border: 1px solid var(--line-strong); border-radius: var(--r-md);
+    color: var(--text-3);
+  }
+  .ws-alt:hover { border-color: var(--text-4); color: var(--text-2); }
+  .ws-alt .mini {
+    width: 16px; height: 16px; border-radius: 3px;
+    background: var(--bg-4); color: var(--text-2);
+    display: grid; place-items: center; font-size: 9.5px; font-weight: 600;
+  }
+
+  .search {
+    margin: 12px 12px 6px;
+    height: 30px; display: flex; align-items: center; gap: 8px;
+    padding: 0 6px 0 9px;
+    background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: var(--r-md);
+    color: var(--text-3);
+  }
+  .search:hover { border-color: var(--text-4); }
+  .search span { flex: 1; }
+  kbd {
+    font-family: var(--mono); font-size: 10.5px; color: var(--text-3);
+    border: 1px solid var(--line-strong); border-bottom-width: 2px;
+    border-radius: 4px; padding: 0 5px; line-height: 16px; background: var(--bg-1);
+  }
+
+  .nav { padding: 4px 8px; display: flex; flex-direction: column; gap: 1px; }
+  .nav a {
+    position: relative;
+    height: 28px; display: flex; align-items: center; gap: 10px;
+    padding: 0 8px; border-radius: var(--r-md);
+    color: var(--text-2); text-decoration: none; font-weight: 450;
+  }
+  .nav a svg { color: var(--text-3); }
+  .nav a:hover { background: var(--bg-2); color: var(--text-1); }
+  .nav a:hover svg { color: var(--text-2); }
+  .nav .count {
+    margin-left: auto;
+    font-family: var(--mono); font-size: 10.5px; font-weight: 500;
+    color: #1A1204; background: var(--accent);
+    padding: 0 5px; border-radius: 4px; line-height: 16px;
+  }
+  .nav .hint { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--text-4); opacity: 0; }
+  .nav a:hover .hint { opacity: 1; }
+
+  .sb-scroll { flex: 1; overflow: hidden; min-height: 0; }
+  .sec-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 16px 6px;
+    color: var(--text-3); font-size: 11.5px; font-weight: 500;
+  }
+  .sec-head button { color: var(--text-4); border-radius: 4px; padding: 2px; }
+  .sec-head button:hover { color: var(--text-2); background: var(--bg-2); }
+
+  .tree { padding: 0 8px; }
+  .row {
+    height: 28px; display: flex; align-items: center; gap: 8px;
+    padding: 0 8px; border-radius: var(--r-md);
+    color: var(--text-2); position: relative; cursor: default;
+  }
+  .row:hover { background: var(--bg-2); color: var(--text-1); }
+  .row .chev { color: var(--text-4); width: 12px; }
+  .row .ico { color: var(--text-3); }
+  .row .proj-mark {
+    width: 14px; height: 14px; border-radius: 3px; display: grid; place-items: center;
+    font-size: 8.5px; font-weight: 700; color: #0F1013;
+  }
+  .row .type { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--text-4); }
+  .children { position: relative; margin-left: 15px; padding-left: 8px; }
+  .children::before {
+    content: ""; position: absolute; left: 0; top: 2px; bottom: 2px;
+    width: 1px; background: var(--line-strong);
+  }
+  .row.active { background: var(--bg-3); color: var(--text-1); font-weight: 500; }
+  .row.active .ico { color: var(--accent); }
+  .row.active::before {
+    content: ""; position: absolute; left: -9px; top: 6px; bottom: 6px; width: 1px;
+    background: var(--accent);
+  }
+
+  .sources { padding: 0 8px; }
+  .src {
+    height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 8px;
+    border-radius: var(--r-md); color: var(--text-2);
+  }
+  .src:hover { background: var(--bg-2); color: var(--text-1); }
+  .src .meta { margin-left: auto; display: flex; align-items: center; gap: 7px; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--st-done); box-shadow: 0 0 0 2px rgba(76, 195, 138, 0.14); }
+  .dot.live { animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 2px rgba(76, 195, 138, 0.14); }
+    50% { box-shadow: 0 0 0 4px rgba(76, 195, 138, 0.05); }
+  }
+  @media (prefers-reduced-motion: reduce) { .dot.live { animation: none; } }
+
+  .user {
+    border-top: 1px solid var(--line);
+    height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 14px;
+  }
+  .av {
+    width: 28px; height: 28px; border-radius: 50%;
+    display: grid; place-items: center;
+    font-size: 11px; font-weight: 600; color: #121316;
+  }
+  .user .name { font-weight: 500; line-height: 1.2; }
+  .user .role { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
+  .icon-btn {
+    width: 28px; height: 28px; border-radius: var(--r-md);
+    display: grid; place-items: center; color: var(--text-3);
+  }
+  .icon-btn:hover { background: var(--bg-2); color: var(--text-1); }
+
+  /* ---------- Main ---------- */
+  .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-1); }
+  .topbar {
+    height: 52px; flex-shrink: 0;
+    display: flex; align-items: center; gap: 12px;
+    padding: 0 16px 0 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .crumbs { display: flex; align-items: center; gap: 6px; color: var(--text-3); min-width: 0; white-space: nowrap; }
+  .crumbs a { color: var(--text-3); text-decoration: none; padding: 2px 4px; border-radius: 4px; }
+  .crumbs a:hover { color: var(--text-1); background: var(--bg-2); }
+  .crumbs .sep { color: var(--text-4); font-family: var(--mono); }
+  .crumbs .here { color: var(--text-1); font-weight: 500; padding: 2px 4px; }
+  .lvl {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 22px; padding: 0 7px 0 6px;
+    border: 1px solid rgba(63, 193, 201, 0.35);
+    background: rgba(63, 193, 201, 0.08);
+    color: var(--lv-internal);
+    border-radius: var(--r-sm);
+    font-size: 11.5px; font-weight: 500;
+  }
+  .lvl.sm { height: 18px; font-size: 10.5px; padding: 0 5px 0 4px; gap: 4px; }
+  .tb-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .presence { display: flex; align-items: center; gap: 8px; }
+  .presence .stack { display: flex; }
+  .presence .av { width: 26px; height: 26px; font-size: 9.5px; border: 2px solid var(--bg-1); }
+  .presence .av + .av { margin-left: -4px; }
+  .presence .live-txt { font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
+  .vr { width: 1px; height: 20px; background: var(--line-strong); }
+  .btn-primary {
+    height: 28px; padding: 0 12px; border-radius: var(--r-md);
+    background: var(--text-1); color: #111215; font-weight: 600; font-size: 12.5px;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn-primary:hover { background: #FFFFFF; }
+
+  .scroll { flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 0; }
+  .doc { width: 760px; max-width: 100%; margin: 0 auto; padding: 44px 36px 120px 0; }
+
+  /* block gutter: the signature device. every block carries its type. */
+  .blk { display: grid; grid-template-columns: 44px minmax(0, 1fr); position: relative; }
+  .gut {
+    font-family: var(--mono); font-size: 10px; color: var(--text-4);
+    text-align: right; padding-right: 14px; padding-top: 4px;
+    letter-spacing: 0.02em; user-select: none;
+  }
+  .blk:hover .gut { color: var(--text-3); }
+  .blk.editing .gut { color: var(--p-marta); }
+
+  .title { font-size: 32px; font-weight: 600; letter-spacing: -0.028em; line-height: 1.15; }
+  .blk-title .gut { padding-top: 14px; }
+  .meta-line {
+    margin-top: 10px; display: flex; align-items: center; gap: 14px;
+    font-size: 12px; color: var(--text-3);
+  }
+  .meta-line .mono { font-size: 11px; }
+  .meta-line .who { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+  .meta-line .av { width: 16px; height: 16px; font-size: 8px; }
+  .meta-line .pipe { width: 1px; height: 12px; background: var(--line-strong); }
+
+  .p { font-size: 14.5px; line-height: 1.68; color: var(--text-2); max-width: 66ch; }
+  .p strong { color: var(--text-1); font-weight: 600; }
+  .h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; color: var(--text-1); line-height: 1.3; }
+  .blk-h2 { margin-top: 36px; margin-bottom: 8px; }
+  .blk-h2 .gut { padding-top: 6px; }
+  .blk-p { margin-top: 10px; }
+  .blk-p .gut { padding-top: 6px; }
+
+  /* collaborator caret */
+  .caret { position: relative; display: inline-block; width: 0; }
+  .caret::before {
+    content: ""; position: absolute; left: -1px; top: -15px; width: 2px; height: 19px;
+    background: var(--p-marta); border-radius: 1px;
+  }
+  .caret .flag {
+    position: absolute; left: -1px; top: -31px;
+    background: var(--p-marta); color: #1A0F14;
+    font-size: 10px; font-weight: 600; line-height: 16px;
+    padding: 0 5px; border-radius: 3px 3px 3px 0; white-space: nowrap;
+  }
+
+  /* memory citation chips */
+  .mem-wrap { position: relative; display: inline; }
+  .mem {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 22px; padding: 0 7px 0 5px; margin: 0 1px;
+    vertical-align: 1px;
+    background: var(--bg-3); border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    font-size: 12.5px; color: var(--text-1); line-height: 1; white-space: nowrap;
+    cursor: pointer;
+  }
+  .mem:hover, .mem.open { border-color: var(--accent-line); background: #25262A; }
+  .mem .id { font-family: var(--mono); font-size: 11px; color: var(--text-2); }
+  .mem .sep { color: var(--text-4); }
+  .mem .src-ico { width: 15px; height: 15px; border-radius: 3px; display: grid; place-items: center; }
+
+  .peek {
+    position: absolute; left: -6px; top: calc(100% + 10px); z-index: 20;
+    width: 372px;
+    background: var(--bg-3);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-lg);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 16px 40px -8px rgba(0, 0, 0, 0.7), 0 2px 6px rgba(0, 0, 0, 0.4);
+    font-size: 12.5px; line-height: 1.5; white-space: normal;
+  }
+  .peek.right { left: auto; right: -68px; top: calc(100% + 8px); width: 328px; }
+  .mem-wrap.anchor-block { position: static; }
+  .peek-head { display: flex; gap: 10px; padding: 12px 14px 0; align-items: flex-start; }
+  .peek-head .src-badge {
+    width: 26px; height: 26px; border-radius: 5px; background: rgba(38, 132, 255, 0.14);
+    display: grid; place-items: center; margin-top: 1px;
+  }
+  .peek-head .k { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+  .peek-head .t { font-size: 13.5px; font-weight: 600; color: var(--text-1); letter-spacing: -0.005em; line-height: 1.3; margin-top: 1px; }
+  .peek-body { padding: 10px 14px 12px; color: var(--text-2); }
+  .peek-body q { quotes: none; display: block; padding-left: 10px; border-left: 2px solid var(--line-strong); }
+  .peek-foot {
+    display: flex; align-items: center; gap: 8px;
+    padding: 9px 14px; border-top: 1px solid var(--line);
+    font-family: var(--mono); font-size: 10.5px; color: var(--text-3);
+  }
+  .peek-foot .grow { flex: 1; display: flex; gap: 10px; }
+  .tag-auto {
+    display: inline-flex; align-items: center; gap: 4px;
+    height: 18px; padding: 0 6px; border-radius: var(--r-sm);
+    border: 1px dashed #4A4E57; color: var(--text-2);
+    font-family: var(--sans); font-size: 10.5px; font-weight: 500;
+  }
+
+  /* callout */
+  .callout {
+    display: flex; gap: 12px; align-items: flex-start;
+    padding: 12px 14px; border-radius: var(--r-md);
+    background: var(--bg-2); border: 1px solid var(--line-strong);
+    font-size: 14px; line-height: 1.55; color: var(--text-1);
+  }
+  .callout .ci {
+    width: 22px; height: 22px; border-radius: 5px; flex-shrink: 0;
+    background: var(--accent-soft); color: var(--accent);
+    display: grid; place-items: center;
+  }
+  .callout strong { font-weight: 600; }
+  .callout .by { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); white-space: nowrap; padding-top: 3px; }
+  .blk-callout { margin-top: 20px; }
+  .blk-callout .gut { padding-top: 16px; }
+
+  /* checklist */
+  .todo { display: flex; align-items: center; gap: 10px; height: 30px; font-size: 14px; color: var(--text-2); }
+  .blk-todo .gut { padding-top: 9px; }
+  .cb {
+    width: 15px; height: 15px; border-radius: 3.5px; border: 1.5px solid #4A4E57; flex-shrink: 0;
+    display: grid; place-items: center;
+  }
+  .todo.done .cb { background: var(--text-2); border-color: var(--text-2); color: var(--bg-1); }
+  .todo.done .txt { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--text-4); }
+  .todo .who { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+  .todo .due { font-family: var(--mono); font-size: 11px; color: var(--text-4); width: 54px; text-align: right; }
+
+  /* embedded blocks share a frame */
+  .frame { border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--bg-1); overflow: hidden; }
+  .frame-head {
+    height: 42px; display: flex; align-items: center; gap: 10px;
+    padding: 0 8px 0 12px; border-bottom: 1px solid var(--line);
+    background: var(--bg-2);
+  }
+  .frame-head .fh-title { font-weight: 600; font-size: 13.5px; letter-spacing: -0.01em; }
+  .frame-head .fh-ico { color: var(--text-3); }
+  .frame-head .fh-count { font-family: var(--mono); font-size: 10.5px; color: var(--text-4); }
+  .frame-head .fh-right { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .ghost-btn {
+    height: 26px; display: inline-flex; align-items: center; gap: 6px;
+    padding: 0 8px; border-radius: var(--r-md); color: var(--text-3); font-size: 12px;
+  }
+  .ghost-btn:hover { background: var(--bg-3); color: var(--text-1); }
+  .seg {
+    display: inline-flex; padding: 2px; gap: 2px; margin-left: 6px;
+    background: var(--bg-0); border: 1px solid var(--line); border-radius: var(--r-md);
+  }
+  .seg button {
+    height: 22px; padding: 0 8px; border-radius: 4px;
+    display: inline-flex; align-items: center; gap: 5px;
+    color: var(--text-3); font-size: 11.5px; font-weight: 500;
+  }
+  .seg button:hover { color: var(--text-1); }
+  .seg button.on { background: var(--bg-3); color: var(--text-1); box-shadow: 0 0 0 1px var(--line-strong); }
+  .blk-embed { margin-top: 32px; }
+  .blk-embed .gut { padding-top: 14px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    height: 32px; text-align: left; font-weight: 500; font-size: 11.5px; color: var(--text-3);
+    padding: 0 12px; border-bottom: 1px solid var(--line);
+  }
+  th .thc { display: inline-flex; align-items: center; gap: 6px; }
+  th svg { color: var(--text-4); }
+  th + th, td + td { border-left: 1px solid var(--line); }
+  td { height: 38px; padding: 0 12px; border-bottom: 1px solid var(--line); color: var(--text-2); white-space: nowrap; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover td { background: var(--bg-2); }
+  td.name { color: var(--text-1); font-weight: 500; }
+  td.name .rid { font-family: var(--mono); font-size: 10.5px; color: var(--text-4); margin-right: 8px; font-weight: 400; }
+  td.date { font-family: var(--mono); font-size: 11.5px; color: var(--text-2); }
+  td.date.soon { color: var(--text-1); }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 20px; padding: 0 7px 0 6px; border-radius: var(--r-sm);
+    font-size: 11.5px; font-weight: 500; border: 1px solid;
+  }
+  .chip i { width: 6px; height: 6px; border-radius: 50%; display: block; }
+  .chip.progress { color: #8DBBFF; border-color: rgba(94, 158, 255, 0.32); background: rgba(94, 158, 255, 0.09); }
+  .chip.progress i { background: var(--st-progress); }
+  .chip.planned { color: var(--text-2); border-color: var(--line-strong); background: var(--bg-2); }
+  .chip.planned i { background: transparent; border: 1.5px solid var(--st-planned); width: 7px; height: 7px; }
+  .chip.done { color: #7FD9AD; border-color: rgba(76, 195, 138, 0.3); background: rgba(76, 195, 138, 0.08); }
+  .chip.done i { background: var(--st-done); }
+  .owner { display: inline-flex; align-items: center; gap: 8px; }
+  .owner .av { width: 20px; height: 20px; font-size: 8.5px; }
+  .tbl-foot {
+    height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 12px;
+    border-top: 1px solid var(--line); color: var(--text-4); font-size: 12px;
+  }
+  .tbl-foot:hover { color: var(--text-2); }
+
+  .wb-canvas {
+    position: relative; height: 252px;
+    background-color: var(--bg-0);
+    background-image: radial-gradient(circle at 1px 1px, #2A2D33 1px, transparent 0);
+    background-size: 16px 16px;
+  }
+  .wb-canvas svg { width: 100%; height: 100%; }
+  .wb-tools {
+    position: absolute; right: 10px; bottom: 10px;
+    display: flex; gap: 2px; padding: 2px;
+    background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  }
+  .wb-tools span { width: 24px; height: 22px; display: grid; place-items: center; color: var(--text-3); border-radius: 4px; }
+  .wb-tools span.on { background: var(--bg-4); color: var(--text-1); }
+  .wb-zoom {
+    position: absolute; left: 10px; bottom: 10px;
+    font-family: var(--mono); font-size: 10.5px; color: var(--text-3);
+    background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: var(--r-md);
+    padding: 3px 7px;
+  }
+
+  /* ---------- Chat ---------- */
+  .chat {
+    background: var(--bg-0);
+    border-left: 1px solid var(--line);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .chat-head {
+    height: 52px; flex-shrink: 0;
+    display: flex; align-items: center; gap: 8px; padding: 0 10px 0 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .chat-head .ttl { font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 8px; letter-spacing: -0.01em; }
+  .chat-head .ttl svg { color: var(--accent); }
+  .chat-head .acts { margin-left: auto; display: flex; gap: 2px; }
+
+  .scope-row {
+    padding: 12px 16px; display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid var(--line); font-size: 12px; color: var(--text-3);
+  }
+  .scope {
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 26px; padding: 0 8px 0 7px;
+    background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: var(--r-md);
+    color: var(--text-1); font-weight: 500; font-size: 12.5px;
+  }
+  .scope:hover { border-color: var(--text-4); }
+  .scope .chev { color: var(--text-3); }
+  .scope-row .note { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--text-4); }
+
+  .thread { flex: 1; overflow: hidden; padding: 20px 16px; display: flex; flex-direction: column; gap: 22px; min-height: 0; }
+  .msg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .msg-head .av { width: 20px; height: 20px; font-size: 8.5px; }
+  .msg-head .who { font-weight: 600; font-size: 12.5px; }
+  .msg-head .ts { font-family: var(--mono); font-size: 10.5px; color: var(--text-4); margin-left: auto; }
+  .q {
+    padding: 10px 12px; border-radius: var(--r-md);
+    background: var(--bg-2); border: 1px solid var(--line);
+    font-size: 13.5px; color: var(--text-1); line-height: 1.5;
+  }
+  .syna-mark {
+    width: 20px; height: 20px; border-radius: 5px;
+    background: var(--bg-3); border: 1px solid var(--line-strong);
+    display: grid; place-items: center; color: var(--accent);
+  }
+  .a { font-size: 13.5px; line-height: 1.65; color: var(--text-2); }
+  .a strong { color: var(--text-1); font-weight: 500; }
+  .cite {
+    display: inline-grid; place-items: center;
+    min-width: 17px; height: 16px; padding: 0 3px; margin: 0 1px;
+    vertical-align: 1px;
+    font-family: var(--mono); font-size: 10px; font-weight: 500;
+    color: var(--accent); background: var(--accent-soft);
+    border: 1px solid rgba(255, 178, 36, 0.28); border-radius: 3px;
+    line-height: 1;
+  }
+  .srcs { margin-top: 14px; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+  .srcs-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 7px 10px; background: var(--bg-1); border-bottom: 1px solid var(--line);
+    font-size: 11.5px; color: var(--text-3); font-weight: 500;
+  }
+  .srcs-head .mono { font-size: 10.5px; color: var(--text-4); font-weight: 400; }
+  .srcs-item {
+    display: grid; grid-template-columns: 18px 16px minmax(0, 1fr); gap: 8px; align-items: start;
+    padding: 9px 10px; border-bottom: 1px solid var(--line); background: var(--bg-0);
+  }
+  .srcs-item:last-child { border-bottom: 0; }
+  .srcs-item:hover { background: var(--bg-2); }
+  .srcs-item .n { font-family: var(--mono); font-size: 10.5px; color: var(--accent); padding-top: 1px; }
+  .srcs-item .ico { padding-top: 1px; }
+  .srcs-item .t { font-size: 12.5px; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .srcs-item .t .mono { font-size: 11px; color: var(--text-2); }
+  .srcs-item .sub { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-family: var(--mono); font-size: 10.5px; color: var(--text-4); }
+  .ans-actions { display: flex; align-items: center; gap: 2px; margin-top: 10px; }
+  .ans-actions .icon-btn { width: 26px; height: 26px; }
+  .ans-actions .stat { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--text-4); }
+
+  .composer { padding: 0 12px 34px; flex-shrink: 0; }
+  .input {
+    border: 1px solid var(--accent-line);
+    box-shadow: 0 0 0 3px rgba(255, 178, 36, 0.07);
+    border-radius: var(--r-lg); background: var(--bg-2);
+    padding: 11px 12px 8px;
+  }
+  .input .ph { color: var(--text-3); font-size: 13.5px; height: 40px; }
+  .input .ph::before {
+    content: ""; display: inline-block; width: 1.5px; height: 16px; background: var(--accent);
+    vertical-align: -3px; margin-right: 1px;
+  }
+  .input .bar { display: flex; align-items: center; gap: 4px; }
+  .input .bar .icon-btn { width: 26px; height: 26px; }
+  .input .hint { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--text-4); margin-right: 6px; }
+  .send {
+    width: 26px; height: 26px; border-radius: var(--r-md);
+    background: var(--text-1); color: #111215; display: grid; place-items: center;
+  }
+
+  .direction-label {
+    position: fixed; right: 10px; bottom: 8px; z-index: 50;
+    font-family: var(--mono); font-size: 10px; color: var(--text-4);
+    padding: 2px 6px; border-radius: 3px;
+    background: rgba(15, 16, 19, 0.85); border: 1px solid var(--line);
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-github" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></symbol>
+    <symbol id="i-jira" viewBox="0 0 16 16"><path fill="#2684FF" d="M15.6 7.55 8.45.4 8 0 2.62 5.38.4 7.55a.64.64 0 0 0 0 .9l4.9 4.9L8 16l5.38-5.38.08-.08 2.14-2.09a.64.64 0 0 0 0-.9ZM8 10.47 5.53 8 8 5.53 10.47 8 8 10.47Z"/></symbol>
+    <symbol id="i-hook" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="3.6" r="1.8"/><circle cx="3.4" cy="11.8" r="1.8"/><circle cx="12.6" cy="11.8" r="1.8"/><path d="M7.1 5.2 4.6 9.9M8.9 5.2l2.5 4.7M5.2 11.8h5.6"/></g></symbol>
+    <symbol id="i-page" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M3.5 1.75h6l3 3v9.5h-9z"/><path d="M9.5 1.75v3h3M5.75 8h4.5M5.75 10.75h4.5"/></g></symbol>
+    <symbol id="i-db" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><path d="M1.75 6.25h12.5M6 6.25v7M1.75 9.75h12.5"/></g></symbol>
+    <symbol id="i-wb" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5"/><rect x="4" y="5" width="3.25" height="3" rx=".5"/><circle cx="11" cy="9.75" r="1.6"/><path d="M7.25 6.5c1.6 0 2.4.8 2.7 1.9"/></g></symbol>
+    <symbol id="i-chev-r" viewBox="0 0 12 12"><path d="M4.5 3 7.5 6l-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chev-d" viewBox="0 0 12 12"><path d="M3 4.5 6 7.5l3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-updown" viewBox="0 0 12 12"><path d="M3.75 4.5 6 2.25 8.25 4.5M3.75 7.5 6 9.75 8.25 7.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></g></symbol>
+    <symbol id="i-home" viewBox="0 0 16 16"><path d="M2.5 6.75 8 2.25l5.5 4.5v6.5a.5.5 0 0 1-.5.5H9.75v-4h-3.5v4H3a.5.5 0 0 1-.5-.5z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></symbol>
+    <symbol id="i-ask" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"><path d="M2.25 3.75c0-.83.67-1.5 1.5-1.5h8.5c.83 0 1.5.67 1.5 1.5v6c0 .83-.67 1.5-1.5 1.5H7l-3 2.5v-2.5h-.25c-.83 0-1.5-.67-1.5-1.5z"/><path d="M8 4.5v1M8 8.5v-1M6 6.5h-1M11 6.5h-1"/></g></symbol>
+    <symbol id="i-memory" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M8 1.75 14 5 8 8.25 2 5z"/><path d="m2 8 6 3.25L14 8M2 11l6 3.25L14 11"/></g></symbol>
+    <symbol id="i-inbox" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M1.75 9h3.5l1 1.75h3.5l1-1.75h3.5"/><path d="M3.6 3h8.8l1.85 6v3.75a.75.75 0 0 1-.75.75H2.5a.75.75 0 0 1-.75-.75V9z"/></g></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35"><circle cx="8" cy="8" r="2"/><path d="M8 1.5v1.75M8 12.75v1.75M14.5 8h-1.75M3.25 8H1.5M12.6 3.4l-1.24 1.24M4.64 11.36 3.4 12.6M12.6 12.6l-1.24-1.24M4.64 4.64 3.4 3.4" stroke-linecap="round"/></g></symbol>
+    <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 1.75 13 3.5v4c0 3.1-2.1 5.4-5 6.75C5.1 12.9 3 10.6 3 7.5v-4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+    <symbol id="i-more" viewBox="0 0 16 16"><g fill="currentColor"><circle cx="3.5" cy="8" r="1.15"/><circle cx="8" cy="8" r="1.15"/><circle cx="12.5" cy="8" r="1.15"/></g></symbol>
+    <symbol id="i-link" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M6.75 9.25a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.6.6"/><path d="M9.25 6.75a2.6 2.6 0 0 0-3.7 0l-2.2 2.2a2.6 2.6 0 0 0 3.7 3.7l.6-.6"/></g></symbol>
+    <symbol id="i-flag" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 14V2.5"/><path d="M3.5 2.75h8l-1.75 3 1.75 3h-8"/></g></symbol>
+    <symbol id="i-check" viewBox="0 0 12 12"><path d="m2.75 6.25 2.1 2.1 4.4-4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-table" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35"><rect x="2" y="3" width="12" height="10" rx="1.25"/><path d="M2 6.5h12M2 9.75h12"/></g></symbol>
+    <symbol id="i-board" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35"><rect x="2" y="3" width="3.25" height="10" rx="1"/><rect x="6.4" y="3" width="3.25" height="7" rx="1"/><rect x="10.75" y="3" width="3.25" height="8.5" rx="1"/></g></symbol>
+    <symbol id="i-cal" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.25 1.75v2.5M10.75 1.75v2.5"/></g></symbol>
+    <symbol id="i-filter" viewBox="0 0 16 16"><path d="M2.5 4h11M4.5 8h7M6.75 12h2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-text" viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h6" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></symbol>
+    <symbol id="i-status" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none"/></g></symbol>
+    <symbol id="i-person" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35"><circle cx="8" cy="5.5" r="2.75"/><path d="M2.75 13.75c.6-2.5 2.7-3.75 5.25-3.75s4.65 1.25 5.25 3.75" stroke-linecap="round"/></g></symbol>
+    <symbol id="i-expand" viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-syna" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="currentColor"/></symbol>
+    <symbol id="i-history" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2.25 2.5v2.5h2.5M8 5v3l2 1.25"/></g></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35"><rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.5"/><path d="M10.5 2.25h-7a1.25 1.25 0 0 0-1.25 1.25v7"/></g></symbol>
+    <symbol id="i-up" viewBox="0 0 16 16"><path d="M5 7.25v6.25H3V7.25zM5 7.25l2.6-5c1.15 0 1.8.75 1.6 1.85L8.85 6.5h3.9c.85 0 1.45.8 1.25 1.6l-1.2 4.4c-.15.6-.7 1-1.3 1H5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M13.25 8a5.25 5.25 0 1 1-1.55-3.7"/><path d="M13.25 2.25V5h-2.75"/></g></symbol>
+    <symbol id="i-attach" viewBox="0 0 16 16"><path d="m13 7.25-5.1 5.1a3.2 3.2 0 0 1-4.5-4.5l5.3-5.3a2.1 2.1 0 0 1 3 3l-5.2 5.2a1 1 0 0 1-1.45-1.45l4.7-4.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-at" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"><circle cx="8" cy="8" r="2.5"/><path d="M10.5 8v1.1c0 1 .7 1.65 1.6 1.65s1.65-.75 1.65-2.25A5.75 5.75 0 1 0 10.3 13.3"/></g></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 16 16"><path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-cursor" viewBox="0 0 16 16"><path d="M3.5 2.5 12.5 7l-3.9 1.15L7 12.25z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-rect" viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="11" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.35"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M3 13 13 3M7.5 3H13v5.5" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-note" viewBox="0 0 16 16"><path d="M2.75 2.75h10.5v7l-3.5 3.5h-7zM9.75 13.25v-3.5h3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+
+  <!-- ================= SIDEBAR ================= -->
+  <aside class="sidebar">
+    <div class="ws">
+      <button class="ws-btn" aria-label="Switch workspace">
+        <span class="ws-logo">A</span>
+        <span style="min-width:0">
+          <span class="ws-name" style="display:block">Acme Corp</span>
+          <span class="ws-sub" style="display:block">Company workspace</span>
+        </span>
+      </button>
+      <button class="ws-alt" title="Switch to Personal">
+        <span class="mini">P</span>
+        <svg width="12" height="12"><use href="#i-updown"/></svg>
+      </button>
+    </div>
+
+    <div class="search">
+      <svg width="14" height="14"><use href="#i-search"/></svg>
+      <span>Search</span>
+      <kbd>⌘K</kbd>
+    </div>
+
+    <nav class="nav">
+      <a href="#"><svg width="16" height="16"><use href="#i-home"/></svg>Home<span class="hint">G H</span></a>
+      <a href="#"><svg width="16" height="16"><use href="#i-ask"/></svg>Ask Syna<span class="hint">G A</span></a>
+      <a href="#"><svg width="16" height="16"><use href="#i-memory"/></svg>Memories<span class="hint">G M</span></a>
+      <a href="#"><svg width="16" height="16"><use href="#i-inbox"/></svg>Review inbox<span class="count">12</span></a>
+    </nav>
+
+    <div class="sb-scroll">
+      <div class="sec-head">
+        <span>Projects</span>
+        <button aria-label="New project"><svg width="14" height="14"><use href="#i-plus"/></svg></button>
+      </div>
+      <div class="tree">
+        <div class="row">
+          <svg class="chev" width="12" height="12"><use href="#i-chev-d"/></svg>
+          <span class="proj-mark" style="background:#C9CDD4">AT</span>
+          <span>Atlas Platform</span>
+        </div>
+        <div class="children">
+          <div class="row active">
+            <svg class="ico" width="15" height="15"><use href="#i-page"/></svg>
+            <span>Authentication redesign</span>
+          </div>
+          <div class="row">
+            <svg class="ico" width="15" height="15"><use href="#i-page"/></svg>
+            <span>Onboarding guide</span>
+          </div>
+          <div class="row">
+            <svg class="ico" width="15" height="15"><use href="#i-db"/></svg>
+            <span>Roadmap</span>
+            <span class="type">db</span>
+          </div>
+          <div class="row">
+            <svg class="ico" width="15" height="15"><use href="#i-wb"/></svg>
+            <span>System architecture</span>
+            <span class="type">board</span>
+          </div>
+        </div>
+        <div class="row">
+          <svg class="chev" width="12" height="12"><use href="#i-chev-r"/></svg>
+          <span class="proj-mark" style="background:#8B919C">MA</span>
+          <span>Mobile App</span>
+        </div>
+      </div>
+
+      <div class="sec-head" style="padding-top:22px">
+        <span>Sources</span>
+        <button aria-label="Add source"><svg width="14" height="14"><use href="#i-plus"/></svg></button>
+      </div>
+      <div class="sources">
+        <div class="src">
+          <svg width="15" height="15" style="color:#E6E8EB"><use href="#i-github"/></svg>
+          <span>GitHub</span>
+          <span class="meta">2m ago<span class="dot"></span></span>
+        </div>
+        <div class="src">
+          <svg width="15" height="15"><use href="#i-jira"/></svg>
+          <span>Jira</span>
+          <span class="meta">5m ago<span class="dot"></span></span>
+        </div>
+        <div class="src">
+          <svg width="15" height="15" style="color:#C9CDD4"><use href="#i-hook"/></svg>
+          <span>Webhooks</span>
+          <span class="meta" style="color:var(--st-done)">live<span class="dot live"></span></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="user">
+      <span class="av" style="background:var(--p-me)">GP</span>
+      <span style="flex:1;min-width:0">
+        <span class="name" style="display:block">Gabriele</span>
+        <span class="role">Admin</span>
+      </span>
+      <button class="icon-btn" aria-label="Settings"><svg width="16" height="16"><use href="#i-gear"/></svg></button>
+    </div>
+  </aside>
+
+  <!-- ================= MAIN ================= -->
+  <main class="main">
+    <header class="topbar">
+      <nav class="crumbs">
+        <a href="#">Acme Corp</a><span class="sep">/</span>
+        <a href="#">Atlas Platform</a><span class="sep">/</span>
+        <span class="here">Authentication redesign</span>
+      </nav>
+      <span class="lvl"><svg width="12" height="12"><use href="#i-shield"/></svg>Internal</span>
+
+      <div class="tb-right">
+        <div class="presence">
+          <span class="live-txt">2 editing</span>
+          <span class="stack">
+            <span class="av" style="background:var(--p-marta)" title="Marta Ricci">MR</span>
+            <span class="av" style="background:var(--p-jonas)" title="Jonas Weber">JW</span>
+          </span>
+        </div>
+        <span class="vr"></span>
+        <button class="icon-btn" aria-label="History"><svg width="16" height="16"><use href="#i-history"/></svg></button>
+        <button class="btn-primary">Share</button>
+        <button class="icon-btn" aria-label="More"><svg width="16" height="16"><use href="#i-more"/></svg></button>
+      </div>
+    </header>
+
+    <div class="scroll">
+      <article class="doc">
+
+        <div class="blk blk-title">
+          <div class="gut">H1</div>
+          <div>
+            <h1 class="title">Authentication redesign</h1>
+            <div class="meta-line">
+              <span class="who"><span class="av" style="background:var(--p-me)">GP</span>Gabriele</span>
+              <span class="pipe"></span>
+              <span>Edited <span class="mono">14 min ago</span></span>
+              <span class="pipe"></span>
+              <span>Created <span class="mono">2026-10-30</span></span>
+              <span class="pipe"></span>
+              <span><span class="mono">3</span> linked memories</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="blk blk-p editing" style="margin-top:28px">
+          <div class="gut">¶</div>
+          <p class="p">The current login flow on Atlas Platform was built for password accounts only,<span class="caret"><span class="flag">Marta</span></span> and every enterprise customer now asks for single sign-on. This redesign replaces it with one entry point that handles local accounts and OIDC providers side by side, with shared session handling and a single audit trail. It also moves token logic out of the API into a dedicated auth service.</p>
+        </div>
+
+        <div class="blk blk-h2">
+          <div class="gut">H2</div>
+          <h2 class="h2">Context</h2>
+        </div>
+
+        <div class="blk blk-p">
+          <div class="gut">¶</div>
+          <p class="p">Okta customers have been blocked since the October rollout. The fix depends on a real OIDC provider instead of the SAML shim, which is now in review as
+            <span class="mem"><span class="src-ico"><svg width="13" height="13" style="color:#E6E8EB"><use href="#i-github"/></svg></span><span class="id">PR #213</span><span class="sep">·</span>Add OIDC provider</span>. Shipping login and SSO separately would mean two migrations for the same users, so both are scoped to one release. Original report:
+            <span class="mem-wrap anchor-block"><span class="mem open"><span class="src-ico"><svg width="13" height="13"><use href="#i-jira"/></svg></span><span class="id">ATL-482</span><span class="sep">·</span>SSO login fails for Okta users</span><span class="peek right" role="dialog" aria-label="Memory preview">
+                <span class="peek-head">
+                  <span class="src-badge"><svg width="15" height="15"><use href="#i-jira"/></svg></span>
+                  <span style="flex:1;min-width:0">
+                    <span class="k" style="display:block">ATL-482 · Bug · High</span>
+                    <span class="t" style="display:block">SSO login fails for Okta users</span>
+                  </span>
+                  <span class="lvl sm"><svg width="10" height="10"><use href="#i-shield"/></svg>Internal</span>
+                </span>
+                <span class="peek-body" style="display:block"><q>Users provisioned through Okta get a 401 after the redirect. The ID token has no email claim when the tenant uses the default authorization server, so account matching fails.</q></span>
+                <span class="peek-foot">
+                  <span class="grow"><span>Jira / ATL</span><span>2026-10-28</span></span>
+                  <span class="tag-auto"><svg width="10" height="10"><use href="#i-memory"/></svg>Auto-extracted</span>
+                </span>
+              </span></span>.</p>
+        </div>
+
+        <div class="blk blk-callout">
+          <div class="gut">!</div>
+          <div class="callout">
+            <span class="ci"><svg width="13" height="13"><use href="#i-flag"/></svg></span>
+            <span><strong>Decision:</strong> we ship local login and OIDC together in v1.</span>
+            <span class="by">Nov 12 · arch review</span>
+          </div>
+        </div>
+
+        <div class="blk blk-h2">
+          <div class="gut">H2</div>
+          <h2 class="h2">Open questions</h2>
+        </div>
+
+        <div class="blk blk-todo">
+          <div class="gut">[x]</div>
+          <div class="todo done"><span class="cb"><svg width="11" height="11"><use href="#i-check"/></svg></span><span class="txt">Confirm the Okta tenant supports PKCE for the web app</span><span class="who">@marta</span><span class="due">Nov 10</span></div>
+        </div>
+        <div class="blk blk-todo">
+          <div class="gut">[ ]</div>
+          <div class="todo"><span class="cb"></span><span class="txt">Pick a session lifetime for local accounts: 12 hours or 7 days</span><span class="who">@jonas</span><span class="due">Nov 21</span></div>
+        </div>
+        <div class="blk blk-todo">
+          <div class="gut">[ ]</div>
+          <div class="todo"><span class="cb"></span><span class="txt">Define the migration path for existing password users</span><span class="who">@gabriele</span><span class="due">Nov 26</span></div>
+        </div>
+
+        <!-- inline database -->
+        <div class="blk blk-embed">
+          <div class="gut">DB</div>
+          <div class="frame">
+            <div class="frame-head">
+              <svg class="fh-ico" width="15" height="15"><use href="#i-db"/></svg>
+              <span class="fh-title">Roadmap</span>
+              <span class="fh-count">4 items</span>
+              <div class="seg" role="tablist">
+                <button class="on"><svg width="12" height="12"><use href="#i-table"/></svg>Table</button>
+                <button><svg width="12" height="12"><use href="#i-board"/></svg>Board</button>
+                <button><svg width="12" height="12"><use href="#i-cal"/></svg>Calendar</button>
+              </div>
+              <div class="fh-right">
+                <button class="ghost-btn"><svg width="13" height="13"><use href="#i-filter"/></svg>Filter</button>
+                <button class="ghost-btn" aria-label="Open full page"><svg width="13" height="13"><use href="#i-expand"/></svg></button>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:44%"><span class="thc"><svg width="12" height="12"><use href="#i-text"/></svg>Name</span></th>
+                  <th style="width:18%"><span class="thc"><svg width="12" height="12"><use href="#i-status"/></svg>Status</span></th>
+                  <th style="width:22%"><span class="thc"><svg width="12" height="12"><use href="#i-person"/></svg>Owner</span></th>
+                  <th><span class="thc"><svg width="12" height="12"><use href="#i-cal"/></svg>Due date</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="name"><span class="rid">ATL-21</span>OIDC provider integration</td>
+                  <td><span class="chip progress"><i></i>In progress</span></td>
+                  <td><span class="owner"><span class="av" style="background:var(--p-marta)">MR</span>Marta Ricci</span></td>
+                  <td class="date soon">2026-11-28</td>
+                </tr>
+                <tr>
+                  <td class="name"><span class="rid">ATL-19</span>Local login with Argon2</td>
+                  <td><span class="chip done"><i></i>Done</span></td>
+                  <td><span class="owner"><span class="av" style="background:var(--p-jonas)">JW</span>Jonas Weber</span></td>
+                  <td class="date">2026-11-12</td>
+                </tr>
+                <tr>
+                  <td class="name"><span class="rid">ATL-24</span>Session and refresh tokens</td>
+                  <td><span class="chip progress"><i></i>In progress</span></td>
+                  <td><span class="owner"><span class="av" style="background:var(--p-me)">GP</span>Gabriele</span></td>
+                  <td class="date">2026-12-05</td>
+                </tr>
+                <tr>
+                  <td class="name"><span class="rid">ATL-30</span>SCIM user provisioning</td>
+                  <td><span class="chip planned"><i></i>Planned</span></td>
+                  <td><span class="owner"><span class="av" style="background:#7FC8B8">PN</span>Priya Nair</span></td>
+                  <td class="date">2027-01-15</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="tbl-foot"><svg width="13" height="13"><use href="#i-plus"/></svg>New item</div>
+          </div>
+        </div>
+
+        <!-- whiteboard -->
+        <div class="blk blk-embed">
+          <div class="gut">WB</div>
+          <div class="frame">
+            <div class="frame-head">
+              <svg class="fh-ico" width="15" height="15"><use href="#i-wb"/></svg>
+              <span class="fh-title">System architecture</span>
+              <span class="fh-count">6 shapes · edited by Jonas</span>
+              <div class="fh-right">
+                <button class="ghost-btn"><svg width="13" height="13"><use href="#i-expand"/></svg>Open board</button>
+              </div>
+            </div>
+            <div class="wb-canvas">
+              <svg viewBox="0 0 680 252" preserveAspectRatio="xMidYMid meet" aria-label="Architecture sketch: Web app to API to Auth service and Postgres, Auth service to Okta">
+                <defs>
+                  <marker id="ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                    <path d="M1 1.2 9 5 1 8.8" fill="none" stroke="#9CA2AC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                  </marker>
+                </defs>
+                <g font-family="Geist, Inter, sans-serif" font-size="13" font-weight="500" fill="#E3E5E8" text-anchor="middle">
+                  <!-- Web app -->
+                  <path d="M38 98 C80 96.5 124 97.5 156 98.8 C157.2 114 156.6 132 155.4 149.5 C120 150.8 78 150 39.2 148.6 C37.8 132 37.4 113 38 98 Z" fill="#1C1F24" stroke="#C3C8CF" stroke-width="1.4"/>
+                  <text x="97" y="121">Web app</text>
+                  <text x="97" y="138" font-family="Geist Mono, monospace" font-size="10" font-weight="400" fill="#7F8590">Next.js</text>
+
+                  <!-- API -->
+                  <path d="M222 97.5 C255 96.8 296 97.2 330.5 98.4 C331.6 114 331.2 133 330 149.8 C296 150.6 257 150.4 223.2 149 C221.6 133 221.4 114 222 97.5 Z" fill="#1C1F24" stroke="#C3C8CF" stroke-width="1.4"/>
+                  <text x="276" y="121">API</text>
+                  <text x="276" y="138" font-family="Geist Mono, monospace" font-size="10" font-weight="400" fill="#7F8590">Go · :8080</text>
+
+                  <!-- Auth service (focus of this page) -->
+                  <path d="M402 34.5 C440 33.4 490 33.8 533.5 35 C534.8 51 534.4 70 533.2 86.6 C492 87.6 444 87.2 403.4 86 C401.6 70 401.4 51 402 34.5 Z" fill="#221E15" stroke="#FFB224" stroke-width="1.5"/>
+                  <text x="468" y="57.5" fill="#F5F0E6">Auth service</text>
+                  <text x="468" y="74.5" font-family="Geist Mono, monospace" font-size="10" font-weight="400" fill="#B39A6A">new in v1</text>
+
+                  <!-- Postgres cylinder -->
+                  <path d="M404 166 C404 158.5 434 154 468 154.2 C502 154.4 532.5 159 532 166.5 L532.6 210 C532.2 217.4 502 222.2 468 222 C434 221.8 404.4 217 404.2 209.6 Z" fill="#1C1F24" stroke="#C3C8CF" stroke-width="1.4"/>
+                  <path d="M404.2 166.2 C406 173.6 436 178 468.4 177.8 C500 177.6 530 173.4 532 166.6" fill="none" stroke="#C3C8CF" stroke-width="1.3"/>
+                  <text x="468" y="199">Postgres</text>
+                  <text x="468" y="213" font-family="Geist Mono, monospace" font-size="10" font-weight="400" fill="#7F8590">users · sessions</text>
+
+                  <!-- Okta (external, dashed) -->
+                  <path d="M572 36 C600 35 628 35.4 652 36.4 C653 52 652.8 70 651.8 86 C626 86.8 598 86.6 573 85.6 C571.6 70 571.4 52 572 36 Z" fill="none" stroke="#7F8590" stroke-width="1.3" stroke-dasharray="5 4"/>
+                  <text x="612" y="58" fill="#B3B8C1">Okta</text>
+                  <text x="612" y="75" font-family="Geist Mono, monospace" font-size="10" font-weight="400" fill="#7F8590">IdP</text>
+                </g>
+
+                <!-- arrows -->
+                <g fill="none" stroke="#9CA2AC" stroke-width="1.4" stroke-linecap="round">
+                  <path d="M159 123.5 C182 121.8 199 122.6 218 124" marker-end="url(#ah)"/>
+                  <path d="M334 115 C360 100 378 76 398 64" marker-end="url(#ah)"/>
+                  <path d="M334 136 C360 152 378 174 400 184" marker-end="url(#ah)"/>
+                  <path d="M468 90 C467 112 469 132 468 150" marker-end="url(#ah)" stroke-dasharray="1 0"/>
+                  <path d="M537 60 C548 59 556 60.5 568 61" marker-end="url(#ah)" marker-start="url(#ah)"/>
+                </g>
+                <g font-family="Geist Mono, monospace" font-size="10" fill="#7F8590">
+                  <text x="188" y="114" text-anchor="middle">https</text>
+                  <text x="352" y="80" text-anchor="middle">verify</text>
+                  <text x="356" y="180" text-anchor="middle">sql</text>
+                  <text x="478" y="124">sessions</text>
+                  <text x="552" y="51" text-anchor="middle">oidc</text>
+                </g>
+
+                <!-- sticky note -->
+                <g transform="rotate(-2.5 120 205)">
+                  <rect x="44" y="180" width="168" height="48" rx="2" fill="#E9D9A8"/>
+                  <text x="56" y="200" font-family="Geist, sans-serif" font-size="11.5" font-weight="500" fill="#2A2416">Local + OIDC ship together,</text>
+                  <text x="56" y="216" font-family="Geist, sans-serif" font-size="11.5" font-weight="500" fill="#2A2416">one session model</text>
+                </g>
+
+                <!-- collaborator cursor -->
+                <g transform="translate(560 140)">
+                  <path d="M0 0 L11 5.2 L5.6 6.6 L3.6 12 Z" fill="#B394F5" stroke="#0F1013" stroke-width="1"/>
+                  <rect x="9" y="12" width="40" height="16" rx="3" fill="#B394F5"/>
+                  <text x="29" y="23.5" text-anchor="middle" font-family="Geist, sans-serif" font-size="10" font-weight="600" fill="#17121F">Jonas</text>
+                </g>
+              </svg>
+              <div class="wb-zoom">84%</div>
+              <div class="wb-tools">
+                <span class="on"><svg width="13" height="13"><use href="#i-cursor"/></svg></span>
+                <span><svg width="13" height="13"><use href="#i-rect"/></svg></span>
+                <span><svg width="13" height="13"><use href="#i-arrow"/></svg></span>
+                <span><svg width="13" height="13"><use href="#i-note"/></svg></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </article>
+    </div>
+  </main>
+
+  <!-- ================= ASK SYNA ================= -->
+  <aside class="chat">
+    <div class="chat-head">
+      <span class="ttl"><svg width="15" height="15"><use href="#i-syna"/></svg>Ask Syna</span>
+      <div class="acts">
+        <button class="icon-btn" aria-label="New chat"><svg width="15" height="15"><use href="#i-plus"/></svg></button>
+        <button class="icon-btn" aria-label="History"><svg width="15" height="15"><use href="#i-history"/></svg></button>
+        <button class="icon-btn" aria-label="Close"><svg width="15" height="15"><use href="#i-x"/></svg></button>
+      </div>
+    </div>
+
+    <div class="scope-row">
+      <span>Scope</span>
+      <button class="scope">
+        <span class="proj-mark" style="width:14px;height:14px;border-radius:3px;background:#C9CDD4;color:#0F1013;font-size:8.5px;font-weight:700;display:grid;place-items:center">AT</span>
+        Atlas Platform
+        <svg class="chev" width="12" height="12"><use href="#i-chev-d"/></svg>
+      </button>
+      <span class="note">Internal and below</span>
+    </div>
+
+    <div class="thread">
+      <div>
+        <div class="msg-head">
+          <span class="av" style="background:var(--p-me)">GP</span>
+          <span class="who">Gabriele</span>
+          <span class="ts">10:42</span>
+        </div>
+        <div class="q">Why did we move the SSO deadline?</div>
+      </div>
+
+      <div>
+        <div class="msg-head">
+          <span class="syna-mark"><svg width="11" height="11"><use href="#i-syna"/></svg></span>
+          <span class="who">Syna</span>
+          <span class="ts">10:42</span>
+        </div>
+        <div class="a">
+          The deadline moved from <strong>Nov 15</strong> to <strong>Dec 5</strong> because Okta users could not sign in at all with the current flow, and the root cause was the missing email claim in the ID token <span class="cite">1</span>. Fixing it properly needed a real OIDC provider, which is still in review <span class="cite">2</span>, so the team chose to ship local login and OIDC together in one release.
+        </div>
+
+        <div class="srcs">
+          <div class="srcs-head"><span>Sources</span><span class="mono">2 of 2 visible</span></div>
+          <div class="srcs-item">
+            <span class="n">[1]</span>
+            <span class="ico"><svg width="14" height="14"><use href="#i-jira"/></svg></span>
+            <span style="min-width:0">
+              <span class="t" style="display:block"><span class="mono">ATL-482</span> SSO login fails for Okta users</span>
+              <span class="sub">Jira · Oct 28 <span class="lvl sm"><svg width="10" height="10"><use href="#i-shield"/></svg>Internal</span></span>
+            </span>
+          </div>
+          <div class="srcs-item">
+            <span class="n">[2]</span>
+            <span class="ico"><svg width="14" height="14" style="color:#E6E8EB"><use href="#i-github"/></svg></span>
+            <span style="min-width:0">
+              <span class="t" style="display:block"><span class="mono">PR #213</span> Add OIDC provider</span>
+              <span class="sub">GitHub · Nov 9 <span class="lvl sm"><svg width="10" height="10"><use href="#i-shield"/></svg>Internal</span></span>
+            </span>
+          </div>
+        </div>
+
+        <div class="ans-actions">
+          <button class="icon-btn" aria-label="Copy"><svg width="14" height="14"><use href="#i-copy"/></svg></button>
+          <button class="icon-btn" aria-label="Helpful"><svg width="14" height="14"><use href="#i-up"/></svg></button>
+          <button class="icon-btn" aria-label="Regenerate"><svg width="14" height="14"><use href="#i-retry"/></svg></button>
+          <span class="stat">1.8s · 41 memories searched</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="composer">
+      <div class="input">
+        <div class="ph">Ask anything about Atlas Platform…</div>
+        <div class="bar">
+          <button class="icon-btn" aria-label="Attach"><svg width="14" height="14"><use href="#i-attach"/></svg></button>
+          <button class="icon-btn" aria-label="Mention"><svg width="14" height="14"><use href="#i-at"/></svg></button>
+          <span class="hint">↵ send</span>
+          <button class="send" aria-label="Send"><svg width="14" height="14"><use href="#i-arrow-up"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<div class="direction-label">Direction B — Graphite</div>
+</body>
+</html>

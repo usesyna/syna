@@ -1,0 +1,929 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Syna Paper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* paper */
+    --paper: #F9F6F0;
+    --paper-side: #F2EEE6;
+    --paper-raised: #FFFDF8;
+    --wash: #EFEAE0;
+    --wash-strong: #E7E1D5;
+
+    /* ink */
+    --ink: #1F1D1A;
+    --ink-2: #4C4740;
+    --ink-3: #6F685D;
+    --ink-4: #A39C90;
+
+    /* rules */
+    --rule: #E4DED2;
+    --rule-strong: #D3CBBC;
+
+    /* single accent: iron-gall ink blue */
+    --accent: #2D4A78;
+    --accent-ink: #233B61;
+    --accent-tint: #E6EBF2;
+
+    /* status tints */
+    --ochre: #7E5A12;
+    --ochre-tint: #F2E7CC;
+    --sage: #3B6141;
+    --sage-tint: #E1EADB;
+    --sage-dot: #6E9A6F;
+    --rose: #8B3A36;
+    --rose-tint: #F3E0DA;
+
+    --serif: "Newsreader", "Iowan Old Style", Georgia, serif;
+    --sans: "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif;
+
+    /* spacing scale */
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 64px;
+
+    --measure: 512px;
+    --gutter: 32px;
+    --margin-col: 232px;
+
+    --radius-s: 4px;
+    --radius-m: 6px;
+    --radius-l: 10px;
+
+    --lift: 0 1px 0 rgba(60, 48, 30, .04), 0 12px 32px -8px rgba(60, 48, 30, .18), 0 2px 6px rgba(60, 48, 30, .06);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-s); }
+  a { color: inherit; text-decoration: none; }
+
+  .ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .ic-s { width: 14px; height: 14px; }
+  .ic-xs { width: 12px; height: 12px; }
+
+  /* ---------- shell ---------- */
+  .app {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr) 340px;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* ---------- sidebar ---------- */
+  .side {
+    background: var(--paper-side);
+    border-right: 1px solid var(--rule);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .side-top { padding: var(--s3) var(--s3) 0; }
+  .ws {
+    display: flex; align-items: center; gap: 10px;
+    width: 100%;
+    padding: 8px; border-radius: var(--radius-m);
+    text-align: left;
+  }
+  .ws:hover { background: var(--wash); }
+  .ws-mark {
+    position: relative; width: 28px; height: 28px; flex: none;
+  }
+  .ws-mark .tile {
+    position: absolute; inset: 0;
+    border-radius: 7px;
+    display: grid; place-items: center;
+    font-family: var(--serif); font-weight: 600; font-size: 16px; line-height: 1;
+  }
+  .ws-mark .tile.back {
+    transform: translate(5px, -4px) rotate(6deg);
+    background: var(--wash-strong);
+    border: 1px solid var(--rule-strong);
+  }
+  .ws-mark .tile.front { background: var(--ink); color: var(--paper); }
+  .ws-text { flex: 1; min-width: 0; }
+  .ws-name { font-weight: 600; font-size: 14px; letter-spacing: -.005em; }
+  .ws-sub { font-size: 12px; color: var(--ink-3); }
+  .ws-sub em { font-style: normal; color: var(--ink-2); }
+  .ws .ic { color: var(--ink-3); }
+
+  .search {
+    margin: var(--s3) 0 var(--s2);
+    display: flex; align-items: center; gap: 8px;
+    height: 32px; padding: 0 8px 0 10px;
+    border: 1px solid var(--rule); border-radius: var(--radius-m);
+    background: var(--paper-raised);
+    color: var(--ink-3);
+  }
+  .search span { flex: 1; font-size: 13px; }
+  kbd {
+    font-family: var(--sans); font-size: 11px; color: var(--ink-3);
+    border: 1px solid var(--rule); border-bottom-width: 2px;
+    border-radius: 4px; padding: 0 5px; line-height: 16px; background: var(--paper);
+  }
+
+  .nav { padding: 0 var(--s3); display: flex; flex-direction: column; gap: 1px; }
+  .item {
+    display: flex; align-items: center; gap: 10px;
+    height: 30px; padding: 0 8px;
+    border-radius: var(--radius-s);
+    color: var(--ink-2); font-size: 13.5px;
+    position: relative;
+  }
+  .item:hover { background: var(--wash); color: var(--ink); }
+  .item .ic { color: var(--ink-3); }
+  .item:hover .ic { color: var(--ink-2); }
+  .count {
+    margin-left: auto;
+    font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums;
+    color: var(--accent-ink); background: var(--accent-tint);
+    border-radius: 999px; padding: 0 7px; line-height: 18px;
+  }
+
+  .side-scroll { flex: 1; overflow-y: auto; min-height: 0; padding-bottom: var(--s4); }
+  .sec-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: var(--s5) var(--s3) 6px calc(var(--s3) + 8px);
+    font-family: var(--serif); font-style: italic; font-size: 14px; color: var(--ink-3);
+  }
+  .sec-head button { color: var(--ink-4); padding: 2px; border-radius: 4px; display: grid; margin-right: 6px; }
+  .sec-head button:hover { color: var(--ink-2); background: var(--wash); }
+
+  .tree { padding: 0 var(--s3); }
+  .tree .item { height: 29px; }
+  .tree .chev { color: var(--ink-4); margin-left: -2px; margin-right: -4px; }
+  .tree .proj { color: var(--ink); font-weight: 500; }
+  .tree .proj .ic.folder { color: var(--ink-2); }
+  .children { margin-left: 15px; padding-left: 10px; border-left: 1px solid var(--rule-strong); }
+  .item.active { background: var(--paper-raised); color: var(--ink); box-shadow: 0 0 0 1px var(--rule); font-weight: 500; }
+  .item.active .ic { color: var(--accent); }
+  .item.active::before {
+    content: ""; position: absolute; left: -11px; top: 6px; bottom: 6px; width: 1px; background: var(--accent);
+  }
+  .kind { margin-left: auto; font-size: 11.5px; color: var(--ink-4); }
+
+  .sources { padding: 0 var(--s3); }
+  .src { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 8px; border-radius: var(--radius-s); font-size: 13.5px; color: var(--ink-2); }
+  .src:hover { background: var(--wash); }
+  .src .ic { color: var(--ink-2); }
+  .src .meta { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sage-dot); flex: none; }
+  .dot.live { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
+
+  .me {
+    border-top: 1px solid var(--rule);
+    padding: var(--s3) var(--s4);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .avatar {
+    width: 28px; height: 28px; border-radius: 50%;
+    display: grid; place-items: center; flex: none;
+    font-size: 11px; font-weight: 600; letter-spacing: .02em;
+  }
+  .av-g { background: #DCD3C2; color: #4A3F2C; }
+  .av-m { background: #D9E0EA; color: #2E4466; }
+  .av-l { background: #E4D9C9; color: #5E4422; }
+  .av-p { background: #DDE6D7; color: #36553A; }
+  .me-name { font-size: 13.5px; font-weight: 600; }
+  .me-role { font-size: 12px; color: var(--ink-3); }
+  .me .icon-btn { margin-left: auto; }
+  .icon-btn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--radius-s); color: var(--ink-3); }
+  .icon-btn:hover { background: var(--wash); color: var(--ink); }
+
+  /* ---------- main ---------- */
+  .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--paper); }
+  .topbar {
+    height: 52px; flex: none;
+    display: flex; align-items: center; gap: var(--s4);
+    padding: 0 var(--s5);
+    border-bottom: 1px solid var(--rule);
+  }
+  .crumbs { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-3); min-width: 0; white-space: nowrap; }
+  .crumbs a:hover { color: var(--ink); }
+  .crumbs .sep { color: var(--ink-4); }
+  .crumbs .here { color: var(--ink); font-weight: 500; }
+  .top-right { margin-left: auto; display: flex; align-items: center; gap: var(--s3); }
+
+  .level {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; font-weight: 500;
+    padding: 0 8px 0 6px; height: 22px; border-radius: 999px;
+    border: 1px solid currentColor;
+    white-space: nowrap;
+  }
+  .level .ic { width: 12px; height: 12px; }
+  .level.internal { color: var(--accent); background: var(--accent-tint); border-color: #C9D3E3; }
+  .level.small { height: 19px; font-size: 11px; padding: 0 6px 0 5px; gap: 4px; }
+  .level.small .ic { width: 11px; height: 11px; }
+
+  .presence { display: flex; align-items: center; }
+  .presence .avatar { width: 26px; height: 26px; font-size: 10.5px; border: 2px solid var(--paper); position: relative; }
+  .presence .avatar + .avatar { margin-left: -6px; }
+  .presence .avatar::after {
+    content: ""; position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border-radius: 50%;
+    border: 2px solid var(--paper);
+  }
+  .presence .av-m::after { background: #4F74B0; }
+  .presence .av-l::after { background: #B9852E; }
+  .live-note { font-size: 12px; color: var(--ink-3); margin-left: 8px; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 30px; padding: 0 12px; border-radius: var(--radius-m);
+    font-size: 13px; font-weight: 500;
+  }
+  .btn-ink { background: var(--ink); color: var(--paper); }
+  .btn-ink:hover { background: #34302B; }
+
+  .doc-scroll { flex: 1; overflow-y: auto; min-height: 0; }
+  .doc {
+    max-width: 840px;
+    margin: 0 auto;
+    padding: 36px 32px 160px;
+    font-family: var(--serif);
+    font-size: 17.5px;
+    line-height: 1.62;
+    color: var(--ink);
+    font-optical-sizing: auto;
+  }
+  .doc-icon { color: var(--ink-3); margin-bottom: var(--s4); }
+  .doc-icon .ic { width: 28px; height: 28px; stroke-width: 1.2; }
+  h1 {
+    font-family: var(--serif);
+    font-weight: 500;
+    font-size: 46px;
+    line-height: 1.06;
+    letter-spacing: -.018em;
+    margin: 0 0 var(--s3);
+    font-variation-settings: "opsz" 72;
+  }
+  .doc-meta {
+    font-family: var(--sans); font-size: 13px; color: var(--ink-3);
+    display: flex; align-items: center; gap: var(--s2);
+    padding-bottom: var(--s5);
+    border-bottom: 1px solid var(--rule);
+    margin-bottom: var(--s6);
+  }
+  .doc-meta .avatar { width: 20px; height: 20px; font-size: 9px; }
+  .doc-meta b { color: var(--ink-2); font-weight: 500; }
+  .doc-meta .gap { width: 1px; height: 12px; background: var(--rule-strong); margin: 0 var(--s1); }
+
+  /* text column + margin column, like a printed page */
+  .doc > p, .doc > h2, .doc > .callout, .doc > .todo, .ctx { max-width: var(--measure); position: relative; }
+  .doc p { margin: 0 0 var(--s5); }
+  .props {
+    position: absolute; top: 6px; left: calc(100% + var(--gutter)); width: var(--margin-col);
+    display: grid; grid-template-columns: 76px 1fr; row-gap: 10px; align-items: center;
+    font-family: var(--sans); font-size: 13px; line-height: 1.3;
+    padding-left: var(--s4); border-left: 1px solid var(--rule);
+  }
+  .props .k { font-family: var(--serif); font-style: italic; font-size: 14px; color: var(--ink-3); }
+  .props .v { color: var(--ink); }
+  .margin-note {
+    position: absolute; left: calc(100% + var(--gutter)); width: var(--margin-col);
+    font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 14px; line-height: 1.45; color: var(--ink-3);
+    padding-top: 6px; border-top: 1px solid var(--rule);
+  }
+  .margin-note b { font-style: normal; font-family: var(--sans); font-size: 12px; font-weight: 600; color: var(--ink-2); }
+  .doc p.lede { font-size: 19.5px; line-height: 1.55; color: var(--ink); }
+  h2 {
+    font-family: var(--serif);
+    font-weight: 500;
+    font-size: 27px;
+    line-height: 1.2;
+    letter-spacing: -.01em;
+    margin: var(--s7) 0 var(--s3);
+  }
+
+  /* memory citation chip */
+  .cite { white-space: nowrap; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-family: var(--sans); font-size: 13px; line-height: 1;
+    padding: 4px 7px 4px 6px;
+    border-radius: var(--radius-s);
+    background: var(--wash);
+    color: var(--ink-2);
+    box-shadow: inset 0 -1px 0 var(--rule-strong);
+    vertical-align: 2px;
+    cursor: pointer;
+  }
+  .chip .ic { width: 12px; height: 12px; color: var(--ink-2); }
+  .chip b { font-weight: 600; color: var(--ink); }
+  .chip:hover, .chip.open { background: var(--accent-tint); color: var(--accent-ink); box-shadow: inset 0 -1px 0 #BCC8DC; }
+  .chip.open .ic, .chip:hover .ic { color: var(--accent); }
+
+  .card {
+    position: absolute; z-index: 5;
+    top: 46px; left: calc(100% + var(--gutter) - 8px);
+    width: calc(var(--margin-col) + 8px);
+    white-space: normal;
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-l);
+    box-shadow: var(--lift);
+    font-family: var(--sans);
+    font-size: 13px; line-height: 1.5;
+    color: var(--ink-2);
+    padding: var(--s4) var(--s4) var(--s3);
+  }
+  .card::before {
+    content: ""; position: absolute; top: 20px; left: -6px; width: 10px; height: 10px;
+    background: var(--paper-raised); border-left: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
+    transform: rotate(45deg);
+  }
+  .card-head { display: flex; align-items: flex-start; gap: 10px; }
+  .src-badge {
+    width: 28px; height: 28px; border-radius: 7px; flex: none;
+    display: grid; place-items: center;
+    background: var(--ink); color: var(--paper);
+  }
+  .src-badge .ic { width: 15px; height: 15px; }
+  .card-title { font-family: var(--serif); font-size: 16px; font-weight: 500; color: var(--ink); line-height: 1.25; }
+  .card-src { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+  .card-excerpt {
+    margin: var(--s3) 0;
+    padding-left: var(--s3);
+    border-left: 2px solid var(--rule-strong);
+    font-family: var(--serif); font-size: 15px; line-height: 1.5; color: var(--ink-2); font-style: italic;
+  }
+  .card-foot {
+    display: flex; align-items: center; gap: 6px;
+    padding-top: var(--s3);
+    border-top: 1px solid var(--rule);
+  }
+  .tag {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; font-weight: 500;
+    height: 19px; padding: 0 7px; border-radius: 999px;
+    color: var(--ochre); background: var(--ochre-tint);
+  }
+  .tag .ic { width: 11px; height: 11px; }
+  .card .open-link { margin-top: 10px; font-size: 12px; color: var(--accent); font-weight: 500; display: inline-flex; align-items: center; gap: 4px; }
+  .card .open-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+  /* callout */
+  .callout {
+    display: flex; gap: var(--s3);
+    margin: var(--s6) 0;
+    padding: var(--s4) var(--s5) var(--s4) var(--s4);
+    background: var(--accent-tint);
+    border-radius: var(--radius-m);
+    color: var(--accent-ink);
+    font-size: 18px; line-height: 1.5;
+  }
+  .callout .ic { width: 18px; height: 18px; margin-top: 4px; color: var(--accent); }
+  .callout b { font-weight: 600; }
+
+  /* checklist */
+  .todo { list-style: none; margin: 0 0 var(--s5); padding: 0; }
+  .todo li { display: flex; gap: var(--s3); align-items: flex-start; padding: 5px 0; }
+  .box {
+    width: 17px; height: 17px; flex: none; margin-top: 6px;
+    border: 1.5px solid var(--ink-3); border-radius: 4px;
+    display: grid; place-items: center; background: var(--paper-raised);
+  }
+  .box.done { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+  .box.done .ic { width: 11px; height: 11px; stroke-width: 2.4; }
+  .todo li.checked span { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-4); }
+  .todo .who { font-family: var(--sans); font-size: 12px; color: var(--accent); background: var(--accent-tint); border-radius: 4px; padding: 1px 5px; margin-left: 4px; vertical-align: 2px; white-space: nowrap; }
+
+  /* embedded blocks */
+  .block { margin: var(--s7) 0 0; font-family: var(--sans); }
+  .block-head {
+    display: flex; align-items: center; gap: var(--s2);
+    margin-bottom: var(--s3);
+  }
+  .block-title { font-family: var(--serif); font-size: 21px; font-weight: 500; letter-spacing: -.005em; }
+  .block-head .ic { color: var(--ink-3); width: 18px; height: 18px; }
+  .views { margin-left: auto; display: flex; gap: 2px; }
+  .view {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 26px; padding: 0 9px; border-radius: var(--radius-s);
+    font-size: 12.5px; color: var(--ink-3);
+  }
+  .view .ic { width: 13px; height: 13px; color: inherit; }
+  .view:hover { color: var(--ink); background: var(--wash); }
+  .view.on { color: var(--ink); background: var(--paper-raised); box-shadow: 0 0 0 1px var(--rule-strong); font-weight: 500; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th {
+    text-align: left; font-weight: 500; font-size: 12px; color: var(--ink-3);
+    padding: 8px 12px 8px 0;
+    border-top: 1px solid var(--ink-2);
+    border-bottom: 1px solid var(--rule-strong);
+    white-space: nowrap;
+  }
+  th .ic { width: 12px; height: 12px; vertical-align: -2px; margin-right: 5px; color: var(--ink-4); }
+  td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--rule); color: var(--ink-2); vertical-align: middle; white-space: nowrap; }
+  td:first-child { color: var(--ink); font-weight: 500; white-space: normal; }
+  tr:hover td { background: rgba(239, 234, 224, .5); }
+  td.date { font-variant-numeric: tabular-nums; color: var(--ink-3); }
+  .owner { display: inline-flex; align-items: center; gap: 7px; }
+  .owner .avatar { width: 20px; height: 20px; font-size: 9px; }
+  .status {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 22px; padding: 0 8px; border-radius: var(--radius-s);
+    font-size: 12px; font-weight: 500;
+  }
+  .status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .8; }
+  .st-progress { color: var(--accent-ink); background: var(--accent-tint); }
+  .st-planned { color: var(--ochre); background: var(--ochre-tint); }
+  .st-done { color: var(--sage); background: var(--sage-tint); }
+  .add-row { display: flex; align-items: center; gap: 6px; padding: 9px 0; font-size: 13px; color: var(--ink-3); border-bottom: 1px solid var(--rule); }
+  .add-row:hover { color: var(--ink); }
+  .add-row .ic { width: 13px; height: 13px; }
+  .tbl-foot { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-3); padding-top: 8px; }
+
+  .board {
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-l);
+    overflow: hidden;
+    background-color: var(--paper-raised);
+    background-image: radial-gradient(circle, #DDD6C8 1px, transparent 1.2px);
+    background-size: 18px 18px;
+    background-position: 9px 9px;
+  }
+  .board > svg { display: block; width: 100%; height: auto; }
+  .board-foot {
+    display: flex; align-items: center; gap: var(--s2);
+    padding: 10px 14px;
+    background: var(--paper-raised);
+    border-top: 1px solid var(--rule);
+    font-size: 12.5px; color: var(--ink-3);
+  }
+  .board-foot .avatar { width: 18px; height: 18px; font-size: 8.5px; }
+  .board-foot a { margin-left: auto; color: var(--accent); font-weight: 500; display: inline-flex; align-items: center; gap: 4px; }
+  .board-foot a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+  /* ---------- ask panel ---------- */
+  .ask {
+    border-left: 1px solid var(--rule);
+    background: var(--paper-side);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .ask-head {
+    height: 52px; flex: none;
+    display: flex; align-items: center; gap: var(--s2);
+    padding: 0 var(--s3) 0 var(--s5);
+    border-bottom: 1px solid var(--rule);
+  }
+  .ask-title { font-family: var(--serif); font-size: 19px; font-weight: 500; letter-spacing: -.005em; }
+  .ask-head .icon-btn:first-of-type { margin-left: auto; }
+  .ask-scope { padding: var(--s4) var(--s5) 0; display: flex; align-items: center; gap: var(--s2); font-size: 12.5px; color: var(--ink-3); }
+  .scope {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 26px; padding: 0 8px 0 8px; border-radius: 999px;
+    background: var(--paper-raised); border: 1px solid var(--rule-strong);
+    font-size: 12.5px; font-weight: 500; color: var(--ink);
+  }
+  .scope .ic { width: 13px; height: 13px; color: var(--ink-3); }
+  .scope:hover { border-color: var(--ink-3); }
+
+  .thread { flex: 1; overflow-y: auto; min-height: 0; padding: var(--s5) var(--s5) var(--s4); }
+  .q {
+    width: fit-content; max-width: 100%; margin-left: auto;
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
+    border-radius: 12px 12px 3px 12px;
+    padding: 10px 14px;
+    font-size: 14px; color: var(--ink);
+  }
+  .q-meta { text-align: right; font-size: 11.5px; color: var(--ink-3); margin: 6px 2px 0; }
+  .a { margin-top: var(--s5); }
+  .a-who { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-3); margin-bottom: var(--s2); }
+  .syna-mark {
+    width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center;
+    background: var(--accent); color: #F4F1EA;
+    font-family: var(--serif); font-style: italic; font-size: 13px; font-weight: 500; line-height: 1;
+  }
+  .a-who b { color: var(--ink); font-weight: 600; }
+  .a-body { font-family: var(--serif); font-size: 16px; line-height: 1.6; color: var(--ink); }
+  .a-body p { margin: 0 0 var(--s3); }
+  .fn {
+    display: inline-block;
+    font-family: var(--sans); font-size: 10.5px; font-weight: 600; line-height: 15px;
+    min-width: 17px; padding: 0 3px; text-align: center;
+    color: var(--accent); background: var(--accent-tint);
+    border-radius: 3px; vertical-align: 3px; margin-left: 1px;
+  }
+  .a-sources { margin-top: var(--s4); }
+  .a-sources h4 { margin: 0 0 6px; font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 14px; color: var(--ink-3); }
+  .s-item {
+    display: grid; grid-template-columns: 18px 22px 1fr; gap: 8px; align-items: start;
+    padding: 10px 0;
+    border-top: 1px solid var(--rule);
+    font-size: 13px;
+  }
+  .s-item:last-child { border-bottom: 1px solid var(--rule); }
+  .s-item:hover .s-title { color: var(--accent-ink); text-decoration: underline; text-decoration-color: #BCC8DC; text-underline-offset: 3px; }
+  .s-n { font-size: 11.5px; font-weight: 600; color: var(--accent); padding-top: 3px; font-variant-numeric: tabular-nums; }
+  .s-ic { width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; background: var(--paper-raised); border: 1px solid var(--rule); color: var(--ink-2); }
+  .s-ic .ic { width: 13px; height: 13px; }
+  .s-title { color: var(--ink); font-weight: 500; line-height: 1.35; }
+  .s-sub { display: flex; align-items: center; gap: 8px; margin-top: 5px; font-size: 11.5px; color: var(--ink-3); }
+  .a-actions { display: flex; gap: 2px; margin-top: var(--s3); }
+  .a-actions .icon-btn { width: 26px; height: 26px; }
+  .a-actions .icon-btn .ic { width: 14px; height: 14px; }
+
+  .composer { flex: none; padding: var(--s3) var(--s4) 40px; }
+  .input {
+    background: var(--paper-raised);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-l);
+    padding: 12px 12px 8px 14px;
+    box-shadow: 0 1px 0 rgba(60, 48, 30, .03);
+  }
+  .input:hover { border-color: var(--ink-4); }
+  .placeholder { font-size: 14px; color: var(--ink-3); min-height: 40px; }
+  .input-row { display: flex; align-items: center; gap: 2px; }
+  .input-row .icon-btn { width: 26px; height: 26px; }
+  .send { margin-left: auto; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; background: var(--ink); color: var(--paper); opacity: .35; }
+  .hint { font-size: 11.5px; color: var(--ink-3); margin-left: 4px; }
+
+  .direction-label {
+    position: fixed; right: 14px; bottom: 10px; z-index: 50;
+    font-family: var(--sans); font-size: 11px; color: var(--ink-3);
+    letter-spacing: .01em;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<!-- icon sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 16 16"><path d="M2.5 7.2 8 2.5l5.5 4.7V13a.5.5 0 0 1-.5.5H10V10H6v3.5H3a.5.5 0 0 1-.5-.5Z"/></symbol>
+    <symbol id="i-ask" viewBox="0 0 16 16"><path d="M2.5 4a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 13.5 4v5.5A1.5 1.5 0 0 1 12 11H7l-3 2.5V11a1.5 1.5 0 0 1-1.5-1.5Z"/><path d="M8 4.8v3.4M6.3 6.5h3.4"/></symbol>
+    <symbol id="i-memories" viewBox="0 0 16 16"><path d="M8 2.2 13.5 5 8 7.8 2.5 5Z"/><path d="m2.5 8 5.5 2.8L13.5 8"/><path d="m2.5 11 5.5 2.8 5.5-2.8"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 16 16"><path d="M2.5 9.5 4 3.5h8l1.5 6V12.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1Z"/><path d="M2.5 9.5h3l.8 1.5h3.4l.8-1.5h3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3.3 3.3"/></symbol>
+    <symbol id="i-page" viewBox="0 0 16 16"><path d="M4 1.8h5.2L12.5 5v9.2H4Z"/><path d="M9 1.8V5.2h3.5M6 8h4.5M6 10.5h4.5"/></symbol>
+    <symbol id="i-db" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6h12M2 9.7h12M6.2 6v7.5"/></symbol>
+    <symbol id="i-board" viewBox="0 0 16 16"><rect x="1.8" y="2.5" width="12.4" height="9" rx="1.2"/><path d="M5.5 14.2 8 11.5l2.5 2.7"/><path d="M4.5 8.8c1.2-2.4 2.3-.4 3.4-2.3.9-1.6 2 .3 3.6-1.6"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.8 4.2a1 1 0 0 1 1-1h3.4l1.4 1.5h5.6a1 1 0 0 1 1 1v6.8a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1Z"/></symbol>
+    <symbol id="i-chev-r" viewBox="0 0 16 16"><path d="m6.5 4.5 3.5 3.5-3.5 3.5"/></symbol>
+    <symbol id="i-chev-d" viewBox="0 0 16 16"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></symbol>
+    <symbol id="i-updown" viewBox="0 0 16 16"><path d="m5 6 3-3 3 3M5 10l3 3 3-3"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 1.8v1.6M8 12.6v1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M1.8 8h1.6M12.6 8h1.6M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></symbol>
+    <symbol id="i-github" viewBox="0 0 16 16"><path fill="currentColor" stroke="none" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></symbol>
+    <symbol id="i-jira" viewBox="0 0 16 16"><path fill="currentColor" stroke="none" d="M14.6 7.4 8.6 1.4 8 .8 3.5 5.3 1.4 7.4a.85.85 0 0 0 0 1.2l4.1 4.1L8 15.2l4.5-4.5.07-.07 2.03-2.03a.85.85 0 0 0 0-1.2ZM8 9.9 5.9 8 8 5.9 10.1 8Z"/></symbol>
+    <symbol id="i-webhook" viewBox="0 0 16 16"><path d="M6.2 5.4a2.4 2.4 0 1 1 3.6 2.1L11.5 11"/><path d="M4.4 9.2A2.4 2.4 0 1 0 7 12.6h4"/><circle cx="12.3" cy="11.8" r="1.4"/><path d="M9.5 3.8"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 1.8 13 3.6v4c0 3-2.1 5.4-5 6.6-2.9-1.2-5-3.6-5-6.6v-4Z"/><path d="m5.8 8 1.6 1.6L10.4 6.6"/></symbol>
+    <symbol id="i-share" viewBox="0 0 16 16"><path d="M8 10V2.5M5.2 5.2 8 2.4l2.8 2.8"/><path d="M3.5 8.5v4a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.5 8.3 3 3 6-6.6"/></symbol>
+    <symbol id="i-decision" viewBox="0 0 16 16"><path d="M3 14V2.5"/><path d="M3 2.8h8.5l-1.8 2.9 1.8 2.9H3"/></symbol>
+    <symbol id="i-send" viewBox="0 0 16 16"><path d="M8 13V3.5M4.2 7.2 8 3.4l3.8 3.8"/></symbol>
+    <symbol id="i-paperclip" viewBox="0 0 16 16"><path d="m13 7.6-5 5a3 3 0 0 1-4.3-4.2l5.2-5.2a2 2 0 0 1 2.8 2.8l-5.1 5.1a1 1 0 0 1-1.4-1.4L10 4.9"/></symbol>
+    <symbol id="i-at" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.6"/><path d="M10.6 8v1a1.8 1.8 0 0 0 3.6 0V8A6.2 6.2 0 1 0 11 13.4"/></symbol>
+    <symbol id="i-history" viewBox="0 0 16 16"><path d="M2.6 8a5.4 5.4 0 1 0 1.6-3.8"/><path d="M2.4 2.6v2.6h2.6M8 5v3.2l2 1.3"/></symbol>
+    <symbol id="i-new" viewBox="0 0 16 16"><path d="M12.6 8.6v3.9a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3.9"/><path d="m11 2.4 2.6 2.6L8 10.6H5.4V8Z"/></symbol>
+    <symbol id="i-table" viewBox="0 0 16 16"><rect x="2" y="2.8" width="12" height="10.4" rx="1.2"/><path d="M2 6.3h12M2 9.8h12"/></symbol>
+    <symbol id="i-kanban" viewBox="0 0 16 16"><rect x="2" y="2.8" width="3.4" height="10.4" rx="1"/><rect x="6.3" y="2.8" width="3.4" height="7" rx="1"/><rect x="10.6" y="2.8" width="3.4" height="8.6" rx="1"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 16 16"><rect x="2" y="3.2" width="12" height="10.3" rx="1.2"/><path d="M2 6.6h12M5.2 1.8v2.6M10.8 1.8v2.6"/></symbol>
+    <symbol id="i-text" viewBox="0 0 16 16"><path d="M3 4h10M8 4v9"/></symbol>
+    <symbol id="i-status" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11Z" fill="currentColor"/></symbol>
+    <symbol id="i-person" viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.6"/><path d="M3 13.5c.6-2.6 2.6-4 5-4s4.4 1.4 5 4"/></symbol>
+    <symbol id="i-arrow-ur" viewBox="0 0 16 16"><path d="M5 11 11 5M6 5h5v5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5" y="5" width="8.5" height="8.5" rx="1.2"/><path d="M11 5V3.5a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1V10a1 1 0 0 0 1 1H5"/></symbol>
+    <symbol id="i-thumb" viewBox="0 0 16 16"><path d="M5 7.2 7.6 2.5c1 0 1.6.8 1.4 1.8l-.4 2.2h3.6a1.2 1.2 0 0 1 1.2 1.4l-.8 4.4a1.2 1.2 0 0 1-1.2 1H5Z"/><path d="M2.5 7.2H5v6.1H2.5Z"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 16 16"><path d="M8 2.5c.4 2.7 1.4 3.7 4 4-2.6.4-3.6 1.4-4 4-.4-2.6-1.4-3.6-4-4 2.6-.3 3.6-1.3 4-4Z"/><path d="M12.6 11.2c.2 1 .5 1.3 1.4 1.4-.9.2-1.2.5-1.4 1.4-.2-.9-.5-1.2-1.4-1.4.9-.1 1.2-.4 1.4-1.4Z"/></symbol>
+    <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.5" cy="8" r=".6"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+
+  <!-- =============== SIDEBAR =============== -->
+  <aside class="side">
+    <div class="side-top">
+      <button class="ws" title="Switch workspace: Acme Corp, Personal">
+        <span class="ws-mark"><span class="tile back"></span><span class="tile front">A</span></span>
+        <span class="ws-text">
+          <span class="ws-name">Acme Corp</span><br>
+          <span class="ws-sub">Switch to <em>Personal</em></span>
+        </span>
+        <svg class="ic"><use href="#i-updown"/></svg>
+      </button>
+
+      <div class="search">
+        <svg class="ic ic-s"><use href="#i-search"/></svg>
+        <span>Search Acme Corp</span>
+        <kbd>⌘K</kbd>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <a class="item" href="#"><svg class="ic"><use href="#i-home"/></svg>Home</a>
+      <a class="item" href="#"><svg class="ic"><use href="#i-ask"/></svg>Ask Syna</a>
+      <a class="item" href="#"><svg class="ic"><use href="#i-memories"/></svg>Memories</a>
+      <a class="item" href="#"><svg class="ic"><use href="#i-inbox"/></svg>Review inbox<span class="count">12</span></a>
+    </nav>
+
+    <div class="side-scroll">
+      <div class="sec-head">Projects <button aria-label="New project"><svg class="ic ic-s"><use href="#i-plus"/></svg></button></div>
+      <div class="tree">
+        <a class="item proj" href="#">
+          <svg class="ic ic-s chev"><use href="#i-chev-d"/></svg>
+          <svg class="ic folder"><use href="#i-folder"/></svg>Atlas Platform
+        </a>
+        <div class="children">
+          <a class="item active" href="#"><svg class="ic"><use href="#i-page"/></svg>Authentication redesign</a>
+          <a class="item" href="#"><svg class="ic"><use href="#i-page"/></svg>Onboarding guide</a>
+          <a class="item" href="#"><svg class="ic"><use href="#i-db"/></svg>Roadmap<span class="kind">Database</span></a>
+          <a class="item" href="#"><svg class="ic"><use href="#i-board"/></svg>System architecture<span class="kind">Board</span></a>
+        </div>
+        <a class="item proj" href="#">
+          <svg class="ic ic-s chev"><use href="#i-chev-r"/></svg>
+          <svg class="ic folder"><use href="#i-folder"/></svg>Mobile App
+        </a>
+      </div>
+
+      <div class="sec-head">Sources <button aria-label="Connect a source"><svg class="ic ic-s"><use href="#i-plus"/></svg></button></div>
+      <div class="sources">
+        <a class="src" href="#"><svg class="ic"><use href="#i-github"/></svg>GitHub<span class="meta"><span class="dot"></span>synced 2m ago</span></a>
+        <a class="src" href="#"><svg class="ic"><use href="#i-jira"/></svg>Jira<span class="meta"><span class="dot"></span>synced 5m ago</span></a>
+        <a class="src" href="#"><svg class="ic"><use href="#i-webhook"/></svg>Webhooks<span class="meta"><span class="dot live"></span>live</span></a>
+      </div>
+    </div>
+
+    <div class="me">
+      <span class="avatar av-g">G</span>
+      <div>
+        <div class="me-name">Gabriele</div>
+        <div class="me-role">Admin</div>
+      </div>
+      <button class="icon-btn" aria-label="Settings"><svg class="ic"><use href="#i-settings"/></svg></button>
+    </div>
+  </aside>
+
+  <!-- =============== MAIN =============== -->
+  <main class="main">
+    <header class="topbar">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <a href="#">Acme Corp</a><span class="sep">/</span>
+        <a href="#">Atlas Platform</a><span class="sep">/</span>
+        <span class="here">Authentication redesign</span>
+      </nav>
+      <div class="top-right">
+        <span class="level internal" title="Confidentiality level"><svg class="ic"><use href="#i-shield"/></svg>Internal</span>
+        <div class="presence" title="Marta Rossi and Leo Brandt are editing">
+          <span class="avatar av-m">MR</span>
+          <span class="avatar av-l">LB</span>
+        </div>
+        <button class="btn btn-ink"><svg class="ic ic-s"><use href="#i-share"/></svg>Share</button>
+        <button class="icon-btn" aria-label="More"><svg class="ic"><use href="#i-more"/></svg></button>
+      </div>
+    </header>
+
+    <div class="doc-scroll">
+      <article class="doc">
+        <div class="doc-icon"><svg class="ic"><use href="#i-page"/></svg></div>
+        <h1>Authentication redesign</h1>
+        <div class="doc-meta">
+          <span class="avatar av-m">MR</span>
+          <span>Edited 4 minutes ago by <b>Marta Rossi</b></span>
+          <span class="gap"></span>
+          <span>Created by Gabriele on October 3</span>
+        </div>
+
+        <p class="lede"><span class="props" aria-label="Page properties">
+            <span class="k">Owner</span><span class="v">Marta Rossi</span>
+            <span class="k">Target</span><span class="v">v1, Dec 5</span>
+            <span class="k">Status</span><span class="v"><span class="status st-progress">In progress</span></span>
+            <span class="k">Memories</span><span class="v">2 linked</span>
+          </span>Atlas customers still sign in through a password form that predates single sign-on, and our enterprise accounts keep running into its limits. This page tracks the redesign of login for the Atlas Platform: one flow for local accounts and identity providers, with sessions that hold across the web app and the API.</p>
+
+        <h2>Context</h2>
+        <p>The work started with a run of failed sign-ins from customers on Okta
+          <span class="cite"><span class="chip"><svg class="ic"><use href="#i-jira"/></svg><b>ATL-482</b> · SSO login fails for Okta users</span></span>.
+          Rather than patch the Okta path, Leo opened
+          <span class="cite"><span class="chip open"><svg class="ic"><use href="#i-github"/></svg><b>PR #213</b> · Add OIDC provider</span></span>,
+          a generic provider that also covers Google Workspace and Entra ID without further changes.
+          <span class="card" role="dialog" aria-label="Memory preview">
+            <span class="card-head">
+              <span class="src-badge"><svg class="ic"><use href="#i-github"/></svg></span>
+              <span>
+                <span class="card-title" style="display:block">PR #213 · Add OIDC provider</span>
+                <span class="card-src" style="display:block">GitHub, merged Nov 12, 2026</span>
+              </span>
+            </span>
+            <span class="card-excerpt" style="display:block">Generic OIDCProvider behind AuthStrategy, with discovery, PKCE and token refresh. Tested on Okta staging.</span>
+            <span class="card-foot">
+              <span class="level internal small"><svg class="ic"><use href="#i-shield"/></svg>Internal</span>
+              <span class="tag"><svg class="ic"><use href="#i-sparkle"/></svg>Auto-extracted</span>
+            </span>
+            <a class="open-link" href="#">Open memory<svg class="ic ic-xs"><use href="#i-arrow-ur"/></svg></a>
+          </span>
+        </p>
+
+        <div class="callout">
+          <svg class="ic"><use href="#i-decision"/></svg>
+          <div><b>Decision:</b> we ship local login and OIDC together in v1.</div>
+        </div>
+
+        <h2>Open questions</h2>
+        <ul class="todo">
+          <li class="checked"><span class="box done"><svg class="ic"><use href="#i-check"/></svg></span><span>Confirm Okta tenant settings with the two affected customers</span></li>
+          <li><span class="box"></span><span>Decide whether magic links stay in scope for v1 <span class="who">@Marta</span></span></li>
+          <li><span class="box"></span><span>Agree on session lifetime for API tokens <span class="who">@Leo</span></span></li>
+        </ul>
+
+        <!-- inline database -->
+        <section class="block">
+          <div class="block-head">
+            <svg class="ic"><use href="#i-db"/></svg>
+            <span class="block-title">Roadmap</span>
+            <div class="views" role="tablist">
+              <button class="view on" role="tab" aria-selected="true"><svg class="ic"><use href="#i-table"/></svg>Table</button>
+              <button class="view" role="tab"><svg class="ic"><use href="#i-kanban"/></svg>Board</button>
+              <button class="view" role="tab"><svg class="ic"><use href="#i-cal"/></svg>Calendar</button>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th style="width:42%"><svg class="ic"><use href="#i-text"/></svg>Name</th>
+                <th><svg class="ic"><use href="#i-status"/></svg>Status</th>
+                <th><svg class="ic"><use href="#i-person"/></svg>Owner</th>
+                <th><svg class="ic"><use href="#i-cal"/></svg>Due date</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>OIDC provider integration</td>
+                <td><span class="status st-progress">In progress</span></td>
+                <td><span class="owner"><span class="avatar av-l">LB</span>Leo Brandt</span></td>
+                <td class="date">Nov 28, 2026</td>
+              </tr>
+              <tr>
+                <td>Local login and password reset</td>
+                <td><span class="status st-progress">In progress</span></td>
+                <td><span class="owner"><span class="avatar av-m">MR</span>Marta Rossi</span></td>
+                <td class="date">Dec 5, 2026</td>
+              </tr>
+              <tr>
+                <td>Session service migration</td>
+                <td><span class="status st-planned">Planned</span></td>
+                <td><span class="owner"><span class="avatar av-p">PN</span>Priya Nair</span></td>
+                <td class="date">Jan 16, 2027</td>
+              </tr>
+              <tr>
+                <td>Login page redesign</td>
+                <td><span class="status st-done">Done</span></td>
+                <td><span class="owner"><span class="avatar av-g">G</span>Gabriele</span></td>
+                <td class="date">Nov 7, 2026</td>
+              </tr>
+            </tbody>
+          </table>
+          <a class="add-row" href="#"><svg class="ic"><use href="#i-plus"/></svg>New item</a>
+        </section>
+
+        <!-- whiteboard embed -->
+        <section class="block">
+          <div class="block-head">
+            <svg class="ic"><use href="#i-board"/></svg>
+            <span class="block-title">System architecture</span>
+          </div>
+          <div class="board">
+            <svg viewBox="0 0 640 280" role="img" aria-label="Sketch: Web app calls API, API calls Auth service and Postgres, Auth service talks to Okta">
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M1 1.2 9 5 1 8.8" fill="none" stroke="#4C4740" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </marker>
+              </defs>
+              <g fill="none" stroke="#4C4740" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <!-- Web app -->
+                <path d="M42 52 C 80 49, 130 51, 168 50 C 170 70, 169 92, 170 108 C 128 110, 82 109, 41 110 C 39 90, 41 70, 42 52 Z" fill="#FFFDF8"/>
+                <!-- API -->
+                <path d="M258 51 C 300 50, 344 52, 382 50 C 384 72, 382 90, 383 109 C 342 110, 300 108, 257 110 C 256 90, 258 70, 258 51 Z" fill="#FFFDF8"/>
+                <!-- Auth service (subject of the page) -->
+                <path d="M470 49 C 512 51, 556 49, 598 51 C 600 72, 598 92, 599 111 C 556 112, 512 110, 469 111 C 468 90, 471 70, 470 49 Z" fill="#E6EBF2" stroke="#2D4A78"/>
+                <!-- Postgres cylinder -->
+                <path d="M266 192 C 266 182, 374 182, 374 192 C 374 202, 266 202, 266 192 Z" fill="#FFFDF8"/>
+                <path d="M266 192 L 267 238 C 268 250, 373 250, 374 238 L 374 192"/>
+                <!-- Okta, external -->
+                <path d="M472 196 C 512 194, 556 197, 597 195 C 598 212, 597 230, 598 246 C 556 248, 512 246, 471 247 C 470 230, 472 212, 472 196 Z" stroke-dasharray="5 5" stroke="#6F685D"/>
+
+                <!-- arrows -->
+                <path d="M172 80 C 200 78, 226 81, 252 79" marker-end="url(#arr)"/>
+                <path d="M386 80 C 414 82, 440 79, 464 80" marker-end="url(#arr)"/>
+                <path d="M320 114 C 318 140, 322 160, 320 180" marker-end="url(#arr)"/>
+                <path d="M490 116 C 450 150, 416 172, 380 198" marker-end="url(#arr)"/>
+                <path d="M534 116 C 536 146, 532 166, 534 188" marker-end="url(#arr)" stroke-dasharray="4 5" stroke="#6F685D"/>
+              </g>
+              <g font-family="Hanken Grotesk, sans-serif" fill="#1F1D1A">
+                <text x="105" y="85" text-anchor="middle" font-size="15" font-weight="600">Web app</text>
+                <text x="320" y="85" text-anchor="middle" font-size="15" font-weight="600">API</text>
+                <text x="534" y="85" text-anchor="middle" font-size="15" font-weight="600" fill="#233B61">Auth service</text>
+                <text x="320" y="226" text-anchor="middle" font-size="15" font-weight="600">Postgres</text>
+                <text x="535" y="226" text-anchor="middle" font-size="14" font-weight="500" fill="#4C4740">Okta (OIDC)</text>
+              </g>
+              <g font-family="Newsreader, serif" font-style="italic" font-size="13.5" fill="#6F685D">
+                <text x="212" y="70" text-anchor="middle">REST</text>
+                <text x="425" y="70" text-anchor="middle">verify token</text>
+                <text x="296" y="152" text-anchor="end">users</text>
+                <text x="452" y="170">sessions</text>
+                <text x="544" y="156">redirect</text>
+              </g>
+              <!-- sticky note -->
+              <g transform="rotate(-3 92 206)">
+                <rect x="40" y="168" width="128" height="74" rx="2" fill="#F2E7CC"/>
+                <text x="54" y="194" font-family="Newsreader, serif" font-style="italic" font-size="14" fill="#5E4710">Passkeys go</text>
+                <text x="54" y="213" font-family="Newsreader, serif" font-style="italic" font-size="14" fill="#5E4710">here in v2,</text>
+                <text x="54" y="232" font-family="Newsreader, serif" font-style="italic" font-size="14" fill="#5E4710">not v1</text>
+              </g>
+            </svg>
+            <div class="board-foot">
+              <span class="avatar av-l">LB</span>
+              <span>Edited yesterday by Leo Brandt</span>
+              <a href="#">Open whiteboard<svg class="ic ic-xs"><use href="#i-arrow-ur"/></svg></a>
+            </div>
+          </div>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <!-- =============== ASK SYNA =============== -->
+  <aside class="ask">
+    <header class="ask-head">
+      <span class="ask-title">Ask Syna</span>
+      <button class="icon-btn" aria-label="History"><svg class="ic"><use href="#i-history"/></svg></button>
+      <button class="icon-btn" aria-label="New conversation"><svg class="ic"><use href="#i-new"/></svg></button>
+    </header>
+
+    <div class="ask-scope">
+      <span>Searching in</span>
+      <button class="scope"><svg class="ic"><use href="#i-folder"/></svg>Atlas Platform<svg class="ic"><use href="#i-chev-d"/></svg></button>
+    </div>
+
+    <div class="thread">
+      <div class="q">Why did we move the SSO deadline?</div>
+      <div class="q-meta">Gabriele, 10:42</div>
+
+      <div class="a">
+        <div class="a-who"><span class="syna-mark">S</span><b>Syna</b><span>from 2 memories</span></div>
+        <div class="a-body">
+          <p>The deadline moved from November 14 to December 5 because the Okta failures turned out to be a missing OIDC discovery step, not a tenant <span style="white-space:nowrap">misconfiguration<span class="fn">1</span>.</span> The team chose to build a generic OIDC provider instead of an Okta-only patch, which added about three weeks of <span style="white-space:nowrap">work<span class="fn">2</span>.</span></p>
+        </div>
+
+        <div class="a-sources">
+          <h4>Sources</h4>
+          <a class="s-item" href="#">
+            <span class="s-n">1</span>
+            <span class="s-ic"><svg class="ic"><use href="#i-jira"/></svg></span>
+            <span>
+              <span class="s-title">ATL-482 · SSO login fails for Okta users</span>
+              <span class="s-sub"><span>Jira, Nov 6</span><span class="level internal small"><svg class="ic"><use href="#i-shield"/></svg>Internal</span></span>
+            </span>
+          </a>
+          <a class="s-item" href="#">
+            <span class="s-n">2</span>
+            <span class="s-ic"><svg class="ic"><use href="#i-github"/></svg></span>
+            <span>
+              <span class="s-title">PR #213 · Add OIDC provider</span>
+              <span class="s-sub"><span>GitHub, Nov 12</span><span class="level internal small"><svg class="ic"><use href="#i-shield"/></svg>Internal</span></span>
+            </span>
+          </a>
+        </div>
+
+        <div class="a-actions">
+          <button class="icon-btn" aria-label="Copy answer"><svg class="ic"><use href="#i-copy"/></svg></button>
+          <button class="icon-btn" aria-label="Helpful"><svg class="ic"><use href="#i-thumb"/></svg></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="composer">
+      <div class="input">
+        <div class="placeholder">Ask anything about Atlas Platform…</div>
+        <div class="input-row">
+          <button class="icon-btn" aria-label="Attach"><svg class="ic ic-s"><use href="#i-paperclip"/></svg></button>
+          <button class="icon-btn" aria-label="Mention a page"><svg class="ic ic-s"><use href="#i-at"/></svg></button>
+          <button class="send" aria-label="Send"><svg class="ic ic-s"><use href="#i-send"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<div class="direction-label">Direction A — Paper</div>
+</body>
+</html>
