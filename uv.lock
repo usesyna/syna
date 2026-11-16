@@ -5,6 +5,7 @@ requires-python = "==3.12.*"
 [manifest]
 members = [
     "syna",
+    "syna-connector-github",
     "syna-connector-sdk",
 ]
 
@@ -623,6 +624,30 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "httpx" },
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[[package]]
+name = "syna-connector-github"
+source = { editable = "connectors/github" }
+dependencies = [
+    { name = "syna-connector-sdk" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "syna-connector-sdk", editable = "packages/connector-sdk" }]
+
+[package.metadata.requires-dev]
+dev = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
