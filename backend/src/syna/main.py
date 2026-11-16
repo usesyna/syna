@@ -5,17 +5,28 @@ from importlib.metadata import version
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from syna.api import api_router
 from syna.config import get_settings
-from syna.db import engine
+from syna.db import SessionLocal, engine
+from syna.events import RequestContextMiddleware
+from syna.extensions import load_extensions, registry
+from syna.instance.setup import announce_setup_token
 
 API_PREFIX = "/api/v1"
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    try:
+        async with SessionLocal() as session:
+            await announce_setup_token(session)
+    except (SQLAlchemyError, OSError) as exc:
+        raise RuntimeError(
+            "Cannot use the database: check that it is running, that SYNA_DATABASE_URL is "
+            "right and that migrations are applied (`make migrate`)."
+        ) from exc
     yield
     await engine.dispose()
 
@@ -39,6 +50,7 @@ def create_app() -> FastAPI:
         # Operation ids are the handler names: stable and readable in generated clients.
         generate_unique_id_function=lambda route: route.name,
     )
+    app.add_middleware(RequestContextMiddleware)
     origins = get_settings().cors_origins
     if origins:
         app.add_middleware(
@@ -50,6 +62,9 @@ def create_app() -> FastAPI:
         )
     app.add_exception_handler(IntegrityError, _integrity_error)
     app.include_router(api_router, prefix=API_PREFIX)
+    load_extensions()
+    for router in registry.routers:
+        app.include_router(router, prefix=API_PREFIX)
     return app
 
 
