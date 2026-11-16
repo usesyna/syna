@@ -1,0 +1,16 @@
+[tool.uv.workspace]
+members = ["backend", "packages/*", "connectors/*"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["backend/src", "backend/tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "PT", "RUF", "ASYNC"]
+# RUF012: SQLAlchemy reads plain class attributes such as __mapper_args__.
+ignore = ["RUF012"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI declares dependencies and parameters as call expressions in defaults.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path", "fastapi.Body"]
