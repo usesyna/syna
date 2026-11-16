@@ -2,6 +2,7 @@
 name = "syna-connector-jira"
 dynamic = ["version"]
 description = "Syna connector for Jira Cloud issues and comments"
+readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "syna-connector-sdk>=0.1,<0.2",
