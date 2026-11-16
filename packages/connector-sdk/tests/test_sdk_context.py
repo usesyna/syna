@@ -1,5 +1,6 @@
 import logging
 import time
+from datetime import UTC, datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -115,6 +116,35 @@ async def test_long_rate_limit_is_handed_to_the_engine():
     assert 1790 <= raised.value.retry_after <= 1802
     assert raised.value.retryable
     assert source.sleeps == []
+
+
+@pytest.mark.parametrize(
+    "format_reset",
+    [
+        lambda moment: str(int(moment.timestamp())),
+        lambda moment: moment.isoformat(),
+        lambda moment: moment.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        lambda moment: moment.astimezone(timezone(timedelta(hours=2))).isoformat(),
+    ],
+    ids=["epoch", "iso-offset", "iso-z", "iso-other-zone"],
+)
+async def test_rate_limit_reset_accepts_epoch_and_iso_8601(format_reset):
+    moment = datetime.now(UTC) + timedelta(seconds=1800)
+    headers = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": format_reset(moment)}
+    source = Source(httpx.Response(403, headers=headers))
+    async with source.context() as ctx:
+        with pytest.raises(RateLimitedError) as raised:
+            await ctx.request("GET", URL)
+    assert 1790 <= raised.value.retry_after <= 1803
+
+
+async def test_rate_limit_with_unreadable_reset_uses_a_default_delay():
+    headers = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "soon"}
+    source = Source(httpx.Response(403, headers=headers))
+    async with source.context(max_rate_limit_wait=5) as ctx:
+        with pytest.raises(RateLimitedError) as raised:
+            await ctx.request("GET", URL)
+    assert raised.value.retry_after == 60.0
 
 
 async def test_rate_limit_without_hint_uses_a_default_delay():

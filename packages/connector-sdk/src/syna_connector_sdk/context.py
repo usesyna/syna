@@ -7,6 +7,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
 
@@ -263,11 +264,25 @@ def _rate_limit_delay(response: httpx.Response) -> float | None:
                 return max(0.0, parsedate_to_datetime(retry_after).timestamp() - time.time())
             except (TypeError, ValueError):
                 pass
+    reset = _reset_delay(headers.get("x-ratelimit-reset"))
+    return _RATE_LIMIT_FALLBACK if reset is None else reset + 1.0  # 1s absorbs clock skew
+
+
+def _reset_delay(value: str | None) -> float | None:
+    """Seconds until a reset header, given as epoch seconds (GitHub) or ISO 8601 (Jira)."""
+    if not value:
+        return None
     try:
-        # Epoch seconds, as sent by GitHub and Jira; one extra second absorbs clock skew.
-        return max(0.0, float(headers["x-ratelimit-reset"]) - time.time()) + 1.0
-    except (KeyError, ValueError):
-        return _RATE_LIMIT_FALLBACK
+        moment = float(value)
+    except ValueError:
+        try:
+            parsed = datetime.fromisoformat(value.strip())
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
+        moment = parsed.timestamp()
+    return max(0.0, moment - time.time())
 
 
 def _error_for(response: httpx.Response) -> ConnectorError:
