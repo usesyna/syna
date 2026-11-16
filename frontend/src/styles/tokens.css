@@ -1,0 +1,22 @@
+/* Placeholder design tokens. Replace the values (not the names) to re-theme the app. */
+:root {
+  color-scheme: light;
+  --background: #ffffff;
+  --surface: #f5f5f4;
+  --border: #e0e0dd;
+  --text: #1c1c1a;
+  --text-muted: #6b6b66;
+  --accent: #3b5bdb;
+  --accent-text: #ffffff;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --background: #121211;
+  --surface: #1c1c1a;
+  --border: #2f2f2c;
+  --text: #ededea;
+  --text-muted: #9a9a94;
+  --accent: #7c93f5;
+  --accent-text: #121211;
+}

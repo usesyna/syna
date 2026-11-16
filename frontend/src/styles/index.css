@@ -1,0 +1,20 @@
+@import 'tailwindcss';
+@import './tokens.css';
+
+/* Maps Tailwind colors to the CSS variables in tokens.css (bg-background, text-muted, ...). */
+@theme inline {
+  --color-*: initial;
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+}
+
+@layer base {
+  body {
+    @apply bg-background text-text antialiased;
+  }
+}
