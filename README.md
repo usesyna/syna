@@ -4,6 +4,30 @@ Syna is a self-hosted knowledge hub for companies and individuals. It keeps a sh
 
 Status: early development. See the roadmap at the bottom.
 
+## Who uses Syna
+
+Every feature is built for a specific person doing a specific job. When a trade-off appears, the first three rows win.
+
+| Who                 | What they come to do                                             | What they need from Syna                                                                                                                                                       |
+| ------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Reader              | Find an answer or catch up on a project (often non-technical)    | Ask in plain language, get a short answer with sources they can open, and know how far to trust it (verified or auto-extracted). Never hit a dead end.                          |
+| Writer              | Capture knowledge: pages, citations, databases, boards           | An editor that stays out of the way, a citation in two keystrokes, and no fear of exposing something by mistake: the confidentiality level is always visible and defaults safe. |
+| Workspace admin     | Set up a company space, invite people, connect sources           | See at a glance who can access what, connect a source in a few guided steps, understand sync status and errors without reading logs.                                           |
+| Solo user           | Keep a personal second brain                                     | No ceremony: a personal workspace ready right after sign-up, nothing to configure, quick capture.                                                                              |
+| Agent (through MCP) | Look things up and save what it learned                          | A few well-described tools, structured results with sources and levels, predictable errors.                                                                                    |
+| Operator            | Install, upgrade and back up a self-hosted instance              | One command to start, documented environment variables, clear startup errors, health checks.                                                                                   |
+| Connector developer | Add a new source                                                 | A small SDK, a reference connector to copy, test helpers, no need to understand the core.                                                                                      |
+
+### Experience principles
+
+1. **Answers come with sources.** Every generated statement links to the memory it comes from. Auto-extracted content stays labelled until a human verifies it.
+2. **Visibility is never a surprise.** The confidentiality level of what you read or write is always shown, and defaults to the safer option. When access limits what you see, the UI says results depend on your access, without revealing what is hidden.
+3. **No dead ends.** Every empty state explains what the area is for and offers the next action. Every error says what happened and what to do next.
+4. **First value in minutes.** A fresh install guides from the first account to the first connected source to the first answered question.
+5. **Plain language, in English and Italian.** No internal jargon (chunks, embeddings, cursors) in the interface.
+6. **Keyboard first, accessible always.** Command palette, visible focus, WCAG AA contrast in both themes.
+7. **Fast feedback.** Edits feel instant; long operations (sync, indexing) show progress and outcome.
+
 ## Architecture
 
 | Component     | Stack                                                           | Path                     |
