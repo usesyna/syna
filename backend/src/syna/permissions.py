@@ -10,6 +10,8 @@ A :class:`Principal` (from ``syna.auth.principal``) is the authenticated caller.
 Its *access scope* is the set of rows ``(workspace_id, project_id, role,
 clearance_rank)``, one per project it can reach:
 
+* only active memberships of active accounts count: a suspended member or a
+  deactivated user has an empty scope;
 * a project with visibility ``workspace`` is reachable by every member of its
   workspace; a ``private`` project only by its explicit members and by the
   workspace owners and admins;
@@ -17,12 +19,16 @@ clearance_rank)``, one per project it can reach:
   one is set. Workspace owners and admins keep their workspace role everywhere;
 * ``clearance_rank`` is the member's clearance; owners get
   :data:`UNLIMITED_CLEARANCE`;
-* a token scoped to a workspace only yields rows of that workspace;
-* a read-only token yields the role ``viewer`` everywhere, so any check that
-  requires more than reading fails for it without further code.
+* a token can narrow the scope of its owner, never widen it: to one workspace,
+  to some projects, to a maximum level (``clearance_rank`` is capped). A
+  read-only token yields the role ``viewer`` everywhere, so any check that
+  requires more than reading fails for it without further code. A token limited
+  to some projects is a ``viewer`` at workspace level;
+* being an instance admin gives nothing here: content is reached only through
+  workspace membership.
 
-A content row is visible when its project is in the scope and its
-``level_rank <= clearance_rank``.
+A content row is visible when its project is in the scope, its ``level_rank <=
+clearance_rank`` and every registered scope policy agrees.
 
 Public API
 ----------
@@ -32,18 +38,24 @@ SQL constructs (compose them into your own queries):
   clearance_rank``, optionally narrowed to one workspace or project.
 * :func:`access_scope_cte`: the same as a CTE to join content tables against.
 * :func:`content_visible`: the join condition between a content table and the
-  scope. Typical use::
+  scope: the base project and level check AND-ed with the scope policies that
+  extensions registered. Typical use::
 
       scope = access_scope_cte(principal, workspace_id=workspace_id)
-      stmt = select(Page).join(scope, content_visible(scope, Page.project_id, Page.level_rank))
+      visible = content_visible(principal, scope, Page.project_id, Page.level_rank)
+      stmt = select(Page).join(scope, visible)
 
 * :func:`workspace_scope`: ``SELECT workspace_id, role, clearance_rank``: the
   workspaces of the principal, for workspace-level checks.
+* :func:`workspace_access_overview`: ``SELECT user_id, project_id, role,
+  clearance_rank`` for every member of a workspace: who reaches what, computed
+  by the same rules.
 
 Lookups (return ``None`` or an empty list when there is no access):
 
 * :func:`list_workspace_access`, :func:`get_workspace_access`
 * :func:`list_project_access`, :func:`get_project_access`
+* :func:`is_instance_admin`
 
 Checks (raise ``HTTPException``: 404 when the target is not reachable, so its
 existence is not revealed, 403 when the role or clearance is insufficient):
@@ -55,6 +67,7 @@ existence is not revealed, 403 when the role or clearance is insufficient):
 * :func:`ensure_can_grant`: only owners grant the owner role; nobody grants a
   clearance above their own.
 * :func:`ensure_can_modify_member`: only owners modify or remove owners.
+* :func:`ensure_can_create_workspace`: the instance setting ``workspace_creation``.
 
 FastAPI dependencies:
 
@@ -68,6 +81,14 @@ FastAPI dependencies:
           access: Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))], ...
       ):
           ensure_can_assign_level(access, payload.level_rank)
+
+* :func:`require_instance_admin`: operator endpoints; needs a browser session.
+
+Extension seam:
+
+* :data:`ScopePolicy`: ``(ContentTarget) -> SQL predicate | None``, registered
+  with ``syna.extensions.registry.add_scope_policy``. A policy can only narrow
+  what the base check allows.
 """
 
 import uuid
@@ -78,38 +99,52 @@ from fastapi import HTTPException, status
 from sqlalchemy import CTE, ColumnElement, Select, and_, case, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.auth.principal import Principal, PrincipalDep
+from syna.auth.models import User
+from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
-from syna.workspaces.models import Project, ProjectMember, ProjectVisibility, Role, WorkspaceMember
+from syna.extensions import registry
+from syna.instance import settings as instance_settings
+from syna.workspaces.models import (
+    MembershipStatus,
+    Project,
+    ProjectMember,
+    ProjectVisibility,
+    Role,
+    WorkspaceMember,
+)
 
 __all__ = [
     "UNLIMITED_CLEARANCE",
+    "ContentTarget",
     "Principal",
     "ProjectAccess",
     "Role",
+    "ScopePolicy",
     "WorkspaceAccess",
     "access_scope",
     "access_scope_cte",
     "content_visible",
     "ensure_can_assign_level",
+    "ensure_can_create_workspace",
     "ensure_can_grant",
     "ensure_can_modify_member",
     "ensure_role",
     "get_project_access",
     "get_workspace_access",
+    "is_instance_admin",
     "list_project_access",
     "list_workspace_access",
+    "require_instance_admin",
     "require_project_access",
     "require_project_role",
     "require_workspace_access",
     "require_workspace_role",
+    "workspace_access_overview",
     "workspace_scope",
 ]
 
 # Clearance of workspace owners: the largest value of the integer rank columns.
 UNLIMITED_CLEARANCE = 2**31 - 1
-
-_MANAGER_ROLES = (Role.OWNER, Role.ADMIN)
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,19 +164,57 @@ class ProjectAccess:
     clearance_rank: int
 
 
+@dataclass(frozen=True, slots=True)
+class ContentTarget:
+    """What a scope policy is asked about: a content table joined to the scope of a principal."""
+
+    principal: Principal
+    scope: CTE
+    project_id: ColumnElement[uuid.UUID]
+    level_rank: ColumnElement[int]
+
+
+ScopePolicy = Callable[[ContentTarget], ColumnElement[bool] | None]
+
+
 # --- SQL constructs ---------------------------------------------------------
 
+_IS_MANAGER = WorkspaceMember.role.in_((Role.OWNER, Role.ADMIN))
+_PROJECT_ROLE = case(
+    (_IS_MANAGER, WorkspaceMember.role),
+    else_=func.coalesce(ProjectMember.role, WorkspaceMember.role),
+)
+_CLEARANCE = case(
+    (WorkspaceMember.role == Role.OWNER, UNLIMITED_CLEARANCE),
+    else_=WorkspaceMember.clearance_rank,
+)
+# A membership gives access only while it is active and its account is active.
+_HAS_ACCESS = and_(
+    WorkspaceMember.status == MembershipStatus.ACTIVE,
+    WorkspaceMember.user_id.in_(select(User.id).where(User.is_active)),
+)
 
-def _effective_role(principal: Principal, role: ColumnElement[Role]) -> ColumnElement[Role]:
-    if principal.read_only:
-        return literal(Role.VIEWER, type_=WorkspaceMember.role.type)
-    return role
 
-
-def _effective_clearance() -> ColumnElement[int]:
-    return case(
-        (WorkspaceMember.role == Role.OWNER, UNLIMITED_CLEARANCE),
-        else_=WorkspaceMember.clearance_rank,
+def _reachable_projects(stmt: Select) -> Select:
+    """Join every membership that gives access to the projects it reaches."""
+    return (
+        stmt.select_from(WorkspaceMember)
+        .join(Project, Project.workspace_id == WorkspaceMember.workspace_id)
+        .outerjoin(
+            ProjectMember,
+            and_(
+                ProjectMember.project_id == Project.id,
+                ProjectMember.user_id == WorkspaceMember.user_id,
+            ),
+        )
+        .where(
+            _HAS_ACCESS,
+            or_(
+                Project.visibility == ProjectVisibility.WORKSPACE,
+                _IS_MANAGER,
+                ProjectMember.id.is_not(None),
+            ),
+        )
     )
 
 
@@ -155,13 +228,33 @@ def _memberships(principal: Principal, workspace_id: uuid.UUID | None) -> list[C
     return conditions
 
 
+def _role(role: ColumnElement[Role], *, viewer: bool) -> ColumnElement[Role]:
+    if viewer:
+        return literal(Role.VIEWER, type_=WorkspaceMember.role.type)
+    return role
+
+
+def _clearance(principal: Principal) -> ColumnElement[int]:
+    if principal.max_level_rank is not None:
+        return func.least(_CLEARANCE, principal.max_level_rank)
+    return _CLEARANCE
+
+
 def workspace_scope(principal: Principal, *, workspace_id: uuid.UUID | None = None) -> Select:
     """``SELECT workspace_id, role, clearance_rank`` for the principal's workspaces."""
-    return select(
+    limited_to_projects = principal.project_ids is not None
+    stmt = select(
         WorkspaceMember.workspace_id,
-        _effective_role(principal, WorkspaceMember.role).label("role"),
-        _effective_clearance().label("clearance_rank"),
-    ).where(*_memberships(principal, workspace_id))
+        _role(WorkspaceMember.role, viewer=principal.read_only or limited_to_projects).label(
+            "role"
+        ),
+        _clearance(principal).label("clearance_rank"),
+    ).where(_HAS_ACCESS, *_memberships(principal, workspace_id))
+    if limited_to_projects:
+        # Only the workspaces in which the token still reaches one of its projects.
+        reachable = access_scope(principal).subquery()
+        stmt = stmt.where(WorkspaceMember.workspace_id.in_(select(reachable.c.workspace_id)))
+    return stmt
 
 
 def access_scope(
@@ -171,36 +264,16 @@ def access_scope(
     project_id: uuid.UUID | None = None,
 ) -> Select:
     """``SELECT workspace_id, project_id, role, clearance_rank``: one row per reachable project."""
-    is_manager = WorkspaceMember.role.in_(_MANAGER_ROLES)
-    role = case(
-        (is_manager, WorkspaceMember.role),
-        else_=func.coalesce(ProjectMember.role, WorkspaceMember.role),
-    )
-    stmt = (
+    stmt = _reachable_projects(
         select(
             WorkspaceMember.workspace_id,
             Project.id.label("project_id"),
-            _effective_role(principal, role).label("role"),
-            _effective_clearance().label("clearance_rank"),
+            _role(_PROJECT_ROLE, viewer=principal.read_only).label("role"),
+            _clearance(principal).label("clearance_rank"),
         )
-        .select_from(WorkspaceMember)
-        .join(Project, Project.workspace_id == WorkspaceMember.workspace_id)
-        .outerjoin(
-            ProjectMember,
-            and_(
-                ProjectMember.project_id == Project.id,
-                ProjectMember.user_id == WorkspaceMember.user_id,
-            ),
-        )
-        .where(
-            *_memberships(principal, workspace_id),
-            or_(
-                Project.visibility == ProjectVisibility.WORKSPACE,
-                is_manager,
-                ProjectMember.id.is_not(None),
-            ),
-        )
-    )
+    ).where(*_memberships(principal, workspace_id))
+    if principal.project_ids is not None:
+        stmt = stmt.where(Project.id.in_(principal.project_ids))
     if project_id is not None:
         stmt = stmt.where(Project.id == project_id)
     return stmt
@@ -219,10 +292,31 @@ def access_scope_cte(
 
 
 def content_visible(
-    scope: CTE, project_id: ColumnElement[uuid.UUID], level_rank: ColumnElement[int]
+    principal: Principal,
+    scope: CTE,
+    project_id: ColumnElement[uuid.UUID],
+    level_rank: ColumnElement[int],
 ) -> ColumnElement[bool]:
     """Join condition between a content table and :func:`access_scope_cte`."""
-    return and_(project_id == scope.c.project_id, level_rank <= scope.c.clearance_rank)
+    target = ContentTarget(principal, scope, project_id, level_rank)
+    predicates = [project_id == scope.c.project_id, level_rank <= scope.c.clearance_rank]
+    for policy in registry.scope_policies:
+        predicate = policy(target)
+        if predicate is not None:
+            predicates.append(predicate)
+    return and_(*predicates)
+
+
+def workspace_access_overview(workspace_id: uuid.UUID) -> Select:
+    """``SELECT user_id, project_id, role, clearance_rank`` for every member with access."""
+    return _reachable_projects(
+        select(
+            WorkspaceMember.user_id,
+            Project.id.label("project_id"),
+            _PROJECT_ROLE.label("role"),
+            _CLEARANCE.label("clearance_rank"),
+        )
+    ).where(WorkspaceMember.workspace_id == workspace_id)
 
 
 # --- Lookups ----------------------------------------------------------------
@@ -270,6 +364,13 @@ async def get_project_access(
     return ProjectAccess(
         principal.user_id, row.workspace_id, row.project_id, row.role, row.clearance_rank
     )
+
+
+async def is_instance_admin(session: AsyncSession, principal: Principal) -> bool:
+    user_id = await session.scalar(
+        select(User.id).where(User.id == principal.user_id, User.is_instance_admin, User.is_active)
+    )
+    return user_id is not None
 
 
 # --- Checks -----------------------------------------------------------------
@@ -330,6 +431,16 @@ def ensure_can_modify_member(access: WorkspaceAccess, target_role: Role) -> None
         raise _forbidden("Only an owner can modify an owner")
 
 
+async def ensure_can_create_workspace(session: AsyncSession, principal: Principal) -> None:
+    if principal.workspace_id is not None or principal.project_ids is not None:
+        raise _forbidden("A token limited to a workspace or to projects cannot create workspaces")
+    settings = await instance_settings.get_settings(session)
+    if settings.workspace_creation == "instance_admins" and not await is_instance_admin(
+        session, principal
+    ):
+        raise _forbidden("Only instance admins can create workspaces on this instance")
+
+
 # --- FastAPI dependencies ---------------------------------------------------
 
 
@@ -355,3 +466,10 @@ def require_project_role(minimum: Role = Role.VIEWER) -> Callable[..., Awaitable
         return await require_project_access(session, principal, project_id, minimum)
 
     return dependency
+
+
+async def require_instance_admin(principal: SessionPrincipalDep, session: SessionDep) -> Principal:
+    """Dependency for operator endpoints. A token is not enough: it needs a browser session."""
+    if not await is_instance_admin(session, principal):
+        raise _forbidden("This action requires an instance admin")
+    return principal

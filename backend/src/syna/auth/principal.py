@@ -3,7 +3,7 @@
 A request is authenticated either by the session cookie or by a personal
 access token sent as ``Authorization: Bearer``. Both resolve to a
 :class:`Principal`, which is all that ``syna.permissions`` needs to decide what
-the caller can reach.
+the caller can reach. Credentials of a deactivated account resolve to nobody.
 """
 
 import uuid
@@ -16,7 +16,8 @@ from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBea
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.auth.models import PersonalAccessToken, UserSession
+from syna import events
+from syna.auth.models import PersonalAccessToken, User, UserSession
 from syna.db import SessionDep
 from syna.security import PAT_PREFIX, hash_token
 
@@ -31,7 +32,11 @@ _cookie = APIKeyCookie(name=SESSION_COOKIE, auto_error=False, description="Brows
 
 @dataclass(frozen=True, slots=True)
 class Principal:
-    """The authenticated caller and the limits of the credential it used."""
+    """The authenticated caller and the limits of the credential it used.
+
+    The limits only ever narrow what the user can reach; ``syna.permissions``
+    applies them.
+    """
 
     user_id: uuid.UUID
     # Set when the credential is a token scoped to a single workspace.
@@ -39,12 +44,20 @@ class Principal:
     read_only: bool = False
     # None for a browser session.
     token_id: uuid.UUID | None = None
+    # Set when the token is limited to some projects.
+    project_ids: frozenset[uuid.UUID] | None = None
+    # Set when the token cannot read above a level.
+    max_level_rank: int | None = None
 
 
 async def principal_from_session_token(session: AsyncSession, token: str) -> Principal | None:
     user_id = await session.scalar(
-        select(UserSession.user_id).where(
-            UserSession.token_hash == hash_token(token), UserSession.expires_at > func.now()
+        select(UserSession.user_id)
+        .join(User, User.id == UserSession.user_id)
+        .where(
+            UserSession.token_hash == hash_token(token),
+            UserSession.expires_at > func.now(),
+            User.is_active,
         )
     )
     return Principal(user_id=user_id) if user_id else None
@@ -55,12 +68,15 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
     if not token.startswith(PAT_PREFIX):
         return None
     pat = await session.scalar(
-        select(PersonalAccessToken).where(
+        select(PersonalAccessToken)
+        .join(User, User.id == PersonalAccessToken.user_id)
+        .where(
             PersonalAccessToken.token_hash == hash_token(token),
             or_(
                 PersonalAccessToken.expires_at.is_(None),
                 PersonalAccessToken.expires_at > func.now(),
             ),
+            User.is_active,
         )
     )
     if pat is None:
@@ -74,6 +90,8 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
         workspace_id=pat.workspace_id,
         read_only=pat.read_only,
         token_id=pat.id,
+        project_ids=frozenset(pat.project_ids) if pat.project_ids is not None else None,
+        max_level_rank=pat.max_level_rank,
     )
 
 
@@ -99,8 +117,11 @@ async def optional_principal(
             )
     elif cookie:
         principal = await principal_from_session_token(session, cookie)
-    if principal is not None and principal.read_only and request.method not in _SAFE_METHODS:
+    if principal is None:
+        return None
+    if principal.read_only and request.method not in _SAFE_METHODS:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This access token is read-only")
+    events.set_actor(principal.user_id, principal.token_id)
     return principal
 
 
@@ -123,4 +144,5 @@ async def session_principal(
 
 
 PrincipalDep = Annotated[Principal, Depends(current_principal)]
+OptionalPrincipalDep = Annotated[Principal | None, Depends(optional_principal)]
 SessionPrincipalDep = Annotated[Principal, Depends(session_principal)]
