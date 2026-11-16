@@ -3,10 +3,12 @@ from alembic.migration import MigrationContext
 from sqlalchemy import Connection
 
 from syna.db import Base, engine
+from syna.models import include_name
 
 
 def _diff(connection: Connection) -> list:
-    return compare_metadata(MigrationContext.configure(connection), Base.metadata)
+    context = MigrationContext.configure(connection, opts={"include_name": include_name})
+    return compare_metadata(context, Base.metadata)
 
 
 async def test_migrations_match_the_models() -> None:

@@ -82,7 +82,10 @@ def _database() -> None:
 async def _clean_state() -> AsyncIterator[None]:
     yield
     login_throttle.clear()
-    tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
+    tables = ", ".join(
+        [table.name for table in Base.metadata.sorted_tables]
+        + ["procrastinate_jobs", "procrastinate_periodic_defers", "procrastinate_workers"]
+    )
     async with engine.begin() as conn:
         await conn.execute(text(f"TRUNCATE {tables} CASCADE"))
 

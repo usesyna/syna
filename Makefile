@@ -1,6 +1,6 @@
 BACKEND := uv run --directory backend
 
-.PHONY: db-up migrate api test lint format openapi
+.PHONY: db-up migrate api worker test lint format openapi
 
 db-up:
 	docker compose up -d --wait db
@@ -10,6 +10,9 @@ migrate:
 
 api:
 	$(BACKEND) uvicorn syna.main:app --reload --port 8010
+
+worker:
+	$(BACKEND) syna worker
 
 test:
 	$(BACKEND) pytest
