@@ -104,9 +104,10 @@ class Context[ConfigT: BaseModel, SecretsT: BaseModel]:
                 continue
 
             status = response.status_code
-            if status < 400 or status in allow:
+            if status < 400:
                 return response
 
+            # Checked before ``allow``: a 403 the caller wants to explain may be a rate limit.
             delay = _rate_limit_delay(response)
             if delay is not None:
                 if delay > self.max_rate_limit_wait or waits >= _MAX_RATE_LIMIT_WAITS:
@@ -115,6 +116,9 @@ class Context[ConfigT: BaseModel, SecretsT: BaseModel]:
                 await self.sleep(delay)
                 waits += 1
                 continue
+
+            if status in allow:
+                return response
 
             if status >= 500 or status == 408:
                 if failures >= retries:

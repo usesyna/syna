@@ -154,6 +154,15 @@ async def test_allowed_statuses_are_returned():
     assert response.status_code == 404
 
 
+async def test_rate_limit_wins_over_an_allowed_status():
+    limited = httpx.Response(403, headers={"X-RateLimit-Remaining": "0", "Retry-After": "2"})
+    source = Source(limited, httpx.Response(403))
+    async with source.context() as ctx:
+        response = await ctx.request("GET", URL, allow=(403,))
+    assert response.status_code == 403
+    assert source.sleeps == [2.0]
+
+
 async def test_paginate_follows_link_headers():
     source = Source(
         httpx.Response(200, json=[1], headers={"Link": f'<{URL}?page=2>; rel="next"'}),
