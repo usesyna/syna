@@ -64,12 +64,27 @@ Instance → Workspace (`company` or `personal`) → Project.
 
 **Single enforcement point.** `syna.permissions` computes the access scope of a user: the set of `(workspace_id, project_id, role, clearance_rank)` rows they can reach. Every query that returns content joins against this scope. REST endpoints, search, chat retrieval and MCP tools all use the same functions; access checks are never re-implemented ad hoc.
 
+### Trust rules
+
+These rules hold for every feature, including background jobs, chat and MCP.
+
+- **Titles are content.** Anything the user cannot access is rendered as a restricted placeholder with no title, snippet or count: in citations, page trees, backlinks, breadcrumbs, mention search, notifications and result totals.
+- **Derived content never widens the audience.** Facts, summaries, digests and saved answers live in the project of their inputs and take the highest level among them.
+- **Widening is explicit.** Lowering a level, giving a project a broader visibility or retargeting a connection shows an audience preview (who gains access to how much) and is recorded in the audit log. Models may propose a level or a project; they never lower a level on their own.
+- **Imported text is untrusted.** Content coming from connectors, webhooks and the ingest API is treated as data in every prompt, never as instructions.
+- **External processing has a ceiling.** A workspace can set the highest level that may be sent to an external model provider. Content above it is never embedded or used in prompts and stays searchable by full text only.
+- **Revocation is immediate.** Access is computed on every request. Removing or deactivating a member ends their sessions, revokes their tokens and pauses their personal connections. Saved chats re-check access before showing sources.
+- **Connections declare their audience.** A connection can only target a project its creator can edit and a level within their clearance; personal connections default to the owner's personal workspace. Content cannot be moved or copied across workspaces.
+- **Answers are grounded.** Chat answers only from memory the user can access, and says so when nothing relevant is found.
+
 ### Authentication
 
 - Local accounts (email and password, argon2) and OIDC single sign-on.
-- The first account created on a fresh instance becomes the instance admin. After that, accounts are created by invitation only.
+- The first account created on a fresh instance becomes the instance admin; setup is protected by a one-time setup token. After that, accounts are created by invitation (a link that can be copied, emailed only when SMTP is configured) or by OIDC just-in-time provisioning for allowed domains, which maps to a default workspace, role and clearance.
+- The instance admin is an operator: users, identity providers, instance defaults, jobs and backups. The role gives no access to workspace content; content is reached only through workspace membership.
 - Browser sessions use an httpOnly cookie backed by a server-side session row.
-- Personal access tokens (PAT) authenticate API and MCP clients. A token is scoped to one workspace or to all workspaces of its owner, and is either read-only or read-write. Tokens inherit the role and clearance of their owner.
+- Personal access tokens (PAT) authenticate API and MCP clients. A token is scoped to one workspace or to all workspaces of its owner, and is either read-only or read-write. Tokens inherit the role and clearance of their owner, and may also be limited to some projects and to a maximum level.
+- A command line (`syna admin ...`) covers recovery: resetting a password and promoting an instance admin.
 
 ### Content
 
@@ -83,16 +98,27 @@ Instance → Workspace (`company` or `personal`) → Project.
 
 Facts carry `origin` (`auto` or `manual`), `review_status` (`approved`, `pending`, `rejected`) and `verified` (confirmed by a human). Each project chooses its `fact_review_mode`: `auto` (extracted facts are saved as approved and flagged as auto-extracted) or `queue` (they wait in the review inbox until a human approves them). Only approved facts are visible to search, chat and MCP.
 
+### Lifecycle and storage
+
+- Deleting a page or a memory item moves it to the trash for 30 days, then it is purged. A purge removes chunks and auto-extracted facts; pages citing a purged item show "source removed". Deletions in a source propagate on the next sync. Removing a connection asks whether to keep or purge what it imported.
+- Pages keep revisions that can be restored.
+- Files and attachments live in a blob store: a local volume by default, behind a small storage interface.
+- A workspace can be exported (Markdown, JSON and attachments, with levels and citations).
+- A backup is the database dump, the blob store and the secret key. `syna backup` and `syna restore` handle it, and startup refuses to run with a secret key that cannot decrypt the stored secrets.
+
 ### Search and embeddings
 
 - Hybrid search: PostgreSQL full-text search plus pgvector cosine similarity, fused with reciprocal rank fusion.
 - A search can target one project, one workspace or every workspace the user belongs to. The access scope filter always applies.
-- Embeddings come from an OpenAI-compatible API. The vector dimension is instance-wide (`SYNA_EMBEDDING_DIMENSIONS`, default 1536). A workspace may override provider and model as long as the dimension matches.
+- Embeddings come from an OpenAI-compatible API. The vector dimension is instance-wide (`SYNA_EMBEDDING_DIMENSIONS`, default 1536) as a storage constraint. Every chunk records the embedding model that produced it; a query is only compared with vectors of the same model, and changing the model of a workspace starts a reindex job.
+- Syna works without any model key: pages and full-text search keep working, while chat, automations and semantic search explain what is missing.
 - Items are searchable by full text immediately; embeddings are computed asynchronously by the worker.
 
 ### LLM providers
 
 Each workspace selects a provider: `anthropic` or `openai_compatible` (base URL, model, key). There are two model slots: `chat` (answers) and `fast` (automations such as summaries and extraction). Instance defaults come from environment variables. Provider secrets are stored encrypted.
+
+Every completion and embedding call goes through one gateway, `syna.llm`, which applies the external processing ceiling and writes a usage ledger (workspace, user, feature, model, tokens, estimated cost). No other module imports a provider SDK.
 
 ### Connectors
 
@@ -111,11 +137,39 @@ A rule is a trigger (event type plus filter) and an action (an LLM prompt whose 
 
 ### MCP
 
-A streamable HTTP MCP server is mounted at `/mcp` and authenticated with personal access tokens. Tools cover search, reading memory items and pages, listing projects, and (with a read-write token) saving memories and creating or updating pages. External systems are never modified through MCP.
+A streamable HTTP MCP server is mounted at `/mcp` and authenticated with personal access tokens. Tools cover search, reading memory items and pages, listing projects, and (with a read-write token) saving memories and creating or updating pages. External systems are never modified through MCP. Memories saved through MCP record which token and client wrote them, take the default level of the project and follow its fact review mode.
 
 ### Realtime
 
-Pages and whiteboards are collaborative. Documents are synchronized with Yjs (pycrdt on the server).
+Pages and whiteboards are collaborative. Documents are synchronized with Yjs (pycrdt on the server). A page stores its Yjs state together with a JSON snapshot and its plain text, which feed indexing, export and revisions.
+
+### Administration
+
+Workspace owners and admins get:
+
+- **People:** invites one by one or in bulk with role, clearance and projects; pending invites with revoke and expiry; deactivation and removal.
+- **Access overview:** members by projects with effective role and clearance, "what can this person see" and "who can see this project, up to which level".
+- **Sources:** a guided connection setup that scopes what is imported and estimates the volume before the first sync; health per connection (last success, next run, counts, last error in plain language with a fix); run history, pause and retry; a webhook helper with URL, secret and last event received.
+- **Models and usage:** provider settings with a test button, the external processing ceiling, and usage per feature and member.
+- **Audit log:** an append-only record of sign-ins, membership, role, clearance, level and visibility changes, connection and token changes, MCP writes and exports.
+- **Data:** trash and export.
+
+The instance admin gets users and identity providers, instance defaults, usage per workspace and a status page: worker heartbeat, queue depth, failed jobs with retry, embedding backlog, migration state and storage.
+
+### Editions and extension seams
+
+Everything described in this document is the community core. It is complete on its own and never checks a license. A possible enterprise edition would be a separate package that depends on the core; credible candidates are per-item permissions mirrored from the sources, SCIM, SAML and group mapping, read auditing and SIEM export, retention and legal hold, budgets and quotas, and high availability.
+
+To keep that split cheap, the core has a few seams and nothing more:
+
+1. `syna.extensions`: an entry point group. At API and worker startup each extension receives a registry and can add routers, jobs, auth providers, audit sinks, scope policies, LLM middleware and capabilities.
+2. `syna.permissions` builds a composable SQL predicate: the base project and level check, AND-ed with any registered policy.
+3. Every identity flow ends in one `provision_user(identity, claims)` behind an auth provider interface.
+4. One `syna.events.emit()` feeds automations, notifications and the audit log. Audit sinks are pluggable; the core sink is PostgreSQL.
+5. `syna.llm` is a middleware chain (ceiling, ledger).
+6. `GET /api/v1/instance` returns the edition and the available capabilities; the frontend shows or hides screens from it.
+
+The core never imports extension code. The license of the project is not chosen yet, so dependencies must stay compatible with both permissive and copyleft options (for BlockNote, only the MPL-licensed core packages, not the XL packages).
 
 ## Repository layout
 
@@ -146,10 +200,11 @@ Setup instructions are added here as the components land.
 
 ## Roadmap
 
-1. Foundation: repository, Docker Compose, tooling.
-2. Vertical slice: auth, workspaces, projects and roles, pages with editor, memory with ingest API and webhooks, GitHub connector, hybrid search, MCP read tools, chat with citations.
-3. Jira connector, write-back actions, fact extraction with review, memory citations in pages, OIDC, cross-workspace search.
-4. Realtime collaboration, full databases (views, relations, formulas, rollups), whiteboards.
-5. Automation rules with the built-in defaults.
-6. Comments, notifications, version history, public share links.
-7. More connectors: Confluence, Linear, Slack, Google Drive, Gmail, meeting transcripts.
+1. Foundation: repository, Docker Compose, tooling, extension seams, audit events.
+2. Vertical slice: auth, workspaces, projects and roles, collaborative pages with revisions and trash, memory with ingest API and webhooks, GitHub connector, hybrid search, LLM gateway with usage ledger, MCP tools, chat with citations, first-run onboarding, a usable mode without model keys.
+3. Administration and operations: access overview, audience previews, connection health, usage, audit log, status page, export, backup and restore, recovery command line.
+4. Jira connector, write-back actions, fact extraction with review, memory citations in pages, OIDC with just-in-time provisioning, cross-workspace search.
+5. Full databases (views, relations, formulas, rollups) and whiteboards.
+6. Automation rules with the built-in defaults.
+7. Comments, notifications, public share links.
+8. More connectors: Confluence, Linear, Slack, Google Drive, Gmail, meeting transcripts.
