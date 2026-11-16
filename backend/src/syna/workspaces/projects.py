@@ -1,0 +1,117 @@
+"""Projects and their explicit members."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, status
+
+from syna.auth.principal import PrincipalDep
+from syna.db import SessionDep
+from syna.models import Project, Role
+from syna.permissions import (
+    ProjectAccess,
+    WorkspaceAccess,
+    require_project_role,
+    require_workspace_role,
+)
+from syna.workspaces import service
+from syna.workspaces.schemas import (
+    ProjectCreate,
+    ProjectMemberAdd,
+    ProjectMemberOut,
+    ProjectMemberUpdate,
+    ProjectOut,
+    ProjectUpdate,
+)
+
+router = APIRouter(tags=["projects"])
+
+AsWorkspaceMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))]
+AsWorkspaceAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))]
+AsProjectMember = Annotated[ProjectAccess, Depends(require_project_role(Role.VIEWER))]
+AsProjectAdmin = Annotated[ProjectAccess, Depends(require_project_role(Role.ADMIN))]
+
+
+@router.get("/workspaces/{workspace_id}/projects")
+async def list_projects(
+    access: AsWorkspaceMember, principal: PrincipalDep, session: SessionDep
+) -> list[ProjectOut]:
+    """Projects of the workspace the caller can access."""
+    return await service.list_projects(session, principal, access.workspace_id)
+
+
+@router.post("/workspaces/{workspace_id}/projects", status_code=status.HTTP_201_CREATED)
+async def create_project(
+    payload: ProjectCreate, access: AsWorkspaceAdmin, session: SessionDep
+) -> ProjectOut:
+    project = await service.create_project(
+        session,
+        access,
+        name=payload.name,
+        slug=payload.slug,
+        visibility=payload.visibility,
+        default_level_rank=payload.default_level_rank,
+        fact_review_mode=payload.fact_review_mode,
+    )
+    await session.commit()
+    return service.project_out(project, access.role)
+
+
+@router.get("/projects/{project_id}")
+async def get_project(access: AsProjectMember, session: SessionDep) -> ProjectOut:
+    project = await session.get_one(Project, access.project_id)
+    return service.project_out(project, access.role)
+
+
+@router.patch("/projects/{project_id}")
+async def update_project(
+    payload: ProjectUpdate, access: AsProjectAdmin, session: SessionDep
+) -> ProjectOut:
+    project = await service.update_project(
+        session,
+        access,
+        name=payload.name,
+        visibility=payload.visibility,
+        default_level_rank=payload.default_level_rank,
+        fact_review_mode=payload.fact_review_mode,
+    )
+    await session.commit()
+    return service.project_out(project, access.role)
+
+
+# --- Members ----------------------------------------------------------------
+
+
+@router.get("/projects/{project_id}/members")
+async def list_project_members(
+    access: AsProjectMember, session: SessionDep
+) -> list[ProjectMemberOut]:
+    """Explicit members of the project. Workspace owners and admins always have access."""
+    return await service.list_project_members(session, access.project_id)
+
+
+@router.post("/projects/{project_id}/members", status_code=status.HTTP_201_CREATED)
+async def add_project_member(
+    payload: ProjectMemberAdd, access: AsProjectAdmin, session: SessionDep
+) -> ProjectMemberOut:
+    """Add a workspace member to the project, optionally with a role that replaces theirs."""
+    member = await service.add_project_member(session, access, payload.user_id, payload.role)
+    await session.commit()
+    return member
+
+
+@router.patch("/projects/{project_id}/members/{user_id}")
+async def update_project_member(
+    user_id: uuid.UUID, payload: ProjectMemberUpdate, access: AsProjectAdmin, session: SessionDep
+) -> ProjectMemberOut:
+    member = await service.update_project_member(session, access, user_id, payload.role)
+    await session.commit()
+    return member
+
+
+@router.delete("/projects/{project_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_project_member(
+    user_id: uuid.UUID, access: AsProjectAdmin, session: SessionDep
+) -> None:
+    await service.remove_project_member(session, access, user_id)
+    await session.commit()
