@@ -187,7 +187,27 @@ docker-compose.yml       local and production services
 
 Default local ports: PostgreSQL `5440`, API `8010`, web `5180`.
 
-Setup instructions are added here as the components land.
+### Backend
+
+Requirements: Docker, [uv](https://docs.astral.sh/uv/) and `make`.
+
+```bash
+cp .env.example .env   # optional: every variable has a development default
+uv sync                # create .venv with the backend and its development tools
+make db-up             # start PostgreSQL with pgvector on port 5440
+make migrate           # apply the Alembic migrations
+make api               # run the API with reload on http://localhost:8010
+```
+
+Interactive API documentation is served at `http://localhost:8010/api/v1/docs`. On a fresh database, `POST /api/v1/auth/setup` creates the instance admin; `GET /api/v1/auth/status` tells whether that step is still required.
+
+Other targets:
+
+- `make test` runs the backend tests against a separate `syna_test` database on the same PostgreSQL service. The database is created on the first run and rebuilt from the migrations on every run.
+- `make lint` checks formatting and lint rules; `make format` fixes what can be fixed automatically.
+- `make openapi` regenerates `backend/openapi.json`, the schema the frontend generates its API types from. Run it after changing an endpoint or a schema and commit the result.
+
+A schema change is a new revision: `uv run --directory backend alembic revision --autogenerate -m "<change>"`.
 
 ## Conventions
 
