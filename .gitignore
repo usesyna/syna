@@ -1,4 +1,30 @@
+# secrets and local config
 .env
 .env.*
 !.env.example
 .claude/
+
+# documentation: only README files are tracked
+*.md
+!README.md
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+.coverage
+htmlcov/
+
+# node
+node_modules/
+*.tsbuildinfo
+
+# misc
+.DS_Store
+*.log
