@@ -18,10 +18,15 @@ from syna_connector_sdk import (
     Estimate,
     Event,
     ItemDelete,
+    ItemEvent,
     ItemUpsert,
     Manifest,
     PermissionLostError,
     Resource,
+    WebhookRejectedError,
+    WebhookRequest,
+    WebhookResult,
+    verify_hmac_sha256,
 )
 
 from .config import JiraConfig, JiraSecrets
@@ -35,6 +40,7 @@ from .mapping import (
     sprint_field,
 )
 from .version import __version__
+from .webhook import Delivery, parse_delivery
 
 API = "/rest/api/3"
 PAGE_SIZE = 100
@@ -50,7 +56,7 @@ class JiraConnector(Connector[JiraConfig, JiraSecrets]):
         version=__version__,
         config_model=JiraConfig,
         secrets_model=JiraSecrets,
-        capabilities={Capability.PULL, Capability.DISCOVERY},
+        capabilities={Capability.PULL, Capability.WEBHOOK, Capability.DISCOVERY},
         discovery_field="projects",
     )
 
@@ -241,8 +247,89 @@ class JiraConnector(Connector[JiraConfig, JiraSecrets]):
             zone: tzinfo = ZoneInfo(zone_name) if zone_name else UTC
         except (ZoneInfoNotFoundError, ValueError):
             zone = UTC
-        fields = (await self._request(ctx, "GET", "/field")).json()
-        return _Site(zone=zone, sprint_field=sprint_field(fields))
+        return _Site(zone=zone, sprint_field=await self._sprint_field(ctx))
+
+    async def _sprint_field(self, ctx: JiraContext) -> str | None:
+        return sprint_field((await self._request(ctx, "GET", "/field")).json())
+
+    async def handle_webhook(self, ctx: JiraContext, request: WebhookRequest) -> WebhookResult:
+        secret = ctx.secrets.webhook_secret
+        if secret is None:
+            raise WebhookRejectedError(
+                "This connection has no webhook secret, so incoming events cannot be trusted.",
+                fix="Save in the connection the secret entered in the webhook settings in Jira.",
+            )
+        signature = request.header("X-Hub-Signature") or ""
+        if not signature.startswith("sha256=") or not verify_hmac_sha256(
+            secret.get_secret_value(), request.body, signature.removeprefix("sha256=")
+        ):
+            raise WebhookRejectedError(
+                "The signature of the request does not match the webhook secret.",
+                fix="Check that the webhook in Jira uses the secret saved in the connection.",
+            )
+        # Unique per delivery and kept on retries, as replay protection needs.
+        delivery_id = request.header("X-Atlassian-Webhook-Identifier")
+        if not delivery_id:
+            raise WebhookRejectedError(
+                "The request has no X-Atlassian-Webhook-Identifier header.", status_code=400
+            )
+        try:
+            delivery = parse_delivery(request.json())
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise WebhookRejectedError(
+                "The request does not look like a Jira event.", status_code=400
+            ) from exc
+        events = await self._webhook_events(ctx, delivery) if delivery else []
+        return WebhookResult(events=events, delivery_id=delivery_id)
+
+    async def _webhook_events(self, ctx: JiraContext, delivery: Delivery) -> list[ItemEvent]:
+        """Events of an authenticated delivery. Whatever is out of scope yields nothing."""
+        issue_id = issue_external_id(delivery.issue_id)
+        if delivery.project not in ctx.config.projects:
+            # An issue moved to a project that is not imported leaves the connection.
+            return [ItemDelete(issue_id)] if delivery.moved else []
+
+        if delivery.comment_id is None:
+            if delivery.deleted:
+                return [ItemDelete(issue_id)]
+            sprint = await self._sprint_field(ctx)
+            fields = [*ISSUE_FIELDS, sprint] if sprint else list(ISSUE_FIELDS)
+            issue = await self._issue(ctx, delivery.issue_id, fields)
+            if issue is None or is_restricted(issue):
+                return [ItemDelete(issue_id)]
+            return [ItemUpsert(issue_item(ctx.config.site_url, issue, sprint))]
+
+        if not ctx.config.comments:
+            return []
+        comment_id = comment_external_id(delivery.issue_id, delivery.comment_id)
+        if delivery.deleted:
+            return [ItemDelete(comment_id)]
+        # A comment is hidden as well when its issue has a security level.
+        issue = await self._issue(ctx, delivery.issue_id, ["security"])
+        if issue is None or is_restricted(issue):
+            return [ItemDelete(comment_id)]
+        response = await self._request(
+            ctx,
+            "GET",
+            f"/issue/{delivery.issue_id}/comment/{delivery.comment_id}",
+            allow=(404,),
+        )
+        if response.status_code == 404 or is_restricted(comment := response.json()):
+            return [ItemDelete(comment_id)]
+        return [
+            ItemUpsert(
+                comment_item(ctx.config.site_url, delivery.issue_id, delivery.issue_key, comment)
+            )
+        ]
+
+    async def _issue(
+        self, ctx: JiraContext, issue_id: str, fields: list[str]
+    ) -> dict[str, Any] | None:
+        """Some fields of one issue, or None when it is gone or hidden from the account."""
+        response = await self._request(
+            ctx, "GET", f"/issue/{issue_id}", params={"fields": ",".join(fields)}, allow=(404,)
+        )
+        return None if response.status_code == 404 else response.json()
 
     async def _project(self, ctx: JiraContext, key: str) -> dict[str, Any]:
         """The project object. A missing project and a hidden one look the same in Jira."""

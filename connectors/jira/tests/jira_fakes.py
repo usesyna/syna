@@ -3,7 +3,8 @@
 from typing import Any
 
 from syna_connector_jira import JiraConnector
-from syna_connector_sdk.testing import ConnectorTester, MockSource
+from syna_connector_sdk import WebhookRequest
+from syna_connector_sdk.testing import ConnectorTester, MockSource, webhook_request
 
 SITE = "https://acme.atlassian.net"
 API = f"{SITE}/rest/api/3"
@@ -134,3 +135,37 @@ def connect(source: MockSource, **config: Any) -> ConnectorTester:
 def queries(source: MockSource, path: str) -> list[dict[str, str]]:
     """Query parameters of the requests sent to a path of the API, in order."""
     return [dict(r.url.params) for r in source.requests if r.url.path == f"/rest/api/3{path}"]
+
+
+def event_payload(
+    event: str, number: int = 1, *, key: str = "DOCS", **extra: Any
+) -> dict[str, Any]:
+    """A webhook payload. Rich text in it is wiki markup, which the connector never reads."""
+    payload: dict[str, Any] = {
+        "timestamp": 1772323200000,
+        "webhookEvent": event,
+        "user": user(),
+        "issue": {
+            "id": str(20000 + number),
+            "key": f"{key}-{number}",
+            "fields": {"project": project(key), "description": "h1. Wiki *markup*"},
+        },
+    }
+    payload.update(extra)
+    return payload
+
+
+def delivery(
+    payload: dict[str, Any],
+    *,
+    delivery_id: str = "0e5a5d4c-8d1b-4c39-9f3a-2f1c0b7a4e11",
+    secret: str = SECRETS["webhook_secret"],
+) -> WebhookRequest:
+    """A webhook request signed the way Jira signs it."""
+    return webhook_request(
+        payload,
+        headers={"X-Atlassian-Webhook-Identifier": delivery_id},
+        secret=secret,
+        signature_header="X-Hub-Signature",
+        signature_prefix="sha256=",
+    )
