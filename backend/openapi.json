@@ -1,6 +1,346 @@
 {
   "components": {
     "schemas": {
+      "AccessGrant": {
+        "properties": {
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "Effective role of the member inside the project."
+          }
+        },
+        "required": [
+          "project_id",
+          "role"
+        ],
+        "title": "AccessGrant",
+        "type": "object"
+      },
+      "AccessMember": {
+        "properties": {
+          "account_active": {
+            "title": "Account Active",
+            "type": "boolean"
+          },
+          "clearance_rank": {
+            "description": "2147483647 for owners, whose clearance is unlimited.",
+            "title": "Clearance Rank",
+            "type": "integer"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "projects": {
+            "description": "Projects the member reaches, up to their clearance. Empty without access.",
+            "items": {
+              "$ref": "#/components/schemas/AccessGrant"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MembershipStatus"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "name",
+          "role",
+          "clearance_rank",
+          "status",
+          "account_active",
+          "projects"
+        ],
+        "title": "AccessMember",
+        "type": "object"
+      },
+      "AccessOverview": {
+        "description": "Who reaches what: read it by member or by project.",
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/AccessMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/AccessProject"
+            },
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects",
+          "members"
+        ],
+        "title": "AccessOverview",
+        "type": "object"
+      },
+      "AccessProject": {
+        "properties": {
+          "default_level_rank": {
+            "title": "Default Level Rank",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/ProjectVisibility"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "visibility",
+          "default_level_rank"
+        ],
+        "title": "AccessProject",
+        "type": "object"
+      },
+      "AuditActor": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the account no longer exists.",
+            "title": "Name"
+          },
+          "token_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when a personal access token was used.",
+            "title": "Token Id"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "email",
+          "token_id"
+        ],
+        "title": "AuditActor",
+        "type": "object"
+      },
+      "AuditEventOut": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditActor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for anonymous and system events."
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "success",
+              "failure"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          },
+          "target_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Type"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          }
+        },
+        "required": [
+          "id",
+          "occurred_at",
+          "workspace_id",
+          "action",
+          "outcome",
+          "actor",
+          "target_type",
+          "target_id",
+          "metadata",
+          "ip"
+        ],
+        "title": "AuditEventOut",
+        "type": "object"
+      },
+      "AuditPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEventOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass it as `cursor` to get the next, older page. Null on the last page.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "AuditPage",
+        "type": "object"
+      },
+      "AuthProviderOut": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "password",
+              "redirect"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind"
+        ],
+        "title": "AuthProviderOut",
+        "type": "object"
+      },
       "AuthStatus": {
         "properties": {
           "setup_required": {
@@ -50,6 +390,153 @@
         "title": "Health",
         "type": "object"
       },
+      "InstanceInfo": {
+        "properties": {
+          "auth_providers": {
+            "items": {
+              "$ref": "#/components/schemas/AuthProviderOut"
+            },
+            "title": "Auth Providers",
+            "type": "array"
+          },
+          "capabilities": {
+            "description": "Features available on this instance.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "edition": {
+            "title": "Edition",
+            "type": "string"
+          },
+          "services": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional services and whether they are configured. Only when authenticated.",
+            "title": "Services"
+          },
+          "setup_required": {
+            "title": "Setup Required",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for authenticated callers.",
+            "title": "Version"
+          }
+        },
+        "required": [
+          "edition",
+          "setup_required",
+          "auth_providers",
+          "capabilities",
+          "version",
+          "services"
+        ],
+        "title": "InstanceInfo",
+        "type": "object"
+      },
+      "InstanceSettings": {
+        "properties": {
+          "workspace_creation": {
+            "default": "everyone",
+            "enum": [
+              "everyone",
+              "instance_admins"
+            ],
+            "title": "Workspace Creation",
+            "type": "string"
+          }
+        },
+        "title": "InstanceSettings",
+        "type": "object"
+      },
+      "InstanceUser": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "is_instance_admin": {
+            "title": "Is Instance Admin",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "name",
+          "is_instance_admin",
+          "is_active",
+          "created_at"
+        ],
+        "title": "InstanceUser",
+        "type": "object"
+      },
+      "InstanceUserUpdate": {
+        "properties": {
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "is_instance_admin": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Instance Admin"
+          }
+        },
+        "title": "InstanceUserUpdate",
+        "type": "object"
+      },
       "InviteAccept": {
         "description": "Name and password are required only when the caller is not logged in.",
         "properties": {
@@ -83,6 +570,67 @@
         "title": "InviteAccept",
         "type": "object"
       },
+      "InviteBulkCreate": {
+        "properties": {
+          "clearance_rank": {
+            "description": "Rank of an existing level.",
+            "title": "Clearance Rank",
+            "type": "integer"
+          },
+          "emails": {
+            "items": {
+              "format": "email",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Emails",
+            "type": "array"
+          },
+          "projects": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/InviteProject"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "required": [
+          "emails",
+          "role",
+          "clearance_rank"
+        ],
+        "title": "InviteBulkCreate",
+        "type": "object"
+      },
+      "InviteBulkResult": {
+        "properties": {
+          "invites": {
+            "items": {
+              "$ref": "#/components/schemas/InviteCreated"
+            },
+            "title": "Invites",
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/InviteSkipped"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "invites",
+          "skipped"
+        ],
+        "title": "InviteBulkResult",
+        "type": "object"
+      },
       "InviteCreate": {
         "properties": {
           "clearance_rank": {
@@ -94,6 +642,14 @@
             "format": "email",
             "title": "Email",
             "type": "string"
+          },
+          "projects": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/InviteProject"
+            },
+            "title": "Projects",
+            "type": "array"
           },
           "role": {
             "$ref": "#/components/schemas/Role"
@@ -113,6 +669,11 @@
             "title": "Clearance Rank",
             "type": "integer"
           },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -126,6 +687,24 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "invited_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited By Name"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/InviteProject"
+            },
+            "title": "Projects",
+            "type": "array"
           },
           "role": {
             "$ref": "#/components/schemas/Role"
@@ -141,6 +720,9 @@
           "email",
           "role",
           "clearance_rank",
+          "projects",
+          "invited_by_name",
+          "created_at",
           "expires_at",
           "token"
         ],
@@ -191,6 +773,117 @@
           "account_exists"
         ],
         "title": "InviteInfo",
+        "type": "object"
+      },
+      "InviteOut": {
+        "properties": {
+          "clearance_rank": {
+            "title": "Clearance Rank",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invited_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited By Name"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/InviteProject"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role",
+          "clearance_rank",
+          "projects",
+          "invited_by_name",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "InviteOut",
+        "type": "object"
+      },
+      "InviteProject": {
+        "description": "A project the invited person joins when accepting.",
+        "properties": {
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "admin",
+                  "editor",
+                  "viewer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null keeps the workspace role inside the project.",
+            "title": "Role"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "title": "InviteProject",
+        "type": "object"
+      },
+      "InviteSkipped": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "reason": {
+            "const": "already_member",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "reason"
+        ],
+        "title": "InviteSkipped",
         "type": "object"
       },
       "LevelCreate": {
@@ -323,6 +1016,11 @@
       },
       "MemberOut": {
         "properties": {
+          "account_active": {
+            "description": "False when an instance admin deactivated the user.",
+            "title": "Account Active",
+            "type": "boolean"
+          },
           "clearance_rank": {
             "description": "2147483647 for owners, whose clearance is unlimited.",
             "title": "Clearance Rank",
@@ -344,6 +1042,10 @@
           "role": {
             "$ref": "#/components/schemas/Role"
           },
+          "status": {
+            "$ref": "#/components/schemas/MembershipStatus",
+            "description": "A suspended member has no access."
+          },
           "user_id": {
             "format": "uuid",
             "title": "User Id",
@@ -356,6 +1058,8 @@
           "name",
           "role",
           "clearance_rank",
+          "status",
+          "account_active",
           "joined_at"
         ],
         "title": "MemberOut",
@@ -384,10 +1088,28 @@
                 "type": "null"
               }
             ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MembershipStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "MemberUpdate",
         "type": "object"
+      },
+      "MembershipStatus": {
+        "enum": [
+          "active",
+          "suspended"
+        ],
+        "title": "MembershipStatus",
+        "type": "string"
       },
       "ProjectCreate": {
         "properties": {
@@ -662,9 +1384,15 @@
             "minLength": 8,
             "title": "Password",
             "type": "string"
+          },
+          "setup_token": {
+            "description": "From SYNA_SETUP_TOKEN, the API log at startup or `syna admin setup-token`.",
+            "title": "Setup Token",
+            "type": "string"
           }
         },
         "required": [
+          "setup_token",
           "email",
           "name",
           "password"
@@ -686,11 +1414,41 @@
             ],
             "title": "Expires At"
           },
+          "max_level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Highest confidentiality level the token can reach.",
+            "title": "Max Level Rank"
+          },
           "name": {
             "maxLength": 120,
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "project_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Limit the token to these projects.",
+            "title": "Project Ids"
           },
           "read_only": {
             "default": false,
@@ -752,9 +1510,37 @@
             ],
             "title": "Last Used At"
           },
+          "max_level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: up to the clearance of the owner.",
+            "title": "Max Level Rank"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "project_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: every reachable project.",
+            "title": "Project Ids"
           },
           "read_only": {
             "title": "Read Only",
@@ -784,6 +1570,8 @@
           "name",
           "workspace_id",
           "read_only",
+          "project_ids",
+          "max_level_rank",
           "expires_at",
           "last_used_at",
           "created_at",
@@ -828,9 +1616,37 @@
             ],
             "title": "Last Used At"
           },
+          "max_level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: up to the clearance of the owner.",
+            "title": "Max Level Rank"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "project_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: every reachable project.",
+            "title": "Project Ids"
           },
           "read_only": {
             "title": "Read Only",
@@ -855,6 +1671,8 @@
           "name",
           "workspace_id",
           "read_only",
+          "project_ids",
+          "max_level_rank",
           "expires_at",
           "last_used_at",
           "created_at"
@@ -1007,6 +1825,25 @@
         "title": "WorkspaceOut",
         "type": "object"
       },
+      "WorkspaceSettings": {
+        "properties": {
+          "external_processing_max_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Highest confidentiality level that may be sent to an external model provider. Null: no ceiling.",
+            "title": "External Processing Max Rank"
+          }
+        },
+        "title": "WorkspaceSettings",
+        "type": "object"
+      },
       "WorkspaceUpdate": {
         "properties": {
           "name": {
@@ -1105,7 +1942,7 @@
     },
     "/api/v1/auth/invites/{token}/accept": {
       "post": {
-        "description": "Join the workspace of an invite.\n\nA logged-in user joins with their account. Otherwise a new account is created\nfor the invited email with the given name and password, and logged in.",
+        "description": "Join the workspace of an invite.\n\nA logged-in user joins with their account, which must have the invited\nemail. Otherwise a new account is created for the invited email with the\ngiven name and password, and logged in.",
         "operationId": "accept_invite",
         "parameters": [
           {
@@ -1166,6 +2003,7 @@
     },
     "/api/v1/auth/login": {
       "post": {
+        "description": "Sign in with email and password. Repeated failures are throttled (429).",
         "operationId": "login",
         "requestBody": {
           "content": {
@@ -1344,6 +2182,7 @@
         ]
       },
       "post": {
+        "description": "Create a personal access token, optionally limited to a workspace, projects or a level.",
         "operationId": "create_token",
         "requestBody": {
           "content": {
@@ -1454,6 +2293,390 @@
         "summary": "Health",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/v1/instance": {
+      "get": {
+        "description": "Public. The frontend shows or hides screens from this.",
+        "operationId": "get_instance",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Instance",
+        "tags": [
+          "instance"
+        ]
+      }
+    },
+    "/api/v1/instance/audit": {
+      "get": {
+        "description": "Instance-level events (sign-ins, users, instance settings), newest first.",
+        "operationId": "list_instance_audit_events",
+        "parameters": [
+          {
+            "description": "Exact action, e.g. member.change_role.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exact action, e.g. member.change_role.",
+              "title": "Action"
+            }
+          },
+          {
+            "description": "User who performed the action.",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "User who performed the action.",
+              "title": "Actor"
+            }
+          },
+          {
+            "description": "Events at or after this time.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Events at or after this time.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Events before this time.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Events before this time.",
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Instance Audit Events",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/v1/instance/settings": {
+      "get": {
+        "operationId": "get_instance_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Instance Settings",
+        "tags": [
+          "instance"
+        ]
+      },
+      "patch": {
+        "description": "Change the settings present in the body; the others keep their value.",
+        "operationId": "update_instance_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Instance Settings",
+        "tags": [
+          "instance"
+        ]
+      }
+    },
+    "/api/v1/instance/users": {
+      "get": {
+        "description": "Every account of the instance, oldest first.",
+        "operationId": "list_instance_users",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InstanceUser"
+                  },
+                  "title": "Response List Instance Users",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Instance Users",
+        "tags": [
+          "instance"
+        ]
+      }
+    },
+    "/api/v1/instance/users/{user_id}": {
+      "patch": {
+        "description": "Deactivate or reactivate an account, grant or revoke the instance admin role.",
+        "operationId": "update_instance_user",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceUserUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceUser"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Instance User",
+        "tags": [
+          "instance"
         ]
       }
     },
@@ -1997,7 +3220,269 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/access": {
+      "get": {
+        "description": "Who can see what: every member with the projects they reach and their clearance.",
+        "operationId": "get_access_overview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Access Overview",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/audit": {
+      "get": {
+        "description": "The audit log of the workspace, newest first.",
+        "operationId": "list_workspace_audit_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact action, e.g. member.change_role.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exact action, e.g. member.change_role.",
+              "title": "Action"
+            }
+          },
+          {
+            "description": "User who performed the action.",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "User who performed the action.",
+              "title": "Actor"
+            }
+          },
+          {
+            "description": "Events at or after this time.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Events at or after this time.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Events before this time.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Events before this time.",
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Workspace Audit Events",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/invites": {
+      "get": {
+        "description": "Invites that are still waiting to be accepted.",
+        "operationId": "list_invites",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InviteOut"
+                  },
+                  "title": "Response List Invites",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Invites",
+        "tags": [
+          "invites"
+        ]
+      },
       "post": {
         "description": "Invite an email to the workspace. The token in the response is the invitation link secret.",
         "operationId": "create_invite",
@@ -2055,7 +3540,123 @@
         ],
         "summary": "Create Invite",
         "tags": [
-          "workspaces"
+          "invites"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/invites/bulk": {
+      "post": {
+        "description": "Invite several emails at once with the same role, clearance and projects.",
+        "operationId": "create_invites_in_bulk",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteBulkCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteBulkResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Invites In Bulk",
+        "tags": [
+          "invites"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/invites/{invite_id}": {
+      "delete": {
+        "operationId": "revoke_invite",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invite Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Revoke Invite",
+        "tags": [
+          "invites"
         ]
       }
     },
@@ -2355,6 +3956,7 @@
         ]
       },
       "patch": {
+        "description": "Change the role, the clearance or the status (active or suspended) of a member.",
         "operationId": "update_member",
         "parameters": [
           {
@@ -2536,6 +4138,117 @@
         "summary": "Create Project",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/settings": {
+      "get": {
+        "operationId": "get_workspace_settings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Workspace Settings",
+        "tags": [
+          "workspaces"
+        ]
+      },
+      "patch": {
+        "description": "Change the settings present in the body; the others keep their value.",
+        "operationId": "update_workspace_settings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Workspace Settings",
+        "tags": [
+          "workspaces"
         ]
       }
     }
