@@ -11,9 +11,11 @@ from syna_connector_sdk import (
     Checkpoint,
     CheckResult,
     Connector,
+    ConnectorError,
     Context,
     Estimate,
     Event,
+    InvalidConfigurationError,
     ItemUpsert,
     Manifest,
     PermissionLostError,
@@ -21,9 +23,11 @@ from syna_connector_sdk import (
     WebhookRejectedError,
     WebhookRequest,
     WebhookResult,
+    action,
     verify_hmac_sha256,
 )
 
+from .actions import AddCommentInput, AddedComment, CreatedIssue, CreateIssueInput
 from .config import GitHubConfig, GitHubSecrets
 from .mapping import Repository, comment_item, is_pull_request_comment, issue_item
 from .version import __version__
@@ -42,7 +46,12 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         version=__version__,
         config_model=GitHubConfig,
         secrets_model=GitHubSecrets,
-        capabilities={Capability.PULL, Capability.WEBHOOK, Capability.DISCOVERY},
+        capabilities={
+            Capability.PULL,
+            Capability.WEBHOOK,
+            Capability.ACTIONS,
+            Capability.DISCOVERY,
+        },
         discovery_field="repositories",
     )
 
@@ -149,6 +158,59 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
                 "The request does not look like a GitHub event.", status_code=400
             ) from exc
         return WebhookResult(events=events, delivery_id=delivery)
+
+    @action(description="Create an issue in one of the repositories of the connection.")
+    async def create_issue(self, ctx: GitHubContext, input: CreateIssueInput) -> CreatedIssue:
+        created = await self._write(
+            ctx,
+            input.repository,
+            "/issues",
+            {"title": input.title, "body": input.body, "labels": input.labels},
+            refused=f"The token cannot create issues in the repository {input.repository}.",
+        )
+        return CreatedIssue(number=created["number"], url=created["html_url"])
+
+    @action(description="Add a comment to an issue or a pull request.")
+    async def add_comment(self, ctx: GitHubContext, input: AddCommentInput) -> AddedComment:
+        created = await self._write(
+            ctx,
+            input.repository,
+            f"/issues/{input.number}/comments",
+            {"body": input.body},
+            refused=(
+                f"There is no issue or pull request #{input.number} in the repository "
+                f"{input.repository}, or the token cannot comment on it."
+            ),
+        )
+        return AddedComment(id=created["id"], url=created["html_url"])
+
+    async def _write(
+        self, ctx: GitHubContext, repository: str, path: str, body: dict[str, Any], *, refused: str
+    ) -> dict[str, Any]:
+        """POST to a repository of the connection and return the created object."""
+        if repository.lower() not in {name.lower() for name in ctx.config.repositories}:
+            raise InvalidConfigurationError(
+                f"The repository {repository} is not part of this connection.",
+                fix="Add it to the repositories of the connection first.",
+            )
+        response = await self._request(
+            ctx, "POST", f"/repos/{repository}{path}", json=body, allow=(403, 404, 410, 422)
+        )
+        if response.status_code in (403, 404):
+            raise PermissionLostError(
+                refused, fix="Grant the token write access to Issues on GitHub."
+            )
+        if response.status_code == 410:
+            raise ConnectorError(
+                f"Issues are turned off in the repository {repository}.",
+                fix="Turn issues on in the settings of the repository on GitHub.",
+            )
+        if response.status_code == 422:
+            raise ConnectorError(
+                f"GitHub did not accept the request: {response.json().get('message', 'invalid')}.",
+                fix="Check that the labels exist and that the conversation is not locked.",
+            )
+        return response.json()
 
     async def _pull_repository(
         self, ctx: GitHubContext, name: str, cursor: dict[str, Any]
