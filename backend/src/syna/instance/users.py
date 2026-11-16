@@ -1,0 +1,90 @@
+"""User administration for the instance admin: accounts, not content.
+
+Nothing here reads or grants access to a workspace.
+"""
+
+import uuid
+
+from fastapi import HTTPException, status
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events
+from syna.auth import service as auth
+from syna.auth.models import User
+
+
+async def list_users(session: AsyncSession, *, limit: int, offset: int) -> list[User]:
+    users = await session.scalars(
+        select(User).order_by(User.created_at, User.id).limit(limit).offset(offset)
+    )
+    return list(users)
+
+
+async def _record(session: AsyncSession, action: str, user: User, **metadata: object) -> None:
+    await events.emit(
+        session,
+        action,
+        target_type="user",
+        target_id=user.id,
+        metadata={"email": user.email, **metadata},
+    )
+
+
+async def grant_instance_admin(session: AsyncSession, user: User, **metadata: object) -> None:
+    if not user.is_instance_admin:
+        user.is_instance_admin = True
+        await session.flush()
+        await _record(session, "user.grant_instance_admin", user, **metadata)
+
+
+async def update_user(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    is_active: bool | None,
+    is_instance_admin: bool | None,
+) -> User:
+    """Activate or deactivate an account, grant or revoke the instance admin role.
+
+    The instance always keeps one active instance admin. Deactivating an account
+    ends its sessions and revokes its tokens.
+    """
+    # Locking the admins with the target makes the last-admin rule hold under concurrency.
+    rows = (
+        await session.scalars(
+            select(User)
+            .where(or_(User.is_instance_admin, User.id == user_id))
+            .order_by(User.id)
+            .with_for_update()
+        )
+    ).all()
+    user = next((row for row in rows if row.id == user_id), None)
+    if user is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+    is_last_admin = (
+        user.is_instance_admin
+        and user.is_active
+        and not any(row.is_instance_admin and row.is_active for row in rows if row.id != user_id)
+    )
+    removes_admin = is_instance_admin is False and user.is_instance_admin
+    deactivates = is_active is False and user.is_active
+    if is_last_admin and (removes_admin or deactivates):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "The instance must keep one active instance admin"
+        )
+
+    if is_instance_admin:
+        await grant_instance_admin(session, user)
+    elif removes_admin:
+        user.is_instance_admin = False
+        await _record(session, "user.revoke_instance_admin", user)
+    if deactivates:
+        user.is_active = False
+        revoked = await auth.revoke_credentials(session, user.id)
+        await _record(session, "user.deactivate", user, revoked=revoked)
+    elif is_active and not user.is_active:
+        user.is_active = True
+        await _record(session, "user.reactivate", user)
+    await session.flush()
+    return user
