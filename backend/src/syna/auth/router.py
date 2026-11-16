@@ -1,20 +1,21 @@
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions
+from syna import events
 from syna.auth import service
 from syna.auth.models import User
 from syna.auth.principal import (
     SESSION_COOKIE,
+    OptionalPrincipalDep,
     Principal,
     PrincipalDep,
     SessionPrincipalDep,
-    optional_principal,
 )
+from syna.auth.providers import Identity, local_provider, provision_user
 from syna.auth.schemas import (
     AuthStatus,
     InviteAccept,
@@ -27,12 +28,18 @@ from syna.auth.schemas import (
     TokenOut,
     UserOut,
 )
+from syna.auth.throttle import login_throttle
 from syna.config import get_settings
 from syna.db import SessionDep
+from syna.instance import setup as instance_setup
+from syna.workspaces import invites
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Workspace
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+# Arbitrary constant: serializes concurrent first-time setups.
+_SETUP_LOCK_KEY = 7962001
 
 
 def _set_session_cookie(response: Response, token: str) -> None:
@@ -45,6 +52,10 @@ def _set_session_cookie(response: Response, token: str) -> None:
         samesite="lax",
         secure=settings.secure_cookies,
     )
+
+
+def _local_identity(email: str, name: str) -> Identity:
+    return Identity(provider=local_provider.key, subject=email, email=email, name=name)
 
 
 async def _me(session: AsyncSession, principal: Principal) -> Me:
@@ -65,30 +76,71 @@ async def _log_in(session: AsyncSession, response: Response, user_id: uuid.UUID)
 
 @router.get("/status")
 async def auth_status(session: SessionDep) -> AuthStatus:
-    return AuthStatus(setup_required=await service.setup_required(session))
+    return AuthStatus(setup_required=await instance_setup.setup_required(session))
 
 
 @router.post("/setup", status_code=status.HTTP_201_CREATED)
 async def setup(payload: SetupRequest, response: Response, session: SessionDep) -> Me:
     """Create the instance admin. Works only while the instance has no account."""
-    await service.lock_setup(session)
-    if not await service.setup_required(session):
+    # Only one request at a time can get past the check below.
+    await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _SETUP_LOCK_KEY})
+    if not await instance_setup.setup_required(session):
         raise HTTPException(status.HTTP_409_CONFLICT, "The instance is already set up")
-    user = await service.create_user(
+    if not await instance_setup.verify_setup_token(session, payload.setup_token):
+        await events.emit(
+            session, "instance.setup", outcome="failure", metadata={"reason": "invalid_token"}
+        )
+        await session.commit()
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid setup token")
+    user = await provision_user(
         session,
-        email=payload.email,
-        name=payload.name,
-        password=payload.password,
-        is_instance_admin=True,
+        _local_identity(payload.email, payload.name),
+        {"password": payload.password, "instance_admin": True},
+    )
+    await instance_setup.complete_setup(session)
+    await events.emit(
+        session, "instance.setup", actor_user_id=user.id, target_type="user", target_id=user.id
     )
     return await _log_in(session, response, user.id)
 
 
 @router.post("/login")
 async def login(payload: LoginRequest, response: Response, session: SessionDep) -> Me:
-    user = await service.authenticate(session, payload.email, payload.password)
+    """Sign in with email and password. Repeated failures are throttled (429)."""
+    ip = events.request_context().ip
+    retry_after = login_throttle.retry_after(payload.email, ip)
+    if retry_after is not None:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many failed sign-in attempts: try again later",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    async def refuse(reason: str, error: HTTPException, user: User | None) -> HTTPException:
+        await events.emit(
+            session,
+            "auth.sign_in",
+            outcome="failure",
+            actor_user_id=user.id if user else None,
+            metadata={"email": payload.email, "reason": reason},
+        )
+        await session.commit()
+        return error
+
+    user = await service.check_password(session, payload.email, payload.password)
     if user is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
+        login_throttle.record_failure(payload.email, ip)
+        raise await refuse(
+            "invalid_credentials",
+            HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password"),
+            None,
+        )
+    try:
+        await provision_user(session, _local_identity(user.email, user.name))
+    except HTTPException as error:
+        raise await refuse("deactivated", error, user) from None
+    login_throttle.record_success(payload.email)
+    await events.emit(session, "auth.sign_in", actor_user_id=user.id)
     return await _log_in(session, response, user.id)
 
 
@@ -96,7 +148,9 @@ async def login(payload: LoginRequest, response: Response, session: SessionDep) 
 async def logout(request: Request, response: Response, session: SessionDep) -> None:
     token = request.cookies.get(SESSION_COOKIE)
     if token:
-        await service.delete_session(session, token)
+        user_id = await service.delete_session(session, token)
+        if user_id is not None:
+            await events.emit(session, "auth.sign_out", actor_user_id=user_id)
         await session.commit()
     response.delete_cookie(SESSION_COOKIE)
 
@@ -112,7 +166,7 @@ async def me(principal: PrincipalDep, session: SessionDep) -> Me:
 @router.get("/invites/{token}")
 async def inspect_invite(token: str, session: SessionDep) -> InviteInfo:
     """Public: what an invite token gives access to."""
-    invite = await service.get_pending_invite(session, token)
+    invite = await invites.get_pending_invite(session, token)
     workspace = await session.get_one(Workspace, invite.workspace_id)
     inviter = await session.get(User, invite.invited_by_id) if invite.invited_by_id else None
     return InviteInfo(
@@ -131,18 +185,20 @@ async def accept_invite(
     payload: InviteAccept,
     response: Response,
     session: SessionDep,
-    principal: Annotated[Principal | None, Depends(optional_principal)],
+    principal: OptionalPrincipalDep,
 ) -> Me:
     """Join the workspace of an invite.
 
-    A logged-in user joins with their account. Otherwise a new account is created
-    for the invited email with the given name and password, and logged in.
+    A logged-in user joins with their account, which must have the invited
+    email. Otherwise a new account is created for the invited email with the
+    given name and password, and logged in.
     """
     if principal is not None and principal.token_id is not None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This endpoint requires a browser session")
-    invite = await service.get_pending_invite(session, token, lock=True)
+    invite = await invites.get_pending_invite(session, token, lock=True)
     if principal is not None:
-        await service.accept_invite(session, invite, principal.user_id)
+        user = await session.get_one(User, principal.user_id)
+        await invites.accept_invite(session, invite, user)
         await session.commit()
         return await _me(session, principal)
 
@@ -156,10 +212,10 @@ async def accept_invite(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Name and password are required to create the account",
         )
-    user = await service.create_user(
-        session, email=invite.email, name=payload.name, password=payload.password
+    user = await provision_user(
+        session, _local_identity(invite.email, payload.name), {"password": payload.password}
     )
-    await service.accept_invite(session, invite, user.id)
+    await invites.accept_invite(session, invite, user)
     return await _log_in(session, response, user.id)
 
 
@@ -176,19 +232,20 @@ async def list_tokens(principal: SessionPrincipalDep, session: SessionDep) -> li
 async def create_token(
     payload: TokenCreate, principal: SessionPrincipalDep, session: SessionDep
 ) -> TokenCreated:
+    """Create a personal access token, optionally limited to a workspace, projects or a level."""
     if payload.expires_at is not None and payload.expires_at <= datetime.now(UTC):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "The expiry must be in the future"
         )
-    if payload.workspace_id is not None:
-        await permissions.require_workspace_access(session, principal, payload.workspace_id)
     pat, token = await service.create_access_token(
         session,
-        principal.user_id,
+        principal,
         name=payload.name,
         workspace_id=payload.workspace_id,
         read_only=payload.read_only,
         expires_at=payload.expires_at,
+        project_ids=payload.project_ids,
+        max_level_rank=payload.max_level_rank,
     )
     await session.commit()
     return TokenCreated(**TokenOut.model_validate(pat).model_dump(), token=token)

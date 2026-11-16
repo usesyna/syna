@@ -15,6 +15,9 @@ class AuthStatus(BaseModel):
 
 
 class SetupRequest(BaseModel):
+    setup_token: str = Field(
+        description="From SYNA_SETUP_TOKEN, the API log at startup or `syna admin setup-token`."
+    )
     email: Email
     name: Name
     password: Password
@@ -66,6 +69,8 @@ class TokenOut(BaseModel):
     name: str
     workspace_id: uuid.UUID | None = Field(description="Null: every workspace of the owner.")
     read_only: bool
+    project_ids: list[uuid.UUID] | None = Field(description="Null: every reachable project.")
+    max_level_rank: int | None = Field(description="Null: up to the clearance of the owner.")
     expires_at: datetime | None
     last_used_at: datetime | None
     created_at: datetime
@@ -75,6 +80,12 @@ class TokenCreate(BaseModel):
     name: Name
     workspace_id: uuid.UUID | None = None
     read_only: bool = False
+    project_ids: list[uuid.UUID] | None = Field(
+        default=None, min_length=1, description="Limit the token to these projects."
+    )
+    max_level_rank: int | None = Field(
+        default=None, ge=0, description="Highest confidentiality level the token can reach."
+    )
     expires_at: AwareDatetime | None = None
 
 
