@@ -74,7 +74,7 @@ class User(UpdatedAtMixin, Base):
     is_instance_admin: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
-class Session(Base):
+class UserSession(Base):
     __tablename__ = "sessions"
 
     user_id: Mapped[uuid.UUID] = mapped_column(
