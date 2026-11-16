@@ -1,0 +1,507 @@
+"""Workspaces, members, levels and projects.
+
+Functions add and flush; the caller commits. Access decisions are delegated to
+``syna.permissions``; only the rules that depend on stored data (unique names,
+the last owner) live here.
+"""
+
+import re
+import secrets
+import unicodedata
+import uuid
+
+from fastapi import HTTPException, status
+from sqlalchemy import ColumnElement, delete, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
+
+from syna import permissions
+from syna.models import (
+    ConfidentialityLevel,
+    FactReviewMode,
+    PersonalAccessToken,
+    Project,
+    ProjectMember,
+    ProjectVisibility,
+    Role,
+    User,
+    Workspace,
+    WorkspaceKind,
+    WorkspaceMember,
+)
+from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
+from syna.workspaces.schemas import MemberOut, ProjectMemberOut, ProjectOut, WorkspaceOut
+
+# (name, rank, color)
+DEFAULT_LEVELS = (
+    ("Public", 0, "#16a34a"),
+    ("Internal", 10, "#2563eb"),
+    ("Restricted", 20, "#d97706"),
+    ("Confidential", 30, "#dc2626"),
+)
+DEFAULT_PROJECT_NAME = "General"
+DEFAULT_PROJECT_LEVEL_RANK = 10
+
+_SLUG_MAX_LENGTH = 63
+
+
+def _conflict(detail: str) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, detail)
+
+
+def _not_found(detail: str) -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, detail)
+
+
+def slugify(value: str, fallback: str) -> str:
+    ascii_value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_value.lower()).strip("-")
+    return slug[:_SLUG_MAX_LENGTH].strip("-") or fallback
+
+
+async def _slug_taken(
+    session: AsyncSession,
+    column: InstrumentedAttribute[str],
+    slug: str,
+    *scope: ColumnElement[bool],
+) -> bool:
+    return await session.scalar(select(column).where(column == slug, *scope).limit(1)) is not None
+
+
+async def _resolve_slug(
+    session: AsyncSession,
+    column: InstrumentedAttribute[str],
+    *scope: ColumnElement[bool],
+    requested: str | None,
+    name: str,
+    fallback: str,
+) -> str:
+    """Use the requested slug if it is free, otherwise derive a free one from the name."""
+    if requested is not None:
+        if await _slug_taken(session, column, requested, *scope):
+            raise _conflict("This slug is already in use")
+        return requested
+    base = slugify(name, fallback)
+    slug = base
+    while await _slug_taken(session, column, slug, *scope):
+        slug = f"{base[: _SLUG_MAX_LENGTH - 5]}-{secrets.token_hex(2)}"
+    return slug
+
+
+# --- Workspaces -------------------------------------------------------------
+
+
+async def create_workspace(
+    session: AsyncSession,
+    *,
+    name: str,
+    kind: WorkspaceKind,
+    owner_id: uuid.UUID,
+    slug: str | None = None,
+) -> Workspace:
+    """Create a workspace with the default levels, its owner and the default project."""
+    slug = await _resolve_slug(
+        session, Workspace.slug, requested=slug, name=name, fallback="workspace"
+    )
+    workspace = Workspace(name=name, slug=slug, kind=kind)
+    session.add(workspace)
+    await session.flush()
+    session.add_all(
+        ConfidentialityLevel(workspace_id=workspace.id, name=level, rank=rank, color=color)
+        for level, rank, color in DEFAULT_LEVELS
+    )
+    await session.flush()
+    session.add(
+        WorkspaceMember(
+            workspace_id=workspace.id,
+            user_id=owner_id,
+            role=Role.OWNER,
+            clearance_rank=max(rank for _, rank, _ in DEFAULT_LEVELS),
+        )
+    )
+    session.add(
+        Project(
+            workspace_id=workspace.id,
+            name=DEFAULT_PROJECT_NAME,
+            slug=slugify(DEFAULT_PROJECT_NAME, "project"),
+            visibility=ProjectVisibility.WORKSPACE,
+            default_level_rank=DEFAULT_PROJECT_LEVEL_RANK,
+            is_default=True,
+        )
+    )
+    await session.flush()
+    return workspace
+
+
+async def list_workspaces(session: AsyncSession, principal: Principal) -> list[WorkspaceOut]:
+    scope = permissions.workspace_scope(principal).subquery()
+    rows = await session.execute(
+        select(Workspace, scope.c.role, scope.c.clearance_rank)
+        .join(scope, scope.c.workspace_id == Workspace.id)
+        .order_by(Workspace.created_at, Workspace.id)
+    )
+    return [
+        workspace_out(workspace, role, clearance_rank) for workspace, role, clearance_rank in rows
+    ]
+
+
+def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> WorkspaceOut:
+    return WorkspaceOut(
+        id=workspace.id,
+        name=workspace.name,
+        slug=workspace.slug,
+        kind=workspace.kind,
+        role=role,
+        clearance_rank=clearance_rank,
+    )
+
+
+async def get_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> Workspace:
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None:
+        raise _not_found("Workspace not found")
+    return workspace
+
+
+async def update_workspace(
+    session: AsyncSession, workspace: Workspace, *, name: str | None, slug: str | None
+) -> None:
+    if name is not None:
+        workspace.name = name
+    if slug is not None and slug != workspace.slug:
+        if await _slug_taken(session, Workspace.slug, slug):
+            raise _conflict("This slug is already in use")
+        workspace.slug = slug
+    await session.flush()
+
+
+# --- Levels -----------------------------------------------------------------
+
+
+async def list_levels(session: AsyncSession, workspace_id: uuid.UUID) -> list[ConfidentialityLevel]:
+    levels = await session.scalars(
+        select(ConfidentialityLevel)
+        .where(ConfidentialityLevel.workspace_id == workspace_id)
+        .order_by(ConfidentialityLevel.rank)
+    )
+    return list(levels)
+
+
+async def ensure_level_exists(session: AsyncSession, workspace_id: uuid.UUID, rank: int) -> None:
+    level_id = await session.scalar(
+        select(ConfidentialityLevel.id).where(
+            ConfidentialityLevel.workspace_id == workspace_id, ConfidentialityLevel.rank == rank
+        )
+    )
+    if level_id is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"No confidentiality level has rank {rank}"
+        )
+
+
+async def _ensure_level_name_free(
+    session: AsyncSession, workspace_id: uuid.UUID, name: str, *, except_id: uuid.UUID | None = None
+) -> None:
+    stmt = select(ConfidentialityLevel.id).where(
+        ConfidentialityLevel.workspace_id == workspace_id, ConfidentialityLevel.name == name
+    )
+    if except_id is not None:
+        stmt = stmt.where(ConfidentialityLevel.id != except_id)
+    if await session.scalar(stmt) is not None:
+        raise _conflict("A level with this name already exists")
+
+
+async def create_level(
+    session: AsyncSession, workspace_id: uuid.UUID, *, name: str, rank: int, color: str
+) -> ConfidentialityLevel:
+    rank_taken = await session.scalar(
+        select(ConfidentialityLevel.id).where(
+            ConfidentialityLevel.workspace_id == workspace_id, ConfidentialityLevel.rank == rank
+        )
+    )
+    if rank_taken is not None:
+        raise _conflict("A level with this rank already exists")
+    await _ensure_level_name_free(session, workspace_id, name)
+    level = ConfidentialityLevel(workspace_id=workspace_id, name=name, rank=rank, color=color)
+    session.add(level)
+    await session.flush()
+    return level
+
+
+async def update_level(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    level_id: uuid.UUID,
+    *,
+    name: str | None,
+    color: str | None,
+) -> ConfidentialityLevel:
+    level = await session.scalar(
+        select(ConfidentialityLevel).where(
+            ConfidentialityLevel.id == level_id, ConfidentialityLevel.workspace_id == workspace_id
+        )
+    )
+    if level is None:
+        raise _not_found("Level not found")
+    if name is not None and name != level.name:
+        await _ensure_level_name_free(session, workspace_id, name, except_id=level.id)
+        level.name = name
+    if color is not None:
+        level.color = color
+    await session.flush()
+    return level
+
+
+# --- Workspace members ------------------------------------------------------
+
+
+def _member_out(member: WorkspaceMember, user: User) -> MemberOut:
+    unlimited = member.role is Role.OWNER
+    return MemberOut(
+        user_id=user.id,
+        email=user.email,
+        name=user.name,
+        role=member.role,
+        clearance_rank=permissions.UNLIMITED_CLEARANCE if unlimited else member.clearance_rank,
+        joined_at=member.created_at,
+    )
+
+
+async def list_members(session: AsyncSession, workspace_id: uuid.UUID) -> list[MemberOut]:
+    rows = await session.execute(
+        select(WorkspaceMember, User)
+        .join(User, User.id == WorkspaceMember.user_id)
+        .where(WorkspaceMember.workspace_id == workspace_id)
+        .order_by(User.name, User.id)
+    )
+    return [_member_out(member, user) for member, user in rows]
+
+
+async def _lock_member(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID
+) -> tuple[WorkspaceMember, bool]:
+    """Lock the member together with the owners of the workspace.
+
+    Returns the member and whether the workspace has another owner. Locking the
+    owners makes the last-owner rule hold under concurrent changes.
+    """
+    rows = (
+        await session.scalars(
+            select(WorkspaceMember)
+            .where(
+                WorkspaceMember.workspace_id == workspace_id,
+                or_(WorkspaceMember.role == Role.OWNER, WorkspaceMember.user_id == user_id),
+            )
+            .order_by(WorkspaceMember.id)
+            .with_for_update()
+        )
+    ).all()
+    member = next((row for row in rows if row.user_id == user_id), None)
+    if member is None:
+        raise _not_found("Member not found")
+    has_other_owner = any(row.role is Role.OWNER and row.user_id != user_id for row in rows)
+    return member, has_other_owner
+
+
+async def update_member(
+    session: AsyncSession,
+    actor: WorkspaceAccess,
+    user_id: uuid.UUID,
+    *,
+    role: Role | None,
+    clearance_rank: int | None,
+) -> MemberOut:
+    member, has_other_owner = await _lock_member(session, actor.workspace_id, user_id)
+    permissions.ensure_can_modify_member(actor, member.role)
+    permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
+    if clearance_rank is not None:
+        await ensure_level_exists(session, actor.workspace_id, clearance_rank)
+        member.clearance_rank = clearance_rank
+    if role is not None and role is not member.role:
+        if member.role is Role.OWNER and not has_other_owner:
+            raise _conflict("The last owner of a workspace cannot be demoted")
+        member.role = role
+    await session.flush()
+    user = await session.get_one(User, user_id)
+    return _member_out(member, user)
+
+
+async def remove_member(session: AsyncSession, actor: WorkspaceAccess, user_id: uuid.UUID) -> None:
+    """Remove a member. Anyone may remove themselves (leave the workspace)."""
+    member, has_other_owner = await _lock_member(session, actor.workspace_id, user_id)
+    if user_id != actor.user_id:
+        permissions.ensure_role(actor, Role.ADMIN)
+        permissions.ensure_can_modify_member(actor, member.role)
+    if member.role is Role.OWNER and not has_other_owner:
+        raise _conflict("The last owner of a workspace cannot be removed")
+    # Project memberships go with it (composite foreign key, ON DELETE CASCADE).
+    await session.delete(member)
+    # Tokens scoped to this workspace are revoked, so they stay dead if the user joins again.
+    await session.execute(
+        delete(PersonalAccessToken).where(
+            PersonalAccessToken.user_id == user_id,
+            PersonalAccessToken.workspace_id == actor.workspace_id,
+        )
+    )
+    await session.flush()
+
+
+# --- Projects ---------------------------------------------------------------
+
+
+def project_out(project: Project, role: Role) -> ProjectOut:
+    return ProjectOut(
+        id=project.id,
+        workspace_id=project.workspace_id,
+        name=project.name,
+        slug=project.slug,
+        visibility=project.visibility,
+        default_level_rank=project.default_level_rank,
+        fact_review_mode=project.fact_review_mode,
+        is_default=project.is_default,
+        role=role,
+    )
+
+
+async def list_projects(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> list[ProjectOut]:
+    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
+    rows = await session.execute(
+        select(Project, scope.c.role)
+        .join(scope, scope.c.project_id == Project.id)
+        .order_by(Project.is_default.desc(), Project.name, Project.id)
+    )
+    return [project_out(project, role) for project, role in rows]
+
+
+async def create_project(
+    session: AsyncSession,
+    actor: WorkspaceAccess,
+    *,
+    name: str,
+    slug: str | None,
+    visibility: ProjectVisibility,
+    default_level_rank: int,
+    fact_review_mode: FactReviewMode,
+) -> Project:
+    await ensure_level_exists(session, actor.workspace_id, default_level_rank)
+    permissions.ensure_can_assign_level(actor, default_level_rank)
+    slug = await _resolve_slug(
+        session,
+        Project.slug,
+        Project.workspace_id == actor.workspace_id,
+        requested=slug,
+        name=name,
+        fallback="project",
+    )
+    project = Project(
+        workspace_id=actor.workspace_id,
+        name=name,
+        slug=slug,
+        visibility=visibility,
+        default_level_rank=default_level_rank,
+        fact_review_mode=fact_review_mode,
+    )
+    session.add(project)
+    await session.flush()
+    return project
+
+
+async def update_project(
+    session: AsyncSession,
+    actor: ProjectAccess,
+    *,
+    name: str | None,
+    visibility: ProjectVisibility | None,
+    default_level_rank: int | None,
+    fact_review_mode: FactReviewMode | None,
+) -> Project:
+    project = await session.get_one(Project, actor.project_id)
+    if name is not None:
+        project.name = name
+    if visibility is not None:
+        project.visibility = visibility
+    if default_level_rank is not None and default_level_rank != project.default_level_rank:
+        await ensure_level_exists(session, actor.workspace_id, default_level_rank)
+        permissions.ensure_can_assign_level(actor, default_level_rank)
+        project.default_level_rank = default_level_rank
+    if fact_review_mode is not None:
+        project.fact_review_mode = fact_review_mode
+    await session.flush()
+    return project
+
+
+# --- Project members --------------------------------------------------------
+
+
+async def list_project_members(
+    session: AsyncSession, project_id: uuid.UUID
+) -> list[ProjectMemberOut]:
+    rows = await session.execute(
+        select(ProjectMember, User)
+        .join(User, User.id == ProjectMember.user_id)
+        .where(ProjectMember.project_id == project_id)
+        .order_by(User.name, User.id)
+    )
+    return [_project_member_out(member, user) for member, user in rows]
+
+
+def _project_member_out(member: ProjectMember, user: User) -> ProjectMemberOut:
+    return ProjectMemberOut(user_id=user.id, email=user.email, name=user.name, role=member.role)
+
+
+async def _get_project_member(
+    session: AsyncSession, project_id: uuid.UUID, user_id: uuid.UUID
+) -> ProjectMember:
+    member = await session.scalar(
+        select(ProjectMember).where(
+            ProjectMember.project_id == project_id, ProjectMember.user_id == user_id
+        )
+    )
+    if member is None:
+        raise _not_found("Project member not found")
+    return member
+
+
+async def add_project_member(
+    session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID, role: Role | None
+) -> ProjectMemberOut:
+    user = await session.scalar(
+        select(User)
+        .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+        .where(WorkspaceMember.workspace_id == actor.workspace_id, User.id == user_id)
+    )
+    if user is None:
+        raise _not_found("This user is not a member of the workspace")
+    already_member = await session.scalar(
+        select(ProjectMember.id).where(
+            ProjectMember.project_id == actor.project_id, ProjectMember.user_id == user_id
+        )
+    )
+    if already_member is not None:
+        raise _conflict("This user is already a member of the project")
+    member = ProjectMember(
+        workspace_id=actor.workspace_id, project_id=actor.project_id, user_id=user_id, role=role
+    )
+    session.add(member)
+    await session.flush()
+    return _project_member_out(member, user)
+
+
+async def update_project_member(
+    session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID, role: Role | None
+) -> ProjectMemberOut:
+    member = await _get_project_member(session, actor.project_id, user_id)
+    member.role = role
+    await session.flush()
+    user = await session.get_one(User, user_id)
+    return _project_member_out(member, user)
+
+
+async def remove_project_member(
+    session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID
+) -> None:
+    member = await _get_project_member(session, actor.project_id, user_id)
+    await session.delete(member)
+    await session.flush()
