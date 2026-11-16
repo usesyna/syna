@@ -14,9 +14,11 @@ from syna_connector_sdk import (
     Checkpoint,
     CheckResult,
     Connector,
+    ConnectorError,
     Context,
     Estimate,
     Event,
+    InvalidConfigurationError,
     ItemDelete,
     ItemEvent,
     ItemUpsert,
@@ -26,9 +28,19 @@ from syna_connector_sdk import (
     WebhookRejectedError,
     WebhookRequest,
     WebhookResult,
+    action,
     verify_hmac_sha256,
 )
 
+from .actions import (
+    AddCommentInput,
+    AddedComment,
+    CreatedIssue,
+    CreateIssueInput,
+    TransitionedIssue,
+    TransitionIssueInput,
+    text_to_adf,
+)
 from .config import JiraConfig, JiraSecrets
 from .mapping import (
     ISSUE_FIELDS,
@@ -56,7 +68,12 @@ class JiraConnector(Connector[JiraConfig, JiraSecrets]):
         version=__version__,
         config_model=JiraConfig,
         secrets_model=JiraSecrets,
-        capabilities={Capability.PULL, Capability.WEBHOOK, Capability.DISCOVERY},
+        capabilities={
+            Capability.PULL,
+            Capability.WEBHOOK,
+            Capability.ACTIONS,
+            Capability.DISCOVERY,
+        },
         discovery_field="projects",
     )
 
@@ -322,6 +339,106 @@ class JiraConnector(Connector[JiraConfig, JiraSecrets]):
             )
         ]
 
+    @action(description="Create an issue in one of the projects of the connection.")
+    async def create_issue(self, ctx: JiraContext, input: CreateIssueInput) -> CreatedIssue:
+        _in_connection(ctx, input.project)
+        fields: dict[str, Any] = {
+            "project": {"key": input.project},
+            "issuetype": {"name": input.issue_type},
+            "summary": input.summary,
+            "labels": input.labels,
+        }
+        if input.description.strip():
+            fields["description"] = text_to_adf(input.description)
+        response = await self._request(
+            ctx, "POST", "/issue", json={"fields": fields}, allow=(400, 403, 404)
+        )
+        if response.status_code in (403, 404):
+            raise PermissionLostError(
+                f"The account cannot create issues in the project {input.project}.",
+                fix="Give the account the Create issues permission on the project in Jira.",
+            )
+        if response.status_code == 400:
+            raise ConnectorError(
+                f"Jira did not accept the issue: {_problems(response)}",
+                fix="Check the issue type and the fields the project requires.",
+            )
+        created = response.json()
+        return CreatedIssue(id=created["id"], key=created["key"], url=_browse(ctx, created["key"]))
+
+    @action(description="Add a comment to an issue of the connection.")
+    async def add_comment(self, ctx: JiraContext, input: AddCommentInput) -> AddedComment:
+        _in_connection(ctx, _project_of(input.issue))
+        response = await self._request(
+            ctx,
+            "POST",
+            f"/issue/{input.issue}/comment",
+            json={"body": text_to_adf(input.body)},
+            allow=(400, 403, 404, 413),
+        )
+        if response.status_code in (403, 404):
+            raise _cannot_change(input.issue, "comment on it", "Add comments")
+        if response.status_code in (400, 413):
+            raise ConnectorError(
+                f"Jira did not accept the comment: {_problems(response)}",
+                fix="Shorten the comment, or check that the issue still accepts comments.",
+            )
+        comment_id = response.json()["id"]
+        return AddedComment(
+            id=comment_id, url=f"{_browse(ctx, input.issue)}?focusedCommentId={comment_id}"
+        )
+
+    @action(description="Move an issue of the connection to another status of its workflow.")
+    async def transition_issue(
+        self, ctx: JiraContext, input: TransitionIssueInput
+    ) -> TransitionedIssue:
+        _in_connection(ctx, _project_of(input.issue))
+        path = f"/issue/{input.issue}/transitions"
+        listed = await self._request(ctx, "GET", path, allow=(404,))
+        if listed.status_code == 404:
+            raise _cannot_change(input.issue, "see it", "Browse projects")
+        transitions = listed.json().get("transitions") or []
+        wanted = input.transition.strip().casefold()
+        chosen = next(
+            (
+                transition
+                for transition in transitions
+                if wanted
+                in (
+                    str(transition.get("id")),
+                    str(transition.get("name", "")).casefold(),
+                    str((transition.get("to") or {}).get("name", "")).casefold(),
+                )
+            ),
+            None,
+        )
+        if chosen is None:
+            names = ", ".join(transition["name"] for transition in transitions) or "none"
+            raise ConnectorError(
+                f"The issue {input.issue} cannot move with '{input.transition}' now. "
+                f"Available transitions: {names}.",
+                fix="Use one of the available transitions.",
+            )
+        moved = await self._request(
+            ctx,
+            "POST",
+            path,
+            json={"transition": {"id": str(chosen["id"])}},
+            allow=(400, 403, 404, 409),
+        )
+        if moved.status_code in (403, 404):
+            raise _cannot_change(input.issue, "transition it", "Transition issues")
+        if moved.status_code in (400, 409):
+            raise ConnectorError(
+                f"Jira did not apply the transition: {_problems(moved)}",
+                fix=(
+                    "Transitions that ask for more fields cannot be applied from Syna; "
+                    "move the issue in Jira."
+                ),
+            )
+        status = (chosen.get("to") or {}).get("name") or chosen["name"]
+        return TransitionedIssue(key=input.issue, status=status, url=_browse(ctx, input.issue))
+
     async def _issue(
         self, ctx: JiraContext, issue_id: str, fields: list[str]
     ) -> dict[str, Any] | None:
@@ -388,6 +505,39 @@ def _since(config: JiraConfig, since: datetime | None, zone: tzinfo) -> str:
     if config.start_date:
         return f'updated >= "{config.start_date.isoformat()}"'
     return ""
+
+
+def _browse(ctx: JiraContext, key: str) -> str:
+    return f"{ctx.config.site_url}/browse/{key}"
+
+
+def _project_of(issue_key: str) -> str:
+    return issue_key.rsplit("-", 1)[0]
+
+
+def _in_connection(ctx: JiraContext, project: str) -> None:
+    if project not in ctx.config.projects:
+        raise InvalidConfigurationError(
+            f"The project {project} is not part of this connection.",
+            fix="Add it to the projects of the connection first.",
+        )
+
+
+def _cannot_change(issue: str, what: str, permission: str) -> PermissionLostError:
+    return PermissionLostError(
+        f"There is no issue {issue}, or the account cannot {what}.",
+        fix=f"Check the key, and give the account the {permission} permission in Jira.",
+    )
+
+
+def _problems(response: httpx.Response) -> str:
+    """The error messages of a Jira answer, as one sentence."""
+    try:
+        body = response.json()
+        messages = [*body.get("errorMessages", []), *body.get("errors", {}).values()]
+    except (ValueError, AttributeError):
+        messages = []
+    return " ".join(str(message).rstrip(".") + "." for message in messages) or "no reason given."
 
 
 def _url(ctx: JiraContext, path: str) -> str:

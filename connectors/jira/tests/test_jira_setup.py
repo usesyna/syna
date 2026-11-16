@@ -24,6 +24,7 @@ def test_manifest_describes_the_setup_form():
     described = JiraConnector.manifest.describe()
     assert described["key"] == "jira"
     assert described["discovery_field"] == "projects"
+    assert described["capabilities"] == ["actions", "discovery", "pull", "webhook"]
     config = described["config_schema"]
     assert config["required"] == ["site_url"]
     assert config["properties"]["comments"]["default"] is True
