@@ -79,6 +79,11 @@ async def add_to_project(
     assert response.status_code == 201, response.text
 
 
+async def member_role(reader: Actor, workspace_id: str, actor: Actor) -> str:
+    members = (await reader.client.get(f"/workspaces/{workspace_id}/members")).json()
+    return next(m["role"] for m in members if m["user_id"] == str(actor.id))
+
+
 # --- Scope by workspace role ------------------------------------------------
 
 
@@ -554,6 +559,7 @@ def test_role_order(role: Role, minimum: Role, allowed: bool) -> None:
 def test_level_and_grant_checks() -> None:
     admin = permissions.WorkspaceAccess(uuid.uuid4(), uuid.uuid4(), Role.ADMIN, 20)
     owner = replace(admin, role=Role.OWNER, clearance_rank=UNLIMITED_CLEARANCE)
+    capped_owner = replace(owner, clearance_rank=30)
 
     permissions.ensure_can_assign_level(admin, 20)
     permissions.ensure_can_grant(admin, role=Role.ADMIN, clearance_rank=20)
@@ -567,6 +573,8 @@ def test_level_and_grant_checks() -> None:
         lambda: permissions.ensure_can_grant(admin, clearance_rank=30),
         lambda: permissions.ensure_can_grant(admin, role=Role.OWNER),
         lambda: permissions.ensure_can_modify_member(admin, Role.OWNER),
+        lambda: permissions.ensure_can_grant(capped_owner, role=Role.OWNER),
+        lambda: permissions.ensure_can_grant(capped_owner, role=Role.OWNER, clearance_rank=0),
     ):
         with pytest.raises(HTTPException) as error:
             denied()
@@ -638,6 +646,27 @@ async def test_token_with_a_maximum_level_caps_the_clearance(
         f"/workspaces/{world.acme}/members/{world.viewer.id}", json={"clearance_rank": 20}
     )
     assert grant.status_code == 403
+
+
+async def test_token_with_a_maximum_level_cannot_grant_the_owner_role(
+    api: Api, world: World
+) -> None:
+    """The owner role carries unlimited clearance, above the cap of the token."""
+    client, _ = await api.token(world.owner, workspace_id=world.acme, max_level_rank=0)
+    acme = f"/workspaces/{world.acme}"
+
+    invite = {"email": "new@example.com", "role": "owner", "clearance_rank": 0}
+    assert (await client.post(f"{acme}/invites", json=invite)).status_code == 403
+    bulk = {"emails": ["new@example.com"], "role": "owner", "clearance_rank": 0}
+    assert (await client.post(f"{acme}/invites/bulk", json=bulk)).status_code == 403
+    promote = await client.patch(f"{acme}/members/{world.viewer.id}", json={"role": "owner"})
+    assert promote.status_code == 403
+    assert (await world.owner.client.get(f"{acme}/invites")).json() == []
+    assert (await member_role(world.owner, world.acme, world.viewer)) == "viewer"
+
+    # Within its cap the token still manages members.
+    editor = await client.patch(f"{acme}/members/{world.viewer.id}", json={"role": "editor"})
+    assert editor.status_code == 200
 
 
 async def test_token_limits_never_raise_the_clearance_of_the_owner(
