@@ -1,0 +1,31 @@
+[project]
+name = "syna-connector-sdk"
+dynamic = ["version"]
+description = "Interface, helpers and test tools to build Syna connectors"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27",
+    "pydantic>=2.7",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "ruff",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/syna_connector_sdk/version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/syna_connector_sdk"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

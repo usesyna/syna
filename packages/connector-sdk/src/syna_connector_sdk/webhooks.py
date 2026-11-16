@@ -1,0 +1,74 @@
+"""Incoming webhooks: the request a connector receives and what it answers."""
+
+import hashlib
+import hmac
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from .errors import WebhookRejectedError
+from .items import ItemEvent
+
+
+@dataclass(frozen=True)
+class WebhookRequest:
+    """The raw HTTP request, exactly as received. Nothing in it is trusted yet."""
+
+    body: bytes
+    headers: Mapping[str, str] = field(default_factory=dict)
+    query: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        lowered = {name.lower(): value for name, value in self.headers.items()}
+        object.__setattr__(self, "headers", lowered)
+
+    def header(self, name: str) -> str | None:
+        """Value of a header, whatever its case."""
+        return self.headers.get(name.lower())
+
+    def json(self) -> Any:
+        """Parse the body as JSON. Call it only after the request is authenticated."""
+        try:
+            return json.loads(self.body)
+        except ValueError as exc:
+            raise WebhookRejectedError(
+                "The request body is not valid JSON.",
+                fix="Send a JSON body encoded as UTF-8.",
+                status_code=400,
+            ) from exc
+
+
+@dataclass(frozen=True)
+class WebhookResult:
+    """Outcome of an authenticated request.
+
+    ``delivery_id`` identifies the delivery in the source. The engine remembers the identifiers
+    it has processed for the connection and drops a request that reuses one, so a replayed
+    request has no effect. Return it whenever the source or the payload provides one.
+    """
+
+    events: tuple[ItemEvent, ...] = ()
+    delivery_id: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "events", tuple(self.events))
+
+
+def hmac_sha256(secret: str, message: bytes) -> str:
+    """Hex HMAC-SHA256 of ``message`` keyed with ``secret``."""
+    return hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
+
+
+def verify_hmac_sha256(secret: str, message: bytes, signature: str | None) -> bool:
+    """Check a hex HMAC-SHA256 signature in constant time. A missing signature is invalid."""
+    if not secret or not signature:
+        return False
+    return hmac.compare_digest(hmac_sha256(secret, message), signature.strip().lower())
+
+
+def secrets_equal(expected: str, received: str | None) -> bool:
+    """Compare a shared secret with a received value in constant time."""
+    if not expected or not received:
+        return False
+    return hmac.compare_digest(expected.encode(), received.encode())
