@@ -44,23 +44,38 @@ class _Route:
     url: str
     params: dict[str, str]
     handler: Handler
+    body: Any = None
     calls: int = 0
+
+    @property
+    def specificity(self) -> int:
+        return len(self.params) + (self.body is not None)
 
     def matches(self, request: httpx.Request) -> bool:
         return (
             request.method == self.method
             and str(request.url.copy_with(query=None)) == self.url
             and all(request.url.params.get(key) == value for key, value in self.params.items())
+            and (self.body is None or _json_body(request) == self.body)
         )
+
+
+def _json_body(request: httpx.Request) -> Any:
+    try:
+        return jsonlib.loads(request.content)
+    except ValueError:
+        return None
 
 
 class MockSource:
     """A fake HTTP API made of canned responses.
 
     ``add`` registers the answer to a method and URL. ``params`` narrows it to requests whose
-    query string contains those values; the most specific match wins. Registering the same
-    route again queues another answer: they are served in order and the last one repeats.
-    A request that matches nothing fails the test.
+    query string contains those values, and ``match_json`` to requests whose JSON body equals
+    that value. The most specific match wins (more ``params``, or a ``match_json``, beats
+    fewer). Among routes equally specific, answers are queued: they are served in the order
+    they were registered and the last one repeats. A request that matches nothing fails the
+    test.
     """
 
     def __init__(self) -> None:
@@ -75,6 +90,7 @@ class MockSource:
         url: str,
         *,
         params: Mapping[str, Any] | None = None,
+        match_json: Any = None,
         status: int = 200,
         json: Any = None,
         text: str | None = None,
@@ -91,7 +107,13 @@ class MockSource:
             return httpx.Response(status, json=json, headers=headers)
 
         self._routes.append(
-            _Route(method.upper(), str(parsed.copy_with(query=None)), query, handler or canned)
+            _Route(
+                method.upper(),
+                str(parsed.copy_with(query=None)),
+                query,
+                handler or canned,
+                match_json,
+            )
         )
 
     def _respond(self, request: httpx.Request) -> httpx.Response:
@@ -99,8 +121,8 @@ class MockSource:
         matching = [route for route in self._routes if route.matches(request)]
         if not matching:
             raise AssertionError(f"Unexpected request to the mocked source: {_show(request)}")
-        specificity = max(len(route.params) for route in matching)
-        queue = [route for route in matching if len(route.params) == specificity]
+        specificity = max(route.specificity for route in matching)
+        queue = [route for route in matching if route.specificity == specificity]
         route = next((route for route in queue if route.calls == 0), queue[-1])
         route.calls += 1
         return route.handler(request)

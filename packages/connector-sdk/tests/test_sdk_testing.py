@@ -84,6 +84,26 @@ async def test_mock_source_serves_queued_answers_in_order():
     assert responses[1].headers["X-Served"] == "2"
 
 
+async def test_mock_source_matches_the_json_body_of_a_post():
+    source = MockSource()
+    source.add("POST", f"{API}/search", json="any")
+    source.add("POST", f"{API}/search", match_json={"page": 2}, json="second")
+    async with httpx.AsyncClient(transport=source.transport) as client:
+        second = await client.post(f"{API}/search", json={"page": 2})
+        other = await client.post(f"{API}/search", json={"page": 3})
+        plain = await client.post(f"{API}/search", content=b"not json")
+    assert (second.json(), other.json(), plain.json()) == ("second", "any", "any")
+
+
+async def test_mock_source_queues_answers_of_equal_body_routes():
+    source = MockSource()
+    source.add("POST", f"{API}/search", match_json={"q": "a"}, json="first")
+    source.add("POST", f"{API}/search", match_json={"q": "a"}, json="then")
+    async with httpx.AsyncClient(transport=source.transport) as client:
+        answers = [(await client.post(f"{API}/search", json={"q": "a"})).json() for _ in range(3)]
+    assert answers == ["first", "then", "then"]
+
+
 async def test_mock_source_accepts_a_handler():
     source = MockSource()
     source.add("POST", f"{API}/echo", handler=lambda r: httpx.Response(201, content=r.content))
