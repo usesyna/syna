@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://syna:syna@localhost:5440/syna"
     secret_key: SecretStr = SecretStr(DEV_SECRET_KEY)
     public_base_url: str = "http://localhost:5180"
+    # Protects first-time setup. When empty, a token is generated and logged at startup.
+    setup_token: SecretStr | None = None
     session_lifetime_days: int = Field(default=30, gt=0)
     invite_lifetime_days: int = Field(default=7, gt=0)
     cors_origins: Annotated[list[str], NoDecode] = []

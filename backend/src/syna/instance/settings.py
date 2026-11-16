@@ -1,0 +1,55 @@
+"""Instance settings: values an instance admin changes at run time.
+
+They live in the ``instance_settings`` key/value table, one row per field of
+:class:`InstanceSettings`. A module that needs a new instance default adds a
+field with its default here; no migration is needed.
+"""
+
+from typing import Any, Literal
+
+from pydantic import BaseModel
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.instance.models import InstanceSetting
+
+
+class InstanceSettings(BaseModel):
+    # Who may create company workspaces.
+    workspace_creation: Literal["everyone", "instance_admins"] = "everyone"
+
+
+async def get_value(session: AsyncSession, key: str) -> Any | None:
+    return await session.scalar(select(InstanceSetting.value).where(InstanceSetting.key == key))
+
+
+async def set_value(session: AsyncSession, key: str, value: Any, *, overwrite: bool = True) -> None:
+    stmt = insert(InstanceSetting).values(key=key, value=value)
+    if overwrite:
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[InstanceSetting.key],
+            set_={"value": stmt.excluded.value, "updated_at": func.now()},
+        )
+    else:
+        stmt = stmt.on_conflict_do_nothing(index_elements=[InstanceSetting.key])
+    await session.execute(stmt)
+
+
+async def delete_value(session: AsyncSession, key: str) -> None:
+    await session.execute(delete(InstanceSetting).where(InstanceSetting.key == key))
+
+
+async def get_settings(session: AsyncSession) -> InstanceSettings:
+    rows = await session.execute(
+        select(InstanceSetting.key, InstanceSetting.value).where(
+            InstanceSetting.key.in_(InstanceSettings.model_fields)
+        )
+    )
+    return InstanceSettings(**{row.key: row.value for row in rows})
+
+
+async def update_settings(session: AsyncSession, changes: dict[str, Any]) -> InstanceSettings:
+    for key, value in changes.items():
+        await set_value(session, key, value)
+    return await get_settings(session)
