@@ -9,7 +9,7 @@ from syna_connector_sdk.testing import MockSource
 def test_manifest_describes_the_setup_form():
     described = GitHubConnector.manifest.describe()
     assert described["key"] == "github"
-    assert described["capabilities"] == ["discovery", "pull"]
+    assert described["capabilities"] == ["discovery", "pull", "webhook"]
     assert described["discovery_field"] == "repositories"
     config = described["config_schema"]["properties"]
     assert config["repositories"]["title"] == "Repositories"

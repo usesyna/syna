@@ -18,11 +18,16 @@ from syna_connector_sdk import (
     Manifest,
     PermissionLostError,
     Resource,
+    WebhookRejectedError,
+    WebhookRequest,
+    WebhookResult,
+    verify_hmac_sha256,
 )
 
 from .config import GitHubConfig, GitHubSecrets
 from .mapping import Repository, comment_item, is_pull_request_comment, issue_item
 from .version import __version__
+from .webhook import webhook_events
 
 PER_PAGE = 100
 
@@ -37,7 +42,7 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         version=__version__,
         config_model=GitHubConfig,
         secrets_model=GitHubSecrets,
-        capabilities={Capability.PULL, Capability.DISCOVERY},
+        capabilities={Capability.PULL, Capability.WEBHOOK, Capability.DISCOVERY},
         discovery_field="repositories",
     )
 
@@ -116,6 +121,34 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
                 unreadable.append(error)
         if unreadable:
             raise unreadable[0]
+
+    async def handle_webhook(self, ctx: GitHubContext, request: WebhookRequest) -> WebhookResult:
+        secret = ctx.secrets.webhook_secret
+        if secret is None:
+            raise WebhookRejectedError(
+                "This connection has no webhook secret, so incoming events cannot be trusted.",
+                fix="Save in the connection the secret entered in the webhook settings on GitHub.",
+            )
+        signature = request.header("X-Hub-Signature-256") or ""
+        if not signature.startswith("sha256=") or not verify_hmac_sha256(
+            secret.get_secret_value(), request.body, signature.removeprefix("sha256=")
+        ):
+            raise WebhookRejectedError(
+                "The signature of the request does not match the webhook secret.",
+                fix="Check that the webhook on GitHub uses the secret saved in the connection.",
+            )
+        delivery = request.header("X-GitHub-Delivery")
+        if not delivery:
+            raise WebhookRejectedError(
+                "The request has no X-GitHub-Delivery header.", status_code=400
+            )
+        try:
+            events = webhook_events(ctx.config, request.header("X-GitHub-Event"), request.json())
+        except (KeyError, TypeError, ValueError) as exc:
+            raise WebhookRejectedError(
+                "The request does not look like a GitHub event.", status_code=400
+            ) from exc
+        return WebhookResult(events=events, delivery_id=delivery)
 
     async def _pull_repository(
         self, ctx: GitHubContext, name: str, cursor: dict[str, Any]

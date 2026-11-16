@@ -3,7 +3,8 @@
 from typing import Any
 
 from syna_connector_github import GitHubConnector
-from syna_connector_sdk.testing import ConnectorTester, MockSource
+from syna_connector_sdk import WebhookRequest
+from syna_connector_sdk.testing import ConnectorTester, MockSource, webhook_request
 
 API = "https://api.github.com"
 REPO_ID = 1296269
@@ -112,3 +113,20 @@ def connect(source: MockSource, **config: Any) -> ConnectorTester:
 def queries(source: MockSource, path: str) -> list[dict[str, str]]:
     """Query parameters of the requests sent to a path, in order."""
     return [dict(r.url.params) for r in source.requests if r.url.path == path]
+
+
+def delivery(
+    event: str,
+    payload: dict[str, Any],
+    *,
+    delivery_id: str = "72d3162e-cc78-11e3-81ab-4c9367dc0958",
+    secret: str = SECRETS["webhook_secret"],
+) -> WebhookRequest:
+    """A webhook request signed the way GitHub signs it."""
+    return webhook_request(
+        {"repository": repository(), **payload},
+        headers={"X-GitHub-Event": event, "X-GitHub-Delivery": delivery_id},
+        secret=secret,
+        signature_header="X-Hub-Signature-256",
+        signature_prefix="sha256=",
+    )

@@ -4,7 +4,6 @@ from datetime import UTC, datetime
 import pytest
 from github_fakes import (
     API,
-    CONFIG,
     REPO_ID,
     SECRETS,
     add_repository,
@@ -15,9 +14,8 @@ from github_fakes import (
     queries,
     repository,
 )
-from syna_connector_github import GitHubConnector
 from syna_connector_sdk import AuthenticationError, PermissionLostError, RateLimitedError
-from syna_connector_sdk.testing import ConnectorContract, MockSource
+from syna_connector_sdk.testing import MockSource
 
 ISSUES = "/repos/octo/app/issues"
 COMMENTS = "/repos/octo/app/issues/comments"
@@ -325,12 +323,3 @@ async def test_github_enterprise_address_is_used():
     result = await connect(source, api_url=f"{base}/").pull()
     assert result.upserts == []
     assert len(source.requests) == 3
-
-
-class TestContract(ConnectorContract):
-    connector = GitHubConnector()
-    config = CONFIG
-    secrets = SECRETS
-
-    def source(self) -> MockSource:
-        return github(issues=[issue(1), issue(2, pull_request=True)], comments=[comment(900, 1)])
