@@ -1,0 +1,133 @@
+"""The ``syna`` command line: recovery and operator tasks that must not depend on the API.
+
+    syna admin setup-token [--rotate]    print the first-time setup token
+    syna admin reset-password <email>    set a new password and end the user's sessions
+    syna admin promote <email>           make a user an instance admin
+
+Commands talk to the database of ``SYNA_DATABASE_URL`` and record what they do
+in the audit log with ``"via": "cli"``.
+"""
+
+import argparse
+import asyncio
+import getpass
+import sys
+from collections.abc import Awaitable, Callable, Sequence
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events
+from syna.auth import service as auth
+from syna.auth.models import User
+from syna.config import get_settings
+from syna.db import SessionLocal, engine
+from syna.extensions import load_extensions
+from syna.instance import setup, users
+
+MIN_PASSWORD_LENGTH = 8
+
+
+class CommandError(Exception):
+    """A problem to report to the operator, without a traceback."""
+
+
+async def _user(session: AsyncSession, email: str) -> User:
+    user = await auth.get_user_by_email(session, email.strip().lower())
+    if user is None:
+        raise CommandError(f"No account has the email {email}")
+    return user
+
+
+async def setup_token(session: AsyncSession, *, rotate: bool = False) -> str:
+    if not await setup.setup_required(session):
+        raise CommandError("The instance is already set up: no setup token is needed")
+    if get_settings().setup_token:
+        if rotate:
+            raise CommandError("The setup token comes from SYNA_SETUP_TOKEN: change it there")
+        return "The setup token is the value of SYNA_SETUP_TOKEN."
+    return await setup.get_setup_token(session, rotate=rotate)
+
+
+async def reset_password(session: AsyncSession, email: str, password: str) -> str:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise CommandError(f"The password must have at least {MIN_PASSWORD_LENGTH} characters")
+    user = await _user(session, email)
+    await auth.set_password(session, user, password)
+    await events.emit(
+        session,
+        "user.reset_password",
+        target_type="user",
+        target_id=user.id,
+        metadata={"email": user.email, "via": "cli"},
+    )
+    return f"Password of {user.email} changed; their browser sessions were ended."
+
+
+async def promote(session: AsyncSession, email: str) -> str:
+    user = await _user(session, email)
+    if user.is_instance_admin:
+        return f"{user.email} is already an instance admin."
+    await users.grant_instance_admin(session, user, via="cli")
+    return f"{user.email} is now an instance admin."
+
+
+def _read_password() -> str:
+    if not sys.stdin.isatty():
+        return sys.stdin.readline().rstrip("\n")
+    password = getpass.getpass("New password: ")
+    if getpass.getpass("Repeat password: ") != password:
+        raise CommandError("The passwords do not match")
+    return password
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="syna", description="Syna command line.")
+    groups = parser.add_subparsers(dest="group", required=True)
+    admin = groups.add_parser("admin", help="recovery and operator tasks")
+    commands = admin.add_subparsers(dest="command", required=True)
+
+    token = commands.add_parser("setup-token", help="print the first-time setup token")
+    token.add_argument("--rotate", action="store_true", help="replace it with a new one")
+
+    reset = commands.add_parser(
+        "reset-password", help="set a new password (prompted, or read from standard input)"
+    )
+    reset.add_argument("email")
+
+    promote_parser = commands.add_parser("promote", help="make a user an instance admin")
+    promote_parser.add_argument("email")
+    return parser
+
+
+def _command(args: argparse.Namespace) -> Callable[[AsyncSession], Awaitable[str]]:
+    if args.command == "setup-token":
+        return lambda session: setup_token(session, rotate=args.rotate)
+    if args.command == "reset-password":
+        password = _read_password()
+        return lambda session: reset_password(session, args.email, password)
+    return lambda session: promote(session, args.email)
+
+
+async def _run(command: Callable[[AsyncSession], Awaitable[str]]) -> str:
+    try:
+        async with SessionLocal() as session:
+            message = await command(session)
+            await session.commit()
+            return message
+    finally:
+        await engine.dispose()
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        load_extensions()
+        print(asyncio.run(_run(_command(args))))
+    except CommandError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
