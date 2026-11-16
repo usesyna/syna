@@ -27,6 +27,104 @@ def permissions(granted: bool = True) -> dict[str, Any]:
     return {"permissions": {"BROWSE_PROJECTS": {"havePermission": granted}}}
 
 
+SPRINT_FIELD = "customfield_10020"
+FIELDS = [
+    {"id": "summary", "name": "Summary", "schema": {"type": "string", "system": "summary"}},
+    {
+        "id": SPRINT_FIELD,
+        "name": "Sprint",
+        "schema": {"type": "array", "custom": "com.pyxis.greenhopper.jira:gh-sprint"},
+    },
+]
+
+
+def user(name: str = "Ada Lovelace", account_id: str = "557058:ada") -> dict[str, Any]:
+    return {"accountId": account_id, "displayName": name}
+
+
+def adf(text: str) -> dict[str, Any]:
+    return {
+        "type": "doc",
+        "version": 1,
+        "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}],
+    }
+
+
+def comment(
+    comment_id: int, updated: str = "2026-02-01T11:00:00.000+0000", **fields: Any
+) -> dict[str, Any]:
+    data = {
+        "id": str(comment_id),
+        "author": user("Grace Hopper", "557058:grace"),
+        "body": adf(f"Comment {comment_id}"),
+        "created": "2026-02-01T11:00:00.000+0000",
+        "updated": updated,
+    }
+    data.update(fields)
+    return data
+
+
+def issue(
+    number: int,
+    updated: str = "2026-02-01T10:00:00.000+0000",
+    *,
+    key: str = "DOCS",
+    comments: list[dict[str, Any]] | None = None,
+    total: int | None = None,
+    **fields: Any,
+) -> dict[str, Any]:
+    """An issue as the search returns it, comments included."""
+    comments = comments or []
+    data = {
+        "summary": f"Summary {number}",
+        "description": adf(f"Description {number}"),
+        "status": {"name": "In Progress", "statusCategory": {"name": "In Progress"}},
+        "issuetype": {"name": "Task"},
+        "priority": {"name": "High"},
+        "assignee": user("Grace Hopper", "557058:grace"),
+        "reporter": user(),
+        "labels": ["backend"],
+        "parent": None,
+        "project": project(key),
+        "security": None,
+        "created": "2026-01-01T09:00:00.000+0000",
+        "updated": updated,
+        SPRINT_FIELD: None,
+        "comment": {
+            "comments": comments,
+            "startAt": 0,
+            "maxResults": len(comments),
+            "total": len(comments) if total is None else total,
+        },
+    }
+    data.update(fields)
+    return {"id": str(20000 + number), "key": f"{key}-{number}", "fields": data}
+
+
+def page(issues: list[dict[str, Any]], token: str | None = None) -> dict[str, Any]:
+    body: dict[str, Any] = {"issues": issues, "isLast": token is None}
+    if token:
+        body["nextPageToken"] = token
+    return body
+
+
+def jira(
+    issues: list[dict[str, Any]] | None = None, *, time_zone: str = "UTC", **projects: str
+) -> MockSource:
+    """A Jira site holding some projects (DOCS by default).
+
+    Every search answers ``issues`` when given; otherwise the test registers the searches.
+    """
+    source = MockSource()
+    source.add("GET", f"{API}/myself", json=myself(time_zone=time_zone))
+    source.add("GET", f"{API}/field", json=FIELDS)
+    for key, project_id in (projects or {"DOCS": "10000"}).items():
+        source.add("GET", f"{API}/project/{key}", json=project(key, project_id))
+    if issues is not None:
+        source.add("GET", f"{API}/search/jql", json=page(issues))
+    return source
+
+
 def connect(source: MockSource, **config: Any) -> ConnectorTester:
     return ConnectorTester(
         JiraConnector(), source=source, config={**CONFIG, **config}, secrets=SECRETS
