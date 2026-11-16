@@ -1,12 +1,168 @@
 {
-  "app": { "name": "Syna" },
-  "login": { "title": "Accedi", "placeholder": "Qui andrà la schermata di accesso." },
-  "home": { "placeholder": "Qui andrà la shell dello spazio di lavoro." },
+  "app": {
+    "name": "Syna"
+  },
+  "login": {
+    "title": "Accedi",
+    "placeholder": "Qui andrà la schermata di accesso."
+  },
+  "home": {
+    "placeholder": "Qui andrà la shell dello spazio di lavoro."
+  },
   "theme": {
     "label": "Tema",
     "light": "Chiaro",
     "dark": "Scuro",
     "system": "Sistema"
   },
-  "language": { "label": "Lingua", "en": "English", "it": "Italiano" }
+  "language": {
+    "label": "Lingua",
+    "en": "English",
+    "it": "Italiano"
+  },
+  "ui": {
+    "close": "Chiudi",
+    "dismiss": "Ignora",
+    "loading": "Caricamento in corso",
+    "clearSearch": "Cancella la ricerca",
+    "removeFilter": "Togli il filtro",
+    "optional": "Facoltativo",
+    "notification": "Notifiche"
+  },
+  "levels": {
+    "label": "Livello di riservatezza",
+    "public": "Pubblico",
+    "internal": "Interno",
+    "restricted": "Riservato",
+    "confidential": "Confidenziale"
+  },
+  "status": {
+    "planned": "Da fare",
+    "progress": "In corso",
+    "review": "In revisione",
+    "blocked": "Bloccato",
+    "done": "Fatto"
+  },
+  "sources": {
+    "github": "GitHub",
+    "jira": "Jira",
+    "webhook": "Webhook",
+    "slack": "Slack",
+    "drive": "Drive",
+    "mail": "Posta",
+    "generic": "API di importazione"
+  },
+  "citation": {
+    "noAccess": "Fuori dal tuo livello di accesso",
+    "openIn": "Apri in {{source}}",
+    "autoExtracted": "Estratto in automatico",
+    "preview": "Anteprima del ricordo"
+  },
+  "presence": {
+    "more_one": "Ancora {{count}} persona",
+    "more_other": "Altre {{count}} persone",
+    "editing_one": "{{count}} sta modificando",
+    "editing_other": "{{count}} stanno modificando",
+    "viewing_one": "{{count}} sta guardando",
+    "viewing_other": "{{count}} stanno guardando",
+    "onlyYou": "Solo tu"
+  },
+  "chat": {
+    "copy": "Copia la risposta",
+    "helpful": "Segna come utile",
+    "regenerate": "Rigenera",
+    "sourceRef": "Fonte {{index}}",
+    "sources": "Fonti",
+    "cited_one": "{{count}} citata",
+    "cited_other": "{{count}} citate",
+    "attach": "Allega un file",
+    "mention": "Cita una pagina o una persona",
+    "send": "Invia"
+  },
+  "shell": {
+    "sidebar": "Spazio di lavoro",
+    "openSidebar": "Apri la navigazione",
+    "nav": "Principale",
+    "breadcrumb": "Percorso",
+    "search": "Cerca o vai a",
+    "switchWorkspace": "Cambia spazio di lavoro, ora sei in {{name}}",
+    "workspaces": "Spazi di lavoro",
+    "newWorkspace": "Nuovo spazio di lavoro",
+    "projects": "Progetti",
+    "newProject": "Nuovo progetto",
+    "sources": "Fonti",
+    "addSource": "Aggiungi una fonte",
+    "syncedAgo_one": "{{count}} min fa",
+    "syncedAgo_other": "{{count}} min fa",
+    "live": "In diretta",
+    "syncFailed": "Sincronizzazione non riuscita",
+    "switchToDark": "Passa al tema scuro",
+    "switchToLight": "Passa al tema chiaro",
+    "preferences": "Preferenze",
+    "settings": "Impostazioni",
+    "showPanel": "Mostra {{name}}",
+    "hidePanel": "Nascondi {{name}}"
+  },
+  "nav": {
+    "home": "Home",
+    "ask": "Chiedi a Syna",
+    "memories": "Ricordi",
+    "review": "Da revisionare",
+    "reviewWaiting_one": "{{count}} fatto da revisionare",
+    "reviewWaiting_other": "{{count}} fatti da revisionare"
+  },
+  "palette": {
+    "title": "Cerca o vai a",
+    "placeholder": "Cerca o vai a…",
+    "empty": "Nessun risultato. Prova con un'altra parola.",
+    "move": "per spostarti",
+    "open": "per aprire",
+    "goTo": "Vai a",
+    "pages": "Pagine",
+    "sources": "Fonti"
+  },
+  "page": {
+    "share": "Condividi",
+    "actions": "Azioni sulla pagina",
+    "edited": "Modificata {{time}} da <b>{{name}}</b>",
+    "created": "Creata da <b>{{name}}</b> il {{date}}",
+    "minutesAgo_one": "{{count}} minuto fa",
+    "minutesAgo_other": "{{count}} minuti fa"
+  },
+  "callout": {
+    "decision": "Decisione",
+    "note": "Nota",
+    "risk": "Rischio"
+  },
+  "database": {
+    "items_one": "{{count}} elemento",
+    "items_other": "{{count}} elementi",
+    "view": "Vista",
+    "table": "Tabella",
+    "board": "Bacheca",
+    "calendar": "Calendario",
+    "newItem": "Nuovo elemento",
+    "name": "Nome",
+    "status": "Stato",
+    "owner": "Responsabile",
+    "level": "Livello",
+    "due": "Scadenza",
+    "estimate": "Stima",
+    "unassigned": "Non assegnato"
+  },
+  "ask": {
+    "title": "Chiedi a Syna",
+    "newChat": "Nuova conversazione",
+    "history": "Conversazioni precedenti",
+    "scope": "Cerco in",
+    "changeScope": "Cambia dove cerca Syna, ora in {{name}}",
+    "placeholder": "Chiedi qualcosa su {{scope}}",
+    "note": "Le risposte usano solo ciò che puoi vedere.",
+    "trail": "Ho letto {{memories}} ricordi da {{sources}} fonti"
+  },
+  "roles": {
+    "admin": "Amministratore",
+    "editor": "Editor",
+    "viewer": "Lettore"
+  }
 }

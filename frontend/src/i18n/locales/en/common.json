@@ -1,12 +1,168 @@
 {
-  "app": { "name": "Syna" },
-  "login": { "title": "Sign in", "placeholder": "The sign-in screen goes here." },
-  "home": { "placeholder": "The workspace shell goes here." },
+  "app": {
+    "name": "Syna"
+  },
+  "login": {
+    "title": "Sign in",
+    "placeholder": "The sign-in screen goes here."
+  },
+  "home": {
+    "placeholder": "The workspace shell goes here."
+  },
   "theme": {
     "label": "Theme",
     "light": "Light",
     "dark": "Dark",
     "system": "System"
   },
-  "language": { "label": "Language", "en": "English", "it": "Italiano" }
+  "language": {
+    "label": "Language",
+    "en": "English",
+    "it": "Italiano"
+  },
+  "ui": {
+    "close": "Close",
+    "dismiss": "Dismiss",
+    "loading": "Loading",
+    "clearSearch": "Clear search",
+    "removeFilter": "Remove filter",
+    "optional": "Optional",
+    "notification": "Notifications"
+  },
+  "levels": {
+    "label": "Confidentiality level",
+    "public": "Public",
+    "internal": "Internal",
+    "restricted": "Restricted",
+    "confidential": "Confidential"
+  },
+  "status": {
+    "planned": "Planned",
+    "progress": "In progress",
+    "review": "In review",
+    "blocked": "Blocked",
+    "done": "Done"
+  },
+  "sources": {
+    "github": "GitHub",
+    "jira": "Jira",
+    "webhook": "Webhook",
+    "slack": "Slack",
+    "drive": "Drive",
+    "mail": "Mail",
+    "generic": "Ingest API"
+  },
+  "citation": {
+    "noAccess": "Above your clearance",
+    "openIn": "Open in {{source}}",
+    "autoExtracted": "Auto-extracted",
+    "preview": "Memory preview"
+  },
+  "presence": {
+    "more_one": "{{count}} more person",
+    "more_other": "{{count}} more people",
+    "editing_one": "{{count}} editing",
+    "editing_other": "{{count}} editing",
+    "viewing_one": "{{count}} viewing",
+    "viewing_other": "{{count}} viewing",
+    "onlyYou": "Only you"
+  },
+  "chat": {
+    "copy": "Copy answer",
+    "helpful": "Mark as helpful",
+    "regenerate": "Regenerate",
+    "sourceRef": "Source {{index}}",
+    "sources": "Sources",
+    "cited_one": "{{count}} cited",
+    "cited_other": "{{count}} cited",
+    "attach": "Attach a file",
+    "mention": "Mention a page or person",
+    "send": "Send"
+  },
+  "shell": {
+    "sidebar": "Workspace",
+    "openSidebar": "Open navigation",
+    "nav": "Main",
+    "breadcrumb": "Breadcrumb",
+    "search": "Search or jump to",
+    "switchWorkspace": "Switch workspace, current: {{name}}",
+    "workspaces": "Workspaces",
+    "newWorkspace": "New workspace",
+    "projects": "Projects",
+    "newProject": "New project",
+    "sources": "Sources",
+    "addSource": "Add source",
+    "syncedAgo_one": "{{count}}m ago",
+    "syncedAgo_other": "{{count}}m ago",
+    "live": "Live",
+    "syncFailed": "Sync failed",
+    "switchToDark": "Switch to dark theme",
+    "switchToLight": "Switch to light theme",
+    "preferences": "Preferences",
+    "settings": "Settings",
+    "showPanel": "Show {{name}}",
+    "hidePanel": "Hide {{name}}"
+  },
+  "nav": {
+    "home": "Home",
+    "ask": "Ask Syna",
+    "memories": "Memories",
+    "review": "Review inbox",
+    "reviewWaiting_one": "{{count}} fact waiting for review",
+    "reviewWaiting_other": "{{count}} facts waiting for review"
+  },
+  "palette": {
+    "title": "Search or jump to",
+    "placeholder": "Search or jump to…",
+    "empty": "Nothing matches. Try another word.",
+    "move": "to move",
+    "open": "to open",
+    "goTo": "Go to",
+    "pages": "Pages",
+    "sources": "Sources"
+  },
+  "page": {
+    "share": "Share",
+    "actions": "Page actions",
+    "edited": "Edited {{time}} by <b>{{name}}</b>",
+    "created": "Created by <b>{{name}}</b> on {{date}}",
+    "minutesAgo_one": "{{count}} minute ago",
+    "minutesAgo_other": "{{count}} minutes ago"
+  },
+  "callout": {
+    "decision": "Decision",
+    "note": "Note",
+    "risk": "Risk"
+  },
+  "database": {
+    "items_one": "{{count}} item",
+    "items_other": "{{count}} items",
+    "view": "View",
+    "table": "Table",
+    "board": "Board",
+    "calendar": "Calendar",
+    "newItem": "New item",
+    "name": "Name",
+    "status": "Status",
+    "owner": "Owner",
+    "level": "Level",
+    "due": "Due date",
+    "estimate": "Estimate",
+    "unassigned": "Unassigned"
+  },
+  "ask": {
+    "title": "Ask Syna",
+    "newChat": "New chat",
+    "history": "Chat history",
+    "scope": "Searching in",
+    "changeScope": "Change where Syna searches, current: {{name}}",
+    "placeholder": "Ask about {{scope}}",
+    "note": "Answers only draw on what your clearance allows.",
+    "trail": "Read {{memories}} memories across {{sources}} sources"
+  },
+  "roles": {
+    "admin": "Admin",
+    "editor": "Editor",
+    "viewer": "Viewer"
+  }
 }
