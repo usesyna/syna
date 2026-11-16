@@ -1,0 +1,21 @@
+import { useTranslation } from 'react-i18next'
+import { SUPPORTED_LANGUAGES } from '@/i18n'
+
+export function LanguageSwitch() {
+  const { t, i18n } = useTranslation()
+  const current = i18n.resolvedLanguage ?? 'en'
+  return (
+    <select
+      aria-label={t('language.label')}
+      className="rounded border border-border bg-surface px-2 py-1 text-text"
+      value={current}
+      onChange={(event) => void i18n.changeLanguage(event.target.value)}
+    >
+      {SUPPORTED_LANGUAGES.map((lng) => (
+        <option key={lng} value={lng}>
+          {t(`language.${lng}`)}
+        </option>
+      ))}
+    </select>
+  )
+}

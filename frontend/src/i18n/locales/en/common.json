@@ -1,0 +1,12 @@
+{
+  "app": { "name": "Syna" },
+  "login": { "title": "Sign in", "placeholder": "The sign-in screen goes here." },
+  "home": { "placeholder": "The workspace shell goes here." },
+  "theme": {
+    "label": "Theme",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
+  },
+  "language": { "label": "Language", "en": "English", "it": "Italiano" }
+}

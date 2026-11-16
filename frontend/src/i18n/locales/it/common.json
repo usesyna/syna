@@ -1,0 +1,12 @@
+{
+  "app": { "name": "Syna" },
+  "login": { "title": "Accedi", "placeholder": "Qui andrà la schermata di accesso." },
+  "home": { "placeholder": "Qui andrà la shell dello spazio di lavoro." },
+  "theme": {
+    "label": "Tema",
+    "light": "Chiaro",
+    "dark": "Scuro",
+    "system": "Sistema"
+  },
+  "language": { "label": "Lingua", "en": "English", "it": "Italiano" }
+}
