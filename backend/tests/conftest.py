@@ -1,9 +1,10 @@
 """Test harness.
 
-Tests run against a dedicated PostgreSQL database (``SYNA_TEST_DATABASE_URL``,
-by default ``syna_test`` on the compose ``db`` service). Its schema is dropped
-and rebuilt with the Alembic migrations once per run, and every table is
-truncated after each test.
+Tests run against a dedicated PostgreSQL database on the server of
+``SYNA_DATABASE_URL``. Its name comes from ``SYNA_TEST_DATABASE`` (default
+``syna_test``), so several suites can run at the same time on different
+databases. The schema is dropped and rebuilt with the Alembic migrations once
+per run, and every table is truncated after each test.
 """
 
 import os
@@ -31,12 +32,14 @@ class _TestEnv(BaseSettings):
         env_prefix="SYNA_", env_file=BACKEND_DIR.parent / ".env", extra="ignore"
     )
 
-    test_database_url: str = "postgresql+psycopg://syna:syna@localhost:5440/syna_test"
+    database_url: str = "postgresql+psycopg://syna:syna@localhost:5440/syna"
+    test_database: str = "syna_test"
 
 
-TEST_DATABASE_URL = make_url(_TestEnv().test_database_url)
-if not (TEST_DATABASE_URL.database or "").endswith("_test"):
-    raise RuntimeError("SYNA_TEST_DATABASE_URL must point to a database whose name ends in _test")
+_env = _TestEnv()
+if "test" not in _env.test_database:
+    raise RuntimeError("SYNA_TEST_DATABASE must contain 'test': the database is wiped on every run")
+TEST_DATABASE_URL = make_url(_env.database_url).set(database=_env.test_database)
 
 # The application reads its settings on import: point it at the test database
 # and make it independent from the developer's .env.
@@ -46,7 +49,7 @@ os.environ["SYNA_CORS_ORIGINS"] = ""
 
 from syna import security  # noqa: E402
 from syna.auth.principal import Principal  # noqa: E402
-from syna.db import SessionLocal, engine  # noqa: E402
+from syna.db import Base, SessionLocal, engine  # noqa: E402
 from syna.main import app  # noqa: E402
 
 # Cheap argon2 parameters: the default cost would dominate the run time.
@@ -76,9 +79,9 @@ def _database() -> None:
 @pytest.fixture(autouse=True)
 async def _clean_tables() -> AsyncIterator[None]:
     yield
+    tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
     async with engine.begin() as conn:
-        # Every other table references one of these two.
-        await conn.execute(text("TRUNCATE users, workspaces CASCADE"))
+        await conn.execute(text(f"TRUNCATE {tables} CASCADE"))
 
 
 @pytest.fixture
