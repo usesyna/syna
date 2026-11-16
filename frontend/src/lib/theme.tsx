@@ -24,12 +24,21 @@ function readStoredTheme(): ThemePreference {
   return 'system'
 }
 
+// Development only: ?theme=light|dark forces a theme for screenshots without saving it.
+function readQueryTheme(): ThemePreference | null {
+  if (!import.meta.env.DEV) return null
+  const value = new URLSearchParams(window.location.search).get('theme')
+  return value === 'light' || value === 'dark' || value === 'system' ? value : null
+}
+
 function systemPrefersDark(): boolean {
   return window.matchMedia(DARK_QUERY).matches
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<ThemePreference>(readStoredTheme)
+  const [theme, setThemeState] = useState<ThemePreference>(
+    () => readQueryTheme() ?? readStoredTheme(),
+  )
   const [systemDark, setSystemDark] = useState(systemPrefersDark)
 
   useEffect(() => {

@@ -1,0 +1,325 @@
+{
+  "title": "Components",
+  "lead": "The building blocks of the Syna interface, with their states and a note on when to reach for each. Everything here reads the design tokens; no component carries a colour, size or radius of its own.",
+  "index": "Sections",
+  "theme": "Theme",
+  "sections": {
+    "foundations": "Foundations",
+    "buttons": "Buttons",
+    "inputs": "Inputs and fields",
+    "selection": "Selection controls",
+    "badges": "Badges and chips",
+    "citations": "Memory citations",
+    "people": "People and presence",
+    "overlays": "Menus and overlays",
+    "table": "Table",
+    "feedback": "Callouts, empty and loading states",
+    "chat": "Chat",
+    "sidebar": "Sidebar"
+  },
+  "rows": {
+    "surfaces": {
+      "name": "Surfaces",
+      "use": "Depth is a tone step and a hairline. The canvas holds navigation, the surface holds work, raised is for layers that float."
+    },
+    "text": {
+      "name": "Text",
+      "use": "Four levels. Subtle is the floor for anything that must be read; disabled is for controls only."
+    },
+    "colors": {
+      "name": "Pine and coral",
+      "use": "Pine does the daily work: primary actions, links, checked controls, focus. Coral is the spark, once or twice per view."
+    },
+    "type": {
+      "name": "Type",
+      "use": "Bricolage Grotesque for titles and headings only. Figtree for everything you read or click."
+    },
+    "radius": {
+      "name": "Radius and elevation",
+      "use": "Small things get small corners. Shadows appear only on popovers, menus and dialogs."
+    },
+    "primary": {
+      "name": "Primary",
+      "use": "The one action a view exists for. At most one per view."
+    },
+    "secondary": {
+      "name": "Secondary",
+      "use": "Any other action that deserves a visible button: cancel, open, export."
+    },
+    "ghost": {
+      "name": "Ghost",
+      "use": "Toolbars and row actions, where a border would only add noise."
+    },
+    "destructive": {
+      "name": "Destructive",
+      "use": "Only on the confirming step of something that cannot be undone, never as the first click."
+    },
+    "accent": {
+      "name": "Accent",
+      "use": "Reserved for sending a question to Syna. No other button is coral."
+    },
+    "sizes": {
+      "name": "Sizes",
+      "use": "Small in toolbars and headers, medium in forms and dialogs, large on sign-in and onboarding."
+    },
+    "iconOnly": {
+      "name": "Icon only",
+      "use": "Familiar actions in tight spaces. Always with an accessible name and a tooltip."
+    },
+    "input": {
+      "name": "Text input",
+      "use": "Short free text. Use a textarea once the answer can run past one line."
+    },
+    "search": {
+      "name": "Search field",
+      "use": "Filters the list it sits above. Global search is the command palette, opened with the shortcut shown."
+    },
+    "select": {
+      "name": "Select",
+      "use": "One choice out of five or more. With fewer options, prefer a segmented control so they stay visible."
+    },
+    "field": {
+      "name": "Form field",
+      "use": "Wraps any control with its label, help and error. The error replaces the help and says how to fix it."
+    },
+    "checkbox": {
+      "name": "Checkbox",
+      "use": "Picking several items, or a setting that applies only when the form is saved."
+    },
+    "switch": {
+      "name": "Switch",
+      "use": "A setting that takes effect the moment it is flipped. If it needs a Save button, use a checkbox."
+    },
+    "segmented": {
+      "name": "Segmented control",
+      "use": "Switching how the same content is shown, with two to four options: database views, density, theme."
+    },
+    "tabs": {
+      "name": "Tabs",
+      "use": "Moving between sibling sections of one object, each with its own content: settings, a memory's detail."
+    },
+    "level": {
+      "name": "Confidentiality level",
+      "use": "On every page, memory and source. Filled next to a title; plain inside a meta line that already has other details."
+    },
+    "status": {
+      "name": "Status",
+      "use": "Where work stands, in tables and boards. A dot and a word; the colour never carries the meaning alone."
+    },
+    "source": {
+      "name": "Source",
+      "use": "Says where a memory came from. The hue stays on the glyph; names and text remain neutral."
+    },
+    "label": {
+      "name": "Label",
+      "use": "A short fact about an item: review state, role, sync result. The dashed outline marks what a machine produced and nobody confirmed yet."
+    },
+    "count": {
+      "name": "Count",
+      "use": "How many items wait behind a label. Coral only when they wait for you."
+    },
+    "chip": {
+      "name": "Filter chip",
+      "use": "An applied filter or a scope the user can change or remove, above lists and in the chat header."
+    },
+    "citation": {
+      "name": "Citation chip",
+      "use": "Inline in page text wherever a sentence leans on a memory. Reads as part of the sentence; the source hue stays on the glyph."
+    },
+    "preview": {
+      "name": "Preview card",
+      "use": "Opens on hover or focus of a citation, tied to it by a connector in the source hue. Enough to trust the claim without leaving the page."
+    },
+    "avatar": {
+      "name": "Avatar",
+      "use": "A person, by initials on their identity colour. Squares are projects and workspaces, never people."
+    },
+    "presence": {
+      "name": "Presence stack",
+      "use": "Who is on this page right now, in the top bar. Past four people, the rest collapse into a count."
+    },
+    "menu": {
+      "name": "Dropdown menu",
+      "use": "Actions on the object the trigger belongs to. Destructive items go last, below a separator."
+    },
+    "dialog": {
+      "name": "Dialog",
+      "use": "A decision that must be made before anything else continues. If the user could reasonably ignore it, it is not a dialog."
+    },
+    "popover": {
+      "name": "Popover",
+      "use": "Extra detail or a small form anchored to its trigger. Closes with Escape or a click outside."
+    },
+    "toast": {
+      "name": "Toast",
+      "use": "Confirms something that already happened and offers a way back. Errors that need a decision stay inline instead."
+    },
+    "tooltip": {
+      "name": "Tooltip",
+      "use": "Names an icon-only control or shows its shortcut. Never the only place a piece of information lives."
+    },
+    "table": {
+      "name": "Database table",
+      "use": "Rows of a database, and any list with comparable columns. Lines only, no outer frame; numbers and dates use tabular figures."
+    },
+    "callout": {
+      "name": "Callout",
+      "use": "One thing in a page that must not be skimmed past. Decision for what was agreed, note for context, warning for risk."
+    },
+    "empty": {
+      "name": "Empty state",
+      "use": "A list or view with nothing in it yet. Says what will appear here and offers the first step."
+    },
+    "loading": {
+      "name": "Loading",
+      "use": "A spinner for an action in progress, skeleton bars for content on its way. Keyboard keys are shown with Kbd."
+    },
+    "userMessage": {
+      "name": "User message",
+      "use": "What the person asked, right-aligned on a quiet fill so the answer stays the loudest thing."
+    },
+    "assistant": {
+      "name": "Assistant message",
+      "use": "Syna's answer, set as plain text. Numbered references point to the source list right below it."
+    },
+    "sourceItem": {
+      "name": "Source list item",
+      "use": "One line per memory the answer used, in citation order, with origin, date and level."
+    },
+    "composer": {
+      "name": "Composer",
+      "use": "Where a question is written. Send is the only coral button in the product and stays disabled until there is text."
+    },
+    "sidebar": {
+      "name": "Sidebar",
+      "use": "The shell's sidebar from the same props as /dev/shell: nav items with a count, the projects tree with page, database and whiteboard icons, sources with their sync state, the user footer."
+    }
+  },
+  "states": {
+    "default": "Default",
+    "hover": "Hover",
+    "focus": "Focus",
+    "loading": "Loading",
+    "disabled": "Disabled",
+    "withIcon": "With icon",
+    "emptyInput": "Empty input",
+    "withLabel": "With label",
+    "small": "Small, 28",
+    "medium": "Medium, 32",
+    "large": "Large, 40",
+    "ghost": "Ghost",
+    "secondary": "Secondary",
+    "primary": "Primary",
+    "empty": "Empty",
+    "filled": "Filled",
+    "typing": "Typing",
+    "noAccess": "No access",
+    "project": "Project",
+    "identities": "Identity colours 1 to 6",
+    "tableRows": "Rows, top to bottom: default, hover, selected, with empty cells, loading. The sorted column header turns to full ink.",
+    "live": "Interactive",
+    "spinner": "Spinner",
+    "skeleton": "Skeleton",
+    "kbd": "Keys"
+  },
+  "swatches": {
+    "canvas": "Canvas",
+    "surface": "Surface",
+    "panel": "Panel",
+    "subtle": "Subtle",
+    "muted": "Muted",
+    "raised": "Raised",
+    "default": "Default",
+    "fgMuted": "Muted",
+    "fgSubtle": "Subtle",
+    "fgDisabled": "Disabled",
+    "pine": "Pine",
+    "coral": "Coral",
+    "success": "Success",
+    "warning": "Warning",
+    "danger": "Danger",
+    "info": "Info"
+  },
+  "samples": {
+    "save": "Save changes",
+    "saving": "Saving",
+    "cancel": "Cancel",
+    "openBoard": "Open board",
+    "filter": "Filter",
+    "deletePage": "Delete page",
+    "askSyna": "Ask Syna",
+    "share": "Share",
+    "continueSso": "Continue with SSO",
+    "more": "More",
+    "copyLink": "Copy link",
+    "newPage": "New page",
+    "projectName": "Project name",
+    "searchMemories": "Search memories",
+    "role": "Workspace role",
+    "roles": {
+      "editor": "Editor",
+      "owner": "Owner",
+      "admin": "Admin",
+      "viewer": "Viewer"
+    },
+    "issuerUrl": "Issuer URL",
+    "issuerHelp": "The base address of your identity provider.",
+    "clientSecret": "Client secret",
+    "secretError": "Okta rejected this secret. Paste the current one from the Okta admin console.",
+    "reviewNote": "Note for reviewers",
+    "reviewNotePlaceholder": "Why this fact should be kept",
+    "pullRequests": "Pull requests",
+    "issues": "Issues",
+    "allRepositories": "All repositories",
+    "discussions": "Discussions",
+    "commits": "Commits",
+    "reviewFacts": "Review facts before saving",
+    "realtime": "Sync in real time",
+    "writeBack": "Write back to Jira",
+    "reviewMode": "Review mode",
+    "auto": "Auto",
+    "queue": "Queue",
+    "members": "Members",
+    "levels": "Levels",
+    "connections": "Connections",
+    "tokens": "Access tokens",
+    "billing": "Billing",
+    "tabContent": "Content of the {{tab}} tab.",
+    "admin": "Admin",
+    "verified": "Verified",
+    "pendingReview": "Pending review",
+    "syncFailed": "Sync failed",
+    "readOnlyToken": "Read-only token",
+    "owner": "Owner",
+    "dueDate": "Due date",
+    "mine": "Mine",
+    "statusFilter": "Status: In progress",
+    "addFavourite": "Add to favourites",
+    "changeLevel": "Change level",
+    "exportPdf": "Export as PDF",
+    "pageActions": "Page actions",
+    "personal": "Personal",
+    "dialogTrigger": "Raise level",
+    "dialogTitle": "Raise this page to Confidential?",
+    "dialogBody": "6 members with Restricted clearance or lower will lose access to it, including in search, chat answers and MCP.",
+    "popoverTrigger": "Sync details",
+    "popoverTitle": "GitHub sync",
+    "popoverBody": "Last synced 2 minutes ago. 1,204 items from 3 repositories.",
+    "factApproved": "Fact approved",
+    "undo": "Undo",
+    "syncStopped": "Jira sync stopped",
+    "tokenExpired": "The API token expired on Nov 12.",
+    "reconnect": "Reconnect",
+    "showToast": "Show a toast",
+    "newChat": "New chat",
+    "syncTooltip": "Last synced 2 minutes ago, 1,204 items",
+    "decisionText": "We ship local login and OIDC together in v1.",
+    "noteText": "Azure AD follows once account linking lands.",
+    "riskText": "Sessions created by the old flow expire the day we cut over.",
+    "emptyTitle": "No memories in this project yet",
+    "emptyText": "Connect a source and Syna starts collecting what the team already wrote. You can also write a fact by hand.",
+    "addSource": "Add a source",
+    "writeFact": "Write a fact",
+    "composerText": "Who owns the passkey work?"
+  }
+}

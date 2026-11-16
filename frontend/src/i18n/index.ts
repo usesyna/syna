@@ -24,7 +24,11 @@ void i18n
     ns: ['common'],
     interpolation: { escapeValue: false },
     detection: {
-      order: ['localStorage', 'navigator'],
+      // In development, ?lang=it switches the language for screenshots.
+      order: import.meta.env.DEV
+        ? ['querystring', 'localStorage', 'navigator']
+        : ['localStorage', 'navigator'],
+      lookupQuerystring: 'lang',
       lookupLocalStorage: 'syna.language',
       caches: ['localStorage'],
     },

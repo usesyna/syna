@@ -1,0 +1,325 @@
+{
+  "title": "Componenti",
+  "lead": "I mattoni dell'interfaccia di Syna, con i loro stati e una nota su quando usarli. Tutto qui legge i design token: nessun componente ha colori, misure o raggi propri.",
+  "index": "Sezioni",
+  "theme": "Tema",
+  "sections": {
+    "foundations": "Fondamenta",
+    "buttons": "Pulsanti",
+    "inputs": "Campi e moduli",
+    "selection": "Controlli di selezione",
+    "badges": "Etichette e chip",
+    "citations": "Citazioni dei ricordi",
+    "people": "Persone e presenza",
+    "overlays": "Menu e livelli sovrapposti",
+    "table": "Tabella",
+    "feedback": "Riquadri, stati vuoti e caricamento",
+    "chat": "Chat",
+    "sidebar": "Barra laterale"
+  },
+  "rows": {
+    "surfaces": {
+      "name": "Superfici",
+      "use": "La profondità è un salto di tono e una linea sottile. Il canvas ospita la navigazione, la superficie il lavoro, il livello rialzato ciò che fluttua."
+    },
+    "text": {
+      "name": "Testo",
+      "use": "Quattro livelli. Il tenue è il minimo per tutto ciò che va letto; il disattivato vale solo per i controlli."
+    },
+    "colors": {
+      "name": "Pino e corallo",
+      "use": "Il pino fa il lavoro quotidiano: azioni principali, link, controlli selezionati, focus. Il corallo è la scintilla, una o due volte per vista."
+    },
+    "type": {
+      "name": "Tipografia",
+      "use": "Bricolage Grotesque solo per titoli e intestazioni. Figtree per tutto ciò che si legge o si clicca."
+    },
+    "radius": {
+      "name": "Raggi ed elevazione",
+      "use": "Le cose piccole hanno angoli piccoli. Le ombre compaiono solo su popover, menu e finestre di dialogo."
+    },
+    "primary": {
+      "name": "Principale",
+      "use": "L'unica azione per cui esiste una vista. Al massimo una per vista."
+    },
+    "secondary": {
+      "name": "Secondario",
+      "use": "Qualsiasi altra azione che merita un pulsante visibile: annulla, apri, esporta."
+    },
+    "ghost": {
+      "name": "Trasparente",
+      "use": "Barre degli strumenti e azioni di riga, dove un bordo aggiungerebbe solo rumore."
+    },
+    "destructive": {
+      "name": "Distruttivo",
+      "use": "Solo nel passaggio di conferma di qualcosa che non si può annullare, mai al primo clic."
+    },
+    "accent": {
+      "name": "Accento",
+      "use": "Riservato all'invio di una domanda a Syna. Nessun altro pulsante è corallo."
+    },
+    "sizes": {
+      "name": "Dimensioni",
+      "use": "Piccolo in barre e intestazioni, medio in moduli e dialoghi, grande in accesso e primi passi."
+    },
+    "iconOnly": {
+      "name": "Solo icona",
+      "use": "Azioni familiari negli spazi stretti. Sempre con un nome accessibile e un tooltip."
+    },
+    "input": {
+      "name": "Campo di testo",
+      "use": "Testo libero breve. Usa un'area di testo quando la risposta può superare una riga."
+    },
+    "search": {
+      "name": "Campo di ricerca",
+      "use": "Filtra l'elenco sotto di sé. La ricerca globale è la palette dei comandi, che si apre con la scorciatoia indicata."
+    },
+    "select": {
+      "name": "Selettore",
+      "use": "Una scelta tra cinque o più opzioni. Con meno opzioni meglio un controllo segmentato, così restano visibili."
+    },
+    "field": {
+      "name": "Campo del modulo",
+      "use": "Avvolge un controllo con etichetta, aiuto ed errore. L'errore prende il posto dell'aiuto e dice come rimediare."
+    },
+    "checkbox": {
+      "name": "Casella di controllo",
+      "use": "Per scegliere più elementi, o un'impostazione che vale solo quando il modulo viene salvato."
+    },
+    "switch": {
+      "name": "Interruttore",
+      "use": "Un'impostazione che ha effetto appena la cambi. Se serve un pulsante Salva, usa una casella."
+    },
+    "segmented": {
+      "name": "Controllo segmentato",
+      "use": "Per cambiare come si mostra lo stesso contenuto, da due a quattro opzioni: viste del database, densità, tema."
+    },
+    "tabs": {
+      "name": "Schede",
+      "use": "Per spostarsi tra sezioni sorelle dello stesso oggetto, ognuna con il suo contenuto: impostazioni, dettaglio di un ricordo."
+    },
+    "level": {
+      "name": "Livello di riservatezza",
+      "use": "Su ogni pagina, ricordo e fonte. Pieno accanto a un titolo; semplice in una riga di dettagli."
+    },
+    "status": {
+      "name": "Stato",
+      "use": "A che punto è il lavoro, in tabelle e bacheche. Un punto e una parola: il colore non porta mai il significato da solo."
+    },
+    "source": {
+      "name": "Fonte",
+      "use": "Dice da dove viene un ricordo. Il colore resta sull'icona; nomi e testo restano neutri."
+    },
+    "label": {
+      "name": "Etichetta",
+      "use": "Un fatto breve su un elemento: revisione, ruolo, esito della sincronizzazione. Il bordo tratteggiato segna ciò che ha prodotto una macchina e nessuno ha ancora confermato."
+    },
+    "count": {
+      "name": "Conteggio",
+      "use": "Quanti elementi aspettano dietro un'etichetta. Corallo solo quando aspettano te."
+    },
+    "chip": {
+      "name": "Chip di filtro",
+      "use": "Un filtro applicato o un ambito che si può cambiare o togliere, sopra gli elenchi e nell'intestazione della chat."
+    },
+    "citation": {
+      "name": "Chip di citazione",
+      "use": "Nel testo della pagina, dove una frase si appoggia a un ricordo. Si legge come parte della frase; il colore della fonte resta sull'icona."
+    },
+    "preview": {
+      "name": "Scheda di anteprima",
+      "use": "Si apre al passaggio o al focus su una citazione, legata a essa da un connettore nel colore della fonte. Basta per fidarsi senza lasciare la pagina."
+    },
+    "avatar": {
+      "name": "Avatar",
+      "use": "Una persona, con le iniziali sul suo colore. I quadrati sono progetti e spazi di lavoro, mai persone."
+    },
+    "presence": {
+      "name": "Presenze",
+      "use": "Chi è su questa pagina adesso, nella barra in alto. Oltre quattro persone, le altre diventano un numero."
+    },
+    "menu": {
+      "name": "Menu a tendina",
+      "use": "Azioni sull'oggetto a cui appartiene il pulsante. Quelle distruttive vanno in fondo, dopo un separatore."
+    },
+    "dialog": {
+      "name": "Finestra di dialogo",
+      "use": "Una decisione da prendere prima di andare avanti. Se si può ragionevolmente ignorare, non è un dialogo."
+    },
+    "popover": {
+      "name": "Popover",
+      "use": "Dettagli in più o un piccolo modulo ancorato al suo pulsante. Si chiude con Esc o con un clic fuori."
+    },
+    "toast": {
+      "name": "Notifica",
+      "use": "Conferma qualcosa che è già successo e offre un modo per tornare indietro. Gli errori che richiedono una decisione restano nella pagina."
+    },
+    "tooltip": {
+      "name": "Tooltip",
+      "use": "Dà un nome a un controllo con sola icona o ne mostra la scorciatoia. Mai l'unico posto dove vive un'informazione."
+    },
+    "table": {
+      "name": "Tabella del database",
+      "use": "Le righe di un database e qualsiasi elenco con colonne confrontabili. Solo linee, nessuna cornice; numeri e date con cifre tabellari."
+    },
+    "callout": {
+      "name": "Riquadro",
+      "use": "Una cosa nella pagina che non va saltata. Decisione per ciò che si è concordato, nota per il contesto, avviso per i rischi."
+    },
+    "empty": {
+      "name": "Stato vuoto",
+      "use": "Un elenco o una vista ancora senza contenuti. Dice cosa comparirà qui e propone il primo passo."
+    },
+    "loading": {
+      "name": "Caricamento",
+      "use": "Uno spinner per un'azione in corso, barre segnaposto per i contenuti in arrivo. I tasti si mostrano con Kbd."
+    },
+    "userMessage": {
+      "name": "Messaggio dell'utente",
+      "use": "Ciò che la persona ha chiesto, allineato a destra su uno sfondo tenue così la risposta resta in primo piano."
+    },
+    "assistant": {
+      "name": "Messaggio dell'assistente",
+      "use": "La risposta di Syna, in testo semplice. I riferimenti numerati rimandano all'elenco delle fonti subito sotto."
+    },
+    "sourceItem": {
+      "name": "Voce dell'elenco fonti",
+      "use": "Una riga per ogni ricordo usato nella risposta, in ordine di citazione, con origine, data e livello."
+    },
+    "composer": {
+      "name": "Compositore",
+      "use": "Dove si scrive una domanda. Invia è l'unico pulsante corallo del prodotto e resta disattivato finché non c'è testo."
+    },
+    "sidebar": {
+      "name": "Barra laterale",
+      "use": "La barra laterale della shell, con gli stessi dati di /dev/shell: voci con conteggio, albero dei progetti con icone per pagina, database e lavagna, fonti con lo stato di sincronizzazione, il piè di pagina dell'utente."
+    }
+  },
+  "states": {
+    "default": "Normale",
+    "hover": "Al passaggio",
+    "focus": "Focus",
+    "loading": "In corso",
+    "disabled": "Disattivato",
+    "withIcon": "Con icona",
+    "emptyInput": "Campo vuoto",
+    "withLabel": "Con testo",
+    "small": "Piccolo, 28",
+    "medium": "Medio, 32",
+    "large": "Grande, 40",
+    "ghost": "Trasparente",
+    "secondary": "Secondario",
+    "primary": "Principale",
+    "empty": "Vuoto",
+    "filled": "Compilato",
+    "typing": "Mentre scrivi",
+    "noAccess": "Senza accesso",
+    "project": "Progetto",
+    "identities": "Colori identità da 1 a 6",
+    "tableRows": "Righe, dall'alto: normale, al passaggio, selezionata, con celle vuote, in caricamento. L'intestazione della colonna ordinata passa a inchiostro pieno.",
+    "live": "Interattivo",
+    "spinner": "Spinner",
+    "skeleton": "Segnaposto",
+    "kbd": "Tasti"
+  },
+  "swatches": {
+    "canvas": "Canvas",
+    "surface": "Superficie",
+    "panel": "Pannello",
+    "subtle": "Tenue",
+    "muted": "Smorzato",
+    "raised": "Rialzato",
+    "default": "Normale",
+    "fgMuted": "Smorzato",
+    "fgSubtle": "Tenue",
+    "fgDisabled": "Disattivato",
+    "pine": "Pino",
+    "coral": "Corallo",
+    "success": "Successo",
+    "warning": "Avviso",
+    "danger": "Pericolo",
+    "info": "Informazione"
+  },
+  "samples": {
+    "save": "Salva le modifiche",
+    "saving": "Salvataggio",
+    "cancel": "Annulla",
+    "openBoard": "Apri la lavagna",
+    "filter": "Filtra",
+    "deletePage": "Elimina la pagina",
+    "askSyna": "Chiedi a Syna",
+    "share": "Condividi",
+    "continueSso": "Continua con SSO",
+    "more": "Altro",
+    "copyLink": "Copia il link",
+    "newPage": "Nuova pagina",
+    "projectName": "Nome del progetto",
+    "searchMemories": "Cerca nei ricordi",
+    "role": "Ruolo nello spazio di lavoro",
+    "roles": {
+      "editor": "Editor",
+      "owner": "Proprietario",
+      "admin": "Amministratore",
+      "viewer": "Lettore"
+    },
+    "issuerUrl": "URL dell'emittente",
+    "issuerHelp": "L'indirizzo di base del tuo provider di identità.",
+    "clientSecret": "Segreto del client",
+    "secretError": "Okta ha rifiutato questo segreto. Incolla quello attuale dalla console di amministrazione di Okta.",
+    "reviewNote": "Nota per chi revisiona",
+    "reviewNotePlaceholder": "Perché conviene tenere questo fatto",
+    "pullRequests": "Pull request",
+    "issues": "Issue",
+    "allRepositories": "Tutti i repository",
+    "discussions": "Discussioni",
+    "commits": "Commit",
+    "reviewFacts": "Revisiona i fatti prima di salvarli",
+    "realtime": "Sincronizza in tempo reale",
+    "writeBack": "Scrivi anche su Jira",
+    "reviewMode": "Modalità di revisione",
+    "auto": "Automatica",
+    "queue": "In coda",
+    "members": "Membri",
+    "levels": "Livelli",
+    "connections": "Connessioni",
+    "tokens": "Token di accesso",
+    "billing": "Fatturazione",
+    "tabContent": "Contenuto della scheda {{tab}}.",
+    "admin": "Amministratore",
+    "verified": "Verificato",
+    "pendingReview": "Da revisionare",
+    "syncFailed": "Sincronizzazione non riuscita",
+    "readOnlyToken": "Token di sola lettura",
+    "owner": "Responsabile",
+    "dueDate": "Scadenza",
+    "mine": "Miei",
+    "statusFilter": "Stato: In corso",
+    "addFavourite": "Aggiungi ai preferiti",
+    "changeLevel": "Cambia livello",
+    "exportPdf": "Esporta in PDF",
+    "pageActions": "Azioni sulla pagina",
+    "personal": "Personale",
+    "dialogTrigger": "Alza il livello",
+    "dialogTitle": "Portare questa pagina a Confidenziale?",
+    "dialogBody": "6 membri con accesso Riservato o inferiore non potranno più vederla, nemmeno nella ricerca, nelle risposte della chat e tramite MCP.",
+    "popoverTrigger": "Dettagli della sincronizzazione",
+    "popoverTitle": "Sincronizzazione GitHub",
+    "popoverBody": "Ultima sincronizzazione 2 minuti fa. 1.204 elementi da 3 repository.",
+    "factApproved": "Fatto approvato",
+    "undo": "Annulla",
+    "syncStopped": "La sincronizzazione con Jira si è fermata",
+    "tokenExpired": "Il token API è scaduto il 12 novembre.",
+    "reconnect": "Ricollega",
+    "showToast": "Mostra una notifica",
+    "newChat": "Nuova conversazione",
+    "syncTooltip": "Ultima sincronizzazione 2 minuti fa, 1.204 elementi",
+    "decisionText": "Nella v1 rilasciamo insieme l'accesso locale e OIDC.",
+    "noteText": "Azure AD arriva quando sarà pronto il collegamento degli account.",
+    "riskText": "Le sessioni create con il vecchio flusso scadono il giorno del passaggio.",
+    "emptyTitle": "Ancora nessun ricordo in questo progetto",
+    "emptyText": "Collega una fonte e Syna comincia a raccogliere ciò che il team ha già scritto. Puoi anche scrivere un fatto a mano.",
+    "addSource": "Aggiungi una fonte",
+    "writeFact": "Scrivi un fatto",
+    "composerText": "Chi si occupa delle passkey?"
+  }
+}
