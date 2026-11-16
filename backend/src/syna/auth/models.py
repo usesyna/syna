@@ -8,9 +8,12 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Integer,
     String,
+    Uuid,
     text,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, UpdatedAtMixin
@@ -24,6 +27,8 @@ class User(UpdatedAtMixin, Base):
     name: Mapped[str] = mapped_column(String(120))
     password_hash: Mapped[str] = mapped_column(String(255))
     is_instance_admin: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # A deactivated account cannot sign in and is left out of every access scope.
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
 
 class UserSession(Base):
@@ -50,5 +55,9 @@ class PersonalAccessToken(Base):
         ForeignKey("workspaces.id", ondelete="CASCADE")
     )
     read_only: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Optional limits on top of the scope of the owner. NULL means no limit. Ids of
+    # projects that no longer exist simply match nothing, so the limit never widens.
+    project_ids: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid))
+    max_level_rank: Mapped[int | None] = mapped_column(Integer)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

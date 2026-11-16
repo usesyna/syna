@@ -36,6 +36,12 @@ class Role(enum.StrEnum):
 _ROLE_ORDER = {Role.VIEWER: 0, Role.EDITOR: 1, Role.ADMIN: 2, Role.OWNER: 3}
 
 
+class MembershipStatus(enum.StrEnum):
+    ACTIVE = "active"
+    # Kept as a member, but left out of the access scope until reactivated.
+    SUSPENDED = "suspended"
+
+
 class WorkspaceKind(enum.StrEnum):
     COMPANY = "company"
     PERSONAL = "personal"
@@ -94,6 +100,9 @@ class WorkspaceMember(Base):
     role: Mapped[Role] = mapped_column(string_enum(Role, "role"))
     # Ignored for owners, whose clearance is unlimited (see syna.permissions).
     clearance_rank: Mapped[int] = mapped_column(Integer)
+    status: Mapped[MembershipStatus] = mapped_column(
+        string_enum(MembershipStatus, "status"), server_default=MembershipStatus.ACTIVE.value
+    )
 
 
 class Project(UpdatedAtMixin, Base):
@@ -178,6 +187,10 @@ class Invite(Base):
     email: Mapped[str] = mapped_column(String(320))
     role: Mapped[Role] = mapped_column(string_enum(Role, "role"))
     clearance_rank: Mapped[int] = mapped_column(Integer)
+    # Project memberships created on acceptance: [{"project_id": "...", "role": "editor" | null}].
+    project_memberships: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     invited_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
