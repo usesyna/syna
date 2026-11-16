@@ -1,19 +1,18 @@
-"""Workspaces with their members, confidentiality levels and invites."""
+"""Workspaces with their settings, members, confidentiality levels and access overview."""
 
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 
-from syna.auth import service as auth
+from syna import permissions
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.permissions import UNLIMITED_CLEARANCE, WorkspaceAccess, require_workspace_role
-from syna.workspaces import projects, service
+from syna.workspaces import invites, projects, service, settings
 from syna.workspaces.models import Role, WorkspaceKind
 from syna.workspaces.schemas import (
-    InviteCreate,
-    InviteCreated,
+    AccessOverview,
     LevelCreate,
     LevelOut,
     LevelUpdate,
@@ -23,27 +22,25 @@ from syna.workspaces.schemas import (
     WorkspaceOut,
     WorkspaceUpdate,
 )
+from syna.workspaces.settings import WorkspaceSettings
 
-workspaces_router = APIRouter(tags=["workspaces"])
+workspaces_router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 
 AsMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))]
 AsAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))]
 
 
-@workspaces_router.get("/workspaces")
+@workspaces_router.get("")
 async def list_workspaces(principal: PrincipalDep, session: SessionDep) -> list[WorkspaceOut]:
     return await service.list_workspaces(session, principal)
 
 
-@workspaces_router.post("/workspaces", status_code=status.HTTP_201_CREATED)
+@workspaces_router.post("", status_code=status.HTTP_201_CREATED)
 async def create_workspace(
     payload: WorkspaceCreate, principal: PrincipalDep, session: SessionDep
 ) -> WorkspaceOut:
     """Create a company workspace owned by the caller."""
-    if principal.workspace_id is not None:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "A workspace-scoped token cannot create workspaces"
-        )
+    await permissions.ensure_can_create_workspace(session, principal)
     workspace = await service.create_workspace(
         session,
         name=payload.name,
@@ -55,13 +52,13 @@ async def create_workspace(
     return service.workspace_out(workspace, Role.OWNER, UNLIMITED_CLEARANCE)
 
 
-@workspaces_router.get("/workspaces/{workspace_id}")
+@workspaces_router.get("/{workspace_id}")
 async def get_workspace(access: AsMember, session: SessionDep) -> WorkspaceOut:
     workspace = await service.get_workspace(session, access.workspace_id)
     return service.workspace_out(workspace, access.role, access.clearance_rank)
 
 
-@workspaces_router.patch("/workspaces/{workspace_id}")
+@workspaces_router.patch("/{workspace_id}")
 async def update_workspace(
     payload: WorkspaceUpdate, access: AsAdmin, session: SessionDep
 ) -> WorkspaceOut:
@@ -71,27 +68,53 @@ async def update_workspace(
     return service.workspace_out(workspace, access.role, access.clearance_rank)
 
 
+# --- Settings ---------------------------------------------------------------
+
+
+@workspaces_router.get("/{workspace_id}/settings")
+async def get_workspace_settings(access: AsAdmin, session: SessionDep) -> WorkspaceSettings:
+    workspace = await service.get_workspace(session, access.workspace_id)
+    return settings.get_settings(workspace)
+
+
+@workspaces_router.patch("/{workspace_id}/settings")
+async def update_workspace_settings(
+    payload: WorkspaceSettings, access: AsAdmin, session: SessionDep
+) -> WorkspaceSettings:
+    """Change the settings present in the body; the others keep their value."""
+    workspace = await service.get_workspace(session, access.workspace_id)
+    updated = await settings.update_settings(session, access, workspace, payload)
+    await session.commit()
+    return updated
+
+
 # --- Members ----------------------------------------------------------------
 
 
-@workspaces_router.get("/workspaces/{workspace_id}/members")
+@workspaces_router.get("/{workspace_id}/members")
 async def list_members(access: AsMember, session: SessionDep) -> list[MemberOut]:
     return await service.list_members(session, access.workspace_id)
 
 
-@workspaces_router.patch("/workspaces/{workspace_id}/members/{user_id}")
+@workspaces_router.patch("/{workspace_id}/members/{user_id}")
 async def update_member(
     user_id: uuid.UUID, payload: MemberUpdate, access: AsAdmin, session: SessionDep
 ) -> MemberOut:
+    """Change the role, the clearance or the status (active or suspended) of a member."""
     member = await service.update_member(
-        session, access, user_id, role=payload.role, clearance_rank=payload.clearance_rank
+        session,
+        access,
+        user_id,
+        role=payload.role,
+        clearance_rank=payload.clearance_rank,
+        status=payload.status,
     )
     await session.commit()
     return member
 
 
 @workspaces_router.delete(
-    "/workspaces/{workspace_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT
+    "/{workspace_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT
 )
 async def remove_member(user_id: uuid.UUID, access: AsMember, session: SessionDep) -> None:
     """Remove a member (owners and admins), or leave the workspace (anyone, for themselves)."""
@@ -99,16 +122,22 @@ async def remove_member(user_id: uuid.UUID, access: AsMember, session: SessionDe
     await session.commit()
 
 
+@workspaces_router.get("/{workspace_id}/access")
+async def get_access_overview(access: AsAdmin, session: SessionDep) -> AccessOverview:
+    """Who can see what: every member with the projects they reach and their clearance."""
+    return await service.access_overview(session, access.workspace_id)
+
+
 # --- Confidentiality levels -------------------------------------------------
 
 
-@workspaces_router.get("/workspaces/{workspace_id}/levels")
+@workspaces_router.get("/{workspace_id}/levels")
 async def list_levels(access: AsMember, session: SessionDep) -> list[LevelOut]:
     levels = await service.list_levels(session, access.workspace_id)
     return [LevelOut.model_validate(level, from_attributes=True) for level in levels]
 
 
-@workspaces_router.post("/workspaces/{workspace_id}/levels", status_code=status.HTTP_201_CREATED)
+@workspaces_router.post("/{workspace_id}/levels", status_code=status.HTTP_201_CREATED)
 async def create_level(payload: LevelCreate, access: AsAdmin, session: SessionDep) -> LevelOut:
     level = await service.create_level(
         session, access.workspace_id, name=payload.name, rank=payload.rank, color=payload.color
@@ -117,7 +146,7 @@ async def create_level(payload: LevelCreate, access: AsAdmin, session: SessionDe
     return LevelOut.model_validate(level, from_attributes=True)
 
 
-@workspaces_router.patch("/workspaces/{workspace_id}/levels/{level_id}")
+@workspaces_router.patch("/{workspace_id}/levels/{level_id}")
 async def update_level(
     level_id: uuid.UUID, payload: LevelUpdate, access: AsAdmin, session: SessionDep
 ) -> LevelOut:
@@ -129,32 +158,7 @@ async def update_level(
     return LevelOut.model_validate(level, from_attributes=True)
 
 
-# --- Invites ----------------------------------------------------------------
-
-
-@workspaces_router.post("/workspaces/{workspace_id}/invites", status_code=status.HTTP_201_CREATED)
-async def create_invite(
-    payload: InviteCreate, access: AsAdmin, session: SessionDep
-) -> InviteCreated:
-    """Invite an email to the workspace. The token in the response is the invitation link secret."""
-    invite, token = await auth.create_invite(
-        session,
-        access,
-        email=payload.email,
-        role=payload.role,
-        clearance_rank=payload.clearance_rank,
-    )
-    await session.commit()
-    return InviteCreated(
-        id=invite.id,
-        email=invite.email,
-        role=invite.role,
-        clearance_rank=invite.clearance_rank,
-        expires_at=invite.expires_at,
-        token=token,
-    )
-
-
 router = APIRouter()
 router.include_router(workspaces_router)
+router.include_router(invites.router)
 router.include_router(projects.router)
