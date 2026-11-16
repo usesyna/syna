@@ -1,0 +1,258 @@
+"""Test harness.
+
+Tests run against a dedicated PostgreSQL database (``SYNA_TEST_DATABASE_URL``,
+by default ``syna_test`` on the compose ``db`` service). Its schema is dropped
+and rebuilt with the Alembic migrations once per run, and every table is
+truncated after each test.
+"""
+
+import os
+import uuid
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import psycopg
+import pytest
+from alembic import command
+from alembic.config import Config
+from argon2 import PasswordHasher
+from httpx import ASGITransport, AsyncClient
+from psycopg import sql
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import make_url, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+
+class _TestEnv(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="SYNA_", env_file=BACKEND_DIR.parent / ".env", extra="ignore"
+    )
+
+    test_database_url: str = "postgresql+psycopg://syna:syna@localhost:5440/syna_test"
+
+
+TEST_DATABASE_URL = make_url(_TestEnv().test_database_url)
+if not (TEST_DATABASE_URL.database or "").endswith("_test"):
+    raise RuntimeError("SYNA_TEST_DATABASE_URL must point to a database whose name ends in _test")
+
+# The application reads its settings on import: point it at the test database
+# and make it independent from the developer's .env.
+os.environ["SYNA_DATABASE_URL"] = TEST_DATABASE_URL.render_as_string(hide_password=False)
+os.environ["SYNA_PUBLIC_BASE_URL"] = "http://localhost:5180"
+os.environ["SYNA_CORS_ORIGINS"] = ""
+
+from syna import security  # noqa: E402
+from syna.auth.principal import Principal  # noqa: E402
+from syna.db import SessionLocal, engine  # noqa: E402
+from syna.main import app  # noqa: E402
+
+# Cheap argon2 parameters: the default cost would dominate the run time.
+security._hasher = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
+security._DUMMY_HASH = security._hasher.hash("dummy")
+
+PASSWORD = "correct-horse-battery"
+
+
+def _libpq_dsn(database: str) -> str:
+    url = TEST_DATABASE_URL.set(drivername="postgresql", database=database)
+    return url.render_as_string(hide_password=False)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _database() -> None:
+    name = TEST_DATABASE_URL.database
+    with psycopg.connect(_libpq_dsn("postgres"), autocommit=True) as conn:
+        if conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone() is None:
+            conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    with psycopg.connect(_libpq_dsn(name), autocommit=True) as conn:
+        conn.execute("DROP SCHEMA public CASCADE")
+        conn.execute("CREATE SCHEMA public")
+    command.upgrade(Config(BACKEND_DIR / "alembic.ini"), "head")
+
+
+@pytest.fixture(autouse=True)
+async def _clean_tables() -> AsyncIterator[None]:
+    yield
+    async with engine.begin() as conn:
+        # Every other table references one of these two.
+        await conn.execute(text("TRUNCATE users, workspaces CASCADE"))
+
+
+@pytest.fixture
+async def db() -> AsyncIterator[AsyncSession]:
+    async with SessionLocal() as session:
+        yield session
+
+
+@dataclass
+class Actor:
+    """A user of the instance with a logged-in HTTP client."""
+
+    client: AsyncClient
+    id: uuid.UUID
+    email: str
+
+    @property
+    def principal(self) -> Principal:
+        return Principal(user_id=self.id)
+
+
+class Api:
+    """Builds the state of a test through the public API."""
+
+    def __init__(self, make_client: Callable[..., AsyncClient]) -> None:
+        self.client = make_client
+
+    async def setup(self, email: str = "owner@example.com", name: str = "Olivia Owner") -> Actor:
+        """First-time setup: the instance admin."""
+        client = self.client()
+        response = await client.post(
+            "/auth/setup", json={"email": email, "name": name, "password": PASSWORD}
+        )
+        assert response.status_code == 201, response.text
+        return Actor(client, uuid.UUID(response.json()["user"]["id"]), email)
+
+    async def create_workspace(self, actor: Actor, name: str) -> dict:
+        response = await actor.client.post("/workspaces", json={"name": name})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    async def invite(
+        self,
+        inviter: Actor,
+        workspace_id: str,
+        email: str,
+        *,
+        role: str = "editor",
+        clearance_rank: int = 10,
+    ) -> str:
+        response = await inviter.client.post(
+            f"/workspaces/{workspace_id}/invites",
+            json={"email": email, "role": role, "clearance_rank": clearance_rank},
+        )
+        assert response.status_code == 201, response.text
+        return response.json()["token"]
+
+    async def join(
+        self,
+        inviter: Actor,
+        workspace_id: str,
+        email: str,
+        *,
+        role: str = "editor",
+        clearance_rank: int = 10,
+    ) -> Actor:
+        """Invite a new person, who accepts by creating an account."""
+        token = await self.invite(
+            inviter, workspace_id, email, role=role, clearance_rank=clearance_rank
+        )
+        client = self.client()
+        response = await client.post(
+            f"/auth/invites/{token}/accept",
+            json={"name": email.split("@")[0].title(), "password": PASSWORD},
+        )
+        assert response.status_code == 200, response.text
+        return Actor(client, uuid.UUID(response.json()["user"]["id"]), email)
+
+    async def add(
+        self,
+        inviter: Actor,
+        workspace_id: str,
+        actor: Actor,
+        *,
+        role: str = "editor",
+        clearance_rank: int = 10,
+    ) -> None:
+        """Invite an existing user, who accepts while logged in."""
+        token = await self.invite(
+            inviter, workspace_id, actor.email, role=role, clearance_rank=clearance_rank
+        )
+        response = await actor.client.post(f"/auth/invites/{token}/accept", json={})
+        assert response.status_code == 200, response.text
+
+    async def create_project(self, actor: Actor, workspace_id: str, name: str, **fields) -> dict:
+        payload = {"name": name, "default_level_rank": 10, **fields}
+        response = await actor.client.post(f"/workspaces/{workspace_id}/projects", json=payload)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    async def default_project(self, actor: Actor, workspace_id: str) -> dict:
+        response = await actor.client.get(f"/workspaces/{workspace_id}/projects")
+        assert response.status_code == 200, response.text
+        return next(project for project in response.json() if project["is_default"])
+
+    async def token(self, actor: Actor, **fields) -> tuple[AsyncClient, dict]:
+        """Create a personal access token; returns a client using it and the API response."""
+        response = await actor.client.post("/auth/tokens", json={"name": "test", **fields})
+        assert response.status_code == 201, response.text
+        created = response.json()
+        return self.client(headers={"Authorization": f"Bearer {created['token']}"}), created
+
+
+@pytest.fixture
+async def api() -> AsyncIterator[Api]:
+    clients: list[AsyncClient] = []
+
+    def make_client(**kwargs) -> AsyncClient:
+        client = AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test/api/v1", **kwargs
+        )
+        clients.append(client)
+        return client
+
+    yield Api(make_client)
+    for client in clients:
+        await client.aclose()
+
+
+@pytest.fixture
+def anonymous(api: Api) -> AsyncClient:
+    return api.client()
+
+
+@dataclass
+class World:
+    """Two company workspaces of the same instance.
+
+    Acme: owner, admin (clearance 20), editor (10), viewer (0); projects
+    General (visible to the workspace) and Secret (private, no explicit member).
+    Other: owner, outsider (editor, 30) and Acme's editor as viewer (30).
+    """
+
+    owner: Actor
+    admin: Actor
+    editor: Actor
+    viewer: Actor
+    outsider: Actor
+    acme: str
+    other: str
+    general: str
+    secret: str
+    other_general: str
+
+
+@pytest.fixture
+async def world(api: Api) -> World:
+    owner = await api.setup()
+    acme = (await api.create_workspace(owner, "Acme"))["id"]
+    other = (await api.create_workspace(owner, "Other"))["id"]
+    admin = await api.join(owner, acme, "admin@example.com", role="admin", clearance_rank=20)
+    editor = await api.join(owner, acme, "editor@example.com", role="editor", clearance_rank=10)
+    viewer = await api.join(owner, acme, "viewer@example.com", role="viewer", clearance_rank=0)
+    outsider = await api.join(owner, other, "outsider@example.com", clearance_rank=30)
+    await api.add(owner, other, editor, role="viewer", clearance_rank=30)
+    return World(
+        owner=owner,
+        admin=admin,
+        editor=editor,
+        viewer=viewer,
+        outsider=outsider,
+        acme=acme,
+        other=other,
+        general=(await api.default_project(owner, acme))["id"],
+        secret=(await api.create_project(owner, acme, "Secret", visibility="private"))["id"],
+        other_general=(await api.default_project(owner, other))["id"],
+    )

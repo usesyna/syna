@@ -1,0 +1,422 @@
+"""Workspaces, members, levels, projects and project members."""
+
+from httpx import AsyncClient
+
+from syna.permissions import UNLIMITED_CLEARANCE
+
+from .conftest import Actor, Api, World
+
+DEFAULT_LEVELS = [("Public", 0), ("Internal", 10), ("Restricted", 20), ("Confidential", 30)]
+
+
+async def member(actor: Actor, workspace_id: str, user: Actor) -> dict:
+    members = (await actor.client.get(f"/workspaces/{workspace_id}/members")).json()
+    return next(m for m in members if m["user_id"] == str(user.id))
+
+
+# --- Workspaces -------------------------------------------------------------
+
+
+async def test_new_workspace_has_default_levels_and_general_project(api: Api) -> None:
+    owner = await api.setup()
+
+    created = await owner.client.post("/workspaces", json={"name": "Acme Corp"})
+
+    assert created.status_code == 201
+    acme = created.json()
+    assert (acme["name"], acme["slug"], acme["kind"]) == ("Acme Corp", "acme-corp", "company")
+    assert (acme["role"], acme["clearance_rank"]) == ("owner", UNLIMITED_CLEARANCE)
+
+    levels = (await owner.client.get(f"/workspaces/{acme['id']}/levels")).json()
+    assert [(level["name"], level["rank"]) for level in levels] == DEFAULT_LEVELS
+
+    [general] = (await owner.client.get(f"/workspaces/{acme['id']}/projects")).json()
+    assert (general["name"], general["slug"], general["is_default"]) == ("General", "general", True)
+    assert (general["visibility"], general["fact_review_mode"]) == ("workspace", "auto")
+    assert general["role"] == "owner"
+
+    [creator] = (await owner.client.get(f"/workspaces/{acme['id']}/members")).json()
+    assert (creator["user_id"], creator["role"]) == (str(owner.id), "owner")
+
+
+async def test_every_user_gets_a_personal_workspace(api: Api, world: World) -> None:
+    for actor in (world.owner, world.editor, world.outsider):
+        workspaces = (await actor.client.get("/workspaces")).json()
+        [personal] = [w for w in workspaces if w["kind"] == "personal"]
+        assert personal["role"] == "owner"
+
+        levels = (await actor.client.get(f"/workspaces/{personal['id']}/levels")).json()
+        assert [(level["name"], level["rank"]) for level in levels] == DEFAULT_LEVELS
+        general = await api.default_project(actor, personal["id"])
+        assert general["name"] == "General"
+        [only_member] = (await actor.client.get(f"/workspaces/{personal['id']}/members")).json()
+        assert only_member["user_id"] == str(actor.id)
+
+
+async def test_workspace_slugs_are_unique(api: Api) -> None:
+    owner = await api.setup()
+
+    first = await api.create_workspace(owner, "Acme")
+    second = await api.create_workspace(owner, "Acme")
+    explicit = await owner.client.post("/workspaces", json={"name": "Acme", "slug": "acme"})
+    invalid = await owner.client.post("/workspaces", json={"name": "Acme", "slug": "Not A Slug"})
+
+    assert first["slug"] == "acme"
+    assert second["slug"].startswith("acme-")
+    assert second["slug"] != first["slug"]
+    assert explicit.status_code == 409
+    assert invalid.status_code == 422
+
+
+async def test_workspaces_are_listed_and_read_only_by_their_members(
+    anonymous: AsyncClient, world: World
+) -> None:
+    listed = (await world.outsider.client.get("/workspaces")).json()
+
+    assert world.acme not in {workspace["id"] for workspace in listed}
+    assert world.other in {workspace["id"] for workspace in listed}
+    assert (await world.outsider.client.get(f"/workspaces/{world.acme}")).status_code == 404
+    assert (await world.outsider.client.get(f"/workspaces/{world.acme}/members")).status_code == 404
+    assert (await world.outsider.client.get(f"/workspaces/{world.acme}/levels")).status_code == 404
+    assert (await anonymous.get("/workspaces")).status_code == 401
+    assert (await anonymous.get(f"/workspaces/{world.acme}")).status_code == 401
+
+    viewed = await world.viewer.client.get(f"/workspaces/{world.acme}")
+    assert (viewed.json()["role"], viewed.json()["clearance_rank"]) == ("viewer", 0)
+
+
+async def test_update_workspace(world: World) -> None:
+    url = f"/workspaces/{world.acme}"
+
+    renamed = await world.admin.client.patch(url, json={"name": "Acme Inc", "slug": "acme-inc"})
+    assert renamed.status_code == 200
+    assert (renamed.json()["name"], renamed.json()["slug"]) == ("Acme Inc", "acme-inc")
+    assert (renamed.json()["role"], renamed.json()["clearance_rank"]) == ("admin", 20)
+
+    assert (await world.owner.client.patch(url, json={"slug": "other"})).status_code == 409
+    assert (await world.editor.client.patch(url, json={"name": "Mine"})).status_code == 403
+    assert (await world.viewer.client.patch(url, json={"name": "Mine"})).status_code == 403
+    assert (await world.outsider.client.patch(url, json={"name": "Mine"})).status_code == 404
+
+
+# --- Members ----------------------------------------------------------------
+
+
+async def test_members_are_visible_to_every_member(world: World) -> None:
+    members = (await world.viewer.client.get(f"/workspaces/{world.acme}/members")).json()
+
+    summary = {m["email"]: (m["role"], m["clearance_rank"]) for m in members}
+    assert summary == {
+        "owner@example.com": ("owner", UNLIMITED_CLEARANCE),
+        "admin@example.com": ("admin", 20),
+        "editor@example.com": ("editor", 10),
+        "viewer@example.com": ("viewer", 0),
+    }
+
+
+async def test_editors_and_viewers_cannot_manage_the_workspace(world: World) -> None:
+    acme = f"/workspaces/{world.acme}"
+    level_id = (await world.owner.client.get(f"{acme}/levels")).json()[0]["id"]
+
+    for actor in (world.editor, world.viewer):
+        client = actor.client
+        attempts = [
+            client.patch(acme, json={"name": "Mine"}),
+            client.patch(f"{acme}/members/{world.viewer.id}", json={"role": "admin"}),
+            client.patch(f"{acme}/members/{actor.id}", json={"clearance_rank": 30}),
+            client.delete(f"{acme}/members/{world.admin.id}"),
+            client.post(f"{acme}/levels", json={"name": "X", "rank": 5, "color": "#ffffff"}),
+            client.patch(f"{acme}/levels/{level_id}", json={"name": "X"}),
+            client.post(f"{acme}/projects", json={"name": "P", "default_level_rank": 0}),
+            client.patch(f"/projects/{world.general}", json={"name": "Mine"}),
+            client.post(f"/projects/{world.general}/members", json={"user_id": str(actor.id)}),
+        ]
+        for attempt in attempts:
+            response = await attempt
+            assert response.status_code == 403, response.request
+
+
+async def test_admin_manages_members_within_their_own_clearance(world: World) -> None:
+    url = f"/workspaces/{world.acme}/members/{world.viewer.id}"
+    admin = world.admin.client
+
+    promoted = await admin.patch(url, json={"role": "editor", "clearance_rank": 20})
+    assert promoted.status_code == 200
+    assert (promoted.json()["role"], promoted.json()["clearance_rank"]) == ("editor", 20)
+    assert (await admin.patch(url, json={"role": "admin"})).status_code == 200
+
+    assert (await admin.patch(url, json={"clearance_rank": 30})).status_code == 403
+    assert (await admin.patch(url, json={"role": "owner"})).status_code == 403
+    # Not even for themselves.
+    own = f"/workspaces/{world.acme}/members/{world.admin.id}"
+    assert (await admin.patch(own, json={"clearance_rank": 30})).status_code == 403
+    assert (await admin.patch(own, json={"role": "owner"})).status_code == 403
+
+    unchanged = await member(world.owner, world.acme, world.viewer)
+    assert (unchanged["role"], unchanged["clearance_rank"]) == ("admin", 20)
+
+
+async def test_admin_cannot_modify_or_remove_an_owner(world: World) -> None:
+    url = f"/workspaces/{world.acme}/members/{world.owner.id}"
+
+    assert (await world.admin.client.patch(url, json={"role": "viewer"})).status_code == 403
+    assert (await world.admin.client.patch(url, json={"clearance_rank": 0})).status_code == 403
+    assert (await world.admin.client.delete(url)).status_code == 403
+
+    owner = await member(world.owner, world.acme, world.owner)
+    assert owner["role"] == "owner"
+
+
+async def test_owner_grants_any_role_and_clearance(world: World) -> None:
+    url = f"/workspaces/{world.acme}/members/{world.viewer.id}"
+
+    raised = await world.owner.client.patch(url, json={"role": "admin", "clearance_rank": 30})
+    assert raised.status_code == 200
+    assert (raised.json()["role"], raised.json()["clearance_rank"]) == ("admin", 30)
+
+    co_owner = await world.owner.client.patch(url, json={"role": "owner"})
+    assert co_owner.status_code == 200
+    assert co_owner.json()["clearance_rank"] == UNLIMITED_CLEARANCE
+
+
+async def test_clearance_must_be_an_existing_level(world: World) -> None:
+    url = f"/workspaces/{world.acme}/members/{world.viewer.id}"
+
+    assert (await world.owner.client.patch(url, json={"clearance_rank": 15})).status_code == 422
+    assert (await member(world.owner, world.acme, world.viewer))["clearance_rank"] == 0
+
+
+async def test_last_owner_cannot_be_demoted_or_removed(world: World) -> None:
+    owner_url = f"/workspaces/{world.acme}/members/{world.owner.id}"
+    admin_url = f"/workspaces/{world.acme}/members/{world.admin.id}"
+    owner = world.owner.client
+
+    assert (await owner.patch(owner_url, json={"role": "admin"})).status_code == 409
+    assert (await owner.delete(owner_url)).status_code == 409
+    assert (await member(world.owner, world.acme, world.owner))["role"] == "owner"
+
+    # With a second owner, the first one can step down and is then a regular admin.
+    assert (await owner.patch(admin_url, json={"role": "owner"})).status_code == 200
+    stepped_down = await owner.patch(owner_url, json={"role": "admin", "clearance_rank": 10})
+    assert stepped_down.status_code == 200
+    assert (stepped_down.json()["role"], stepped_down.json()["clearance_rank"]) == ("admin", 10)
+    assert (await owner.patch(admin_url, json={"role": "admin"})).status_code == 403
+
+    # The remaining owner is the last one again.
+    assert (await world.admin.client.delete(admin_url)).status_code == 409
+    assert (await world.admin.client.delete(owner_url)).status_code == 204
+
+
+async def test_owner_of_a_personal_workspace_cannot_leave_it(api: Api) -> None:
+    owner = await api.setup()
+    [personal] = (await owner.client.get("/workspaces")).json()
+
+    left = await owner.client.delete(f"/workspaces/{personal['id']}/members/{owner.id}")
+
+    assert left.status_code == 409
+
+
+async def test_remove_member_and_leave(world: World) -> None:
+    acme = f"/workspaces/{world.acme}"
+
+    assert (
+        await world.editor.client.delete(f"{acme}/members/{world.viewer.id}")
+    ).status_code == 403
+    assert (await world.admin.client.delete(f"{acme}/members/{world.viewer.id}")).status_code == 204
+    assert (await world.viewer.client.get(acme)).status_code == 404
+    assert (await world.admin.client.delete(f"{acme}/members/{world.viewer.id}")).status_code == 404
+    assert (
+        await world.admin.client.delete(f"{acme}/members/{world.outsider.id}")
+    ).status_code == 404
+
+    # Anyone can leave.
+    assert (
+        await world.editor.client.delete(f"{acme}/members/{world.editor.id}")
+    ).status_code == 204
+    assert (await world.editor.client.get(acme)).status_code == 404
+    remaining = (await world.owner.client.get(f"{acme}/members")).json()
+    assert {m["email"] for m in remaining} == {"owner@example.com", "admin@example.com"}
+
+
+# --- Levels -----------------------------------------------------------------
+
+
+async def test_levels_can_be_added_renamed_and_recolored_but_keep_their_rank(world: World) -> None:
+    url = f"/workspaces/{world.acme}/levels"
+    admin = world.admin.client
+
+    created = await admin.post(url, json={"name": "Secret", "rank": 40, "color": "#111111"})
+    assert created.status_code == 201
+    level = created.json()
+    assert (level["name"], level["rank"], level["color"]) == ("Secret", 40, "#111111")
+
+    updated = await admin.patch(
+        f"{url}/{level['id']}", json={"name": "Top secret", "color": "#222222", "rank": 5}
+    )
+    assert updated.status_code == 200
+    assert updated.json() == {**level, "name": "Top secret", "color": "#222222"}
+
+    levels = (await world.viewer.client.get(url)).json()
+    assert [(item["name"], item["rank"]) for item in levels] == [
+        *DEFAULT_LEVELS,
+        ("Top secret", 40),
+    ]
+
+
+async def test_level_rank_and_name_are_unique_in_a_workspace(world: World) -> None:
+    url = f"/workspaces/{world.acme}/levels"
+    owner = world.owner.client
+    levels = (await owner.get(url)).json()
+
+    same_rank = await owner.post(url, json={"name": "Other", "rank": 10, "color": "#111111"})
+    same_name = await owner.post(url, json={"name": "Public", "rank": 5, "color": "#111111"})
+    renamed = await owner.patch(f"{url}/{levels[0]['id']}", json={"name": "Internal"})
+    assert same_rank.status_code == same_name.status_code == renamed.status_code == 409
+
+    # Another workspace has its own list.
+    other = f"/workspaces/{world.other}/levels"
+    created = await owner.post(other, json={"name": "Extra", "rank": 5, "color": "#111111"})
+    assert created.status_code == 201
+    assert len((await owner.get(url)).json()) == 4
+    foreign = await owner.patch(f"{url}/{created.json()['id']}", json={"name": "Hijacked"})
+    assert foreign.status_code == 404
+
+
+async def test_level_input_is_validated(world: World) -> None:
+    url = f"/workspaces/{world.acme}/levels"
+    valid = {"name": "Extra", "rank": 5, "color": "#111111"}
+
+    for invalid in ({"color": "red"}, {"rank": -1}, {"rank": UNLIMITED_CLEARANCE}, {"name": " "}):
+        response = await world.owner.client.post(url, json={**valid, **invalid})
+        assert response.status_code == 422, invalid
+
+
+# --- Projects ---------------------------------------------------------------
+
+
+async def test_admin_creates_and_updates_projects(world: World) -> None:
+    admin = world.admin.client
+
+    created = await admin.post(
+        f"/workspaces/{world.acme}/projects",
+        json={"name": "Road Map", "default_level_rank": 20, "visibility": "private"},
+    )
+    assert created.status_code == 201
+    project = created.json()
+    assert (project["name"], project["slug"]) == ("Road Map", "road-map")
+    assert (project["visibility"], project["default_level_rank"]) == ("private", 20)
+    assert (project["fact_review_mode"], project["is_default"]) == ("auto", False)
+    assert (project["workspace_id"], project["role"]) == (world.acme, "admin")
+
+    updated = await admin.patch(
+        f"/projects/{project['id']}",
+        json={
+            "name": "Roadmap",
+            "visibility": "workspace",
+            "default_level_rank": 0,
+            "fact_review_mode": "queue",
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json() == {
+        **project,
+        "name": "Roadmap",
+        "visibility": "workspace",
+        "default_level_rank": 0,
+        "fact_review_mode": "queue",
+    }
+    assert (await world.viewer.client.get(f"/projects/{project['id']}")).json()["role"] == "viewer"
+
+
+async def test_project_slug_is_unique_per_workspace(api: Api, world: World) -> None:
+    first = await api.create_project(world.owner, world.acme, "Docs")
+    second = await api.create_project(world.owner, world.acme, "Docs")
+    elsewhere = await api.create_project(world.owner, world.other, "Docs")
+    explicit = await world.owner.client.post(
+        f"/workspaces/{world.acme}/projects",
+        json={"name": "Docs", "slug": "docs", "default_level_rank": 0},
+    )
+
+    assert first["slug"] == elsewhere["slug"] == "docs"
+    assert second["slug"].startswith("docs-")
+    assert explicit.status_code == 409
+
+
+async def test_nobody_assigns_a_project_level_above_their_clearance(world: World) -> None:
+    """The admin has clearance 20."""
+    admin = world.admin.client
+    url = f"/workspaces/{world.acme}/projects"
+
+    above = await admin.post(url, json={"name": "Vault", "default_level_rank": 30})
+    assert above.status_code == 403
+    raised = await admin.patch(f"/projects/{world.general}", json={"default_level_rank": 30})
+    assert raised.status_code == 403
+    assert (await admin.get(f"/projects/{world.general}")).json()["default_level_rank"] == 10
+
+    at_own_level = await admin.post(url, json={"name": "Vault", "default_level_rank": 20})
+    assert at_own_level.status_code == 201
+    by_owner = await world.owner.client.patch(
+        f"/projects/{world.general}", json={"default_level_rank": 30}
+    )
+    assert by_owner.status_code == 200
+
+
+async def test_project_level_must_exist(world: World) -> None:
+    owner = world.owner.client
+
+    created = await owner.post(
+        f"/workspaces/{world.acme}/projects", json={"name": "P", "default_level_rank": 15}
+    )
+    updated = await owner.patch(f"/projects/{world.general}", json={"default_level_rank": 15})
+
+    assert created.status_code == updated.status_code == 422
+
+
+# --- Project members --------------------------------------------------------
+
+
+async def test_project_members_are_managed_by_project_admins(world: World) -> None:
+    url = f"/projects/{world.secret}/members"
+    admin = world.admin.client
+
+    added = await admin.post(url, json={"user_id": str(world.editor.id)})
+    assert added.status_code == 201
+    assert added.json() == {
+        "user_id": str(world.editor.id),
+        "email": "editor@example.com",
+        "name": "Editor",
+        "role": None,
+    }
+    assert (await admin.post(url, json={"user_id": str(world.editor.id)})).status_code == 409
+
+    changed = await admin.patch(f"{url}/{world.editor.id}", json={"role": "viewer"})
+    assert changed.status_code == 200
+    assert changed.json()["role"] == "viewer"
+    assert (await world.editor.client.get(f"/projects/{world.secret}")).json()["role"] == "viewer"
+    # A member sees who else is in, but does not manage.
+    assert [m["user_id"] for m in (await world.editor.client.get(url)).json()] == [
+        str(world.editor.id)
+    ]
+    assert (
+        await world.editor.client.post(url, json={"user_id": str(world.viewer.id)})
+    ).status_code == 403
+
+    reset = await admin.patch(f"{url}/{world.editor.id}", json={"role": None})
+    assert reset.json()["role"] is None
+    assert (await world.editor.client.get(f"/projects/{world.secret}")).json()["role"] == "editor"
+
+    assert (await admin.delete(f"{url}/{world.editor.id}")).status_code == 204
+    assert (await admin.delete(f"{url}/{world.editor.id}")).status_code == 404
+    assert (await admin.get(url)).json() == []
+
+
+async def test_project_member_must_belong_to_the_workspace(world: World) -> None:
+    url = f"/projects/{world.secret}/members"
+
+    outsider = await world.owner.client.post(url, json={"user_id": str(world.outsider.id)})
+    as_owner = await world.owner.client.post(
+        url, json={"user_id": str(world.editor.id), "role": "owner"}
+    )
+
+    assert outsider.status_code == 404
+    assert as_owner.status_code == 422

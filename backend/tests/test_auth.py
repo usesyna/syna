@@ -1,0 +1,423 @@
+"""Setup, login, sessions, invites and personal access tokens."""
+
+from datetime import UTC, datetime, timedelta
+
+from httpx import AsyncClient
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.config import Settings
+from syna.models import Invite, PersonalAccessToken, User, UserSession
+from syna.permissions import UNLIMITED_CLEARANCE
+from syna.security import hash_token
+
+from .conftest import PASSWORD, Api, World
+
+SETUP = {"email": "owner@example.com", "name": "Olivia Owner", "password": PASSWORD}
+
+# --- Setup ------------------------------------------------------------------
+
+
+async def test_status_reports_setup_until_the_first_account_exists(
+    api: Api, anonymous: AsyncClient
+) -> None:
+    assert (await anonymous.get("/auth/status")).json() == {"setup_required": True}
+
+    await api.setup()
+
+    assert (await anonymous.get("/auth/status")).json() == {"setup_required": False}
+
+
+async def test_setup_creates_the_instance_admin_and_logs_in(anonymous: AsyncClient) -> None:
+    response = await anonymous.post("/auth/setup", json=SETUP)
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["user"]["email"] == "owner@example.com"
+    assert body["user"]["is_instance_admin"] is True
+    assert "password" not in str(body)
+    # The personal workspace, owned by the new user.
+    [personal] = body["workspaces"]
+    assert (personal["kind"], personal["role"]) == ("personal", "owner")
+    assert personal["clearance_rank"] == UNLIMITED_CLEARANCE
+
+    me = await anonymous.get("/auth/me")
+    assert me.status_code == 200
+    assert me.json() == body
+
+
+async def test_session_cookie_attributes(anonymous: AsyncClient) -> None:
+    response = await anonymous.post("/auth/setup", json=SETUP)
+
+    cookie = response.headers["set-cookie"].lower()
+    assert cookie.startswith("syna_session=")
+    assert "httponly" in cookie
+    assert "samesite=lax" in cookie
+    assert "secure" not in cookie
+    assert "max-age=2592000" in cookie
+
+
+def test_session_cookie_is_secure_when_the_base_url_is_https() -> None:
+    https = Settings(
+        _env_file=None, public_base_url="https://syna.example.com", secret_key="k" * 32
+    )
+    http = Settings(_env_file=None, public_base_url="http://localhost:5180")
+
+    assert https.secure_cookies is True
+    assert http.secure_cookies is False
+
+
+async def test_setup_works_only_once(api: Api, anonymous: AsyncClient) -> None:
+    await api.setup()
+
+    response = await anonymous.post("/auth/setup", json={**SETUP, "email": "second@example.com"})
+
+    assert response.status_code == 409
+    assert "syna_session" not in anonymous.cookies
+
+
+async def test_setup_validates_email_and_password(anonymous: AsyncClient) -> None:
+    assert (
+        await anonymous.post("/auth/setup", json={**SETUP, "password": "short"})
+    ).status_code == 422
+    assert (await anonymous.post("/auth/setup", json={**SETUP, "email": "nope"})).status_code == 422
+    assert (await anonymous.get("/auth/status")).json() == {"setup_required": True}
+
+
+# --- Login and sessions -----------------------------------------------------
+
+
+async def test_login_and_logout(api: Api, anonymous: AsyncClient) -> None:
+    await api.setup()
+
+    login = await anonymous.post(
+        "/auth/login", json={"email": "Owner@Example.com", "password": PASSWORD}
+    )
+    assert login.status_code == 200
+    assert login.json()["user"]["email"] == "owner@example.com"
+    assert (await anonymous.get("/auth/me")).status_code == 200
+
+    assert (await anonymous.post("/auth/logout")).status_code == 204
+    assert "syna_session" not in anonymous.cookies
+    assert (await anonymous.get("/auth/me")).status_code == 401
+
+
+async def test_logout_invalidates_the_session_on_the_server(api: Api, db: AsyncSession) -> None:
+    owner = await api.setup()
+    token = owner.client.cookies["syna_session"]
+
+    await owner.client.post("/auth/logout")
+
+    assert await db.scalar(select(UserSession.id)) is None
+    replayed = api.client(cookies={"syna_session": token})
+    assert (await replayed.get("/auth/me")).status_code == 401
+
+
+async def test_login_rejects_wrong_credentials_without_telling_which(
+    api: Api, anonymous: AsyncClient
+) -> None:
+    await api.setup()
+
+    wrong_password = await anonymous.post(
+        "/auth/login", json={"email": "owner@example.com", "password": "not-the-password"}
+    )
+    unknown_email = await anonymous.post(
+        "/auth/login", json={"email": "nobody@example.com", "password": PASSWORD}
+    )
+
+    assert wrong_password.status_code == unknown_email.status_code == 401
+    assert wrong_password.json() == unknown_email.json()
+    assert "syna_session" not in anonymous.cookies
+
+
+async def test_session_token_and_password_are_stored_hashed(api: Api, db: AsyncSession) -> None:
+    owner = await api.setup()
+    token = owner.client.cookies["syna_session"]
+
+    stored = await db.scalar(select(UserSession.token_hash))
+    password_hash = await db.scalar(select(User.password_hash))
+
+    assert stored == hash_token(token)
+    assert stored != token
+    assert password_hash is not None
+    assert password_hash.startswith("$argon2id$")
+
+
+async def test_expired_session_is_rejected(api: Api, db: AsyncSession) -> None:
+    owner = await api.setup()
+    await db.execute(
+        update(UserSession).values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    )
+    await db.commit()
+
+    assert (await owner.client.get("/auth/me")).status_code == 401
+
+
+async def test_me_requires_authentication(api: Api, anonymous: AsyncClient) -> None:
+    assert (await anonymous.get("/auth/me")).status_code == 401
+    forged = api.client(cookies={"syna_session": "forged"})
+    assert (await forged.get("/auth/me")).status_code == 401
+
+
+# --- Invites ----------------------------------------------------------------
+
+
+async def test_invited_person_creates_an_account_and_joins(
+    api: Api, anonymous: AsyncClient
+) -> None:
+    owner = await api.setup()
+    acme = await api.create_workspace(owner, "Acme")
+    token = await api.invite(
+        owner, acme["id"], "New.Person@Example.com", role="editor", clearance_rank=20
+    )
+
+    info = await anonymous.get(f"/auth/invites/{token}")
+    assert info.status_code == 200
+    assert info.json() == {
+        "workspace_name": "Acme",
+        "email": "new.person@example.com",
+        "role": "editor",
+        "invited_by_name": "Olivia Owner",
+        "expires_at": info.json()["expires_at"],
+        "account_exists": False,
+    }
+
+    accepted = await anonymous.post(
+        f"/auth/invites/{token}/accept", json={"name": "Nia New", "password": PASSWORD}
+    )
+    assert accepted.status_code == 200
+    body = accepted.json()
+    assert body["user"] == {
+        "id": body["user"]["id"],
+        "email": "new.person@example.com",
+        "name": "Nia New",
+        "is_instance_admin": False,
+    }
+    by_kind = {workspace["kind"]: workspace for workspace in body["workspaces"]}
+    assert by_kind["personal"]["role"] == "owner"
+    assert (by_kind["company"]["id"], by_kind["company"]["role"]) == (acme["id"], "editor")
+    assert by_kind["company"]["clearance_rank"] == 20
+    # Accepting logs the new user in.
+    assert (await anonymous.get("/auth/me")).json() == body
+
+
+async def test_invite_can_be_used_only_once(api: Api, anonymous: AsyncClient) -> None:
+    owner = await api.setup()
+    acme = await api.create_workspace(owner, "Acme")
+    token = await api.invite(owner, acme["id"], "new@example.com")
+    account = {"name": "New", "password": PASSWORD}
+    assert (await anonymous.post(f"/auth/invites/{token}/accept", json=account)).status_code == 200
+
+    other = api.client()
+    assert (await other.get(f"/auth/invites/{token}")).status_code == 404
+    assert (await other.post(f"/auth/invites/{token}/accept", json=account)).status_code == 404
+
+
+async def test_new_account_needs_name_and_password(api: Api, anonymous: AsyncClient) -> None:
+    owner = await api.setup()
+    acme = await api.create_workspace(owner, "Acme")
+    token = await api.invite(owner, acme["id"], "new@example.com")
+
+    assert (await anonymous.post(f"/auth/invites/{token}/accept", json={})).status_code == 422
+    weak = await anonymous.post(
+        f"/auth/invites/{token}/accept", json={"name": "New", "password": "short"}
+    )
+    assert weak.status_code == 422
+    # The invite is still usable.
+    assert (await anonymous.get(f"/auth/invites/{token}")).status_code == 200
+
+
+async def test_logged_in_user_just_joins(api: Api, world: World) -> None:
+    token = await api.invite(
+        world.owner, world.acme, world.outsider.email, role="viewer", clearance_rank=0
+    )
+
+    accepted = await world.outsider.client.post(f"/auth/invites/{token}/accept", json={})
+
+    assert accepted.status_code == 200
+    acme = next(w for w in accepted.json()["workspaces"] if w["id"] == world.acme)
+    assert (acme["role"], acme["clearance_rank"]) == ("viewer", 0)
+    assert accepted.json()["user"]["id"] == str(world.outsider.id)
+
+
+async def test_existing_account_must_log_in_to_accept(
+    api: Api, anonymous: AsyncClient, world: World
+) -> None:
+    token = await api.invite(world.owner, world.acme, world.outsider.email)
+
+    info = await anonymous.get(f"/auth/invites/{token}")
+    assert info.json()["account_exists"] is True
+    hijack = await anonymous.post(
+        f"/auth/invites/{token}/accept", json={"name": "Mallory", "password": PASSWORD}
+    )
+    assert hijack.status_code == 409
+    assert (await anonymous.get("/auth/me")).status_code == 401
+
+
+async def test_member_cannot_be_invited_or_join_twice(api: Api, world: World) -> None:
+    again = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={"email": world.editor.email, "role": "viewer", "clearance_rank": 0},
+    )
+    assert again.status_code == 409
+
+    token = await api.invite(world.owner, world.acme, "someone@example.com")
+    accepted = await world.editor.client.post(f"/auth/invites/{token}/accept", json={})
+    assert accepted.status_code == 409
+    # Refusing does not consume the invite.
+    assert (await world.editor.client.get(f"/auth/invites/{token}")).status_code == 200
+
+
+async def test_expired_or_unknown_invite_is_not_found(
+    api: Api, anonymous: AsyncClient, db: AsyncSession
+) -> None:
+    owner = await api.setup()
+    acme = await api.create_workspace(owner, "Acme")
+    token = await api.invite(owner, acme["id"], "new@example.com")
+    await db.execute(update(Invite).values(expires_at=datetime.now(UTC) - timedelta(minutes=1)))
+    await db.commit()
+    account = {"name": "New", "password": PASSWORD}
+
+    for invite_token in (token, "unknown"):
+        assert (await anonymous.get(f"/auth/invites/{invite_token}")).status_code == 404
+        accepted = await anonymous.post(f"/auth/invites/{invite_token}/accept", json=account)
+        assert accepted.status_code == 404
+    assert (await anonymous.get("/auth/me")).status_code == 401
+
+
+async def test_invite_token_is_stored_hashed(api: Api, db: AsyncSession) -> None:
+    owner = await api.setup()
+    acme = await api.create_workspace(owner, "Acme")
+    token = await api.invite(owner, acme["id"], "new@example.com")
+
+    assert await db.scalar(select(Invite.token_hash)) == hash_token(token)
+
+
+async def test_only_owners_and_admins_invite(anonymous: AsyncClient, world: World) -> None:
+    invite = {"email": "new@example.com", "role": "viewer", "clearance_rank": 0}
+    url = f"/workspaces/{world.acme}/invites"
+
+    assert (await world.owner.client.post(url, json=invite)).status_code == 201
+    assert (await world.admin.client.post(url, json=invite)).status_code == 201
+    assert (await world.editor.client.post(url, json=invite)).status_code == 403
+    assert (await world.viewer.client.post(url, json=invite)).status_code == 403
+    assert (await world.outsider.client.post(url, json=invite)).status_code == 404
+    assert (await anonymous.post(url, json=invite)).status_code == 401
+
+
+async def test_admin_invites_within_their_own_limits(world: World) -> None:
+    url = f"/workspaces/{world.acme}/invites"
+    invite = {"email": "new@example.com", "role": "admin", "clearance_rank": 20}
+
+    assert (await world.admin.client.post(url, json=invite)).status_code == 201
+    above = await world.admin.client.post(url, json={**invite, "clearance_rank": 30})
+    assert above.status_code == 403
+    as_owner = await world.admin.client.post(url, json={**invite, "role": "owner"})
+    assert as_owner.status_code == 403
+
+    assert (
+        await world.owner.client.post(url, json={**invite, "role": "owner", "clearance_rank": 30})
+    ).status_code == 201
+
+
+async def test_invite_clearance_must_be_an_existing_level(world: World) -> None:
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={"email": "new@example.com", "role": "viewer", "clearance_rank": 15},
+    )
+
+    assert response.status_code == 422
+
+
+async def test_personal_workspace_cannot_have_other_members(api: Api) -> None:
+    owner = await api.setup()
+    [personal] = (await owner.client.get("/workspaces")).json()
+
+    response = await owner.client.post(
+        f"/workspaces/{personal['id']}/invites",
+        json={"email": "friend@example.com", "role": "viewer", "clearance_rank": 0},
+    )
+
+    assert response.status_code == 409
+
+
+# --- Personal access tokens -------------------------------------------------
+
+
+async def test_token_lifecycle(api: Api) -> None:
+    owner = await api.setup()
+
+    client, created = await api.token(owner, name="CI")
+    assert created["token"].startswith("syna_pat_")
+    assert (created["name"], created["workspace_id"], created["read_only"]) == ("CI", None, False)
+    assert created["last_used_at"] is None
+
+    me = await client.get("/auth/me")
+    assert me.status_code == 200
+    assert me.json()["user"]["id"] == str(owner.id)
+
+    [listed] = (await owner.client.get("/auth/tokens")).json()
+    assert listed["id"] == created["id"]
+    assert listed["last_used_at"] is not None
+    assert "token" not in listed
+    assert "token_hash" not in listed
+
+    assert (await owner.client.delete(f"/auth/tokens/{created['id']}")).status_code == 204
+    assert (await client.get("/auth/me")).status_code == 401
+    assert (await owner.client.get("/auth/tokens")).json() == []
+    assert (await owner.client.delete(f"/auth/tokens/{created['id']}")).status_code == 404
+
+
+async def test_access_token_is_stored_as_sha256(api: Api, db: AsyncSession) -> None:
+    owner = await api.setup()
+    _, created = await api.token(owner)
+
+    stored = await db.scalar(select(PersonalAccessToken.token_hash))
+
+    assert stored == hash_token(created["token"])
+    assert len(stored) == 64
+
+
+async def test_invalid_bearer_is_rejected_even_with_a_valid_session(api: Api) -> None:
+    owner = await api.setup()
+
+    for value in ("Bearer syna_pat_unknown", "Bearer not-a-token"):
+        response = await owner.client.get("/auth/me", headers={"Authorization": value})
+        assert response.status_code == 401
+        assert response.headers["www-authenticate"] == "Bearer"
+
+
+async def test_expired_token_is_rejected(api: Api, db: AsyncSession) -> None:
+    owner = await api.setup()
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    future = datetime.now(UTC) + timedelta(days=1)
+
+    created = await owner.client.post(
+        "/auth/tokens", json={"name": "late", "expires_at": past.isoformat()}
+    )
+    assert created.status_code == 422
+
+    client, _ = await api.token(owner, expires_at=future.isoformat())
+    assert (await client.get("/auth/me")).status_code == 200
+    await db.execute(update(PersonalAccessToken).values(expires_at=past))
+    await db.commit()
+    assert (await client.get("/auth/me")).status_code == 401
+
+
+async def test_tokens_are_managed_only_from_a_browser_session(api: Api, world: World) -> None:
+    client, created = await api.token(world.owner)
+    token = await api.invite(world.owner, world.other, "new@example.com")
+
+    assert (await client.get("/auth/tokens")).status_code == 403
+    assert (await client.post("/auth/tokens", json={"name": "child"})).status_code == 403
+    assert (await client.delete(f"/auth/tokens/{created['id']}")).status_code == 403
+    assert (await client.post(f"/auth/invites/{token}/accept", json={})).status_code == 403
+
+
+async def test_tokens_belong_to_their_owner(api: Api, world: World) -> None:
+    _, created = await api.token(world.owner)
+
+    assert (await world.admin.client.get("/auth/tokens")).json() == []
+    stolen = await world.admin.client.delete(f"/auth/tokens/{created['id']}")
+    assert stolen.status_code == 404
+    assert len((await world.owner.client.get("/auth/tokens")).json()) == 1
