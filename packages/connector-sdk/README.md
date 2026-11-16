@@ -142,7 +142,7 @@ class BookmarksConnector(Connector[Config, Secrets]):
 
 What happens here:
 
-- **The two models are the setup form.** Syna renders `Config` and `Secrets` from their JSON schema, so every field needs a `title`, a `description` and, when possible, a default. Secret fields are always `SecretStr`: they are stored encrypted and masked in logs.
+- **The two models are the setup form.** Syna renders `Config` and `Secrets` from their JSON schema, so every field needs a `title`, a `description` and, when possible, a default. Every field of `Secrets` must be `SecretStr`, even a value that is not secret on its own such as an account email: the manifest rejects any other type. Stored encrypted and masked in logs, such a value is read with `.get_secret_value()`. A value that is not sensitive (a site URL, a list of projects, a flag) belongs in `Config`, where the admin can see and edit it.
 - **`check` answers "does this work?" in words an admin understands.** Say what is wrong and how to fix it. You do not have to handle a bad API key yourself: `ctx.request` turns a 401 into an `AuthenticationError` that already carries a message and a fix.
 - **`pull` is an async generator.** It reads what changed since `ctx.cursor` and yields three kinds of events: `ItemUpsert`, `ItemDelete` and `Checkpoint`.
 
@@ -225,6 +225,22 @@ class TestContract(ConnectorContract):
 
 `MockSource` is a fake API made of canned answers; a request it does not know fails the test, so nothing ever reaches the network. `ConnectorTester` runs an operation the way Syna will and collects what comes out. `ConnectorContract` is a ready-made suite: subclass it and pytest checks the rules every connector must follow (manifest usable by the setup form, entry point registered, stable ids, a final checkpoint, no secret in logs, URLs or items, unauthenticated webhooks refused).
 
+**How `MockSource` picks an answer.** A route is a method and a URL, optionally narrowed by `params` (the query string must contain these values) and by `match_json` (the JSON body must equal this value, for POST and PUT requests). For each request:
+
+1. Only the routes that match are candidates. None matches: the test fails.
+2. The most specific candidates win: more `params` beat fewer, and a `match_json` beats a route without one. A plain route is the fallback.
+3. Among equally specific routes, answers are queued: they are served in the order you registered them and the last one repeats. This makes "fails once, then succeeds" easy, but it also means that registering a route twice to override it serves the old answer first. Build a fresh `MockSource` per test, or narrow the routes so they differ.
+
+```python
+source = MockSource()
+source.add("POST", f"{API}/search", match_json={"page": 1}, json={"hits": ["a"], "next": 2})
+source.add("POST", f"{API}/search", match_json={"page": 2}, json={"hits": [], "next": None})
+source.add("GET", f"{API}/flaky", status=503)  # first call fails...
+source.add("GET", f"{API}/flaky", json={"ok": True})  # ...then this one, forever
+```
+
+`source.requests` lists every request received, so a test can also assert on what the connector sent. `handler=` builds the answer from the request when canned data is not enough.
+
 ### 4. Run it
 
 ```bash
@@ -233,6 +249,50 @@ uv run pytest
 ```
 
 To try the connector in a Syna instance, install the package in the same environment as Syna and restart it. The connector shows up in the list of sources under its `name`.
+
+## Package layout
+
+The example above is a standalone package. The same `pyproject.toml` works as a member of a uv workspace, with one extra table to resolve the SDK from the workspace instead of an index:
+
+```toml
+[project]
+name = "syna-connector-bookmarks"
+dynamic = ["version"]                        # read from version.py, one place to bump
+description = "Syna connector for Bookmarks"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["syna-connector-sdk>=0.1,<0.2"]
+
+[project.entry-points."syna.connectors"]
+bookmarks = "syna_connector_bookmarks:BookmarksConnector"
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/syna_connector_bookmarks/version.py"   # contains: __version__ = "0.1.0"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/syna_connector_bookmarks"]
+
+# Workspace member only: take the SDK from the repository. Drop it when standalone.
+[tool.uv.sources]
+syna-connector-sdk = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+```
+
+- **Workspace member:** put the package under the folder the root `pyproject.toml` lists in `[tool.uv.workspace] members` (for example `connectors/*`), and run `uv run --package syna-connector-bookmarks pytest connectors/bookmarks` from the root.
+- **Standalone:** remove `[tool.uv.sources]`; the SDK is installed from the index (or add `syna-connector-sdk = { path = "../syna-connector-sdk" }` to work against a local copy).
+- Keep `version` in `Manifest` equal to the package version, and keep a `README.md` next to `pyproject.toml`: `readme` points at it and the build fails without it.
+- The entry point is how Syna discovers the connector: after changing it, reinstall the package (`uv sync`).
 
 ## The rules of a sync
 
@@ -258,11 +318,22 @@ An `Item` is what Syna stores and searches.
 | `url`                | Where a person opens the item in the source.                                           |
 | `author`             | `Author(name=..., external_id=...)`.                                                   |
 | `created_at`, `updated_at` | Timezone-aware datetimes or ISO 8601 strings with an offset.                     |
-| `parent_external_id` | The item this one belongs to: the issue of a comment, the first message of a thread. The parent may arrive later, or never. |
+| `parent_external_id` | Ownership only: the issue of a comment, the first message of a thread. The parent may arrive later, or never. Deleting the parent deletes its children (see rule 5), so never use it for a loose link. |
 | `labels`             | Short tags from the source.                                                            |
 | `metadata`           | Anything else worth keeping, as JSON (state, assignees, channel).                      |
 
+A loose relation, such as the epic of an issue, a linked issue or a duplicate, is not ownership: put it in `metadata` (`{"epic": "PROJ-12"}`). If you used `parent_external_id` for it, deleting the epic would silently delete every issue in it.
+
 There is no field for the project or the confidentiality level, and unknown fields are rejected: the audience of imported content is decided by the connection in Syna, never by the connector. The text you import is treated as untrusted data by Syna; pass it as it is.
+
+## Content restricted in the source
+
+A connection has one audience, decided in Syna. The source may restrict some content to fewer people than that: private channels, issues with a security level, restricted comments. Syna cannot tell, and would show it to the whole audience. So the rule is:
+
+- **Skip** content the source restricts more narrowly than the scope of the connection, in `pull` and in `handle_webhook`.
+- **Remove** it when it becomes restricted: yield `ItemDelete` for something already imported, instead of leaving the old copy behind. Remember the children: a comment of a restricted issue is restricted too.
+
+The Jira connector is the example: `is_restricted` in `connectors/jira/src/syna_connector_jira/mapping.py` checks the security level of an issue and the visibility of a comment, and both the sync and the webhook turn a restricted record into an `ItemDelete`.
 
 ## Errors
 
@@ -292,7 +363,23 @@ Every operation receives a `Context`:
 - `ctx.config` and `ctx.secrets`: validated instances of your two models.
 - `ctx.cursor`: the last stored cursor, `{}` on a first or full sync.
 - `ctx.request(method, url, ...)`: an HTTP request with the tedious parts handled. Network failures and 5xx answers are retried with backoff (reads only, so a write is never applied twice). Rate limits announced by `Retry-After` or `X-RateLimit-Remaining: 0` are waited out when short and raised as `RateLimitedError` when long. 401 and 403 become `AuthenticationError` and `PermissionLostError`. Pass `allow=(404,)` to receive a status yourself and explain it better.
-- `ctx.paginate(url, params=..., next_page=...)`: yields one response per page. It follows the `Link` header by default; `next_page` adapts it to page numbers, offsets or tokens, as in the example.
+- `ctx.paginate(url, params=..., next_page=...)`: yields one response per page of a **GET** listing; it cannot send a body. It follows the `Link` header by default; `next_page` adapts it to page numbers, offsets or tokens, as in the example. It goes through `ctx.request`, so a status listed in `allow=` is not raised: the response reaches `next_page` like any other, and `next_page` must cope with it (return `None` to stop, for example on a 404).
+- For a source that paginates with POST, or that restarts the query instead of moving forward (a new search from the last key, a token that expires), write the loop yourself with `ctx.request`:
+
+```python
+async def pull(self, ctx):
+    body = {"query": "updated > 2026-03-01", "size": 100}
+    while True:
+        response = await ctx.request("POST", f"{API}/search", json=body, headers=self.headers(ctx))
+        records = response.json()["records"]
+        for record in records:
+            ...  # yield events
+        yield Checkpoint(cursor)
+        if not records:
+            break
+        body = {**body, "after": records[-1]["id"]}
+```
+
 - `ctx.http`: the underlying `httpx.AsyncClient`, with timeouts set, for the rare case the helpers do not cover.
 - `ctx.logger`: a standard logger. Secret values are masked in what it writes, but do not log them on purpose, and never put a secret in a URL.
 
@@ -313,6 +400,8 @@ async def handle_webhook(self, ctx, request: WebhookRequest) -> WebhookResult:
         delivery_id=request.header("X-Delivery-Id"),
     )
 ```
+
+`handle_webhook` may make HTTP requests through `ctx.request`, for example to read the full object again when the payload carries only part of it, or to apply the restriction rule above. Verify the authenticity of the request first: never call the source because of an unverified payload. Stay fast, since the sender waits for the answer and may give up and resend: do a few requests at most, and leave bulk work to the next `pull`.
 
 In tests, `webhook_request(payload, secret=..., signature_header=...)` builds a signed request and `tester.webhook(request)` delivers it; delivering the same one twice yields no events the second time.
 
