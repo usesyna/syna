@@ -1,0 +1,297 @@
+"""Invites: how people join a workspace.
+
+An invite is created by an owner or admin for an email, with the role, the
+clearance and optionally the projects the person gets on acceptance. Its token
+is returned once and stored hashed. The public endpoints that inspect and
+accept an invite live in ``syna.auth.router``; this module holds the logic and
+the endpoints that manage the invites of a workspace.
+"""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, permissions
+from syna.auth.models import User
+from syna.config import get_settings
+from syna.db import SessionDep
+from syna.permissions import WorkspaceAccess, require_workspace_role
+from syna.security import hash_token, new_token
+from syna.workspaces import service
+from syna.workspaces.models import (
+    Invite,
+    Project,
+    ProjectMember,
+    Role,
+    Workspace,
+    WorkspaceKind,
+    WorkspaceMember,
+)
+from syna.workspaces.schemas import (
+    InviteBulkCreate,
+    InviteBulkResult,
+    InviteCreate,
+    InviteCreated,
+    InviteOut,
+    InviteProject,
+    InviteSkipped,
+)
+
+_PENDING = (Invite.accepted_at.is_(None), Invite.expires_at > func.now())
+
+
+def _invite_out(invite: Invite, invited_by_name: str | None) -> InviteOut:
+    return InviteOut(
+        id=invite.id,
+        email=invite.email,
+        role=invite.role,
+        clearance_rank=invite.clearance_rank,
+        projects=[InviteProject.model_validate(entry) for entry in invite.project_memberships],
+        invited_by_name=invited_by_name,
+        created_at=invite.created_at,
+        expires_at=invite.expires_at,
+    )
+
+
+async def create_invites(
+    session: AsyncSession,
+    actor: WorkspaceAccess,
+    *,
+    emails: list[str],
+    role: Role,
+    clearance_rank: int,
+    projects: list[InviteProject],
+) -> InviteBulkResult:
+    """Invite each email with the same role, clearance and projects.
+
+    Emails that already belong to a member are skipped. A new invite replaces
+    the pending ones of the same email.
+    """
+    workspace = await session.get_one(Workspace, actor.workspace_id)
+    if workspace.kind is WorkspaceKind.PERSONAL:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "A personal workspace cannot have other members"
+        )
+    permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
+    await service.ensure_level_exists(session, actor.workspace_id, clearance_rank)
+    project_ids = {entry.project_id for entry in projects}
+    if len(project_ids) != len(projects):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A project is listed twice")
+    known = await session.scalars(
+        select(Project.id).where(
+            Project.workspace_id == actor.workspace_id, Project.id.in_(project_ids)
+        )
+    )
+    if set(known) != project_ids:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "A project does not belong to this workspace"
+        )
+
+    emails = list(dict.fromkeys(emails))
+    members = set(
+        await session.scalars(
+            select(User.email)
+            .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+            .where(WorkspaceMember.workspace_id == actor.workspace_id, User.email.in_(emails))
+        )
+    )
+    inviter_name = await session.scalar(select(User.name).where(User.id == actor.user_id))
+    expires_at = datetime.now(UTC) + timedelta(days=get_settings().invite_lifetime_days)
+    result = InviteBulkResult(invites=[], skipped=[])
+    for email in emails:
+        if email in members:
+            result.skipped.append(InviteSkipped(email=email, reason="already_member"))
+            continue
+        await session.execute(
+            delete(Invite).where(
+                Invite.workspace_id == actor.workspace_id, Invite.email == email, *_PENDING
+            )
+        )
+        token = new_token()
+        invite = Invite(
+            workspace_id=actor.workspace_id,
+            email=email,
+            role=role,
+            clearance_rank=clearance_rank,
+            project_memberships=[entry.model_dump(mode="json") for entry in projects],
+            token_hash=hash_token(token),
+            invited_by_id=actor.user_id,
+            expires_at=expires_at,
+        )
+        session.add(invite)
+        await session.flush()
+        await events.emit(
+            session,
+            "invite.create",
+            workspace_id=actor.workspace_id,
+            target_type="invite",
+            target_id=invite.id,
+            metadata={
+                "email": email,
+                "role": role,
+                "clearance_rank": clearance_rank,
+                "project_ids": sorted(str(project_id) for project_id in project_ids),
+            },
+        )
+        result.invites.append(
+            InviteCreated(**_invite_out(invite, inviter_name).model_dump(), token=token)
+        )
+    return result
+
+
+async def list_pending_invites(session: AsyncSession, workspace_id: uuid.UUID) -> list[InviteOut]:
+    rows = await session.execute(
+        select(Invite, User.name)
+        .outerjoin(User, User.id == Invite.invited_by_id)
+        .where(Invite.workspace_id == workspace_id, *_PENDING)
+        .order_by(Invite.created_at.desc(), Invite.id)
+    )
+    return [_invite_out(invite, invited_by_name) for invite, invited_by_name in rows]
+
+
+async def delete_invite(
+    session: AsyncSession, workspace_id: uuid.UUID, invite_id: uuid.UUID
+) -> None:
+    invite = await session.scalar(
+        select(Invite).where(Invite.id == invite_id, Invite.workspace_id == workspace_id, *_PENDING)
+    )
+    if invite is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invite not found")
+    await session.delete(invite)
+    await session.flush()
+    await events.emit(
+        session,
+        "invite.revoke",
+        workspace_id=workspace_id,
+        target_type="invite",
+        target_id=invite_id,
+        metadata={"email": invite.email},
+    )
+
+
+async def get_pending_invite(session: AsyncSession, token: str, *, lock: bool = False) -> Invite:
+    """The invite for this token if it can still be accepted, otherwise 404."""
+    stmt = select(Invite).where(Invite.token_hash == hash_token(token), *_PENDING)
+    if lock:
+        stmt = stmt.with_for_update()
+    invite = await session.scalar(stmt)
+    if invite is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invite not found or no longer valid")
+    return invite
+
+
+async def accept_invite(session: AsyncSession, invite: Invite, user: User) -> None:
+    """Make ``user`` a member with what the invite grants. The invite is for one email only."""
+    if user.email != invite.email.lower():
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "This invite was sent to a different email address"
+        )
+    already_member = await session.scalar(
+        select(WorkspaceMember.id).where(
+            WorkspaceMember.workspace_id == invite.workspace_id, WorkspaceMember.user_id == user.id
+        )
+    )
+    if already_member is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "You are already a member of this workspace")
+    session.add(
+        WorkspaceMember(
+            workspace_id=invite.workspace_id,
+            user_id=user.id,
+            role=invite.role,
+            clearance_rank=invite.clearance_rank,
+        )
+    )
+    await session.flush()
+    # Projects deleted since the invite was sent are skipped.
+    granted = {
+        uuid.UUID(entry["project_id"]): Role(entry["role"]) if entry["role"] else None
+        for entry in invite.project_memberships
+    }
+    existing = await session.scalars(
+        select(Project.id).where(
+            Project.workspace_id == invite.workspace_id, Project.id.in_(granted)
+        )
+    )
+    session.add_all(
+        ProjectMember(
+            workspace_id=invite.workspace_id,
+            project_id=project_id,
+            user_id=user.id,
+            role=granted[project_id],
+        )
+        for project_id in existing
+    )
+    invite.accepted_at = datetime.now(UTC)
+    await session.flush()
+    await events.emit(
+        session,
+        "invite.accept",
+        workspace_id=invite.workspace_id,
+        actor_user_id=user.id,
+        target_type="invite",
+        target_id=invite.id,
+        metadata={
+            "email": user.email,
+            "role": invite.role,
+            "clearance_rank": invite.clearance_rank,
+        },
+    )
+
+
+# --- Endpoints for owners and admins ----------------------------------------
+
+router = APIRouter(prefix="/workspaces/{workspace_id}/invites", tags=["invites"])
+
+AsAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))]
+
+
+@router.get("")
+async def list_invites(access: AsAdmin, session: SessionDep) -> list[InviteOut]:
+    """Invites that are still waiting to be accepted."""
+    return await list_pending_invites(session, access.workspace_id)
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_invite(
+    payload: InviteCreate, access: AsAdmin, session: SessionDep
+) -> InviteCreated:
+    """Invite an email to the workspace. The token in the response is the invitation link secret."""
+    result = await create_invites(
+        session,
+        access,
+        emails=[payload.email],
+        role=payload.role,
+        clearance_rank=payload.clearance_rank,
+        projects=payload.projects,
+    )
+    if result.skipped:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This user is already a member")
+    await session.commit()
+    return result.invites[0]
+
+
+@router.post("/bulk", status_code=status.HTTP_201_CREATED)
+async def create_invites_in_bulk(
+    payload: InviteBulkCreate, access: AsAdmin, session: SessionDep
+) -> InviteBulkResult:
+    """Invite several emails at once with the same role, clearance and projects."""
+    result = await create_invites(
+        session,
+        access,
+        emails=payload.emails,
+        role=payload.role,
+        clearance_rank=payload.clearance_rank,
+        projects=payload.projects,
+    )
+    await session.commit()
+    return result
+
+
+@router.delete("/{invite_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_invite(invite_id: uuid.UUID, access: AsAdmin, session: SessionDep) -> None:
+    await delete_invite(session, access.workspace_id, invite_id)
+    await session.commit()
