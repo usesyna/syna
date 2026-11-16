@@ -5,7 +5,13 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints
 
 from syna.permissions import UNLIMITED_CLEARANCE
-from syna.workspaces.models import FactReviewMode, ProjectVisibility, Role, WorkspaceKind
+from syna.workspaces.models import (
+    FactReviewMode,
+    MembershipStatus,
+    ProjectVisibility,
+    Role,
+    WorkspaceKind,
+)
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=63)]
@@ -36,18 +42,29 @@ class WorkspaceUpdate(BaseModel):
     slug: Slug | None = None
 
 
+# --- Members ----------------------------------------------------------------
+
+
 class MemberOut(BaseModel):
     user_id: uuid.UUID
     email: str
     name: str
     role: Role
     clearance_rank: ClearanceRank
+    status: MembershipStatus = Field(description="A suspended member has no access.")
+    account_active: bool = Field(description="False when an instance admin deactivated the user.")
     joined_at: datetime
 
 
 class MemberUpdate(BaseModel):
     role: Role | None = None
     clearance_rank: int | None = Field(default=None, description="Rank of an existing level.")
+    status: MembershipStatus | None = None
+
+
+# --- Levels -----------------------------------------------------------------
+
+LevelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 
 
 class LevelOut(BaseModel):
@@ -58,31 +75,68 @@ class LevelOut(BaseModel):
 
 
 class LevelCreate(BaseModel):
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    name: LevelName
     rank: int = Field(ge=0, lt=UNLIMITED_CLEARANCE)
     color: Color
 
 
 class LevelUpdate(BaseModel):
-    name: (
-        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None
-    ) = None
+    name: LevelName | None = None
     color: Color | None = None
+
+
+# --- Invites ----------------------------------------------------------------
+
+
+class InviteProject(BaseModel):
+    """A project the invited person joins when accepting."""
+
+    project_id: uuid.UUID
+    role: ProjectRole | None = Field(
+        default=None, description="Null keeps the workspace role inside the project."
+    )
 
 
 class InviteCreate(BaseModel):
     email: Email
     role: Role
     clearance_rank: int = Field(description="Rank of an existing level.")
+    projects: list[InviteProject] = []
 
 
-class InviteCreated(BaseModel):
+class InviteBulkCreate(BaseModel):
+    emails: list[Email] = Field(min_length=1, max_length=100)
+    role: Role
+    clearance_rank: int = Field(description="Rank of an existing level.")
+    projects: list[InviteProject] = []
+
+
+class InviteOut(BaseModel):
     id: uuid.UUID
     email: str
     role: Role
     clearance_rank: int
+    projects: list[InviteProject]
+    invited_by_name: str | None
+    created_at: datetime
     expires_at: datetime
+
+
+class InviteCreated(InviteOut):
     token: str = Field(description="Shown only once: it is stored hashed.")
+
+
+class InviteSkipped(BaseModel):
+    email: str
+    reason: Literal["already_member"]
+
+
+class InviteBulkResult(BaseModel):
+    invites: list[InviteCreated]
+    skipped: list[InviteSkipped]
+
+
+# --- Projects ---------------------------------------------------------------
 
 
 class ProjectOut(BaseModel):
@@ -126,3 +180,39 @@ class ProjectMemberAdd(BaseModel):
 
 class ProjectMemberUpdate(BaseModel):
     role: ProjectRole | None
+
+
+# --- Access overview --------------------------------------------------------
+
+
+class AccessProject(BaseModel):
+    id: uuid.UUID
+    name: str
+    slug: str
+    visibility: ProjectVisibility
+    default_level_rank: int
+
+
+class AccessGrant(BaseModel):
+    project_id: uuid.UUID
+    role: Role = Field(description="Effective role of the member inside the project.")
+
+
+class AccessMember(BaseModel):
+    user_id: uuid.UUID
+    email: str
+    name: str
+    role: Role
+    clearance_rank: ClearanceRank
+    status: MembershipStatus
+    account_active: bool
+    projects: list[AccessGrant] = Field(
+        description="Projects the member reaches, up to their clearance. Empty without access."
+    )
+
+
+class AccessOverview(BaseModel):
+    """Who reaches what: read it by member or by project."""
+
+    projects: list[AccessProject]
+    members: list[AccessMember]

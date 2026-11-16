@@ -2,7 +2,7 @@
 
 Functions add and flush; the caller commits. Access decisions are delegated to
 ``syna.permissions``; only the rules that depend on stored data (unique names,
-the last owner) live here.
+the last owner) live here. Every change emits its audit event.
 """
 
 import re
@@ -15,12 +15,13 @@ from sqlalchemy import ColumnElement, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
-from syna import permissions
+from syna import events, permissions
 from syna.auth.models import PersonalAccessToken, User
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
 from syna.workspaces.models import (
     ConfidentialityLevel,
     FactReviewMode,
+    MembershipStatus,
     Project,
     ProjectMember,
     ProjectVisibility,
@@ -29,7 +30,16 @@ from syna.workspaces.models import (
     WorkspaceKind,
     WorkspaceMember,
 )
-from syna.workspaces.schemas import MemberOut, ProjectMemberOut, ProjectOut, WorkspaceOut
+from syna.workspaces.schemas import (
+    AccessGrant,
+    AccessMember,
+    AccessOverview,
+    AccessProject,
+    MemberOut,
+    ProjectMemberOut,
+    ProjectOut,
+    WorkspaceOut,
+)
 
 # (name, rank, color)
 DEFAULT_LEVELS = (
@@ -129,6 +139,15 @@ async def create_workspace(
         )
     )
     await session.flush()
+    await events.emit(
+        session,
+        "workspace.create",
+        workspace_id=workspace.id,
+        actor_user_id=owner_id,
+        target_type="workspace",
+        target_id=workspace.id,
+        metadata={"name": name, "kind": kind},
+    )
     return workspace
 
 
@@ -224,6 +243,14 @@ async def create_level(
     level = ConfidentialityLevel(workspace_id=workspace_id, name=name, rank=rank, color=color)
     session.add(level)
     await session.flush()
+    await events.emit(
+        session,
+        "level.create",
+        workspace_id=workspace_id,
+        target_type="level",
+        target_id=level.id,
+        metadata={"name": name, "rank": rank},
+    )
     return level
 
 
@@ -242,26 +269,43 @@ async def update_level(
     )
     if level is None:
         raise _not_found("Level not found")
+    changes = {}
     if name is not None and name != level.name:
         await _ensure_level_name_free(session, workspace_id, name, except_id=level.id)
+        changes["name"] = {"from": level.name, "to": name}
         level.name = name
-    if color is not None:
+    if color is not None and color != level.color:
+        changes["color"] = {"from": level.color, "to": color}
         level.color = color
-    await session.flush()
+    if changes:
+        await session.flush()
+        await events.emit(
+            session,
+            "level.update",
+            workspace_id=workspace_id,
+            target_type="level",
+            target_id=level.id,
+            metadata={"rank": level.rank, "changes": changes},
+        )
     return level
 
 
 # --- Workspace members ------------------------------------------------------
 
 
+def _effective_clearance(member: WorkspaceMember) -> int:
+    return permissions.UNLIMITED_CLEARANCE if member.role is Role.OWNER else member.clearance_rank
+
+
 def _member_out(member: WorkspaceMember, user: User) -> MemberOut:
-    unlimited = member.role is Role.OWNER
     return MemberOut(
         user_id=user.id,
         email=user.email,
         name=user.name,
         role=member.role,
-        clearance_rank=permissions.UNLIMITED_CLEARANCE if unlimited else member.clearance_rank,
+        clearance_rank=_effective_clearance(member),
+        status=member.status,
+        account_active=user.is_active,
         joined_at=member.created_at,
     )
 
@@ -281,8 +325,9 @@ async def _lock_member(
 ) -> tuple[WorkspaceMember, bool]:
     """Lock the member together with the owners of the workspace.
 
-    Returns the member and whether the workspace has another owner. Locking the
-    owners makes the last-owner rule hold under concurrent changes.
+    Returns the member and whether they are the last owner able to act: an owner
+    with an active membership while no other owner has one. Locking the owners
+    makes the last-owner rule hold under concurrent changes.
     """
     rows = (
         await session.scalars(
@@ -298,8 +343,14 @@ async def _lock_member(
     member = next((row for row in rows if row.user_id == user_id), None)
     if member is None:
         raise _not_found("Member not found")
-    has_other_owner = any(row.role is Role.OWNER and row.user_id != user_id for row in rows)
-    return member, has_other_owner
+
+    def is_acting_owner(row: WorkspaceMember) -> bool:
+        return row.role is Role.OWNER and row.status is MembershipStatus.ACTIVE
+
+    is_last_owner = is_acting_owner(member) and not any(
+        is_acting_owner(row) for row in rows if row.user_id != user_id
+    )
+    return member, is_last_owner
 
 
 async def update_member(
@@ -309,40 +360,105 @@ async def update_member(
     *,
     role: Role | None,
     clearance_rank: int | None,
+    status: MembershipStatus | None,
 ) -> MemberOut:
-    member, has_other_owner = await _lock_member(session, actor.workspace_id, user_id)
+    member, is_last_owner = await _lock_member(session, actor.workspace_id, user_id)
     permissions.ensure_can_modify_member(actor, member.role)
     permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
-    if clearance_rank is not None:
+    user = await session.get_one(User, user_id)
+
+    async def record(action: str, old: object, new: object) -> None:
+        await events.emit(
+            session,
+            action,
+            workspace_id=actor.workspace_id,
+            target_type="user",
+            target_id=user_id,
+            metadata={"email": user.email, "from": old, "to": new},
+        )
+
+    if clearance_rank is not None and clearance_rank != member.clearance_rank:
         await ensure_level_exists(session, actor.workspace_id, clearance_rank)
+        await record("member.change_clearance", member.clearance_rank, clearance_rank)
         member.clearance_rank = clearance_rank
     if role is not None and role is not member.role:
-        if member.role is Role.OWNER and not has_other_owner:
+        if is_last_owner:
             raise _conflict("The last owner of a workspace cannot be demoted")
+        await record("member.change_role", member.role, role)
         member.role = role
+    if status is not None and status is not member.status:
+        if is_last_owner:
+            raise _conflict("The last owner of a workspace cannot be suspended")
+        await record("member.change_status", member.status, status)
+        member.status = status
     await session.flush()
-    user = await session.get_one(User, user_id)
     return _member_out(member, user)
 
 
 async def remove_member(session: AsyncSession, actor: WorkspaceAccess, user_id: uuid.UUID) -> None:
     """Remove a member. Anyone may remove themselves (leave the workspace)."""
-    member, has_other_owner = await _lock_member(session, actor.workspace_id, user_id)
+    member, is_last_owner = await _lock_member(session, actor.workspace_id, user_id)
     if user_id != actor.user_id:
         permissions.ensure_role(actor, Role.ADMIN)
         permissions.ensure_can_modify_member(actor, member.role)
-    if member.role is Role.OWNER and not has_other_owner:
+    if is_last_owner:
         raise _conflict("The last owner of a workspace cannot be removed")
+    user = await session.get_one(User, user_id)
+    role = member.role
     # Project memberships go with it (composite foreign key, ON DELETE CASCADE).
     await session.delete(member)
     # Tokens scoped to this workspace are revoked, so they stay dead if the user joins again.
-    await session.execute(
+    revoked = await session.execute(
         delete(PersonalAccessToken).where(
             PersonalAccessToken.user_id == user_id,
             PersonalAccessToken.workspace_id == actor.workspace_id,
         )
     )
     await session.flush()
+    await events.emit(
+        session,
+        "member.remove",
+        workspace_id=actor.workspace_id,
+        target_type="user",
+        target_id=user_id,
+        metadata={"email": user.email, "role": role, "revoked_tokens": revoked.rowcount},
+    )
+
+
+async def access_overview(session: AsyncSession, workspace_id: uuid.UUID) -> AccessOverview:
+    """Every member with the projects they reach, as computed by ``syna.permissions``."""
+    projects = await session.scalars(
+        select(Project)
+        .where(Project.workspace_id == workspace_id)
+        .order_by(Project.is_default.desc(), Project.name, Project.id)
+    )
+    members = await session.execute(
+        select(WorkspaceMember, User)
+        .join(User, User.id == WorkspaceMember.user_id)
+        .where(WorkspaceMember.workspace_id == workspace_id)
+        .order_by(User.name, User.id)
+    )
+    grants: dict[uuid.UUID, list[AccessGrant]] = {}
+    for row in await session.execute(permissions.workspace_access_overview(workspace_id)):
+        grants.setdefault(row.user_id, []).append(
+            AccessGrant(project_id=row.project_id, role=row.role)
+        )
+    return AccessOverview(
+        projects=[AccessProject.model_validate(p, from_attributes=True) for p in projects],
+        members=[
+            AccessMember(
+                user_id=user.id,
+                email=user.email,
+                name=user.name,
+                role=member.role,
+                clearance_rank=_effective_clearance(member),
+                status=member.status,
+                account_active=user.is_active,
+                projects=grants.get(user.id, []),
+            )
+            for member, user in members
+        ],
+    )
 
 
 # --- Projects ---------------------------------------------------------------
@@ -404,6 +520,18 @@ async def create_project(
     )
     session.add(project)
     await session.flush()
+    await events.emit(
+        session,
+        "project.create",
+        workspace_id=actor.workspace_id,
+        target_type="project",
+        target_id=project.id,
+        metadata={
+            "name": name,
+            "visibility": visibility,
+            "default_level_rank": default_level_rank,
+        },
+    )
     return project
 
 
@@ -417,13 +545,26 @@ async def update_project(
     fact_review_mode: FactReviewMode | None,
 ) -> Project:
     project = await session.get_one(Project, actor.project_id)
+
+    async def record(action: str, old: object, new: object) -> None:
+        await events.emit(
+            session,
+            action,
+            workspace_id=actor.workspace_id,
+            target_type="project",
+            target_id=project.id,
+            metadata={"name": project.name, "from": old, "to": new},
+        )
+
     if name is not None:
         project.name = name
-    if visibility is not None:
+    if visibility is not None and visibility is not project.visibility:
+        await record("project.change_visibility", project.visibility, visibility)
         project.visibility = visibility
     if default_level_rank is not None and default_level_rank != project.default_level_rank:
         await ensure_level_exists(session, actor.workspace_id, default_level_rank)
         permissions.ensure_can_assign_level(actor, default_level_rank)
+        await record("project.change_default_level", project.default_level_rank, default_level_rank)
         project.default_level_rank = default_level_rank
     if fact_review_mode is not None:
         project.fact_review_mode = fact_review_mode
@@ -463,6 +604,19 @@ async def _get_project_member(
     return member
 
 
+async def _record_project_member(
+    session: AsyncSession, action: str, actor: ProjectAccess, user: User, **metadata: object
+) -> None:
+    await events.emit(
+        session,
+        action,
+        workspace_id=actor.workspace_id,
+        target_type="project",
+        target_id=actor.project_id,
+        metadata={"user_id": user.id, "email": user.email, **metadata},
+    )
+
+
 async def add_project_member(
     session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID, role: Role | None
 ) -> ProjectMemberOut:
@@ -485,6 +639,7 @@ async def add_project_member(
     )
     session.add(member)
     await session.flush()
+    await _record_project_member(session, "project_member.add", actor, user, role=role)
     return _project_member_out(member, user)
 
 
@@ -492,9 +647,13 @@ async def update_project_member(
     session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID, role: Role | None
 ) -> ProjectMemberOut:
     member = await _get_project_member(session, actor.project_id, user_id)
-    member.role = role
-    await session.flush()
     user = await session.get_one(User, user_id)
+    if role is not member.role:
+        await _record_project_member(
+            session, "project_member.change_role", actor, user, **{"from": member.role, "to": role}
+        )
+        member.role = role
+        await session.flush()
     return _project_member_out(member, user)
 
 
@@ -502,5 +661,8 @@ async def remove_project_member(
     session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID
 ) -> None:
     member = await _get_project_member(session, actor.project_id, user_id)
+    user = await session.get_one(User, user_id)
+    role = member.role
     await session.delete(member)
     await session.flush()
+    await _record_project_member(session, "project_member.remove", actor, user, role=role)
