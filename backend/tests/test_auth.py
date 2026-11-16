@@ -6,10 +6,11 @@ from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.auth.models import PersonalAccessToken, User, UserSession
 from syna.config import Settings
-from syna.models import Invite, PersonalAccessToken, User, UserSession
 from syna.permissions import UNLIMITED_CLEARANCE
 from syna.security import hash_token
+from syna.workspaces.models import Invite
 
 from .conftest import PASSWORD, Api, World
 

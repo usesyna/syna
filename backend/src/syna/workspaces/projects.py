@@ -7,7 +7,6 @@ from fastapi import APIRouter, Depends, status
 
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
-from syna.models import Project, Role
 from syna.permissions import (
     ProjectAccess,
     WorkspaceAccess,
@@ -15,6 +14,7 @@ from syna.permissions import (
     require_workspace_role,
 )
 from syna.workspaces import service
+from syna.workspaces.models import Project, Role
 from syna.workspaces.schemas import (
     ProjectCreate,
     ProjectMemberAdd,

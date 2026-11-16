@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.auth import service
+from syna.auth.models import User
 from syna.auth.principal import (
     SESSION_COOKIE,
     Principal,
@@ -28,8 +29,8 @@ from syna.auth.schemas import (
 )
 from syna.config import get_settings
 from syna.db import SessionDep
-from syna.models import User, Workspace
 from syna.workspaces import service as workspaces
+from syna.workspaces.models import Workspace
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 

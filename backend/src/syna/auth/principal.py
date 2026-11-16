@@ -16,8 +16,8 @@ from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBea
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.auth.models import PersonalAccessToken, UserSession
 from syna.db import SessionDep
-from syna.models import PersonalAccessToken, UserSession
 from syna.security import PAT_PREFIX, hash_token
 
 SESSION_COOKIE = "syna_session"

@@ -4,8 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints
 
-from syna.models import FactReviewMode, ProjectVisibility, Role, WorkspaceKind
 from syna.permissions import UNLIMITED_CLEARANCE
+from syna.workspaces.models import FactReviewMode, ProjectVisibility, Role, WorkspaceKind
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=63)]

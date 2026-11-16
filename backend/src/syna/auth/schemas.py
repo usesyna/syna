@@ -4,7 +4,7 @@ from typing import Annotated
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
-from syna.models import Role
+from syna.workspaces.models import Role
 from syna.workspaces.schemas import Email, Name, WorkspaceOut
 
 Password = Annotated[str, StringConstraints(min_length=8, max_length=256)]

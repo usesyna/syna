@@ -12,20 +12,12 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
+from syna.auth.models import PersonalAccessToken, User, UserSession
 from syna.config import get_settings
-from syna.models import (
-    Invite,
-    PersonalAccessToken,
-    Role,
-    User,
-    UserSession,
-    Workspace,
-    WorkspaceKind,
-    WorkspaceMember,
-)
 from syna.permissions import WorkspaceAccess
 from syna.security import PAT_PREFIX, hash_password, hash_token, new_token, verify_password
 from syna.workspaces import service as workspaces
+from syna.workspaces.models import Invite, Role, Workspace, WorkspaceKind, WorkspaceMember
 
 # Arbitrary constant: serializes concurrent first-time setups.
 _SETUP_LOCK_KEY = 7962001

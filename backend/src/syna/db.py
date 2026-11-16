@@ -5,13 +5,14 @@ Transactions are explicit: service functions add and flush, the route handler
 is closed without a commit rolls back.
 """
 
+import enum
 import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import DateTime, MetaData, Uuid, func, text
+from sqlalchemy import DateTime, Enum, MetaData, Uuid, func, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -43,6 +44,18 @@ class Base(DeclarativeBase):
 class UpdatedAtMixin:
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), sort_order=101
+    )
+
+
+def string_enum(enum_cls: type[enum.StrEnum], name: str) -> Enum:
+    """String column restricted to the enum values by a CHECK constraint."""
+    return Enum(
+        enum_cls,
+        name=name,
+        native_enum=False,
+        length=16,
+        create_constraint=True,
+        values_callable=lambda cls: [member.value for member in cls],
     )
 
 

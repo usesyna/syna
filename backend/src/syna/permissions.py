@@ -80,7 +80,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.principal import Principal, PrincipalDep
 from syna.db import SessionDep
-from syna.models import Project, ProjectMember, ProjectVisibility, Role, WorkspaceMember
+from syna.workspaces.models import Project, ProjectMember, ProjectVisibility, Role, WorkspaceMember
 
 __all__ = [
     "UNLIMITED_CLEARANCE",

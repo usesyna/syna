@@ -16,20 +16,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from syna import permissions
-from syna.models import (
+from syna.auth.models import PersonalAccessToken, User
+from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
+from syna.workspaces.models import (
     ConfidentialityLevel,
     FactReviewMode,
-    PersonalAccessToken,
     Project,
     ProjectMember,
     ProjectVisibility,
     Role,
-    User,
     Workspace,
     WorkspaceKind,
     WorkspaceMember,
 )
-from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
 from syna.workspaces.schemas import MemberOut, ProjectMemberOut, ProjectOut, WorkspaceOut
 
 # (name, rank, color)
