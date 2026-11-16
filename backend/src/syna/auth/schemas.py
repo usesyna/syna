@@ -1,0 +1,82 @@
+import uuid
+from datetime import datetime
+from typing import Annotated
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+
+from syna.models import Role
+from syna.workspaces.schemas import Email, Name, WorkspaceOut
+
+Password = Annotated[str, StringConstraints(min_length=8, max_length=256)]
+
+
+class AuthStatus(BaseModel):
+    setup_required: bool = Field(description="True while the instance has no account.")
+
+
+class SetupRequest(BaseModel):
+    email: Email
+    name: Name
+    password: Password
+
+
+class LoginRequest(BaseModel):
+    email: Email
+    password: str
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    email: str
+    name: str
+    is_instance_admin: bool
+
+
+class Me(BaseModel):
+    user: UserOut
+    workspaces: list[WorkspaceOut] = Field(
+        description="Workspaces the current credential can reach, with the caller's role."
+    )
+
+
+class InviteInfo(BaseModel):
+    workspace_name: str
+    email: str
+    role: Role
+    invited_by_name: str | None
+    expires_at: datetime
+    account_exists: bool = Field(
+        description="True when the invited email already has an account: log in, then accept."
+    )
+
+
+class InviteAccept(BaseModel):
+    """Name and password are required only when the caller is not logged in."""
+
+    name: Name | None = None
+    password: Password | None = None
+
+
+class TokenOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    workspace_id: uuid.UUID | None = Field(description="Null: every workspace of the owner.")
+    read_only: bool
+    expires_at: datetime | None
+    last_used_at: datetime | None
+    created_at: datetime
+
+
+class TokenCreate(BaseModel):
+    name: Name
+    workspace_id: uuid.UUID | None = None
+    read_only: bool = False
+    expires_at: AwareDatetime | None = None
+
+
+class TokenCreated(TokenOut):
+    token: str = Field(description="Shown only once: it is stored hashed.")
