@@ -1,0 +1,280 @@
+/*
+ * Syna design tokens
+ *
+ * Light theme lives on :root, dark theme on :root[data-theme="dark"].
+ * Components read role tokens only (never raw hex), so a theme is a
+ * re-mapping of this file and nothing else.
+ *
+ * Colour rules of thumb
+ *   - Sage neutrals carry the interface. Depth comes from tone steps and
+ *     hairlines; shadows are reserved for layers that really float.
+ *   - Pine (secondary) is the working colour: primary buttons, links,
+ *     checked controls, focus.
+ *   - Coral (accent) is the spark: at most one or two per view. Send to
+ *     Syna, unread counts, "happening now".
+ *   - Source hues appear on small marks only: a glyph, a dot, a connector.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* ── Surfaces ─────────────────────────────────────────────── */
+  --color-canvas: #E3ECE6;          /* app chrome, sidebar */
+  --color-canvas-hover: #D7E2DA;    /* hovered row on the canvas */
+  --color-surface: #FCFDFB;         /* the sheet: pages, tables, forms */
+  --color-panel: #F5F8F5;           /* docked side panels */
+  --color-subtle: #F2F6F2;          /* quiet fill on a surface: table head, hover */
+  --color-muted: #E8EEE9;           /* stronger fill: tracks, kbd, skeletons */
+  --color-raised: #FFFFFF;          /* popovers, menus, dialogs */
+  --color-inverse: #1B2622;         /* tooltips */
+  --color-overlay: rgba(23, 34, 30, 0.42);
+  --color-selection: #CDE5DB;
+
+  /* ── Borders ──────────────────────────────────────────────── */
+  --color-border: #DDE5DF;          /* hairlines on a surface */
+  --color-border-strong: #C4CFC7;   /* emphasised dividers, hovered outlines */
+  --color-border-control: #B3BFB7;  /* inputs, checkboxes, outlined buttons */
+  --color-border-canvas: #CBD7CE;   /* hairlines on the canvas */
+
+  /* ── Text ─────────────────────────────────────────────────── */
+  --color-fg: #17221E;
+  --color-fg-muted: #44524C;        /* secondary copy */
+  --color-fg-subtle: #5C6A63;       /* meta, placeholders, quiet icons */
+  --color-fg-disabled: #8B9790;
+  --color-fg-inverse: #F2F6F3;
+
+  /* ── Accent: coral ────────────────────────────────────────── */
+  --color-accent: #F0593A;
+  --color-accent-hover: #E24B2C;
+  --color-accent-soft: #FCE4DC;
+  --color-accent-text: #B93A1B;     /* coral as text on light surfaces */
+  --color-on-accent: #2A0D05;
+
+  /* ── Secondary: pine ──────────────────────────────────────── */
+  --color-secondary: #0D5C4B;
+  --color-secondary-hover: #0A4A3C;
+  --color-secondary-soft: #D9EAE2;
+  --color-secondary-text: #0D5C4B;  /* pine as text or icon */
+  --color-on-secondary: #F3FAF7;
+
+  /* ── Semantic states ──────────────────────────────────────── */
+  --color-success: #1E8553;
+  --color-success-text: #196B41;
+  --color-success-soft: #DCEEE2;
+  --color-warning: #C98A0B;
+  --color-warning-text: #855600;
+  --color-warning-soft: #FAECCB;
+  --color-danger: #C22F3F;
+  --color-danger-hover: #A82535;
+  --color-danger-text: #B02536;
+  --color-danger-soft: #FAE1E2;
+  --color-on-danger: #FFFFFF;
+  --color-info: #2A6BC9;
+  --color-info-text: #1F57A8;
+  --color-info-soft: #E0EAF8;
+
+  /* ── Confidentiality levels (rank 0 → 30) ─────────────────── */
+  --level-public: #4A5852;
+  --level-public-soft: #E6ECE7;
+  --level-internal: #0D5C4B;
+  --level-internal-soft: #D9EAE2;
+  --level-restricted: #855600;
+  --level-restricted-soft: #FAECCB;
+  --level-confidential: #A82238;
+  --level-confidential-soft: #FAE1E2;
+
+  /* ── Sources: one hue each, for small marks ───────────────── */
+  --source-github: #6B45C9;
+  --source-github-soft: #ECE6FA;
+  --source-jira: #2468D6;
+  --source-jira-soft: #E1EBFB;
+  --source-webhook: #B37100;
+  --source-webhook-soft: #FAEDD0;
+  --source-slack: #A6327B;
+  --source-slack-soft: #F8E3EF;
+  --source-drive: #2F8A3B;
+  --source-drive-soft: #E0F0DF;
+  --source-mail: #0C7F9E;
+  --source-mail-soft: #DBEFF5;
+  --source-generic: #5C6A63;
+  --source-generic-soft: #E8EEE9;
+
+  /* ── Identity: avatars, project marks, live cursors ───────── */
+  --identity-1: #24735E;
+  --identity-2: #B8456F;
+  --identity-3: #8F6410;
+  --identity-4: #4F5BBF;
+  --identity-5: #A9502F;
+  --identity-6: #4E6272;
+  --color-on-identity: #FFFFFF;
+
+  /* ── Focus ────────────────────────────────────────────────── */
+  --color-focus: #0D5C4B;
+  --color-focus-soft: rgba(13, 92, 75, 0.2);
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+
+  /* ── Elevation ────────────────────────────────────────────── */
+  --shadow-control: 0 1px 1px rgba(23, 34, 30, 0.05);
+  --shadow-pop: 0 1px 2px rgba(23, 34, 30, 0.08), 0 6px 16px -6px rgba(23, 34, 30, 0.18);
+  --shadow-dialog: 0 2px 4px rgba(23, 34, 30, 0.08), 0 18px 40px -14px rgba(23, 34, 30, 0.3);
+
+  /* ── Typography ───────────────────────────────────────────── */
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-text: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+
+  --text-2xs: 0.6875rem;   /* 11px  avatar initials, tiny counts */
+  --text-xs: 0.75rem;      /* 12px  meta, badges, table headers */
+  --text-sm: 0.8125rem;    /* 13px  dense UI: sidebar, menus, buttons */
+  --text-md: 0.875rem;     /* 14px  UI default, chat */
+  --text-lg: 1rem;         /* 16px  page body */
+  --text-xl: 1.125rem;     /* 18px  block and dialog titles */
+  --text-2xl: 1.375rem;    /* 22px  page section heading */
+  --text-3xl: 1.75rem;     /* 28px  view title */
+  --text-4xl: 2.5rem;      /* 40px  page title */
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --leading-none: 1;
+  --leading-tight: 1.15;   /* display */
+  --leading-snug: 1.35;    /* UI labels, two-line items */
+  --leading-normal: 1.5;   /* UI copy */
+  --leading-relaxed: 1.65; /* page body */
+
+  --tracking-display: -0.025em;
+  --tracking-heading: -0.015em;
+
+  /* ── Spacing (4px base) ───────────────────────────────────── */
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* ── Radii ────────────────────────────────────────────────── */
+  --radius-xs: 4px;    /* badges, checkboxes, kbd, inline chips */
+  --radius-sm: 6px;    /* buttons, inputs, sidebar rows */
+  --radius-md: 8px;    /* cards, popovers, menus, callouts */
+  --radius-lg: 12px;   /* the app sheet, dialogs */
+  --radius-full: 999px; /* avatars, switches, counts */
+
+  /* ── Sizing ───────────────────────────────────────────────── */
+  --control-xs: 24px;
+  --control-sm: 28px;
+  --control-md: 32px;
+  --control-lg: 40px;
+  --row-height: 30px;       /* sidebar and menu rows */
+  --sidebar-width: 248px;
+  --panel-width: 340px;
+  --topbar-height: 48px;
+  --measure: 660px;         /* page text column */
+
+  /* ── Motion ───────────────────────────────────────────────── */
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces: a pine-black base, each step up a little lighter */
+  --color-canvas: #0E1412;
+  --color-canvas-hover: #19221F;
+  --color-surface: #151C1A;
+  --color-panel: #111816;
+  --color-subtle: #1A2320;
+  --color-muted: #222D29;
+  --color-raised: #1D2723;
+  --color-inverse: #E6EDE8;
+  --color-overlay: rgba(4, 8, 7, 0.64);
+  --color-selection: #1F4A3D;
+
+  --color-border: #26322D;
+  --color-border-strong: #384842;
+  --color-border-control: #44554E;
+  --color-border-canvas: #212B27;
+
+  --color-fg: #E7EEE9;
+  --color-fg-muted: #B5C2BB;
+  --color-fg-subtle: #8E9C95;
+  --color-fg-disabled: #5A6861;
+  --color-fg-inverse: #17221E;
+
+  --color-accent: #FF6B4A;
+  --color-accent-hover: #FF7F61;
+  --color-accent-soft: #3B1D14;
+  --color-accent-text: #FF8F73;
+  --color-on-accent: #2A0D05;
+
+  --color-secondary: #1B7F65;
+  --color-secondary-hover: #209173;
+  --color-secondary-soft: #13322A;
+  --color-secondary-text: #74D1B5;
+  --color-on-secondary: #F3FAF7;
+
+  --color-success: #3FAE78;
+  --color-success-text: #6FCB98;
+  --color-success-soft: #14301F;
+  --color-warning: #D9A22B;
+  --color-warning-text: #E8BA55;
+  --color-warning-soft: #382A0C;
+  --color-danger: #C93B4E;
+  --color-danger-hover: #D64D5F;
+  --color-danger-text: #F0808D;
+  --color-danger-soft: #3A161B;
+  --color-on-danger: #FFFFFF;
+  --color-info: #4F8FE8;
+  --color-info-text: #86B4F5;
+  --color-info-soft: #152740;
+
+  --level-public: #A9B6AF;
+  --level-public-soft: #222D29;
+  --level-internal: #74D1B5;
+  --level-internal-soft: #13322A;
+  --level-restricted: #E8BA55;
+  --level-restricted-soft: #382A0C;
+  --level-confidential: #F0808D;
+  --level-confidential-soft: #3A161B;
+
+  --source-github: #A48AEE;
+  --source-github-soft: #261E42;
+  --source-jira: #6EA4F7;
+  --source-jira-soft: #15284A;
+  --source-webhook: #E0A53A;
+  --source-webhook-soft: #36290B;
+  --source-slack: #E37FB9;
+  --source-slack-soft: #3A1930;
+  --source-drive: #7BC47A;
+  --source-drive-soft: #17301A;
+  --source-mail: #55C1DE;
+  --source-mail-soft: #0F2F38;
+  --source-generic: #8E9C95;
+  --source-generic-soft: #222D29;
+
+  --identity-1: #2A8068;
+  --identity-2: #BF4C76;
+  --identity-3: #96690F;
+  --identity-4: #5965C8;
+  --identity-5: #B25632;
+  --identity-6: #566B7C;
+
+  --color-focus: #74D1B5;
+  --color-focus-soft: rgba(116, 209, 181, 0.26);
+
+  /* On dark, a hairline does most of the lifting; shadows only deepen it */
+  --shadow-control: 0 1px 1px rgba(0, 0, 0, 0.3);
+  --shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 18px -6px rgba(0, 0, 0, 0.55);
+  --shadow-dialog: 0 2px 4px rgba(0, 0, 0, 0.4), 0 20px 44px -14px rgba(0, 0, 0, 0.7);
+}

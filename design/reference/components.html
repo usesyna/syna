@@ -1,0 +1,1477 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Components · Syna</title>
+<script>
+  // Theme: #dark or #light in the URL wins, then the saved choice, then light.
+  (function () {
+    var hash = location.hash.slice(1), saved = null;
+    try { saved = localStorage.getItem("syna-theme"); } catch (e) {}
+    var theme = hash === "dark" || hash === "light" ? hash : saved;
+    document.documentElement.dataset.theme = theme === "dark" ? "dark" : "light";
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Figtree:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<style>
+/* ── Base ─────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+html { font-size: 100%; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font-text);
+  font-size: var(--text-md);
+  line-height: var(--leading-normal);
+  color: var(--color-fg);
+  background: var(--color-canvas);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+h1, h2, h3, h4, p, ul, ol, figure { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+a { color: inherit; text-decoration: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
+::selection { background: var(--color-selection); color: var(--color-fg); }
+* { scrollbar-width: thin; scrollbar-color: var(--color-border-strong) transparent; }
+:focus-visible, .is-focus {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+.nowrap { white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.icon {
+  width: 16px; height: 16px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.6;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.icon--xs { width: 12px; height: 12px; stroke-width: 1.9; }
+.icon--sm { width: 14px; height: 14px; stroke-width: 1.7; }
+.icon--lg { width: 20px; height: 20px; stroke-width: 1.5; }
+
+/* The brand mark: three memories joined at one live node */
+.mark { flex: none; }
+.mark__link { stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; opacity: 0.55; }
+.mark__node { fill: currentColor; }
+.mark__node--pine { fill: var(--color-secondary-text); }
+.mark__core { fill: var(--color-accent); }
+.mark-tile {
+  display: grid; place-items: center; flex: none;
+  width: 24px; height: 24px;
+  border-radius: var(--radius-sm);
+  background: var(--color-fg); color: var(--color-canvas);
+}
+.mark-tile .mark__node--pine { fill: var(--color-secondary-soft); }
+
+/* Source hue, set once and read by any child mark */
+.src-github { --source: var(--source-github); --source-soft: var(--source-github-soft); }
+.src-jira { --source: var(--source-jira); --source-soft: var(--source-jira-soft); }
+.src-webhook { --source: var(--source-webhook); --source-soft: var(--source-webhook-soft); }
+.src-slack { --source: var(--source-slack); --source-soft: var(--source-slack-soft); }
+.src-drive { --source: var(--source-drive); --source-soft: var(--source-drive-soft); }
+.src-mail { --source: var(--source-mail); --source-soft: var(--source-mail-soft); }
+.src-generic { --source: var(--source-generic); --source-soft: var(--source-generic-soft); }
+.source-glyph { color: var(--source); }
+
+/* ── Buttons ──────────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: var(--space-1-5);
+  height: var(--control-md);
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-none);
+  white-space: nowrap;
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.btn--primary { background: var(--color-secondary); color: var(--color-on-secondary); }
+.btn--primary:hover, .btn--primary.is-hover { background: var(--color-secondary-hover); }
+.btn--secondary { background: var(--color-surface); border-color: var(--color-border-control); color: var(--color-fg); box-shadow: var(--shadow-control); }
+.btn--secondary:hover, .btn--secondary.is-hover { background: var(--color-subtle); border-color: var(--color-fg-disabled); }
+.btn--ghost { color: var(--color-fg-muted); }
+.btn--ghost:hover, .btn--ghost.is-hover { background: var(--color-muted); color: var(--color-fg); }
+.btn--danger { background: var(--color-danger); color: var(--color-on-danger); }
+.btn--danger:hover, .btn--danger.is-hover { background: var(--color-danger-hover); }
+.btn--accent { background: var(--color-accent); color: var(--color-on-accent); }
+.btn--accent:hover, .btn--accent.is-hover { background: var(--color-accent-hover); }
+.btn:active, .btn.is-active { transform: translateY(0.5px); }
+.btn--xs { height: var(--control-xs); padding: 0 var(--space-2); font-size: var(--text-xs); }
+.btn--sm { height: var(--control-sm); padding: 0 10px; }
+.btn--lg { height: var(--control-lg); padding: 0 var(--space-4); font-size: var(--text-md); }
+.btn--icon { width: var(--control-md); padding: 0; }
+.btn--icon.btn--xs { width: var(--control-xs); padding: 0; }
+.btn--icon.btn--sm { width: var(--control-sm); }
+.btn--icon.btn--lg { width: var(--control-lg); }
+.btn:disabled, .btn[aria-disabled="true"] {
+  background: var(--color-muted); border-color: transparent; box-shadow: none;
+  color: var(--color-fg-disabled); cursor: not-allowed; transform: none;
+}
+.btn--ghost:disabled { background: transparent; }
+.btn.is-loading { pointer-events: none; }
+.spinner {
+  width: 14px; height: 14px; flex: none;
+  border: 1.5px solid currentColor; border-right-color: transparent;
+  border-radius: var(--radius-full);
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Text input, search, select ───────────────────────────── */
+.input {
+  display: block; width: 100%;
+  height: var(--control-md);
+  padding: 0 10px;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-size: var(--text-md);
+  caret-color: var(--color-accent);
+  transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+textarea.input { height: auto; padding: var(--space-2) 10px; line-height: var(--leading-normal); resize: vertical; }
+.input::placeholder { color: var(--color-fg-subtle); opacity: 1; }
+.input:hover, .input.is-hover { border-color: var(--color-fg-disabled); }
+.input:focus-visible, .input.is-focus {
+  outline: none;
+  border-color: var(--color-focus);
+  box-shadow: 0 0 0 3px var(--color-focus-soft);
+}
+.input[aria-invalid="true"] { border-color: var(--color-danger); }
+.input[aria-invalid="true"]:focus-visible { box-shadow: 0 0 0 3px var(--color-danger-soft); }
+.input:disabled { background: var(--color-subtle); border-color: var(--color-border); color: var(--color-fg-disabled); cursor: not-allowed; }
+.input:disabled::placeholder { color: var(--color-fg-disabled); }
+
+.search { position: relative; display: block; }
+.search > .icon { position: absolute; left: 9px; top: 50%; margin-top: -8px; color: var(--color-fg-subtle); pointer-events: none; }
+.search > .input { padding-left: 32px; padding-right: 44px; }
+.search > .kbd { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); }
+.search > .search__clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
+
+.select { position: relative; display: block; }
+.select > select { appearance: none; -webkit-appearance: none; padding-right: 30px; cursor: pointer; }
+.select > .icon { position: absolute; right: 9px; top: 50%; margin-top: -8px; color: var(--color-fg-subtle); pointer-events: none; }
+
+.kbd {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background: var(--color-muted); color: var(--color-fg-subtle);
+  font-family: var(--font-text); font-size: var(--text-2xs); font-weight: var(--weight-semibold);
+  line-height: var(--leading-none);
+}
+
+/* ── Form field ───────────────────────────────────────────── */
+.field { display: grid; gap: var(--space-1-5); }
+.field__label { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.field__optional { font-weight: var(--weight-regular); color: var(--color-fg-subtle); }
+.field__help { font-size: var(--text-xs); color: var(--color-fg-subtle); line-height: var(--leading-snug); }
+.field__error { display: flex; align-items: flex-start; gap: var(--space-1-5); font-size: var(--text-xs); color: var(--color-danger-text); line-height: var(--leading-snug); }
+.field__error .icon { margin-top: 1px; }
+
+/* ── Checkbox, switch ─────────────────────────────────────── */
+.checkbox, .switch { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-md); cursor: pointer; }
+.checkbox input, .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+.checkbox__box {
+  display: grid; place-items: center; flex: none;
+  width: 16px; height: 16px;
+  border: 1.5px solid var(--color-border-control);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+  color: transparent;
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+}
+.checkbox__box .icon { width: 12px; height: 12px; stroke-width: 2.4; }
+.checkbox:hover .checkbox__box { border-color: var(--color-fg-subtle); }
+.checkbox input:checked + .checkbox__box,
+.checkbox input:indeterminate + .checkbox__box,
+.checkbox__box.is-checked { background: var(--color-secondary); border-color: var(--color-secondary); color: var(--color-on-secondary); }
+.checkbox input:focus-visible + .checkbox__box,
+.switch input:focus-visible + .switch__track { outline: var(--focus-ring-width) solid var(--color-focus); outline-offset: var(--focus-ring-offset); }
+.checkbox input:disabled + .checkbox__box { background: var(--color-muted); border-color: var(--color-border); }
+.checkbox input:disabled:checked + .checkbox__box { background: var(--color-fg-disabled); border-color: transparent; color: var(--color-surface); }
+.checkbox:has(input:disabled), .switch:has(input:disabled) { color: var(--color-fg-disabled); cursor: not-allowed; }
+
+.switch__track {
+  position: relative; flex: none;
+  width: 30px; height: 18px;
+  border-radius: var(--radius-full);
+  background: var(--color-border-control);
+  transition: background-color var(--duration-base) var(--ease-out);
+}
+.switch__track::after {
+  content: ""; position: absolute; left: 2px; top: 2px;
+  width: 14px; height: 14px; border-radius: var(--radius-full);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-control);
+  transition: transform var(--duration-base) var(--ease-out);
+}
+.switch input:checked + .switch__track { background: var(--color-secondary); }
+.switch input:checked + .switch__track::after { transform: translateX(12px); background: var(--color-on-secondary); }
+.switch input:disabled + .switch__track { background: var(--color-muted); }
+.switch input:disabled + .switch__track::after { background: var(--color-fg-disabled); box-shadow: none; }
+
+/* ── Segmented control, tabs ──────────────────────────────── */
+.segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-sm); background: var(--color-muted); }
+.segmented__item {
+  display: inline-flex; align-items: center; gap: var(--space-1-5);
+  height: 24px; padding: 0 var(--space-2);
+  border-radius: var(--radius-xs);
+  font-size: var(--text-xs); font-weight: var(--weight-semibold);
+  color: var(--color-fg-subtle);
+  transition: color var(--duration-fast) var(--ease-out);
+}
+.segmented__item:hover { color: var(--color-fg); }
+.segmented__item[aria-pressed="true"], .segmented__item[aria-selected="true"] { background: var(--color-surface); color: var(--color-fg); box-shadow: var(--shadow-control); }
+
+.tabs { display: flex; gap: var(--space-5); border-bottom: 1px solid var(--color-border); }
+.tab {
+  position: relative;
+  display: inline-flex; align-items: center; gap: var(--space-1-5);
+  height: 36px;
+  font-size: var(--text-sm); font-weight: var(--weight-medium);
+  color: var(--color-fg-subtle);
+}
+.tab:hover { color: var(--color-fg); }
+.tab[aria-selected="true"] { color: var(--color-fg); font-weight: var(--weight-semibold); }
+.tab[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--color-fg); }
+.tab[aria-disabled="true"] { color: var(--color-fg-disabled); cursor: not-allowed; }
+
+/* ── Badges, chips, counts ────────────────────────────────── */
+.level, .badge {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  height: 20px; padding: 0 var(--space-1-5);
+  border-radius: var(--radius-xs);
+  font-size: var(--text-xs); font-weight: var(--weight-semibold);
+  line-height: var(--leading-none);
+  white-space: nowrap;
+}
+.level { background: var(--level-soft); color: var(--level); padding-left: 5px; }
+.level--public { --level: var(--level-public); --level-soft: var(--level-public-soft); }
+.level--internal { --level: var(--level-internal); --level-soft: var(--level-internal-soft); }
+.level--restricted { --level: var(--level-restricted); --level-soft: var(--level-restricted-soft); }
+.level--confidential { --level: var(--level-confidential); --level-soft: var(--level-confidential-soft); }
+/* Inline form: no fill, sits in a meta line */
+.level--plain { height: auto; padding: 0; background: none; font-weight: var(--weight-medium); }
+
+.badge { background: var(--color-muted); color: var(--color-fg-muted); }
+.badge--success { background: var(--color-success-soft); color: var(--color-success-text); }
+.badge--warning { background: var(--color-warning-soft); color: var(--color-warning-text); }
+.badge--danger { background: var(--color-danger-soft); color: var(--color-danger-text); }
+.badge--info { background: var(--color-info-soft); color: var(--color-info-text); }
+/* Dashed outline marks something a machine produced and nobody confirmed yet */
+.badge--auto { background: none; border: 1px dashed var(--color-border-control); color: var(--color-fg-muted); padding: 0 5px; }
+
+.status { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-sm); color: var(--color-fg); white-space: nowrap; }
+.status__dot { width: 8px; height: 8px; flex: none; border-radius: var(--radius-full); background: var(--status, var(--color-fg-disabled)); }
+.status--planned .status__dot { background: none; border: 1.5px solid var(--color-fg-subtle); }
+.status--progress { --status: var(--color-accent); }
+.status--review { --status: var(--color-warning); }
+.status--done { --status: var(--color-success); }
+.status--blocked { --status: var(--color-danger); }
+.status--done { color: var(--color-fg-muted); }
+
+.source-tag { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-sm); font-weight: var(--weight-medium); white-space: nowrap; }
+.source-tag .icon { color: var(--source); }
+
+.count {
+  display: inline-grid; place-items: center;
+  min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: var(--radius-full);
+  background: var(--color-muted); color: var(--color-fg-muted);
+  font-size: var(--text-2xs); font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums; line-height: var(--leading-none);
+}
+.count--accent { background: var(--color-accent); color: var(--color-on-accent); }
+
+.chip {
+  display: inline-flex; align-items: center; gap: var(--space-1-5);
+  height: 24px; padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-size: var(--text-xs); font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+.chip:hover, .chip.is-hover { background: var(--color-subtle); }
+.chip[aria-pressed="true"] { background: var(--color-secondary-soft); border-color: transparent; color: var(--color-secondary-text); font-weight: var(--weight-semibold); }
+.chip__remove { display: grid; place-items: center; width: 16px; height: 16px; margin-right: -4px; border-radius: var(--radius-xs); color: var(--color-fg-subtle); }
+.chip__remove:hover { background: var(--color-muted); color: var(--color-fg); }
+
+/* ── Memory citation ──────────────────────────────────────── */
+.cite {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 22px; padding: 0 7px 0 5px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-subtle);
+  font-size: 0.875em; line-height: var(--leading-none);
+  color: var(--color-fg-muted);
+  white-space: nowrap;
+  vertical-align: 0.08em;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+}
+.cite .icon { width: 13px; height: 13px; stroke-width: 1.9; color: var(--source); }
+.cite__key { font-weight: var(--weight-semibold); color: var(--color-fg); }
+.cite__title { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; }
+.cite:hover, .cite.is-hover { background: var(--color-muted); border-color: var(--color-border-strong); }
+.cite.is-open { background: var(--source-soft); border-color: var(--source); }
+.cite.is-missing { background: none; border-style: dashed; color: var(--color-fg-subtle); cursor: default; }
+.cite.is-missing .cite__key { color: var(--color-fg-subtle); font-weight: var(--weight-medium); }
+.cite.is-missing .icon { color: var(--color-fg-subtle); }
+/* The link between a citation and its preview: the one place the node motif carries meaning */
+.cite.is-open::before {
+  content: ""; position: absolute; left: 10px; top: 100%;
+  height: var(--cite-link, 12px);
+  border-left: 1.5px solid var(--source);
+}
+.cite.is-open::after {
+  content: ""; position: absolute; left: 7.25px; top: calc(100% + var(--cite-link, 12px) - 3px);
+  width: 7px; height: 7px; border-radius: var(--radius-full);
+  background: var(--source);
+  box-shadow: 0 0 0 2px var(--color-raised);
+  z-index: 2;
+}
+
+.preview {
+  width: 408px; max-width: 100%;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+.preview__body { padding: var(--space-3) 14px 14px; }
+.preview__origin { display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-xs); color: var(--color-fg-subtle); }
+.preview__origin .icon { color: var(--source); }
+.preview__origin a { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; font-weight: var(--weight-semibold); color: var(--color-secondary-text); }
+.preview__origin a:hover { text-decoration: underline; text-underline-offset: 2px; }
+.preview__title { margin-top: var(--space-1-5); font-family: var(--font-display); font-size: var(--text-lg); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-heading); line-height: var(--leading-snug); }
+.preview__excerpt { margin-top: var(--space-1); color: var(--color-fg-muted); }
+.preview__foot {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) 14px;
+  border-top: 1px solid var(--color-border);
+  font-size: var(--text-xs); color: var(--color-fg-subtle);
+}
+.preview__foot .spacer { flex: 1; }
+
+/* ── Avatar, presence ─────────────────────────────────────── */
+.avatar {
+  display: inline-grid; place-items: center; flex: none;
+  width: var(--avatar-size, 24px); height: var(--avatar-size, 24px);
+  border-radius: var(--radius-full);
+  background: var(--identity, var(--identity-6));
+  color: var(--color-on-identity);
+  font-size: calc(var(--avatar-size, 24px) * 0.42);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.01em;
+  line-height: var(--leading-none);
+}
+.avatar--xs { --avatar-size: 18px; }
+.avatar--sm { --avatar-size: 20px; }
+.avatar--lg { --avatar-size: 32px; }
+.avatar--square { border-radius: var(--radius-xs); font-family: var(--font-display); }
+.id-1 { --identity: var(--identity-1); } .id-2 { --identity: var(--identity-2); } .id-3 { --identity: var(--identity-3); }
+.id-4 { --identity: var(--identity-4); } .id-5 { --identity: var(--identity-5); } .id-6 { --identity: var(--identity-6); }
+.avatar-stack { display: inline-flex; align-items: center; }
+.avatar-stack .avatar { box-shadow: 0 0 0 1.5px var(--stack-ring, var(--color-surface)); }
+.avatar-stack .avatar + .avatar { margin-left: -2px; }
+.avatar-stack .avatar--more { background: var(--color-muted); color: var(--color-fg-muted); }
+.presence { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); color: var(--color-fg-subtle); white-space: nowrap; }
+.presence__dot { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--color-success); }
+
+/* ── Menu ─────────────────────────────────────────────────── */
+.menu {
+  min-width: 216px; padding: var(--space-1);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--text-sm);
+}
+.menu__label { padding: var(--space-1-5) var(--space-2) var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--color-fg-subtle); }
+.menu__item {
+  display: flex; align-items: center; gap: var(--space-2);
+  width: 100%; height: var(--row-height); padding: 0 var(--space-2);
+  border-radius: var(--radius-xs);
+  font-weight: var(--weight-medium); text-align: left;
+}
+.menu__item > .icon { color: var(--color-fg-subtle); }
+.menu__item > .kbd, .menu__item > .menu__end { margin-left: auto; }
+.menu__end { color: var(--color-fg-subtle); }
+.menu__item:hover, .menu__item.is-hover { background: var(--color-muted); }
+.menu__item[aria-disabled="true"] { color: var(--color-fg-disabled); cursor: not-allowed; background: none; }
+.menu__item[aria-disabled="true"] > .icon { color: inherit; }
+.menu__item--danger, .menu__item--danger > .icon { color: var(--color-danger-text); }
+.menu__item--danger:hover, .menu__item--danger.is-hover { background: var(--color-danger-soft); }
+.menu__sep { height: 1px; margin: var(--space-1) calc(var(--space-1) * -1); background: var(--color-border); }
+
+/* ── Dialog, toast, tooltip ───────────────────────────────── */
+.dialog {
+  width: 440px; max-width: 100%;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-dialog);
+}
+.dialog__head { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-5) var(--space-5) 0; }
+.dialog__title { font-family: var(--font-display); font-size: var(--text-xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-heading); line-height: var(--leading-snug); }
+.dialog__head .btn { margin: -4px -8px 0 auto; }
+.dialog__body { padding: var(--space-2) var(--space-5) var(--space-5); color: var(--color-fg-muted); }
+.dialog__body > * + * { margin-top: var(--space-3); }
+.dialog__foot { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--color-border); background: var(--color-subtle); border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px); }
+
+.toast {
+  display: flex; align-items: center; gap: 10px;
+  width: 360px; max-width: 100%;
+  padding: 10px var(--space-2) 10px var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--text-sm);
+}
+.toast > .icon { color: var(--color-success); }
+.toast--error > .icon { color: var(--color-danger-text); }
+.toast__text { flex: 1; min-width: 0; font-weight: var(--weight-medium); }
+.toast__text small { display: block; font-size: var(--text-xs); font-weight: var(--weight-regular); color: var(--color-fg-subtle); }
+.toast__action { padding: 0 var(--space-1); font-weight: var(--weight-semibold); color: var(--color-secondary-text); }
+.toast__action:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+.tooltip {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  padding: 5px var(--space-2);
+  border-radius: var(--radius-xs);
+  background: var(--color-inverse); color: var(--color-fg-inverse);
+  font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: var(--leading-snug);
+  max-width: 240px;
+}
+.tooltip .kbd { background: color-mix(in srgb, var(--color-fg-inverse) 16%, transparent); color: var(--color-fg-inverse); }
+
+/* ── Table ────────────────────────────────────────────────── */
+.table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.table th, .table td { padding: 0 var(--space-3); text-align: left; white-space: nowrap; }
+.table th:first-child, .table td:first-child { padding-left: var(--space-2); }
+.table thead th {
+  height: 32px;
+  border-top: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--color-fg-subtle);
+}
+.table .th { display: inline-flex; align-items: center; gap: var(--space-1-5); }
+.table .th .icon { width: 13px; height: 13px; color: var(--color-fg-disabled); }
+.table th[aria-sort] .th { color: var(--color-fg); }
+.table th[aria-sort] .th .icon:last-child { color: var(--color-fg); }
+.table tbody td { height: 38px; border-bottom: 1px solid var(--color-border); }
+.table tbody tr { transition: background-color var(--duration-fast) var(--ease-out); }
+.table tbody tr:hover, .table tbody tr.is-hover { background: var(--color-subtle); }
+.table tbody tr[aria-selected="true"] { background: var(--color-secondary-soft); }
+.table .num, .table .date { font-variant-numeric: tabular-nums; }
+.table .num { text-align: right; }
+.table .date { color: var(--color-fg-muted); }
+.table .date.is-soon { color: var(--color-accent-text); font-weight: var(--weight-semibold); }
+.cell-title { display: flex; align-items: center; gap: var(--space-2); font-weight: var(--weight-semibold); min-width: 0; }
+.cell-title .icon { color: var(--color-fg-subtle); }
+.cell-title span { overflow: hidden; text-overflow: ellipsis; }
+.cell-person { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--color-fg-muted); }
+.cell-empty { color: var(--color-fg-subtle); }
+.table__add { display: flex; align-items: center; gap: var(--space-2); width: 100%; height: 36px; padding: 0 var(--space-2); font-size: var(--text-sm); color: var(--color-fg-subtle); border-radius: 0 0 var(--radius-xs) var(--radius-xs); }
+.table__add:hover { background: var(--color-subtle); color: var(--color-fg); }
+.skeleton { display: block; height: 10px; border-radius: var(--radius-xs); background: var(--color-muted); }
+
+/* ── Sidebar rows ─────────────────────────────────────────── */
+.nav-item, .tree-item {
+  position: relative;
+  display: flex; align-items: center; gap: var(--space-2);
+  height: var(--row-height); padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm); font-weight: var(--weight-medium);
+  color: var(--color-fg-muted);
+  white-space: nowrap;
+  transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+.nav-item > .icon, .tree-item > .icon { color: var(--color-fg-subtle); }
+.nav-item > .label, .tree-item > .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nav-item:hover, .nav-item.is-hover, .tree-item:hover, .tree-item.is-hover { background: var(--color-canvas-hover); color: var(--color-fg); }
+.nav-item[aria-current="page"], .tree-item[aria-current="page"] {
+  background: var(--color-surface); border-color: var(--color-border-canvas);
+  color: var(--color-fg); font-weight: var(--weight-semibold);
+}
+.nav-item[aria-current="page"] > .icon, .tree-item[aria-current="page"] > .icon { color: var(--color-fg); }
+.tree-item { padding-left: calc(var(--space-2) + var(--depth, 0) * 18px); }
+.tree-item > .chevron { width: 14px; height: 14px; margin: 0 -3px 0 -2px; color: var(--color-fg-subtle); }
+.tree-item--project { color: var(--color-fg); font-weight: var(--weight-semibold); }
+.tree-item__actions { display: none; gap: 2px; margin-right: -4px; color: var(--color-fg-subtle); }
+.tree-item:hover .tree-item__actions, .tree-item.is-hover .tree-item__actions { display: inline-flex; }
+.tree-item__actions .icon { width: 14px; height: 14px; }
+/* Indent guide for an open branch */
+.tree-branch { position: relative; }
+.tree-branch::before { content: ""; position: absolute; left: 16px; top: 2px; bottom: 2px; border-left: 1px solid var(--color-border-canvas); }
+
+/* ── Callout ──────────────────────────────────────────────── */
+.callout {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-subtle);
+  border: 1px solid var(--color-border);
+  line-height: var(--leading-normal);
+}
+.callout > p { margin: 0; }
+.callout > .icon { margin-top: 0.25em; color: var(--color-fg-subtle); }
+.callout__label { font-weight: var(--weight-bold); margin-right: 0.25em; }
+.callout--decision { background: var(--color-secondary-soft); border-color: transparent; }
+.callout--decision > .icon, .callout--decision .callout__label { color: var(--color-secondary-text); }
+.callout--warning { background: var(--color-warning-soft); border-color: transparent; }
+.callout--warning > .icon, .callout--warning .callout__label { color: var(--color-warning-text); }
+
+/* ── Empty state ──────────────────────────────────────────── */
+.empty { display: grid; justify-items: start; gap: var(--space-1); max-width: 380px; }
+.empty > .icon { margin-bottom: var(--space-2); color: var(--color-fg-subtle); }
+.empty__title { font-family: var(--font-display); font-size: var(--text-xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-heading); line-height: var(--leading-snug); }
+.empty__text { color: var(--color-fg-muted); }
+.empty__actions { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
+
+/* ── Chat ─────────────────────────────────────────────────── */
+.msg-user {
+  align-self: flex-end; max-width: 88%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-muted);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+}
+.msg-syna__head { display: flex; align-items: center; gap: var(--space-1-5); height: 24px; font-family: var(--font-display); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.msg-syna__actions { display: flex; gap: 2px; margin-left: auto; margin-right: -6px; color: var(--color-fg-subtle); }
+.msg-syna__text { margin-top: var(--space-1); line-height: 1.6; }
+.msg-syna__trail { display: flex; align-items: center; gap: var(--space-1-5); margin-top: var(--space-2); font-size: var(--text-xs); color: var(--color-fg-subtle); }
+.ref {
+  display: inline-grid; place-items: center;
+  min-width: 16px; height: 16px; padding: 0 3px;
+  border-radius: var(--radius-xs);
+  background: var(--color-muted); color: var(--color-fg-muted);
+  font-size: var(--text-2xs); font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums; line-height: var(--leading-none);
+  vertical-align: 0.12em;
+  cursor: pointer;
+}
+.ref:hover, .ref.is-hover { background: var(--color-secondary-soft); color: var(--color-secondary-text); }
+.sources__head { display: flex; align-items: baseline; justify-content: space-between; font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--color-fg-subtle); }
+.sources__head span { font-weight: var(--weight-regular); }
+.source-item {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: var(--space-2); align-items: start;
+  padding: var(--space-2) var(--space-1-5); margin: 0 calc(var(--space-1-5) * -1);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm); line-height: var(--leading-snug);
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+.source-item + .source-item { margin-top: 1px; }
+.source-item:hover, .source-item.is-hover { background: var(--color-muted); }
+.source-item .ref { margin-top: 1px; vertical-align: 0; }
+.source-item__title { font-weight: var(--weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-item__title b { font-weight: inherit; }
+.source-item__title span { font-weight: var(--weight-regular); color: var(--color-fg-muted); }
+.source-item__meta { grid-column: 2; display: flex; align-items: center; gap: var(--space-1-5); margin-top: 2px; font-size: var(--text-xs); color: var(--color-fg-subtle); }
+.source-item__meta .icon { width: 12px; height: 12px; stroke-width: 1.9; }
+.source-item__meta .source-glyph { color: var(--source); }
+.dot-sep { width: 2px; height: 2px; border-radius: var(--radius-full); background: currentColor; opacity: 0.7; }
+
+.composer {
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+.composer:focus-within, .composer.is-focus { outline: none; border-color: var(--color-focus); box-shadow: 0 0 0 3px var(--color-focus-soft); }
+.composer textarea {
+  display: block; width: 100%; min-height: 52px;
+  padding: 10px var(--space-3) 0;
+  border: 0; outline: 0; resize: none; background: none;
+  font-size: var(--text-md); line-height: var(--leading-normal);
+  caret-color: var(--color-accent);
+}
+.composer textarea::placeholder { color: var(--color-fg-subtle); opacity: 1; }
+.composer__bar { display: flex; align-items: center; gap: 2px; padding: var(--space-1-5); }
+.composer__bar .btn--accent { margin-left: auto; }
+
+/* ── Theme toggle ─────────────────────────────────────────── */
+/* Shows the theme you would switch to */
+.theme-toggle .icon--sun { display: none; }
+:root[data-theme="dark"] .theme-toggle .icon--moon { display: none; }
+:root[data-theme="dark"] .theme-toggle .icon--sun { display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 1.4s !important; }
+}
+
+/* ══ Reference sheet layout ═════════════════════════════════ */
+html { scroll-behavior: smooth; scroll-padding-top: var(--space-6); }
+.docs { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); align-items: start; min-height: 100vh; }
+.docs__index { position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh; padding: var(--space-2); }
+.docs__brand { display: flex; align-items: center; gap: var(--space-2); height: 40px; padding: 0 var(--space-2); font-family: var(--font-display); font-size: var(--text-lg); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-heading); }
+.docs__index nav { display: grid; gap: 1px; margin-top: var(--space-3); }
+.docs__index .nav-item:hover { background: var(--color-canvas-hover); }
+.docs__theme { display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding: var(--space-2); font-size: var(--text-xs); color: var(--color-fg-subtle); }
+.docs__theme .btn:hover { background: var(--color-canvas-hover); }
+.docs__sheet {
+  margin: var(--space-2) var(--space-2) var(--space-2) 0;
+  padding: var(--space-12) var(--space-12) var(--space-16);
+  border: 1px solid var(--color-border-canvas);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+.docs__inner { max-width: 1000px; }
+.docs__title { font-family: var(--font-display); font-size: var(--text-4xl); font-weight: var(--weight-bold); line-height: var(--leading-tight); letter-spacing: var(--tracking-display); }
+.docs__lead { max-width: 62ch; margin-top: var(--space-2); font-size: var(--text-lg); line-height: var(--leading-relaxed); color: var(--color-fg-muted); }
+.docs__lead code, .spec code { font-family: var(--font-mono); font-size: 0.86em; padding: 1px 4px; border-radius: var(--radius-xs); background: var(--color-muted); color: var(--color-fg); }
+
+.spec { margin-top: var(--space-16); }
+.spec > h2 { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: var(--weight-semibold); line-height: var(--leading-snug); letter-spacing: var(--tracking-heading); padding-bottom: var(--space-3); }
+.spec-row { display: grid; grid-template-columns: 232px minmax(0, 1fr); column-gap: var(--space-10); padding: var(--space-5) 0; border-top: 1px solid var(--color-border); }
+.spec-row--wide { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-4); }
+.spec-row--wide .spec-row__use { max-width: 62ch; }
+.spec-row__name { font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.spec-row__use { margin-top: var(--space-1); font-size: var(--text-sm); line-height: var(--leading-normal); color: var(--color-fg-muted); }
+.demo { display: flex; flex-wrap: wrap; align-self: start; align-items: flex-start; gap: var(--space-4) var(--space-5); min-width: 0; }
+.demo--stack { flex-direction: column; gap: var(--space-4); }
+.demo--center { align-items: center; }
+.demo__item { display: grid; gap: var(--space-1-5); justify-items: start; }
+.demo__state { font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--color-fg-subtle); }
+.demo__w { width: 260px; }
+
+/* Stages give a component the ground it normally sits on */
+.stage { padding: var(--space-2); border-radius: var(--radius-md); }
+.stage--canvas { width: var(--sidebar-width); background: var(--color-canvas); --stack-ring: var(--color-canvas); }
+.stage--panel { width: var(--panel-width); padding: var(--space-4); background: var(--color-panel); border: 1px solid var(--color-border); }
+.stage--overlay { display: grid; place-items: center; width: 100%; padding: var(--space-10) var(--space-5); background: var(--color-overlay); }
+.stage--page { width: 100%; padding: var(--space-4) var(--space-5); border: 1px solid var(--color-border); font-size: var(--text-lg); line-height: var(--leading-relaxed); }
+
+/* Foundations */
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: var(--space-4) var(--space-3); width: 100%; }
+.swatch { display: grid; gap: var(--space-1-5); }
+.swatch__chip { display: grid; place-items: center; height: 44px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.swatch__chip--pair { grid-template-columns: 1fr 1fr; place-items: stretch; padding: 0; overflow: hidden; }
+.swatch__chip--pair i { display: block; height: 100%; }
+.swatch__name { font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+.swatch__token { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-fg-subtle); }
+.type-list { display: grid; width: 100%; }
+.type-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--space-5); padding: var(--space-2) 0; }
+.type-row + .type-row { border-top: 1px dashed var(--color-border); }
+.type-row__spec { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-fg-subtle); white-space: nowrap; }
+.shape { display: grid; place-items: center; width: 72px; height: 56px; border: 1px solid var(--color-border-strong); background: var(--color-subtle); font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-fg-muted); }
+.shape--lift { border-color: var(--color-border); background: var(--color-raised); width: 112px; }
+.table-wrap { width: 100%; overflow-x: auto; }
+.tooltip-anchor { display: inline-flex; flex-direction: column; align-items: center; gap: var(--space-1-5); }
+.peek { margin-top: var(--space-3); }
+
+@media (max-width: 900px) {
+  .docs { grid-template-columns: minmax(0, 1fr); }
+  .docs__index { position: static; height: auto; }
+  .docs__index nav { display: none; }
+  .docs__sheet { margin: 0 var(--space-2) var(--space-2); padding: var(--space-6) var(--space-4) var(--space-10); }
+  .spec-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-3); }
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H5.5A1.5 1.5 0 0 1 4 19z"/></symbol>
+    <symbol id="i-ask" viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4.5 19.5l1.4-4.2A7.5 7.5 0 1 1 20 11.5Z"/></symbol>
+    <symbol id="i-memory" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.3"/><circle cx="18" cy="6" r="2.3"/><circle cx="12" cy="13" r="2.6"/><circle cx="8" cy="19.5" r="2"/><path d="m7.6 8.7 2.6 2.6M16.3 7.6l-2.6 3.4M10.8 15.3l-1.7 2.5"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13.5 6.5 5.5h11l2.5 8V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></symbol>
+    <symbol id="i-page" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="M13.5 3.5V8H18M8.5 12.5h7M8.5 16h5"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></symbol>
+    <symbol id="i-wb" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="13" rx="2.5"/><path d="M8 21l2-4M16 21l-2-4"/><path d="M7.5 12.5c1.5-3 3-3 4 0s2.5 3 4.5-2"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><circle cx="6.5" cy="6" r="2.3"/><circle cx="6.5" cy="18" r="2.3"/><circle cx="17.5" cy="18" r="2.3"/><path d="M6.5 8.3v7.4M17.5 15.7V10a3 3 0 0 0-3-3h-4"/><path d="m12.5 4.5-2.5 2.5 2.5 2.5"/></symbol>
+    <symbol id="i-jira" viewBox="0 0 24 24"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/><path d="M12 8.5 15.5 12 12 15.5 8.5 12Z"/></symbol>
+    <symbol id="i-webhook" viewBox="0 0 24 24"><path d="M9.5 7.5a3 3 0 1 1 4.2 2.7L16.5 15"/><path d="M5.6 16.6a3 3 0 1 0 4.4 2.4h6"/><path d="M18.5 19.2a3 3 0 1 0-1.5-5.6l-3-5"/></symbol>
+    <symbol id="i-slack" viewBox="0 0 24 24"><path d="M9.5 4 8 20M16 4l-1.5 16M4.5 9h15.5M4 15h15.5"/></symbol>
+    <symbol id="i-drive" viewBox="0 0 24 24"><path d="M9 4h6l6 10.5-3 5H6l-3-5Z"/><path d="m9 4 6 10.5M3 14.5h18M15 4 9 14.5"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7.5 7.5 6 7.5-6"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3.5v4M15 3.5v4M6.5 7.5h11V11a5.5 5.5 0 0 1-11 0zM12 16.5v4"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6Z"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5 12 3.5l4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 10h17M3.5 14.5h17"/></symbol>
+    <symbol id="i-board" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="5" height="15" rx="1.5"/><rect x="10.5" y="4.5" width="5" height="10" rx="1.5"/><rect x="17.5" y="4.5" width="3" height="7" rx="1.2"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4.5M5 5h11l-2 4 2 4H5"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></symbol>
+    <symbol id="i-status" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 24 24"><path d="M9.5 4 8 20M16 4l-1.5 16M4.5 9h15.5M4 15h15.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="M19 11.5 12 18.5a4.5 4.5 0 0 1-6.4-6.4l7.4-7.4a3 3 0 0 1 4.3 4.3l-7.4 7.4a1.5 1.5 0 0 1-2.1-2.1l6.7-6.7"/></symbol>
+    <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M15.5 12v1.5a2.5 2.5 0 0 0 5 0V12a8.5 8.5 0 1 0-3.4 6.8"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></symbol>
+    <symbol id="i-thumb" viewBox="0 0 24 24"><path d="M7.5 10.5v9H5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM7.5 10.5 11 3.5a2 2 0 0 1 2 2v3.5h5.2a2 2 0 0 1 2 2.3l-1.1 6.5a2 2 0 0 1-2 1.7H7.5"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1L19.5 9M19.5 4v5h-5M19.5 12a7.5 7.5 0 0 1-13 5.1L4.5 15M4.5 20v-5h5"/></symbol>
+    <symbol id="i-auto" viewBox="0 0 24 24"><path d="M12 4v4M12 16v4M4 12h4M16 12h4"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h8M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M8 16 16.5 7.5M9.5 7.5h7v7"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7Z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.5 21 19.5H3Z"/><path d="M12 10.5v4M12 17v.2"/></symbol>
+    <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.3 2.4 2.4 4.6-5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 11.5A1.5 1.5 0 0 0 8.8 20h6.4a1.5 1.5 0 0 0 1.5-1.5L17.5 7M10 11v5M14 11v5"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M12 5v14M7 14l5 5 5-5"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4.5 6.5h15M7.5 12h9M10.5 17.5h3"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 4 2.4 5 5.4.7-4 3.8 1 5.5-4.8-2.7L7.2 19l1-5.5-4-3.8L9.6 9Z"/></symbol>
+  </defs>
+</svg>
+
+<div class="docs">
+
+  <aside class="docs__index">
+    <div class="docs__brand">
+      <span class="mark-tile">
+        <svg class="mark" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+          <path class="mark__link" d="M5.5 6.5 12 12l7-5M12 12l-1.8 7.5" fill="none"/>
+          <circle class="mark__node" cx="5" cy="6" r="2.6"/><circle class="mark__node" cx="19.5" cy="6.5" r="2.6"/><circle class="mark__node mark__node--pine" cx="10" cy="20" r="2.6"/>
+          <circle class="mark__core" cx="12" cy="12" r="3.8"/>
+        </svg>
+      </span>
+      Syna
+    </div>
+    <nav aria-label="Sections">
+      <a class="nav-item" href="#foundations"><span class="label">Foundations</span></a>
+      <a class="nav-item" href="#buttons"><span class="label">Buttons</span></a>
+      <a class="nav-item" href="#inputs"><span class="label">Inputs and fields</span></a>
+      <a class="nav-item" href="#selection"><span class="label">Selection controls</span></a>
+      <a class="nav-item" href="#badges"><span class="label">Badges and chips</span></a>
+      <a class="nav-item" href="#citations"><span class="label">Memory citations</span></a>
+      <a class="nav-item" href="#people"><span class="label">People and presence</span></a>
+      <a class="nav-item" href="#overlays"><span class="label">Menus and overlays</span></a>
+      <a class="nav-item" href="#table"><span class="label">Table</span></a>
+      <a class="nav-item" href="#sidebar"><span class="label">Sidebar items</span></a>
+      <a class="nav-item" href="#content"><span class="label">Callouts and empty states</span></a>
+      <a class="nav-item" href="#chat"><span class="label">Chat</span></a>
+    </nav>
+    <div class="docs__theme">
+      Theme
+      <button class="btn btn--ghost btn--icon btn--sm theme-toggle" id="theme-toggle" aria-label="Switch theme">
+        <svg class="icon icon--moon"><use href="#i-moon"/></svg>
+        <svg class="icon icon--sun"><use href="#i-sun"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <main class="docs__sheet">
+    <div class="docs__inner">
+      <h1 class="docs__title">Components</h1>
+      <p class="docs__lead">The building blocks of the Syna interface, with their states and a note on when to reach for each. Everything here reads <code>tokens.css</code>; no component carries a colour, size or radius of its own.</p>
+
+      <!-- ── Foundations ─────────────────────────────────── -->
+      <section class="spec" id="foundations">
+        <h2>Foundations</h2>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Surfaces</div><p class="spec-row__use">Depth is a tone step and a hairline. The canvas holds navigation, the surface holds work, raised is for layers that float.</p></div>
+          <div class="demo">
+            <div class="swatches">
+              <div class="swatch"><span class="swatch__chip" style="background:var(--color-canvas)"></span><span class="swatch__name">Canvas</span><span class="swatch__token">--color-canvas</span></div>
+              <div class="swatch"><span class="swatch__chip" style="background:var(--color-surface)"></span><span class="swatch__name">Surface</span><span class="swatch__token">--color-surface</span></div>
+              <div class="swatch"><span class="swatch__chip" style="background:var(--color-panel)"></span><span class="swatch__name">Panel</span><span class="swatch__token">--color-panel</span></div>
+              <div class="swatch"><span class="swatch__chip" style="background:var(--color-subtle)"></span><span class="swatch__name">Subtle</span><span class="swatch__token">--color-subtle</span></div>
+              <div class="swatch"><span class="swatch__chip" style="background:var(--color-muted)"></span><span class="swatch__name">Muted</span><span class="swatch__token">--color-muted</span></div>
+              <div class="swatch"><span class="swatch__chip" style="background:var(--color-raised)"></span><span class="swatch__name">Raised</span><span class="swatch__token">--color-raised</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Text</div><p class="spec-row__use">Four levels. Subtle is the floor for anything that must be read; disabled is for controls only.</p></div>
+          <div class="demo">
+            <div class="swatches">
+              <div class="swatch"><span class="swatch__chip" style="color:var(--color-fg)">Aa</span><span class="swatch__name">Default</span><span class="swatch__token">--color-fg</span></div>
+              <div class="swatch"><span class="swatch__chip" style="color:var(--color-fg-muted)">Aa</span><span class="swatch__name">Muted</span><span class="swatch__token">--color-fg-muted</span></div>
+              <div class="swatch"><span class="swatch__chip" style="color:var(--color-fg-subtle)">Aa</span><span class="swatch__name">Subtle</span><span class="swatch__token">--color-fg-subtle</span></div>
+              <div class="swatch"><span class="swatch__chip" style="color:var(--color-fg-disabled)">Aa</span><span class="swatch__name">Disabled</span><span class="swatch__token">--color-fg-disabled</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Pine and coral</div><p class="spec-row__use">Pine does the daily work: primary actions, links, checked controls, focus. Coral is the spark, once or twice per view.</p></div>
+          <div class="demo">
+            <div class="swatches">
+              <div class="swatch"><span class="swatch__chip swatch__chip--pair"><i style="background:var(--color-secondary)"></i><i style="background:var(--color-secondary-soft)"></i></span><span class="swatch__name">Pine</span><span class="swatch__token">--color-secondary</span></div>
+              <div class="swatch"><span class="swatch__chip swatch__chip--pair"><i style="background:var(--color-accent)"></i><i style="background:var(--color-accent-soft)"></i></span><span class="swatch__name">Coral</span><span class="swatch__token">--color-accent</span></div>
+              <div class="swatch"><span class="swatch__chip swatch__chip--pair"><i style="background:var(--color-success)"></i><i style="background:var(--color-success-soft)"></i></span><span class="swatch__name">Success</span><span class="swatch__token">--color-success</span></div>
+              <div class="swatch"><span class="swatch__chip swatch__chip--pair"><i style="background:var(--color-warning)"></i><i style="background:var(--color-warning-soft)"></i></span><span class="swatch__name">Warning</span><span class="swatch__token">--color-warning</span></div>
+              <div class="swatch"><span class="swatch__chip swatch__chip--pair"><i style="background:var(--color-danger)"></i><i style="background:var(--color-danger-soft)"></i></span><span class="swatch__name">Danger</span><span class="swatch__token">--color-danger</span></div>
+              <div class="swatch"><span class="swatch__chip swatch__chip--pair"><i style="background:var(--color-info)"></i><i style="background:var(--color-info-soft)"></i></span><span class="swatch__name">Info</span><span class="swatch__token">--color-info</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Type</div><p class="spec-row__use">Bricolage Grotesque for titles and headings only. Figtree for everything you read or click.</p></div>
+          <div class="demo">
+            <div class="type-list">
+              <div class="type-row"><span style="font-family:var(--font-display);font-size:var(--text-4xl);font-weight:var(--weight-bold);letter-spacing:var(--tracking-display);line-height:var(--leading-tight)">Authentication redesign</span><span class="type-row__spec">display 4xl / bold</span></div>
+              <div class="type-row"><span style="font-family:var(--font-display);font-size:var(--text-2xl);font-weight:var(--weight-semibold);letter-spacing:var(--tracking-heading);line-height:var(--leading-snug)">Open questions</span><span class="type-row__spec">display 2xl / semibold</span></div>
+              <div class="type-row"><span style="font-family:var(--font-display);font-size:var(--text-xl);font-weight:var(--weight-semibold);letter-spacing:var(--tracking-heading);line-height:var(--leading-snug)">Roadmap</span><span class="type-row__spec">display xl / semibold</span></div>
+              <div class="type-row"><span style="font-size:var(--text-lg);line-height:var(--leading-relaxed)">Every customer sees one login screen and one session model.</span><span class="type-row__spec">text lg / regular / relaxed</span></div>
+              <div class="type-row"><span style="font-size:var(--text-md)">The deadline moved from November 14 to November 28.</span><span class="type-row__spec">text md / regular</span></div>
+              <div class="type-row"><span style="font-size:var(--text-sm);font-weight:var(--weight-medium)">Review inbox</span><span class="type-row__spec">text sm / medium</span></div>
+              <div class="type-row"><span style="font-size:var(--text-xs);color:var(--color-fg-subtle)">Edited 4 minutes ago by Marta Rossi</span><span class="type-row__spec">text xs / regular</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Radius and elevation</div><p class="spec-row__use">Small things get small corners. Shadows appear only on popovers, menus and dialogs.</p></div>
+          <div class="demo demo--center">
+            <span class="shape" style="border-radius:var(--radius-xs)">xs 4</span>
+            <span class="shape" style="border-radius:var(--radius-sm)">sm 6</span>
+            <span class="shape" style="border-radius:var(--radius-md)">md 8</span>
+            <span class="shape" style="border-radius:var(--radius-lg)">lg 12</span>
+            <span class="shape shape--lift" style="border-radius:var(--radius-md);box-shadow:var(--shadow-pop);margin-left:var(--space-5)">shadow-pop</span>
+            <span class="shape shape--lift" style="border-radius:var(--radius-lg);box-shadow:var(--shadow-dialog)">shadow-dialog</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Buttons ─────────────────────────────────────── -->
+      <section class="spec" id="buttons">
+        <h2>Buttons</h2>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Primary</div><p class="spec-row__use">The one action a view exists for. At most one per view.</p></div>
+          <div class="demo">
+            <div class="demo__item"><button class="btn btn--primary">Save changes</button><span class="demo__state">Default</span></div>
+            <div class="demo__item"><button class="btn btn--primary is-hover">Save changes</button><span class="demo__state">Hover</span></div>
+            <div class="demo__item"><button class="btn btn--primary is-focus">Save changes</button><span class="demo__state">Focus</span></div>
+            <div class="demo__item"><button class="btn btn--primary is-loading" aria-busy="true"><span class="spinner"></span>Saving</button><span class="demo__state">Loading</span></div>
+            <div class="demo__item"><button class="btn btn--primary" disabled>Save changes</button><span class="demo__state">Disabled</span></div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Secondary</div><p class="spec-row__use">Any other action that deserves a visible button: cancel, open, export.</p></div>
+          <div class="demo">
+            <div class="demo__item"><button class="btn btn--secondary">Cancel</button><span class="demo__state">Default</span></div>
+            <div class="demo__item"><button class="btn btn--secondary is-hover">Cancel</button><span class="demo__state">Hover</span></div>
+            <div class="demo__item"><button class="btn btn--secondary is-focus">Cancel</button><span class="demo__state">Focus</span></div>
+            <div class="demo__item"><button class="btn btn--secondary"><svg class="icon icon--sm"><use href="#i-expand"/></svg>Open board</button><span class="demo__state">With icon</span></div>
+            <div class="demo__item"><button class="btn btn--secondary" disabled>Cancel</button><span class="demo__state">Disabled</span></div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Ghost</div><p class="spec-row__use">Toolbars and row actions, where a border would only add noise.</p></div>
+          <div class="demo">
+            <div class="demo__item"><button class="btn btn--ghost"><svg class="icon icon--sm"><use href="#i-filter"/></svg>Filter</button><span class="demo__state">Default</span></div>
+            <div class="demo__item"><button class="btn btn--ghost is-hover"><svg class="icon icon--sm"><use href="#i-filter"/></svg>Filter</button><span class="demo__state">Hover</span></div>
+            <div class="demo__item"><button class="btn btn--ghost is-focus"><svg class="icon icon--sm"><use href="#i-filter"/></svg>Filter</button><span class="demo__state">Focus</span></div>
+            <div class="demo__item"><button class="btn btn--ghost" disabled><svg class="icon icon--sm"><use href="#i-filter"/></svg>Filter</button><span class="demo__state">Disabled</span></div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Destructive</div><p class="spec-row__use">Only on the confirming step of something that cannot be undone, never as the first click.</p></div>
+          <div class="demo">
+            <div class="demo__item"><button class="btn btn--danger">Delete page</button><span class="demo__state">Default</span></div>
+            <div class="demo__item"><button class="btn btn--danger is-hover">Delete page</button><span class="demo__state">Hover</span></div>
+            <div class="demo__item"><button class="btn btn--danger is-focus">Delete page</button><span class="demo__state">Focus</span></div>
+            <div class="demo__item"><button class="btn btn--danger" disabled>Delete page</button><span class="demo__state">Disabled</span></div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Accent</div><p class="spec-row__use">Reserved for sending a question to Syna. No other button is coral.</p></div>
+          <div class="demo">
+            <div class="demo__item"><button class="btn btn--accent btn--icon btn--sm" aria-label="Send"><svg class="icon"><use href="#i-send"/></svg></button><span class="demo__state">Default</span></div>
+            <div class="demo__item"><button class="btn btn--accent btn--icon btn--sm is-hover" aria-label="Send"><svg class="icon"><use href="#i-send"/></svg></button><span class="demo__state">Hover</span></div>
+            <div class="demo__item"><button class="btn btn--accent btn--icon btn--sm" aria-label="Send" disabled><svg class="icon"><use href="#i-send"/></svg></button><span class="demo__state">Empty input</span></div>
+            <div class="demo__item"><button class="btn btn--accent">Ask Syna</button><span class="demo__state">With label</span></div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Sizes</div><p class="spec-row__use">Small in toolbars and headers, medium in forms and dialogs, large on sign-in and onboarding.</p></div>
+          <div class="demo demo--center">
+            <div class="demo__item"><button class="btn btn--primary btn--sm">Share</button><span class="demo__state">Small, 28</span></div>
+            <div class="demo__item"><button class="btn btn--primary">Share</button><span class="demo__state">Medium, 32</span></div>
+            <div class="demo__item"><button class="btn btn--primary btn--lg">Continue with SSO</button><span class="demo__state">Large, 40</span></div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Icon only</div><p class="spec-row__use">Familiar actions in tight spaces. Always with an accessible name and a tooltip.</p></div>
+          <div class="demo demo--center">
+            <div class="demo__item"><button class="btn btn--ghost btn--icon btn--sm" aria-label="More"><svg class="icon"><use href="#i-more"/></svg></button><span class="demo__state">Ghost</span></div>
+            <div class="demo__item"><button class="btn btn--ghost btn--icon btn--sm is-hover" aria-label="More"><svg class="icon"><use href="#i-more"/></svg></button><span class="demo__state">Hover</span></div>
+            <div class="demo__item"><button class="btn btn--secondary btn--icon" aria-label="Copy link"><svg class="icon"><use href="#i-link"/></svg></button><span class="demo__state">Secondary</span></div>
+            <div class="demo__item"><button class="btn btn--primary btn--icon" aria-label="New page"><svg class="icon"><use href="#i-plus"/></svg></button><span class="demo__state">Primary</span></div>
+            <div class="demo__item"><button class="btn btn--ghost btn--icon btn--sm" aria-label="More" disabled><svg class="icon"><use href="#i-more"/></svg></button><span class="demo__state">Disabled</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Inputs ──────────────────────────────────────── -->
+      <section class="spec" id="inputs">
+        <h2>Inputs and fields</h2>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Text input</div><p class="spec-row__use">Short free text. Use a textarea once the answer can run past one line.</p></div>
+          <div class="demo">
+            <div class="demo__item demo__w"><input class="input" type="text" placeholder="Project name" aria-label="Project name"><span class="demo__state">Empty</span></div>
+            <div class="demo__item demo__w"><input class="input is-focus" type="text" value="Atlas Platform" aria-label="Project name"><span class="demo__state">Focus</span></div>
+            <div class="demo__item demo__w"><input class="input" type="text" value="Atlas Platform" aria-label="Project name"><span class="demo__state">Filled</span></div>
+            <div class="demo__item demo__w"><input class="input" type="text" value="Atlas Platform" aria-label="Project name" disabled><span class="demo__state">Disabled</span></div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Search field</div><p class="spec-row__use">Filters the list it sits above. Global search is the command palette, opened with the shortcut shown.</p></div>
+          <div class="demo">
+            <div class="demo__item demo__w"><label class="search"><svg class="icon"><use href="#i-search"/></svg><input class="input" type="search" placeholder="Search memories" aria-label="Search memories"><kbd class="kbd">⌘K</kbd></label><span class="demo__state">Empty</span></div>
+            <div class="demo__item demo__w"><label class="search"><svg class="icon"><use href="#i-search"/></svg><input class="input is-focus" type="text" value="okta redirect" aria-label="Search memories"><button class="btn btn--ghost btn--icon btn--xs search__clear" aria-label="Clear search"><svg class="icon icon--sm"><use href="#i-x"/></svg></button></label><span class="demo__state">Typing</span></div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Select</div><p class="spec-row__use">One choice out of five or more. With fewer options, prefer a segmented control so they stay visible.</p></div>
+          <div class="demo">
+            <div class="demo__item demo__w"><label class="select"><select class="input" aria-label="Workspace role"><option>Editor</option><option>Owner</option><option>Admin</option><option>Viewer</option></select><svg class="icon"><use href="#i-chev-d"/></svg></label><span class="demo__state">Default</span></div>
+            <div class="demo__item demo__w"><label class="select"><select class="input" aria-label="Workspace role" disabled><option>Owner</option></select><svg class="icon"><use href="#i-chev-d"/></svg></label><span class="demo__state">Disabled</span></div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Form field</div><p class="spec-row__use">Wraps any control with its label, help and error. The error replaces the help and says how to fix it.</p></div>
+          <div class="demo">
+            <div class="field demo__w">
+              <label class="field__label" for="f-url">Issuer URL</label>
+              <input class="input" id="f-url" type="url" value="https://acme.okta.com" aria-describedby="f-url-help">
+              <p class="field__help" id="f-url-help">The base address of your identity provider.</p>
+            </div>
+            <div class="field demo__w">
+              <label class="field__label" for="f-secret">Client secret</label>
+              <input class="input" id="f-secret" type="text" value="sk_live_4f" aria-invalid="true" aria-describedby="f-secret-err">
+              <p class="field__error" id="f-secret-err"><svg class="icon icon--sm"><use href="#i-alert"/></svg>Okta rejected this secret. Paste the current one from the Okta admin console.</p>
+            </div>
+            <div class="field demo__w">
+              <label class="field__label" for="f-note">Note for reviewers <span class="field__optional">Optional</span></label>
+              <textarea class="input" id="f-note" rows="3" placeholder="Why this fact should be kept"></textarea>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Selection ───────────────────────────────────── -->
+      <section class="spec" id="selection">
+        <h2>Selection controls</h2>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Checkbox</div><p class="spec-row__use">Picking several items, or a setting that applies only when the form is saved.</p></div>
+          <div class="demo demo--center">
+            <label class="checkbox"><input type="checkbox"><span class="checkbox__box"><svg class="icon"><use href="#i-check"/></svg></span>Pull requests</label>
+            <label class="checkbox"><input type="checkbox" checked><span class="checkbox__box"><svg class="icon"><use href="#i-check"/></svg></span>Issues</label>
+            <label class="checkbox"><input type="checkbox" class="js-indeterminate"><span class="checkbox__box"><svg class="icon"><use href="#i-minus"/></svg></span>All repositories</label>
+            <label class="checkbox"><input type="checkbox" disabled><span class="checkbox__box"><svg class="icon"><use href="#i-check"/></svg></span>Discussions</label>
+            <label class="checkbox"><input type="checkbox" checked disabled><span class="checkbox__box"><svg class="icon"><use href="#i-check"/></svg></span>Commits</label>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Switch</div><p class="spec-row__use">A setting that takes effect the moment it is flipped. If it needs a Save button, use a checkbox.</p></div>
+          <div class="demo demo--center">
+            <label class="switch"><input type="checkbox" role="switch"><span class="switch__track"></span>Review facts before saving</label>
+            <label class="switch"><input type="checkbox" role="switch" checked><span class="switch__track"></span>Sync in real time</label>
+            <label class="switch"><input type="checkbox" role="switch" disabled><span class="switch__track"></span>Write back to Jira</label>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Segmented control</div><p class="spec-row__use">Switching how the same content is shown, with two to four options: database views, density, theme.</p></div>
+          <div class="demo demo--center">
+            <div class="segmented" role="group" aria-label="View">
+              <button class="segmented__item" aria-pressed="true"><svg class="icon icon--sm"><use href="#i-table"/></svg>Table</button>
+              <button class="segmented__item" aria-pressed="false"><svg class="icon icon--sm"><use href="#i-board"/></svg>Board</button>
+              <button class="segmented__item" aria-pressed="false"><svg class="icon icon--sm"><use href="#i-cal"/></svg>Calendar</button>
+            </div>
+            <div class="segmented" role="group" aria-label="Review mode">
+              <button class="segmented__item" aria-pressed="false">Auto</button>
+              <button class="segmented__item" aria-pressed="true">Queue</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Tabs</div><p class="spec-row__use">Moving between sibling sections of one object, each with its own content: settings, a memory's detail.</p></div>
+          <div class="demo">
+            <div class="tabs" role="tablist" style="width:100%">
+              <button class="tab" role="tab" aria-selected="true">Members</button>
+              <button class="tab" role="tab" aria-selected="false">Levels</button>
+              <button class="tab" role="tab" aria-selected="false">Connections <span class="count">3</span></button>
+              <button class="tab" role="tab" aria-selected="false">Access tokens</button>
+              <button class="tab" role="tab" aria-selected="false" aria-disabled="true">Billing</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Badges ──────────────────────────────────────── -->
+      <section class="spec" id="badges">
+        <h2>Badges and chips</h2>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Confidentiality level</div><p class="spec-row__use">On every page, memory and source. Filled next to a title; plain inside a meta line that already has other details.</p></div>
+          <div class="demo demo--center">
+            <span class="level level--public"><svg class="icon icon--xs"><use href="#i-shield"/></svg>Public</span>
+            <span class="level level--internal"><svg class="icon icon--xs"><use href="#i-shield"/></svg>Internal</span>
+            <span class="level level--restricted"><svg class="icon icon--xs"><use href="#i-shield"/></svg>Restricted</span>
+            <span class="level level--confidential"><svg class="icon icon--xs"><use href="#i-shield"/></svg>Confidential</span>
+            <span style="font-size:var(--text-xs);color:var(--color-fg-subtle);display:inline-flex;align-items:center;gap:var(--space-1-5);margin-left:var(--space-4)">Jira<span class="dot-sep"></span>Oct 14<span class="dot-sep"></span><span class="level level--plain level--restricted">Restricted</span></span>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Status</div><p class="spec-row__use">Where work stands, in tables and boards. A dot and a word; the colour never carries the meaning alone.</p></div>
+          <div class="demo demo--center">
+            <span class="status status--planned"><i class="status__dot"></i>Planned</span>
+            <span class="status status--progress"><i class="status__dot"></i>In progress</span>
+            <span class="status status--review"><i class="status__dot"></i>In review</span>
+            <span class="status status--blocked"><i class="status__dot"></i>Blocked</span>
+            <span class="status status--done"><i class="status__dot"></i>Done</span>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Source</div><p class="spec-row__use">Says where a memory came from. The hue stays on the glyph; names and text remain neutral.</p></div>
+          <div class="demo demo--center">
+            <span class="source-tag src-github"><svg class="icon"><use href="#i-github"/></svg>GitHub</span>
+            <span class="source-tag src-jira"><svg class="icon"><use href="#i-jira"/></svg>Jira</span>
+            <span class="source-tag src-webhook"><svg class="icon"><use href="#i-webhook"/></svg>Webhook</span>
+            <span class="source-tag src-slack"><svg class="icon"><use href="#i-slack"/></svg>Slack</span>
+            <span class="source-tag src-drive"><svg class="icon"><use href="#i-drive"/></svg>Drive</span>
+            <span class="source-tag src-mail"><svg class="icon"><use href="#i-mail"/></svg>Mail</span>
+            <span class="source-tag src-generic"><svg class="icon"><use href="#i-plug"/></svg>Ingest API</span>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Label</div><p class="spec-row__use">A short fact about an item: review state, role, sync result. The dashed outline marks what a machine produced and nobody confirmed yet.</p></div>
+          <div class="demo demo--center">
+            <span class="badge">Admin</span>
+            <span class="badge badge--success"><svg class="icon icon--xs"><use href="#i-check"/></svg>Verified</span>
+            <span class="badge badge--warning">Pending review</span>
+            <span class="badge badge--danger">Sync failed</span>
+            <span class="badge badge--info">Read-only token</span>
+            <span class="badge badge--auto"><svg class="icon icon--xs"><use href="#i-auto"/></svg>Auto-extracted</span>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Count</div><p class="spec-row__use">How many items wait behind a label. Coral only when they wait for you.</p></div>
+          <div class="demo demo--center">
+            <span class="count">3</span>
+            <span class="count">48</span>
+            <span class="count count--accent">12</span>
+            <span class="count count--accent">99+</span>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Filter chip</div><p class="spec-row__use">An applied filter or a scope the user can change or remove, above lists and in the chat header.</p></div>
+          <div class="demo demo--center">
+            <button class="chip"><svg class="icon icon--sm"><use href="#i-user"/></svg>Owner</button>
+            <button class="chip is-hover"><svg class="icon icon--sm"><use href="#i-cal"/></svg>Due date</button>
+            <button class="chip" aria-pressed="true">Mine</button>
+            <span class="chip">Status: In progress<button class="chip__remove" aria-label="Remove filter"><svg class="icon icon--xs"><use href="#i-x"/></svg></button></span>
+            <button class="chip" style="padding-left:3px"><span class="avatar avatar--xs avatar--square id-1">A</span>Atlas Platform<svg class="icon icon--sm" style="color:var(--color-fg-subtle);margin-left:-2px"><use href="#i-chev-d"/></svg></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Citations ───────────────────────────────────── -->
+      <section class="spec" id="citations">
+        <h2>Memory citations</h2>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Citation chip</div><p class="spec-row__use">Inline in page text wherever a sentence leans on a memory. Reads as part of the sentence; the source hue stays on the glyph.</p></div>
+          <div class="demo demo--stack">
+            <div class="demo demo--center" style="font-size:var(--text-lg)">
+              <div class="demo__item"><a class="cite src-jira" href="#citations"><svg class="icon"><use href="#i-jira"/></svg><span class="cite__key">ATL-482</span><span class="cite__title">SSO login fails for Okta users</span></a><span class="demo__state">Default</span></div>
+              <div class="demo__item"><a class="cite src-slack is-hover" href="#citations"><svg class="icon"><use href="#i-slack"/></svg><span class="cite__key">#atlas-auth</span><span class="cite__title">Pilot kickoff thread</span></a><span class="demo__state">Hover</span></div>
+              <div class="demo__item"><a class="cite src-drive is-focus" href="#citations"><svg class="icon"><use href="#i-drive"/></svg><span class="cite__key">Q4 security review.pdf</span></a><span class="demo__state">Focus</span></div>
+              <div class="demo__item"><span class="cite is-missing"><svg class="icon"><use href="#i-shield"/></svg><span class="cite__key">Above your clearance</span></span><span class="demo__state">No access</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Preview card</div><p class="spec-row__use">Opens on hover or focus of a citation, tied to it by a connector in the source hue. Enough to trust the claim without leaving the page.</p></div>
+          <div class="demo">
+            <div class="stage stage--page">
+              <p>The provider itself already lives in <a class="cite src-github is-open" id="open-cite" href="#citations" aria-expanded="true"><svg class="icon"><use href="#i-github"/></svg><span class="cite__key">PR #213</span><span class="cite__title">Add OIDC provider</span></a>.</p>
+              <div class="peek src-github">
+                <div class="preview" id="open-preview">
+                  <div class="preview__body">
+                    <div class="preview__origin"><svg class="icon icon--sm"><use href="#i-github"/></svg>acme/atlas<span class="dot-sep"></span>Pull request #213<a href="#citations">Open in GitHub<svg class="icon icon--xs"><use href="#i-out"/></svg></a></div>
+                    <div class="preview__title">Add OIDC provider</div>
+                    <p class="preview__excerpt">Adds a generic OIDC provider behind the new auth service, with discovery, PKCE and state validation. Okta is the first tenant configured; Azure AD follows once account linking lands.</p>
+                  </div>
+                  <div class="preview__foot">
+                    <span>Merged Oct 21, 2026</span>
+                    <span class="spacer"></span>
+                    <span class="badge badge--auto"><svg class="icon icon--xs"><use href="#i-auto"/></svg>Auto-extracted</span>
+                    <span class="level level--internal"><svg class="icon icon--xs"><use href="#i-shield"/></svg>Internal</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── People ──────────────────────────────────────── -->
+      <section class="spec" id="people">
+        <h2>People and presence</h2>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Avatar</div><p class="spec-row__use">A person, by initials on their identity colour. Squares are projects and workspaces, never people.</p></div>
+          <div class="demo demo--center">
+            <div class="demo__item"><span class="avatar avatar--xs id-1">M</span><span class="demo__state">18</span></div>
+            <div class="demo__item"><span class="avatar avatar--sm id-2">LB</span><span class="demo__state">20</span></div>
+            <div class="demo__item"><span class="avatar id-5">G</span><span class="demo__state">24</span></div>
+            <div class="demo__item"><span class="avatar avatar--lg id-3">SC</span><span class="demo__state">32</span></div>
+            <div class="demo__item"><span class="avatar avatar--square id-1">A</span><span class="demo__state">Project</span></div>
+            <div class="demo__item"><span class="avatar avatar--square id-4">M</span><span class="demo__state">Project</span></div>
+            <div class="demo__item"><span style="display:inline-flex;gap:var(--space-1)"><span class="avatar avatar--sm id-1"></span><span class="avatar avatar--sm id-2"></span><span class="avatar avatar--sm id-3"></span><span class="avatar avatar--sm id-4"></span><span class="avatar avatar--sm id-5"></span><span class="avatar avatar--sm id-6"></span></span><span class="demo__state">Identity colours 1 to 6</span></div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Presence stack</div><p class="spec-row__use">Who is on this page right now, in the top bar. Past four people, the rest collapse into a count.</p></div>
+          <div class="demo demo--center">
+            <span class="presence"><span class="avatar-stack"><span class="avatar id-1" title="Marta Rossi">MR</span><span class="avatar id-2" title="Luca Bianchi">LB</span></span>2 editing</span>
+            <span class="presence"><span class="avatar-stack"><span class="avatar id-1">MR</span><span class="avatar id-2">LB</span><span class="avatar id-3">SC</span><span class="avatar id-4">DN</span><span class="avatar avatar--more">+3</span></span>7 viewing</span>
+            <span class="presence"><span class="avatar id-5">G</span>Only you</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Overlays ────────────────────────────────────── -->
+      <section class="spec" id="overlays">
+        <h2>Menus and overlays</h2>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Dropdown menu</div><p class="spec-row__use">Actions on the object the trigger belongs to. Destructive items go last, below a separator.</p></div>
+          <div class="demo">
+            <div class="menu" role="menu">
+              <button class="menu__item" role="menuitem"><svg class="icon"><use href="#i-link"/></svg>Copy link<kbd class="kbd">⌘L</kbd></button>
+              <button class="menu__item is-hover" role="menuitem"><svg class="icon"><use href="#i-star"/></svg>Add to favourites</button>
+              <button class="menu__item" role="menuitem"><svg class="icon"><use href="#i-shield"/></svg>Change level<span class="menu__end">Internal</span></button>
+              <button class="menu__item" role="menuitem" aria-disabled="true"><svg class="icon"><use href="#i-share"/></svg>Export as PDF</button>
+              <div class="menu__sep"></div>
+              <button class="menu__item menu__item--danger" role="menuitem"><svg class="icon"><use href="#i-trash"/></svg>Delete page</button>
+            </div>
+            <div class="menu" role="listbox" aria-label="Workspace">
+              <div class="menu__label">Workspaces</div>
+              <button class="menu__item" role="option" aria-selected="true"><span class="avatar avatar--xs avatar--square id-6">A</span>Acme Corp<svg class="icon menu__end"><use href="#i-check"/></svg></button>
+              <button class="menu__item" role="option" aria-selected="false"><span class="avatar avatar--xs avatar--square id-5">G</span>Personal</button>
+              <div class="menu__sep"></div>
+              <button class="menu__item" role="option" aria-selected="false"><svg class="icon"><use href="#i-plus"/></svg>New workspace</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Dialog</div><p class="spec-row__use">A decision that must be made before anything else continues. If the user could reasonably ignore it, it is not a dialog.</p></div>
+          <div class="demo">
+            <div class="stage stage--overlay">
+              <div class="dialog" role="dialog" aria-labelledby="dlg-title">
+                <div class="dialog__head">
+                  <h3 class="dialog__title" id="dlg-title">Raise this page to Confidential?</h3>
+                  <button class="btn btn--ghost btn--icon btn--sm" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+                </div>
+                <div class="dialog__body">
+                  <p>6 members with Restricted clearance or lower will lose access to it, including in search, chat answers and MCP.</p>
+                </div>
+                <div class="dialog__foot">
+                  <button class="btn btn--secondary">Cancel</button>
+                  <button class="btn btn--primary">Raise level</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Toast</div><p class="spec-row__use">Confirms something that already happened and offers a way back. Errors that need a decision stay inline instead.</p></div>
+          <div class="demo">
+            <div class="toast" role="status"><svg class="icon"><use href="#i-check-circle"/></svg><span class="toast__text">Fact approved</span><button class="toast__action">Undo</button><button class="btn btn--ghost btn--icon btn--xs" aria-label="Dismiss"><svg class="icon icon--sm"><use href="#i-x"/></svg></button></div>
+            <div class="toast toast--error" role="alert"><svg class="icon"><use href="#i-alert"/></svg><span class="toast__text">Jira sync stopped<small>The API token expired on Nov 12.</small></span><button class="toast__action">Reconnect</button><button class="btn btn--ghost btn--icon btn--xs" aria-label="Dismiss"><svg class="icon icon--sm"><use href="#i-x"/></svg></button></div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Tooltip</div><p class="spec-row__use">Names an icon-only control or shows its shortcut. Never the only place a piece of information lives.</p></div>
+          <div class="demo demo--center">
+            <span class="tooltip-anchor"><span class="tooltip" role="tooltip">New chat <kbd class="kbd">⌘J</kbd></span><button class="btn btn--ghost btn--icon btn--sm is-hover" aria-label="New chat"><svg class="icon"><use href="#i-edit"/></svg></button></span>
+            <span class="tooltip-anchor"><span class="tooltip" role="tooltip">Last synced 2 minutes ago, 1,204 items</span><span class="source-tag src-github"><svg class="icon"><use href="#i-github"/></svg>GitHub</span></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Table ───────────────────────────────────────── -->
+      <section class="spec" id="table">
+        <h2>Table</h2>
+
+        <div class="spec-row spec-row--wide">
+          <div><div class="spec-row__name">Database table</div><p class="spec-row__use">Rows of a database, and any list with comparable columns. Lines only, no outer frame; numbers and dates use tabular figures.</p></div>
+          <div class="demo">
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th><span class="th"><svg class="icon"><use href="#i-text"/></svg>Name</span></th>
+                    <th><span class="th"><svg class="icon"><use href="#i-status"/></svg>Status</span></th>
+                    <th><span class="th"><svg class="icon"><use href="#i-user"/></svg>Owner</span></th>
+                    <th><span class="th"><svg class="icon"><use href="#i-shield"/></svg>Level</span></th>
+                    <th aria-sort="ascending"><span class="th"><svg class="icon"><use href="#i-cal"/></svg>Due date<svg class="icon"><use href="#i-sort"/></svg></span></th>
+                    <th class="num"><span class="th"><svg class="icon"><use href="#i-hash"/></svg>Estimate</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><div class="cell-title"><svg class="icon"><use href="#i-page"/></svg><span>Session service migration</span></div></td>
+                    <td><span class="status status--done"><i class="status__dot"></i>Done</span></td>
+                    <td><span class="cell-person"><span class="avatar avatar--sm id-5">G</span>Gabriele</span></td>
+                    <td><span class="level level--internal"><svg class="icon icon--xs"><use href="#i-shield"/></svg>Internal</span></td>
+                    <td class="date">Nov 4, 2026</td>
+                    <td class="num">8 d</td>
+                  </tr>
+                  <tr class="is-hover">
+                    <td><div class="cell-title"><svg class="icon"><use href="#i-page"/></svg><span>Okta SSO via OIDC</span></div></td>
+                    <td><span class="status status--progress"><i class="status__dot"></i>In progress</span></td>
+                    <td><span class="cell-person"><span class="avatar avatar--sm id-1">MR</span>Marta Rossi</span></td>
+                    <td><span class="level level--restricted"><svg class="icon icon--xs"><use href="#i-shield"/></svg>Restricted</span></td>
+                    <td class="date is-soon">Nov 28, 2026</td>
+                    <td class="num">12 d</td>
+                  </tr>
+                  <tr aria-selected="true">
+                    <td><div class="cell-title"><svg class="icon"><use href="#i-page"/></svg><span>Local login with passkeys</span></div></td>
+                    <td><span class="status status--planned"><i class="status__dot"></i>Planned</span></td>
+                    <td><span class="cell-person"><span class="avatar avatar--sm id-2">LB</span>Luca Bianchi</span></td>
+                    <td><span class="level level--internal"><svg class="icon icon--xs"><use href="#i-shield"/></svg>Internal</span></td>
+                    <td class="date">Dec 12, 2026</td>
+                    <td class="num">5 d</td>
+                  </tr>
+                  <tr>
+                    <td><div class="cell-title"><svg class="icon"><use href="#i-page"/></svg><span>Admin audit log</span></div></td>
+                    <td><span class="status status--blocked"><i class="status__dot"></i>Blocked</span></td>
+                    <td><span class="cell-empty">Unassigned</span></td>
+                    <td><span class="level level--confidential"><svg class="icon icon--xs"><use href="#i-shield"/></svg>Confidential</span></td>
+                    <td class="date">Jan 15, 2027</td>
+                    <td class="num cell-empty">–</td>
+                  </tr>
+                  <tr aria-busy="true">
+                    <td><span class="skeleton" style="width:168px"></span></td>
+                    <td><span class="skeleton" style="width:72px"></span></td>
+                    <td><span class="skeleton" style="width:104px"></span></td>
+                    <td><span class="skeleton" style="width:64px"></span></td>
+                    <td><span class="skeleton" style="width:80px"></span></td>
+                    <td><span class="skeleton" style="width:28px;margin-left:auto"></span></td>
+                  </tr>
+                </tbody>
+              </table>
+              <button class="table__add"><svg class="icon icon--sm"><use href="#i-plus"/></svg>New item</button>
+            </div>
+            <span class="demo__state">Rows, top to bottom: default, hover, selected, with empty cells, loading. The sorted column header turns to full ink.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Sidebar ─────────────────────────────────────── -->
+      <section class="spec" id="sidebar">
+        <h2>Sidebar items</h2>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Nav item</div><p class="spec-row__use">Top-level destinations and connected sources. The current one lifts onto the sheet colour.</p></div>
+          <div class="demo">
+            <div class="stage stage--canvas">
+              <a class="nav-item" href="#sidebar"><svg class="icon"><use href="#i-home"/></svg><span class="label">Home</span></a>
+              <a class="nav-item is-hover" href="#sidebar"><svg class="icon"><use href="#i-ask"/></svg><span class="label">Ask Syna</span></a>
+              <a class="nav-item" href="#sidebar" aria-current="page"><svg class="icon"><use href="#i-memory"/></svg><span class="label">Memories</span></a>
+              <a class="nav-item" href="#sidebar"><svg class="icon"><use href="#i-inbox"/></svg><span class="label">Review inbox</span><span class="count count--accent">12</span></a>
+              <a class="nav-item is-focus" href="#sidebar"><svg class="icon"><use href="#i-gear"/></svg><span class="label">Settings</span></a>
+            </div>
+            <span class="demo__state" style="align-self:center">Default, hover, current, with count, focus</span>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Tree item</div><p class="spec-row__use">Projects and the pages inside them. The icon tells the kind: document, database or whiteboard.</p></div>
+          <div class="demo">
+            <div class="stage stage--canvas">
+              <a class="tree-item tree-item--project" href="#sidebar" aria-expanded="true"><svg class="icon chevron"><use href="#i-chev-d"/></svg><span class="avatar avatar--xs avatar--square id-1">A</span><span class="label">Atlas Platform</span></a>
+              <div class="tree-branch">
+                <a class="tree-item" style="--depth:1" href="#sidebar" aria-current="page"><svg class="icon"><use href="#i-page"/></svg><span class="label">Authentication redesign</span></a>
+                <a class="tree-item is-hover" style="--depth:1" href="#sidebar"><svg class="icon"><use href="#i-page"/></svg><span class="label">Onboarding guide</span><span class="tree-item__actions"><svg class="icon"><use href="#i-more"/></svg><svg class="icon"><use href="#i-plus"/></svg></span></a>
+                <a class="tree-item" style="--depth:1" href="#sidebar"><svg class="icon"><use href="#i-db"/></svg><span class="label">Roadmap</span></a>
+                <a class="tree-item" style="--depth:1" href="#sidebar"><svg class="icon"><use href="#i-wb"/></svg><span class="label">System architecture</span></a>
+              </div>
+              <a class="tree-item tree-item--project" href="#sidebar" aria-expanded="false"><svg class="icon chevron"><use href="#i-chev-r"/></svg><span class="avatar avatar--xs avatar--square id-4">M</span><span class="label">Mobile App</span></a>
+            </div>
+            <span class="demo__state" style="align-self:center">Open project, current page, hover with row actions, closed project</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Content blocks ──────────────────────────────── -->
+      <section class="spec" id="content">
+        <h2>Callouts and empty states</h2>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Callout</div><p class="spec-row__use">One thing in a page that must not be skimmed past. Decision for what was agreed, note for context, warning for risk.</p></div>
+          <div class="demo demo--stack" style="font-size:var(--text-lg)">
+            <div class="callout callout--decision" style="width:100%"><svg class="icon"><use href="#i-flag"/></svg><p><span class="callout__label">Decision</span> We ship local login and OIDC together in v1.</p></div>
+            <div class="callout" style="width:100%"><svg class="icon"><use href="#i-page"/></svg><p><span class="callout__label">Note</span> Azure AD follows once account linking lands.</p></div>
+            <div class="callout callout--warning" style="width:100%"><svg class="icon"><use href="#i-alert"/></svg><p><span class="callout__label">Risk</span> Sessions created by the old flow expire the day we cut over.</p></div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Empty state</div><p class="spec-row__use">A list or view with nothing in it yet. Says what will appear here and offers the first step.</p></div>
+          <div class="demo">
+            <div class="empty">
+              <svg class="icon icon--lg"><use href="#i-memory"/></svg>
+              <h3 class="empty__title">No memories in this project yet</h3>
+              <p class="empty__text">Connect a source and Syna starts collecting what the team already wrote. You can also write a fact by hand.</p>
+              <div class="empty__actions">
+                <button class="btn btn--primary"><svg class="icon icon--sm"><use href="#i-plus"/></svg>Add a source</button>
+                <button class="btn btn--secondary">Write a fact</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Chat ────────────────────────────────────────── -->
+      <section class="spec" id="chat">
+        <h2>Chat</h2>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">User message</div><p class="spec-row__use">What the person asked, right-aligned on a quiet fill so the answer stays the loudest thing.</p></div>
+          <div class="demo">
+            <div class="stage stage--panel" style="display:flex;flex-direction:column"><div class="msg-user">Why did we move the SSO deadline?</div></div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Assistant message</div><p class="spec-row__use">Syna's answer, set as plain text. Numbered references point to the source list right below it.</p></div>
+          <div class="demo">
+            <div class="stage stage--panel">
+              <div class="msg-syna">
+                <div class="msg-syna__head">Syna
+                  <span class="msg-syna__actions">
+                    <button class="btn btn--ghost btn--icon btn--xs" aria-label="Copy answer"><svg class="icon icon--sm"><use href="#i-copy"/></svg></button>
+                    <button class="btn btn--ghost btn--icon btn--xs" aria-label="Mark as helpful"><svg class="icon icon--sm"><use href="#i-thumb"/></svg></button>
+                    <button class="btn btn--ghost btn--icon btn--xs" aria-label="Regenerate"><svg class="icon icon--sm"><use href="#i-retry"/></svg></button>
+                  </span>
+                </div>
+                <p class="msg-syna__text">The deadline moved from November 14 to November 28 because Okta users were stuck in a redirect loop during the enterprise <span class="nowrap">pilot <a class="ref" href="#chat">1</a>.</span> The team chose to ship the new OIDC provider alongside local login, which added two weeks of session <span class="nowrap">work <a class="ref is-hover" href="#chat">2</a>.</span></p>
+                <p class="msg-syna__trail"><svg class="icon icon--xs"><use href="#i-memory"/></svg>Read 14 memories across 2 sources</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Source list item</div><p class="spec-row__use">One line per memory the answer used, in citation order, with origin, date and level.</p></div>
+          <div class="demo">
+            <div class="stage stage--panel">
+              <div class="sources">
+                <div class="sources__head">Sources <span>3 cited</span></div>
+                <div class="sources__list" style="margin-top:var(--space-1)">
+                  <a class="source-item src-jira" href="#chat"><span class="ref">1</span><span class="source-item__title"><b>ATL-482</b> <span>SSO login fails for Okta users</span></span><span class="source-item__meta"><svg class="icon source-glyph"><use href="#i-jira"/></svg>Jira<span class="dot-sep"></span>Oct 14<span class="dot-sep"></span><span class="level level--plain level--internal">Internal</span></span></a>
+                  <a class="source-item src-github is-hover" href="#chat"><span class="ref">2</span><span class="source-item__title"><b>PR #213</b> <span>Add OIDC provider</span></span><span class="source-item__meta"><svg class="icon source-glyph"><use href="#i-github"/></svg>GitHub<span class="dot-sep"></span>Oct 21<span class="dot-sep"></span><span class="level level--plain level--internal">Internal</span></span></a>
+                  <a class="source-item src-mail" href="#chat"><span class="ref">3</span><span class="source-item__title"><b>Re: pilot timeline</b> <span>from Sara Conti</span></span><span class="source-item__meta"><svg class="icon source-glyph"><use href="#i-mail"/></svg>Mail<span class="dot-sep"></span>Oct 23<span class="dot-sep"></span><span class="level level--plain level--restricted">Restricted</span></span></a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-row">
+          <div><div class="spec-row__name">Composer</div><p class="spec-row__use">Where a question is written. Send is the only coral button in the product and stays disabled until there is text.</p></div>
+          <div class="demo">
+            <div class="stage stage--panel">
+              <div class="composer is-focus">
+                <label class="sr-only" for="ask-input">Ask Syna</label>
+                <textarea id="ask-input" rows="2">Who owns the passkey work?</textarea>
+                <div class="composer__bar">
+                  <button class="btn btn--ghost btn--icon btn--sm" aria-label="Attach a file"><svg class="icon"><use href="#i-clip"/></svg></button>
+                  <button class="btn btn--ghost btn--icon btn--sm" aria-label="Mention a page or person"><svg class="icon"><use href="#i-at"/></svg></button>
+                  <button class="btn btn--accent btn--icon btn--sm" aria-label="Send"><svg class="icon"><use href="#i-send"/></svg></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    document.getElementById("theme-toggle").addEventListener("click", function () {
+      var next = root.dataset.theme === "dark" ? "light" : "dark";
+      root.dataset.theme = next;
+      try { localStorage.setItem("syna-theme", next); } catch (e) {}
+    });
+    window.addEventListener("hashchange", function () {
+      var hash = location.hash.slice(1);
+      if (hash === "dark" || hash === "light") root.dataset.theme = hash;
+    });
+    document.querySelectorAll(".js-indeterminate").forEach(function (box) { box.indeterminate = true; });
+
+    // Keep the open preview under its citation and size the connector to the gap.
+    var cite = document.getElementById("open-cite");
+    var card = document.getElementById("open-preview");
+    function place() {
+      var holder = card.parentElement.getBoundingClientRect();
+      var c = cite.getBoundingClientRect();
+      var max = Math.max(0, holder.width - card.offsetWidth);
+      var left = Math.min(max, Math.max(0, c.left - holder.left - 14));
+      card.style.marginLeft = left + "px";
+      cite.style.setProperty("--cite-link", (holder.top - c.bottom) + "px");
+    }
+    place();
+    window.addEventListener("resize", place);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(place);
+  })();
+</script>
+</body>
+</html>
