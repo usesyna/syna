@@ -1,0 +1,33 @@
+"""Password hashing and opaque token helpers."""
+
+import hashlib
+import secrets
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+
+PAT_PREFIX = "syna_pat_"
+
+_hasher = PasswordHasher()
+# Verified when the account does not exist, so a failed login costs the same either way.
+_DUMMY_HASH = _hasher.hash("syna-dummy-password")
+
+
+def hash_password(password: str) -> str:
+    return _hasher.hash(password)
+
+
+def verify_password(password: str, password_hash: str | None) -> bool:
+    try:
+        return _hasher.verify(password_hash or _DUMMY_HASH, password) and password_hash is not None
+    except (VerificationError, InvalidHashError):
+        return False
+
+
+def new_token(prefix: str = "") -> str:
+    return prefix + secrets.token_urlsafe(32)
+
+
+def hash_token(token: str) -> str:
+    """Tokens are random and high-entropy: a plain SHA-256 is enough to store them."""
+    return hashlib.sha256(token.encode()).hexdigest()
