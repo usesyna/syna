@@ -1,0 +1,451 @@
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronsUpDown,
+  FileText,
+  Moon,
+  Plus,
+  Presentation,
+  Search,
+  Settings,
+  Sun,
+  Table2,
+} from 'lucide-react'
+import { useState } from 'react'
+import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { Avatar } from '@/components/ui/Avatar'
+import type { Identity } from '@/components/ui/Avatar'
+import { Count } from '@/components/ui/Badge'
+import { IconButton } from '@/components/ui/Button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
+import { iconSm } from '@/components/ui/icon'
+import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
+import { MarkTile } from '@/components/ui/Mark'
+import { SOURCE_STYLES } from '@/components/ui/sources'
+import type { SourceKind } from '@/components/ui/sources'
+import { SUPPORTED_LANGUAGES } from '@/i18n'
+import { cn } from '@/lib/cn'
+import { useTheme } from '@/lib/theme'
+import type { ThemePreference } from '@/lib/theme'
+import { useShell } from './ShellContext'
+
+export interface SidebarNavItem {
+  id: string
+  label: string
+  icon: ReactNode
+  href: string
+  current?: boolean
+  count?: number
+  /** Spoken in place of the bare number, for example "12 facts waiting". */
+  countLabel?: string
+}
+
+export type ProjectItemKind = 'page' | 'database' | 'whiteboard'
+
+export interface SidebarProjectItem {
+  id: string
+  title: string
+  kind: ProjectItemKind
+  href: string
+  current?: boolean
+}
+
+export interface SidebarProject {
+  id: string
+  name: string
+  identity?: Identity
+  items: SidebarProjectItem[]
+  defaultExpanded?: boolean
+}
+
+export type SourceSyncState =
+  { state: 'synced'; minutesAgo: number } | { state: 'live' } | { state: 'error' }
+
+export interface SidebarSource {
+  id: string
+  name: string
+  kind: SourceKind
+  href: string
+  sync: SourceSyncState
+  current?: boolean
+}
+
+export interface SidebarWorkspace {
+  id: string
+  name: string
+  identity?: Identity
+}
+
+export interface SidebarUser {
+  name: string
+  role: string
+  identity?: Identity
+}
+
+interface SidebarProps {
+  workspace: SidebarWorkspace
+  workspaces?: SidebarWorkspace[]
+  onWorkspaceSelect?: (id: string) => void
+  onCreateWorkspace?: () => void
+  nav: SidebarNavItem[]
+  projects: SidebarProject[]
+  onCreateProject?: () => void
+  sources: SidebarSource[]
+  onAddSource?: () => void
+  user: SidebarUser
+  onOpenSettings?: () => void
+}
+
+const KIND_ICONS: Record<ProjectItemKind, typeof FileText> = {
+  page: FileText,
+  database: Table2,
+  whiteboard: Presentation,
+}
+
+const rowClasses = cn(
+  'relative flex h-(--row-height) items-center gap-2 rounded-sm border border-transparent px-2',
+  'text-sm font-medium whitespace-nowrap text-fg-muted',
+  'transition-colors duration-(--duration-fast) ease-out hover:bg-canvas-hover hover:text-fg',
+  '[&>svg]:text-fg-subtle',
+  'aria-[current=page]:border-border-canvas aria-[current=page]:bg-surface aria-[current=page]:font-semibold aria-[current=page]:text-fg aria-[current=page]:[&>svg]:text-fg',
+)
+
+const ghostOnCanvas = 'hover:not-disabled:bg-canvas-hover'
+
+export function Sidebar({
+  workspace,
+  workspaces,
+  onWorkspaceSelect,
+  onCreateWorkspace,
+  nav,
+  projects,
+  onCreateProject,
+  sources,
+  onAddSource,
+  user,
+  onOpenSettings,
+}: SidebarProps) {
+  const { t } = useTranslation()
+  const { openCommandPalette } = useShell()
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col px-2 pt-2">
+      <WorkspaceSwitcher
+        workspace={workspace}
+        workspaces={workspaces ?? [workspace]}
+        onSelect={onWorkspaceSelect}
+        onCreate={onCreateWorkspace}
+      />
+
+      <button
+        type="button"
+        onClick={openCommandPalette}
+        className={cn(
+          'mt-1 mb-3 flex h-(--row-height) w-full cursor-pointer items-center gap-2 rounded-sm border border-border-canvas bg-surface pr-1.5 pl-2',
+          'text-left text-sm text-fg-subtle transition-colors duration-(--duration-fast) ease-out hover:border-border-control',
+        )}
+      >
+        <Search aria-hidden />
+        {t('shell.search')}
+        <Kbd className="ml-auto">{modKeyLabel()}K</Kbd>
+      </button>
+
+      <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        <nav aria-label={t('shell.nav')} className="grid gap-px">
+          {nav.map((item) => (
+            <Link
+              key={item.id}
+              to={item.href}
+              aria-current={item.current ? 'page' : undefined}
+              className={rowClasses}
+            >
+              {item.icon}
+              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              {item.count ? (
+                <Count
+                  value={item.count}
+                  tone="accent"
+                  aria-label={item.countLabel ?? String(item.count)}
+                />
+              ) : null}
+            </Link>
+          ))}
+        </nav>
+
+        <SectionHead
+          title={t('shell.projects')}
+          actionLabel={t('shell.newProject')}
+          onAction={onCreateProject}
+        />
+        <div className="grid gap-px">
+          {projects.map((project) => (
+            <ProjectTree key={project.id} project={project} />
+          ))}
+        </div>
+
+        <SectionHead
+          title={t('shell.sources')}
+          actionLabel={t('shell.addSource')}
+          onAction={onAddSource}
+        />
+        <div className="grid gap-px">
+          {sources.map((source) => (
+            <SourceRow key={source.id} source={source} />
+          ))}
+        </div>
+      </div>
+
+      <UserFooter user={user} onOpenSettings={onOpenSettings} />
+    </div>
+  )
+}
+
+function WorkspaceSwitcher({
+  workspace,
+  workspaces,
+  onSelect,
+  onCreate,
+}: {
+  workspace: SidebarWorkspace
+  workspaces: SidebarWorkspace[]
+  onSelect?: (id: string) => void
+  onCreate?: () => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={t('shell.switchWorkspace', { name: workspace.name })}
+          className="flex h-10 w-full cursor-pointer items-center gap-2 rounded-sm px-2 text-left transition-colors duration-(--duration-fast) ease-out hover:bg-canvas-hover"
+        >
+          <MarkTile />
+          <span className="min-w-0 flex-1 truncate font-display text-lg font-semibold tracking-heading">
+            {workspace.name}
+          </span>
+          <ChevronsUpDown aria-hidden className="text-fg-subtle" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuLabel>{t('shell.workspaces')}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={workspace.id} onValueChange={(id) => onSelect?.(id)}>
+          {workspaces.map((item) => (
+            <DropdownMenuRadioItem
+              key={item.id}
+              value={item.id}
+              icon={
+                <Avatar
+                  name={item.name}
+                  identity={item.identity}
+                  size="xs"
+                  shape="square"
+                  decorative
+                />
+              }
+            >
+              {item.name}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        {onCreate ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem icon={<Plus aria-hidden />} onSelect={onCreate}>
+              {t('shell.newWorkspace')}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function SectionHead({
+  title,
+  actionLabel,
+  onAction,
+}: {
+  title: string
+  actionLabel: string
+  onAction?: () => void
+}) {
+  return (
+    <div className="mt-5 flex h-7 items-center justify-between pr-1 pl-2 text-xs font-semibold text-fg-subtle">
+      <h2>{title}</h2>
+      {onAction ? (
+        <IconButton
+          size="xs"
+          label={actionLabel}
+          icon={<Plus aria-hidden className={iconSm} />}
+          onClick={onAction}
+          className={ghostOnCanvas}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function ProjectTree({ project }: { project: SidebarProject }) {
+  const hasCurrent = project.items.some((item) => item.current)
+  const [expanded, setExpanded] = useState(project.defaultExpanded ?? hasCurrent)
+  const Chevron = expanded ? ChevronDown : ChevronRight
+  const branchId = `project-${project.id}-items`
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={branchId}
+        onClick={() => setExpanded((value) => !value)}
+        className={cn(rowClasses, 'w-full cursor-pointer text-left font-semibold text-fg')}
+      >
+        <Chevron aria-hidden className="-mr-0.75 -ml-0.5 size-3.5" />
+        <Avatar
+          name={project.name}
+          identity={project.identity}
+          size="xs"
+          shape="square"
+          decorative
+        />
+        <span className="min-w-0 flex-1 truncate">{project.name}</span>
+      </button>
+      {expanded ? (
+        <div
+          id={branchId}
+          className="relative grid before:absolute before:inset-y-0.5 before:left-4 before:border-l before:border-border-canvas"
+        >
+          {project.items.map((item) => {
+            const Icon = KIND_ICONS[item.kind]
+            return (
+              <Link
+                key={item.id}
+                to={item.href}
+                aria-current={item.current ? 'page' : undefined}
+                className={cn(rowClasses, 'pl-6.5')}
+              >
+                <Icon aria-hidden />
+                <span className="min-w-0 flex-1 truncate">{item.title}</span>
+              </Link>
+            )
+          })}
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+function SourceRow({ source }: { source: SidebarSource }) {
+  const { t } = useTranslation()
+  const { icon: Icon, vars } = SOURCE_STYLES[source.kind]
+  const { sync } = source
+  const label =
+    sync.state === 'synced'
+      ? t('shell.syncedAgo', { count: sync.minutesAgo })
+      : sync.state === 'live'
+        ? t('shell.live')
+        : t('shell.syncFailed')
+  return (
+    <Link
+      to={source.href}
+      aria-current={source.current ? 'page' : undefined}
+      className={cn(rowClasses, vars)}
+    >
+      <Icon aria-hidden className="text-(--source)" />
+      <span className="min-w-0 flex-1 truncate">{source.name}</span>
+      <span
+        className={cn(
+          'inline-flex items-center gap-1.5 text-xs tabular-nums',
+          sync.state === 'synced' && 'font-regular text-fg-subtle',
+          sync.state === 'live' && 'font-medium text-fg-muted',
+          sync.state === 'error' && 'font-medium text-danger-text',
+        )}
+      >
+        <i
+          aria-hidden
+          className={cn(
+            'size-1.5 rounded-full',
+            sync.state === 'synced' && 'bg-success',
+            sync.state === 'live' && 'bg-accent',
+            sync.state === 'error' && 'bg-danger',
+          )}
+        />
+        {label}
+      </span>
+    </Link>
+  )
+}
+
+function UserFooter({ user, onOpenSettings }: { user: SidebarUser; onOpenSettings?: () => void }) {
+  const { t, i18n } = useTranslation()
+  const { theme, resolvedTheme, setTheme } = useTheme()
+  const next = resolvedTheme === 'dark' ? 'light' : 'dark'
+  return (
+    <div className="-mx-2 flex h-13 shrink-0 items-center gap-2 border-t border-border-canvas pr-3 pl-4">
+      <Avatar name={user.name} identity={user.identity} decorative />
+      <div className="min-w-0 flex-1 leading-snug">
+        <b className="block truncate text-sm font-semibold">{user.name}</b>
+        <span className="block truncate text-xs text-fg-subtle">{user.role}</span>
+      </div>
+      <IconButton
+        label={next === 'dark' ? t('shell.switchToDark') : t('shell.switchToLight')}
+        icon={next === 'dark' ? <Moon aria-hidden /> : <Sun aria-hidden />}
+        onClick={() => setTheme(next)}
+        className={ghostOnCanvas}
+      />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <IconButton
+            label={t('shell.preferences')}
+            icon={<Settings aria-hidden />}
+            className={ghostOnCanvas}
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="end">
+          <DropdownMenuLabel>{t('theme.label')}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={theme}
+            onValueChange={(value) => setTheme(value as ThemePreference)}
+          >
+            {(['light', 'dark', 'system'] as const).map((option) => (
+              <DropdownMenuRadioItem key={option} value={option}>
+                {t(`theme.${option}`)}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>{t('language.label')}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={i18n.resolvedLanguage ?? 'en'}
+            onValueChange={(value) => void i18n.changeLanguage(value)}
+          >
+            {SUPPORTED_LANGUAGES.map((language) => (
+              <DropdownMenuRadioItem key={language} value={language} lang={language}>
+                {t(`language.${language}`)}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          {onOpenSettings ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem icon={<Settings aria-hidden />} onSelect={onOpenSettings}>
+                {t('shell.settings')}
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  )
+}
