@@ -2,19 +2,30 @@
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import permissions
+from syna.auth import throttle
 from syna.auth.models import PersonalAccessToken, User, UserSession
+from syna.auth.principal import Principal
+from syna.auth.providers import Identity, provision_user
 from syna.config import Settings
-from syna.permissions import UNLIMITED_CLEARANCE
+from syna.permissions import UNLIMITED_CLEARANCE, Role
 from syna.security import hash_token
 from syna.workspaces.models import Invite
 
-from .conftest import PASSWORD, Api, World
+from .conftest import PASSWORD, SETUP_TOKEN, Api, World
 
-SETUP = {"email": "owner@example.com", "name": "Olivia Owner", "password": PASSWORD}
+SETUP = {
+    "setup_token": SETUP_TOKEN,
+    "email": "owner@example.com",
+    "name": "Olivia Owner",
+    "password": PASSWORD,
+}
 
 # --- Setup ------------------------------------------------------------------
 
@@ -255,18 +266,26 @@ async def test_existing_account_must_log_in_to_accept(
     assert (await anonymous.get("/auth/me")).status_code == 401
 
 
-async def test_member_cannot_be_invited_or_join_twice(api: Api, world: World) -> None:
+async def test_member_cannot_be_invited_twice(world: World) -> None:
     again = await world.owner.client.post(
         f"/workspaces/{world.acme}/invites",
         json={"email": world.editor.email, "role": "viewer", "clearance_rank": 0},
     )
+
     assert again.status_code == 409
 
+
+async def test_logged_in_user_accepts_only_an_invite_for_their_own_email(
+    api: Api, world: World
+) -> None:
     token = await api.invite(world.owner, world.acme, "someone@example.com")
-    accepted = await world.editor.client.post(f"/auth/invites/{token}/accept", json={})
-    assert accepted.status_code == 409
+
+    accepted = await world.outsider.client.post(f"/auth/invites/{token}/accept", json={})
+
+    assert accepted.status_code == 403
+    assert (await world.outsider.client.get(f"/workspaces/{world.acme}")).status_code == 404
     # Refusing does not consume the invite.
-    assert (await world.editor.client.get(f"/auth/invites/{token}")).status_code == 200
+    assert (await world.outsider.client.get(f"/auth/invites/{token}")).status_code == 200
 
 
 async def test_expired_or_unknown_invite_is_not_found(
@@ -422,3 +441,115 @@ async def test_tokens_belong_to_their_owner(api: Api, world: World) -> None:
     stolen = await world.admin.client.delete(f"/auth/tokens/{created['id']}")
     assert stolen.status_code == 404
     assert len((await world.owner.client.get("/auth/tokens")).json()) == 1
+
+
+async def test_credentials_of_a_deactivated_account_resolve_to_nobody(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    """Even if a session or a token outlived the deactivation, it is not honoured."""
+    token_client, _ = await api.token(world.editor)
+    await db.execute(update(User).where(User.id == world.editor.id).values(is_active=False))
+    await db.commit()
+
+    assert (await world.editor.client.get("/auth/me")).status_code == 401
+    assert (await token_client.get("/auth/me")).status_code == 401
+
+
+# --- Throttling -------------------------------------------------------------
+
+
+async def test_repeated_failed_sign_ins_are_throttled_per_email(
+    api: Api, anonymous: AsyncClient
+) -> None:
+    owner = await api.setup()
+    wrong = {"email": owner.email, "password": "not-the-password"}
+    right = {"email": owner.email, "password": PASSWORD}
+
+    for _ in range(throttle.MAX_FAILURES_PER_EMAIL):
+        assert (await anonymous.post("/auth/login", json=wrong)).status_code == 401
+
+    blocked = await anonymous.post("/auth/login", json=right)
+    assert blocked.status_code == 429
+    assert 0 < int(blocked.headers["retry-after"]) <= throttle.WINDOW.total_seconds()
+    assert "syna_session" not in anonymous.cookies
+    # Other accounts are not affected, and existing sessions keep working.
+    other = await anonymous.post("/auth/login", json={"email": "x@example.com", "password": "x"})
+    assert other.status_code == 401
+    assert (await owner.client.get("/auth/me")).status_code == 200
+
+
+async def test_successful_sign_in_clears_the_failures_of_the_email(
+    api: Api, anonymous: AsyncClient
+) -> None:
+    owner = await api.setup()
+    wrong = {"email": owner.email, "password": "not-the-password"}
+    right = {"email": owner.email, "password": PASSWORD}
+
+    for _ in range(3):
+        for _ in range(throttle.MAX_FAILURES_PER_EMAIL - 1):
+            assert (await anonymous.post("/auth/login", json=wrong)).status_code == 401
+        assert (await anonymous.post("/auth/login", json=right)).status_code == 200
+
+
+async def test_failed_sign_ins_are_throttled_per_address(
+    api: Api, anonymous: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await api.setup()
+    monkeypatch.setattr(throttle, "MAX_FAILURES_PER_IP", 3)
+
+    for n in range(3):
+        guess = {"email": f"user{n}@example.com", "password": "guess"}
+        assert (await anonymous.post("/auth/login", json=guess)).status_code == 401
+
+    blocked = await anonymous.post("/auth/login", json={"email": owner.email, "password": PASSWORD})
+    assert blocked.status_code == 429
+
+
+def test_throttle_window_slides(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(throttle.time, "monotonic", lambda: clock[0])
+    limiter = throttle.LoginThrottle()
+    window = throttle.WINDOW.total_seconds()
+
+    for _ in range(throttle.MAX_FAILURES_PER_EMAIL):
+        assert limiter.retry_after("a@example.com", None) is None
+        limiter.record_failure("a@example.com", None)
+        clock[0] += 10
+    assert limiter.retry_after("a@example.com", None) == round(window - 50)
+    assert limiter.retry_after("b@example.com", None) is None
+
+    clock[0] = 1000.0 + window
+    assert limiter.retry_after("a@example.com", None) is None
+    clock[0] += window
+    assert limiter.retry_after("a@example.com", None) is None
+    assert limiter._failures == {}
+
+
+# --- Provisioning -----------------------------------------------------------
+
+
+async def test_every_account_comes_from_provision_user(db: AsyncSession) -> None:
+    identity = Identity(
+        provider="local", subject="a@example.com", email="a@example.com", name="Ada"
+    )
+
+    with pytest.raises(HTTPException) as refused:
+        await provision_user(db, identity)
+    assert refused.value.status_code == 403
+    with pytest.raises(LookupError):
+        await provision_user(db, Identity("unknown", "a", "a@example.com", "Ada"))
+
+    created = await provision_user(db, identity, {"password": PASSWORD})
+    again = await provision_user(db, identity)
+    await db.commit()
+
+    assert again.id == created.id
+    assert (created.is_instance_admin, created.is_active) == (False, True)
+    workspaces = await permissions.list_workspace_access(db, Principal(user_id=created.id))
+    assert [access.role for access in workspaces] == [Role.OWNER]
+
+    created.is_active = False
+    await db.commit()
+    with pytest.raises(HTTPException) as deactivated:
+        await provision_user(db, identity)
+    assert deactivated.value.status_code == 403

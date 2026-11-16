@@ -420,3 +420,298 @@ async def test_project_member_must_belong_to_the_workspace(world: World) -> None
 
     assert outsider.status_code == 404
     assert as_owner.status_code == 422
+
+
+# --- Suspending members -----------------------------------------------------
+
+
+async def test_members_are_suspended_and_reactivated_by_owners_and_admins(world: World) -> None:
+    url = f"/workspaces/{world.acme}/members/{world.viewer.id}"
+
+    assert (await world.editor.client.patch(url, json={"status": "suspended"})).status_code == 403
+    suspended = await world.admin.client.patch(url, json={"status": "suspended"})
+    assert suspended.json()["status"] == "suspended"
+    # Still listed as a member, with the role and clearance they will get back.
+    listed = await member(world.owner, world.acme, world.viewer)
+    assert (listed["status"], listed["role"], listed["clearance_rank"]) == (
+        "suspended",
+        "viewer",
+        0,
+    )
+    assert listed["account_active"] is True
+
+    assert (await world.viewer.client.patch(url, json={"status": "active"})).status_code == 404
+    reactivated = await world.admin.client.patch(url, json={"status": "active"})
+    assert reactivated.json()["status"] == "active"
+    assert (await world.viewer.client.get(f"/workspaces/{world.acme}")).status_code == 200
+
+
+async def test_owner_suspension_follows_the_owner_rules(world: World) -> None:
+    owner_url = f"/workspaces/{world.acme}/members/{world.owner.id}"
+    admin_url = f"/workspaces/{world.acme}/members/{world.admin.id}"
+
+    assert (
+        await world.admin.client.patch(owner_url, json={"status": "suspended"})
+    ).status_code == 403
+    assert (
+        await world.owner.client.patch(owner_url, json={"status": "suspended"})
+    ).status_code == 409
+
+    # A suspended co-owner cannot act, so the active one is still the last owner.
+    await world.owner.client.patch(admin_url, json={"role": "owner"})
+    await world.owner.client.patch(admin_url, json={"status": "suspended"})
+    assert (await world.owner.client.patch(owner_url, json={"role": "admin"})).status_code == 409
+    assert (await world.owner.client.delete(owner_url)).status_code == 409
+
+    await world.owner.client.patch(admin_url, json={"status": "active"})
+    assert (
+        await world.owner.client.patch(owner_url, json={"status": "suspended"})
+    ).status_code == 200
+    assert (await world.owner.client.get(f"/workspaces/{world.acme}")).status_code == 404
+
+
+# --- Access overview --------------------------------------------------------
+
+
+async def test_access_overview_shows_who_reaches_which_project(world: World) -> None:
+    await world.owner.client.post(
+        f"/projects/{world.secret}/members",
+        json={"user_id": str(world.viewer.id), "role": "editor"},
+    )
+    await world.owner.client.post(
+        f"/projects/{world.general}/members",
+        json={"user_id": str(world.editor.id), "role": "viewer"},
+    )
+
+    response = await world.admin.client.get(f"/workspaces/{world.acme}/access")
+
+    assert response.status_code == 200
+    overview = response.json()
+    assert [(p["id"], p["visibility"]) for p in overview["projects"]] == [
+        (world.general, "workspace"),
+        (world.secret, "private"),
+    ]
+    by_email = {
+        m["email"]: (
+            m["role"],
+            m["clearance_rank"],
+            {grant["project_id"]: grant["role"] for grant in m["projects"]},
+        )
+        for m in overview["members"]
+    }
+    assert by_email == {
+        "owner@example.com": (
+            "owner",
+            UNLIMITED_CLEARANCE,
+            {world.general: "owner", world.secret: "owner"},
+        ),
+        "admin@example.com": ("admin", 20, {world.general: "admin", world.secret: "admin"}),
+        "editor@example.com": ("editor", 10, {world.general: "viewer"}),
+        "viewer@example.com": ("viewer", 0, {world.general: "viewer", world.secret: "editor"}),
+    }
+    # "Who can see this project": read the same data the other way round.
+    in_secret = {m["email"] for m in overview["members"] if world.secret in by_email[m["email"]][2]}
+    assert in_secret == {"owner@example.com", "admin@example.com", "viewer@example.com"}
+
+
+async def test_access_overview_shows_members_without_access(world: World) -> None:
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"status": "suspended"}
+    )
+    await world.owner.client.patch(f"/instance/users/{world.viewer.id}", json={"is_active": False})
+
+    overview = (await world.owner.client.get(f"/workspaces/{world.acme}/access")).json()
+
+    by_email = {m["email"]: m for m in overview["members"]}
+    assert by_email["editor@example.com"]["status"] == "suspended"
+    assert by_email["editor@example.com"]["projects"] == []
+    assert by_email["viewer@example.com"]["account_active"] is False
+    assert by_email["viewer@example.com"]["projects"] == []
+    assert len(by_email["admin@example.com"]["projects"]) == 2
+
+
+async def test_access_overview_is_for_owners_and_admins(world: World) -> None:
+    url = f"/workspaces/{world.acme}/access"
+
+    assert (await world.editor.client.get(url)).status_code == 403
+    assert (await world.viewer.client.get(url)).status_code == 403
+    assert (await world.outsider.client.get(url)).status_code == 404
+
+
+# --- Workspace settings -----------------------------------------------------
+
+
+async def test_workspace_settings_start_without_an_external_processing_ceiling(
+    world: World,
+) -> None:
+    url = f"/workspaces/{world.acme}/settings"
+
+    assert (await world.owner.client.get(url)).json() == {"external_processing_max_rank": None}
+    assert (await world.editor.client.get(url)).status_code == 403
+    assert (await world.editor.client.patch(url, json={})).status_code == 403
+    assert (await world.outsider.client.get(url)).status_code == 404
+
+
+async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_who_sets_it(
+    world: World,
+) -> None:
+    """The admin has clearance 20."""
+    url = f"/workspaces/{world.acme}/settings"
+    admin, owner = world.admin.client, world.owner.client
+
+    lowered = await admin.patch(url, json={"external_processing_max_rank": 20})
+    assert lowered.status_code == 200
+    assert lowered.json() == {"external_processing_max_rank": 20}
+    assert (await admin.patch(url, json={"external_processing_max_rank": 0})).status_code == 200
+    # An empty patch changes nothing.
+    assert (await admin.patch(url, json={})).json() == {"external_processing_max_rank": 0}
+
+    assert (await admin.patch(url, json={"external_processing_max_rank": 30})).status_code == 403
+    assert (await admin.patch(url, json={"external_processing_max_rank": None})).status_code == 403
+    assert (await owner.patch(url, json={"external_processing_max_rank": 15})).status_code == 422
+    assert (await owner.patch(url, json={"external_processing_max_rank": -1})).status_code == 422
+    assert (await owner.get(url)).json() == {"external_processing_max_rank": 0}
+
+    assert (await owner.patch(url, json={"external_processing_max_rank": 30})).status_code == 200
+    removed = await owner.patch(url, json={"external_processing_max_rank": None})
+    assert removed.json() == {"external_processing_max_rank": None}
+
+
+# --- Managing invites -------------------------------------------------------
+
+
+async def test_pending_invites_are_listed_and_revoked(
+    api: Api, anonymous: AsyncClient, world: World
+) -> None:
+    url = f"/workspaces/{world.acme}/invites"
+    token = await api.invite(
+        world.admin, world.acme, "new@example.com", role="viewer", clearance_rank=0
+    )
+
+    [pending] = (await world.owner.client.get(url)).json()
+    assert pending == {
+        "id": pending["id"],
+        "email": "new@example.com",
+        "role": "viewer",
+        "clearance_rank": 0,
+        "projects": [],
+        "invited_by_name": "Admin",
+        "created_at": pending["created_at"],
+        "expires_at": pending["expires_at"],
+    }
+    assert (await world.editor.client.get(url)).status_code == 403
+    assert (await world.editor.client.delete(f"{url}/{pending['id']}")).status_code == 403
+
+    assert (await world.owner.client.delete(f"{url}/{pending['id']}")).status_code == 204
+    assert (await world.owner.client.get(url)).json() == []
+    assert (await anonymous.get(f"/auth/invites/{token}")).status_code == 404
+    assert (await world.owner.client.delete(f"{url}/{pending['id']}")).status_code == 404
+
+
+async def test_accepted_invites_are_no_longer_pending(api: Api, world: World) -> None:
+    await api.join(world.owner, world.acme, "new@example.com")
+
+    assert (await world.owner.client.get(f"/workspaces/{world.acme}/invites")).json() == []
+
+
+async def test_inviting_again_replaces_the_pending_invite(
+    api: Api, anonymous: AsyncClient, world: World
+) -> None:
+    first = await api.invite(world.owner, world.acme, "new@example.com", role="viewer")
+    second = await api.invite(world.owner, world.acme, "new@example.com", role="editor")
+
+    pending = (await world.owner.client.get(f"/workspaces/{world.acme}/invites")).json()
+    assert [(invite["email"], invite["role"]) for invite in pending] == [
+        ("new@example.com", "editor")
+    ]
+    assert (await anonymous.get(f"/auth/invites/{first}")).status_code == 404
+    assert (await anonymous.get(f"/auth/invites/{second}")).status_code == 200
+
+
+async def test_bulk_invite_skips_members_and_returns_a_token_each(world: World) -> None:
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites/bulk",
+        json={
+            "emails": ["A@example.com", "b@example.com", "a@example.com", world.editor.email],
+            "role": "editor",
+            "clearance_rank": 10,
+        },
+    )
+
+    assert response.status_code == 201
+    result = response.json()
+    assert [invite["email"] for invite in result["invites"]] == ["a@example.com", "b@example.com"]
+    assert len({invite["token"] for invite in result["invites"]}) == 2
+    assert result["skipped"] == [{"email": world.editor.email, "reason": "already_member"}]
+    pending = (await world.owner.client.get(f"/workspaces/{world.acme}/invites")).json()
+    assert {invite["email"] for invite in pending} == {"a@example.com", "b@example.com"}
+
+
+async def test_bulk_invite_follows_the_rules_of_a_single_invite(world: World) -> None:
+    url = f"/workspaces/{world.acme}/invites/bulk"
+    invite = {"emails": ["a@example.com"], "role": "viewer", "clearance_rank": 0}
+
+    assert (await world.editor.client.post(url, json=invite)).status_code == 403
+    above = await world.admin.client.post(url, json={**invite, "clearance_rank": 30})
+    assert above.status_code == 403
+    assert (await world.owner.client.post(url, json={**invite, "emails": []})).status_code == 422
+    assert (
+        await world.owner.client.post(url, json={**invite, "clearance_rank": 15})
+    ).status_code == 422
+    assert (await world.owner.client.get(f"/workspaces/{world.acme}/invites")).json() == []
+
+
+async def test_invite_adds_the_person_to_projects_on_acceptance(api: Api, world: World) -> None:
+    removed = await api.create_project(world.owner, world.acme, "Short lived", visibility="private")
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites/bulk",
+        json={
+            "emails": ["new@example.com"],
+            "role": "viewer",
+            "clearance_rank": 10,
+            "projects": [
+                {"project_id": world.secret, "role": "editor"},
+                {"project_id": removed["id"]},
+            ],
+        },
+    )
+    assert response.status_code == 201
+    [invite] = response.json()["invites"]
+    assert invite["projects"] == [
+        {"project_id": world.secret, "role": "editor"},
+        {"project_id": removed["id"], "role": None},
+    ]
+
+    client = api.client()
+    accepted = await client.post(
+        f"/auth/invites/{invite['token']}/accept",
+        json={"name": "Nia", "password": "a-long-password"},
+    )
+    assert accepted.status_code == 200
+
+    projects = (await client.get(f"/workspaces/{world.acme}/projects")).json()
+    assert {project["id"]: project["role"] for project in projects} == {
+        world.general: "viewer",
+        world.secret: "editor",
+        removed["id"]: "viewer",
+    }
+
+
+async def test_invite_projects_must_belong_to_the_workspace(world: World) -> None:
+    def invite(*projects: dict):
+        return world.owner.client.post(
+            f"/workspaces/{world.acme}/invites",
+            json={
+                "email": "new@example.com",
+                "role": "viewer",
+                "clearance_rank": 0,
+                "projects": list(projects),
+            },
+        )
+
+    assert (await invite({"project_id": world.other_general})).status_code == 422
+    assert (
+        await invite({"project_id": world.secret}, {"project_id": world.secret})
+    ).status_code == 422
+    assert (await invite({"project_id": world.secret, "role": "owner"})).status_code == 422
+    assert (await invite({"project_id": world.secret, "role": "admin"})).status_code == 201

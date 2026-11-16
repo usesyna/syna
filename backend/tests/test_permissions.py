@@ -9,6 +9,7 @@ from sqlalchemy import Column, Integer, MetaData, Table, Uuid, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
+from syna.extensions import registry
 from syna.permissions import UNLIMITED_CLEARANCE, Principal, Role
 
 from .conftest import Actor, Api, World
@@ -56,7 +57,8 @@ async def visible_items(
     visible = permissions.access_scope_cte(principal, **filters)
     rows = await db.execute(
         select(items.c.project_id, items.c.level_rank).join(
-            visible, permissions.content_visible(visible, items.c.project_id, items.c.level_rank)
+            visible,
+            permissions.content_visible(principal, visible, items.c.project_id, items.c.level_rank),
         )
     )
     found = {(str(project_id), level_rank) for project_id, level_rank in rows}
@@ -569,3 +571,196 @@ def test_level_and_grant_checks() -> None:
         with pytest.raises(HTTPException) as error:
             denied()
         assert error.value.status_code == 403
+
+
+# --- Token limits: projects and maximum level -------------------------------
+
+
+async def test_token_limited_to_projects_reaches_only_those(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    client, created = await api.token(world.owner, project_ids=[world.secret])
+    principal = replace(world.owner.principal, project_ids=frozenset({uuid.UUID(world.secret)}))
+
+    assert created["project_ids"] == [world.secret]
+    assert await scope(db, principal) == {world.secret: (Role.OWNER, UNLIMITED_CLEARANCE)}
+    assert await visible_items(db, world, principal) == up_to(world.secret, 30)
+
+    assert (await client.get(f"/projects/{world.secret}")).status_code == 200
+    assert (await client.get(f"/projects/{world.general}")).status_code == 404
+    assert (await client.get(f"/projects/{world.other_general}")).status_code == 404
+    listed = (await client.get(f"/workspaces/{world.acme}/projects")).json()
+    assert [project["id"] for project in listed] == [world.secret]
+    # Inside the project the token keeps the role of its owner.
+    renamed = await client.patch(f"/projects/{world.secret}", json={"name": "Skunkworks"})
+    assert renamed.status_code == 200
+
+
+async def test_token_limited_to_projects_is_a_viewer_of_the_workspace(
+    api: Api, world: World
+) -> None:
+    client, _ = await api.token(world.owner, project_ids=[world.secret])
+
+    workspaces = (await client.get("/workspaces")).json()
+    assert [(w["id"], w["role"]) for w in workspaces] == [(world.acme, "viewer")]
+    assert (await client.get(f"/workspaces/{world.other}")).status_code == 404
+    acme = f"/workspaces/{world.acme}"
+    assert (await client.patch(acme, json={"name": "Mine"})).status_code == 403
+    assert (await client.get(f"{acme}/audit")).status_code == 403
+    invite = {"email": "x@example.com", "role": "owner", "clearance_rank": 30}
+    assert (await client.post(f"{acme}/invites", json=invite)).status_code == 403
+    assert (await client.post("/workspaces", json={"name": "Escape"})).status_code == 403
+
+
+async def test_token_with_a_maximum_level_caps_the_clearance(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    client, created = await api.token(world.owner, workspace_id=world.acme, max_level_rank=10)
+    principal = replace(
+        world.owner.principal, workspace_id=uuid.UUID(world.acme), max_level_rank=10
+    )
+
+    assert created["max_level_rank"] == 10
+    assert await scope(db, principal) == {
+        world.general: (Role.OWNER, 10),
+        world.secret: (Role.OWNER, 10),
+    }
+    assert await visible_items(db, world, principal) == up_to(world.general, 10) | up_to(
+        world.secret, 10
+    )
+    assert (await client.get(f"/workspaces/{world.acme}")).json()["clearance_rank"] == 10
+    # The cap applies to what the token may assign or grant, too.
+    too_high = await client.post(
+        f"/workspaces/{world.acme}/projects", json={"name": "Vault", "default_level_rank": 20}
+    )
+    assert too_high.status_code == 403
+    grant = await client.patch(
+        f"/workspaces/{world.acme}/members/{world.viewer.id}", json={"clearance_rank": 20}
+    )
+    assert grant.status_code == 403
+
+
+async def test_token_limits_never_raise_the_clearance_of_the_owner(
+    db: AsyncSession, world: World
+) -> None:
+    """The viewer has clearance 0: a ceiling of 30 changes nothing."""
+    principal = replace(world.viewer.principal, max_level_rank=30)
+
+    assert await scope(db, principal, workspace_id=uuid.UUID(world.acme)) == {
+        world.general: (Role.VIEWER, 0)
+    }
+    assert await visible_items(db, world, principal) == up_to(world.general, 0)
+
+
+async def test_token_combines_project_and_level_limits(db: AsyncSession, world: World) -> None:
+    principal = replace(
+        world.admin.principal,
+        project_ids=frozenset({uuid.UUID(world.general), uuid.uuid4()}),
+        max_level_rank=0,
+        read_only=True,
+    )
+
+    assert await scope(db, principal) == {world.general: (Role.VIEWER, 0)}
+    assert await visible_items(db, world, principal) == up_to(world.general, 0)
+
+
+async def test_token_cannot_be_limited_to_projects_its_owner_cannot_reach(world: World) -> None:
+    def create(actor: Actor, **fields):
+        return actor.client.post("/auth/tokens", json={"name": "t", **fields})
+
+    # Private project the editor is not a member of; someone else's workspace.
+    assert (await create(world.editor, project_ids=[world.secret])).status_code == 404
+    assert (await create(world.outsider, project_ids=[world.general])).status_code == 404
+    # A project outside the workspace the token is scoped to.
+    mismatch = await create(world.owner, workspace_id=world.acme, project_ids=[world.other_general])
+    assert mismatch.status_code == 404
+    assert (await create(world.owner, project_ids=[])).status_code == 422
+    assert (await create(world.owner, max_level_rank=-1)).status_code == 422
+    assert (await create(world.editor, project_ids=[world.general])).status_code == 201
+
+
+async def test_project_limited_token_loses_a_project_its_owner_lost(api: Api, world: World) -> None:
+    await add_to_project(world.owner, world.secret, world.editor)
+    client, _ = await api.token(world.editor, project_ids=[world.secret])
+    assert (await client.get(f"/projects/{world.secret}")).status_code == 200
+
+    await world.owner.client.delete(f"/projects/{world.secret}/members/{world.editor.id}")
+
+    assert (await client.get(f"/projects/{world.secret}")).status_code == 404
+    assert (await client.get("/workspaces")).json() == []
+
+
+# --- Suspended members and deactivated accounts -----------------------------
+
+
+async def test_suspended_member_has_no_scope_until_reactivated(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    acme = uuid.UUID(world.acme)
+    url = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    token_client, _ = await api.token(world.editor, workspace_id=world.acme)
+
+    suspended = await world.admin.client.patch(url, json={"status": "suspended"})
+    assert suspended.status_code == 200
+    assert suspended.json()["status"] == "suspended"
+
+    assert await scope(db, world.editor.principal, workspace_id=acme) == {}
+    assert await permissions.get_workspace_access(db, world.editor.principal, acme) is None
+    assert await visible_items(db, world, world.editor.principal) == up_to(world.other_general, 30)
+    assert (await world.editor.client.get(f"/workspaces/{world.acme}")).status_code == 404
+    assert (await world.editor.client.get(f"/projects/{world.general}")).status_code == 404
+    assert (await token_client.get(f"/projects/{world.general}")).status_code == 404
+    me = (await world.editor.client.get("/auth/me")).json()
+    assert world.acme not in {workspace["id"] for workspace in me["workspaces"]}
+    # Their other workspaces are untouched.
+    assert (await world.editor.client.get(f"/workspaces/{world.other}")).status_code == 200
+
+    await world.admin.client.patch(url, json={"status": "active"})
+    assert await scope(db, world.editor.principal, workspace_id=acme) == {
+        world.general: (Role.EDITOR, 10)
+    }
+    assert (await token_client.get(f"/projects/{world.general}")).status_code == 200
+
+
+async def test_suspended_member_of_a_private_project_loses_it_too(
+    db: AsyncSession, world: World
+) -> None:
+    await add_to_project(world.owner, world.secret, world.viewer, role="editor")
+
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.viewer.id}", json={"status": "suspended"}
+    )
+
+    assert await scope(db, world.viewer.principal, workspace_id=uuid.UUID(world.acme)) == {}
+
+
+# --- Scope policies registered by extensions --------------------------------
+
+
+async def test_scope_policies_narrow_what_the_base_check_allows(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[permissions.ContentTarget] = []
+
+    def only_low_levels(target: permissions.ContentTarget):
+        seen.append(target)
+        return target.level_rank < 20
+
+    def no_opinion(target: permissions.ContentTarget):
+        return None
+
+    def never_widens(target: permissions.ContentTarget):
+        # A policy that would accept everything cannot bring back what the base check hides.
+        return target.level_rank >= 0
+
+    monkeypatch.setattr(registry, "scope_policies", [only_low_levels, no_opinion, never_widens])
+
+    owner = await visible_items(
+        db, world, world.owner.principal, workspace_id=uuid.UUID(world.acme)
+    )
+    viewer = await visible_items(db, world, world.viewer.principal)
+
+    assert owner == up_to(world.general, 10) | up_to(world.secret, 10)
+    assert viewer == up_to(world.general, 0)
+    assert seen[0].principal == world.owner.principal
+    assert seen[0].project_id is items.c.project_id

@@ -46,9 +46,11 @@ TEST_DATABASE_URL = make_url(_env.database_url).set(database=_env.test_database)
 os.environ["SYNA_DATABASE_URL"] = TEST_DATABASE_URL.render_as_string(hide_password=False)
 os.environ["SYNA_PUBLIC_BASE_URL"] = "http://localhost:5180"
 os.environ["SYNA_CORS_ORIGINS"] = ""
+os.environ["SYNA_SETUP_TOKEN"] = SETUP_TOKEN = "test-setup-token"
 
 from syna import security  # noqa: E402
 from syna.auth.principal import Principal  # noqa: E402
+from syna.auth.throttle import login_throttle  # noqa: E402
 from syna.db import Base, SessionLocal, engine  # noqa: E402
 from syna.main import app  # noqa: E402
 
@@ -77,8 +79,9 @@ def _database() -> None:
 
 
 @pytest.fixture(autouse=True)
-async def _clean_tables() -> AsyncIterator[None]:
+async def _clean_state() -> AsyncIterator[None]:
     yield
+    login_throttle.clear()
     tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
     async with engine.begin() as conn:
         await conn.execute(text(f"TRUNCATE {tables} CASCADE"))
@@ -113,7 +116,8 @@ class Api:
         """First-time setup: the instance admin."""
         client = self.client()
         response = await client.post(
-            "/auth/setup", json={"email": email, "name": name, "password": PASSWORD}
+            "/auth/setup",
+            json={"setup_token": SETUP_TOKEN, "email": email, "name": name, "password": PASSWORD},
         )
         assert response.status_code == 201, response.text
         return Actor(client, uuid.UUID(response.json()["user"]["id"]), email)
@@ -186,6 +190,13 @@ class Api:
         response = await actor.client.get(f"/workspaces/{workspace_id}/projects")
         assert response.status_code == 200, response.text
         return next(project for project in response.json() if project["is_default"])
+
+    async def audit(self, reader: Actor, workspace_id: str | None = None, **filters) -> list[dict]:
+        """Events of a workspace, or the instance-level ones, newest first."""
+        url = f"/workspaces/{workspace_id}/audit" if workspace_id else "/instance/audit"
+        response = await reader.client.get(url, params={"limit": 200, **filters})
+        assert response.status_code == 200, response.text
+        return response.json()["items"]
 
     async def token(self, actor: Actor, **fields) -> tuple[AsyncClient, dict]:
         """Create a personal access token; returns a client using it and the API response."""
