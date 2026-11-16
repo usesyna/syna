@@ -27,12 +27,16 @@ API = "https://notes.test"
 
 
 class NotesConfig(BaseModel):
-    notebooks: list[str] = Field(default_factory=list, title="Notebooks")
+    notebooks: list[str] = Field(
+        default_factory=list, title="Notebooks", description="Notebooks to import."
+    )
 
 
 class NotesSecrets(BaseModel):
-    token: SecretStr = Field(title="API token")
-    webhook_secret: SecretStr | None = Field(default=None, title="Webhook secret")
+    token: SecretStr = Field(title="API token", description="Created in the Notes settings.")
+    webhook_secret: SecretStr | None = Field(
+        default=None, title="Webhook secret", description="Signs the events sent by Notes."
+    )
 
 
 class RenameInput(BaseModel):
