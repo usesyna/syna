@@ -12,6 +12,7 @@ cannot read a source.
 
 import uuid
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,7 +39,12 @@ async def resolve(
     session: AsyncSession, principal: Principal, message: Message, *, workspace_id: uuid.UUID
 ) -> MessageReferences:
     """What the message refers to, for this reader; ``workspace_id`` is the one of its
-    conversation: nothing of another workspace is resolved."""
+    conversation: nothing of another workspace is resolved. An answer of the assistant
+    withheld from the reader refers to nothing."""
+    from syna.messaging.messages import withheld
+
+    if await withheld(session, [message], principal):
+        return MessageReferences(citations=[], pages=[], whiteboards=[])
     items = _ids(message, "memory")
     pages = _ids(message, "page")
     boards = _ids(message, "whiteboard")
@@ -66,6 +72,12 @@ async def resolve(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _Found:
+    mentions: list[dict]
+    workspace_id: uuid.UUID
+
+
 def _placeholder(kind: ReferenceKind, target: uuid.UUID, state: ReferenceState) -> ReferenceOut:
     return ReferenceOut(type=kind, id=target, state=state)
 
@@ -77,21 +89,29 @@ async def resolve_many(
     to, as the caller may see them: each once, in the order of the messages and of the text.
 
     Messages of conversations the caller cannot read are ignored, so what they refer
-    to is not answered. A person who is no longer in the workspace and a page or item in
-    the trash are ``removed``; whatever else the caller cannot reach, whether it exists or
-    lives in another workspace, is ``restricted``. A database is a page of kind
+    to is not answered, and so are answers of the assistant withheld from the caller. A
+    person who is no longer in the workspace and a page or item in the trash are
+    ``removed``; whatever else the caller cannot reach, whether it exists or lives in
+    another workspace, is ``restricted``. A database is a page of kind
     ``database``; a memory item that mirrors a whiteboard says so with ``whiteboard_id``.
     """
     ids = list(dict.fromkeys(message_ids))
     readable = readable_conversations(principal).with_only_columns(Conversation.id).subquery()
     rows = (
         await session.execute(
-            select(Message.id, Message.mentions, Conversation.workspace_id)
+            select(Message, Conversation.workspace_id)
             .join(Conversation, Conversation.id == Message.conversation_id)
             .where(Message.id.in_(ids), Message.conversation_id.in_(select(readable.c.id)))
         )
     ).all()
-    found = {row.id: row for row in rows}
+    from syna.messaging.messages import withheld
+
+    hidden = await withheld(session, [row[0] for row in rows], principal)
+    found = {
+        row[0].id: _Found(row[0].mentions, row.workspace_id)
+        for row in rows
+        if row[0].id not in hidden
+    }
     wanted: dict[uuid.UUID, dict[tuple[str, uuid.UUID], None]] = {}
     for message_id in ids:
         row = found.get(message_id)
@@ -125,14 +145,26 @@ def _is_placeholder(answer: ReferenceOut) -> bool:
 async def _people(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID, user_ids: list[uuid.UUID]
 ) -> list[ReferenceOut]:
+    from syna.messaging import conversations, guests
+
     present = await permissions.members_with_access(session, workspace_id, user_ids, guests=True)
+    hidden: set[uuid.UUID] = set()
+    if await guests.is_guest(session, workspace_id, principal.user_id):
+        # A guest of this workspace (whatever they are elsewhere) sees only the people
+        # they share a conversation with there.
+        hidden = present - await conversations.shared_with(session, workspace_id, principal.user_id)
+        present -= hidden
     names = dict(
         (await session.execute(select(User.id, User.name).where(User.id.in_(present)))).all()
     )
     return [
         ReferenceOut(type="user", id=user_id, state=ReferenceState.AVAILABLE, title=names[user_id])
         if user_id in names
-        else _placeholder("user", user_id, ReferenceState.REMOVED)
+        else _placeholder(
+            "user",
+            user_id,
+            ReferenceState.RESTRICTED if user_id in hidden else ReferenceState.REMOVED,
+        )
         for user_id in user_ids
     ]
 

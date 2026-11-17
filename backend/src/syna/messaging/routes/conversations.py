@@ -7,8 +7,8 @@ from fastapi import APIRouter, Depends, Query, Response, status
 
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
-from syna.errors import responses
-from syna.messaging import conversations
+from syna.errors import ApiError, responses
+from syna.messaging import conversations, guests
 from syna.messaging.access import ConversationDep
 from syna.messaging.schemas import (
     ChannelCreate,
@@ -226,7 +226,14 @@ async def check_conversation_readers(
     payload: ReadersCheck, access: ConversationDep, session: SessionDep
 ) -> ReadersOut:
     """Whether these people can read the conversation, to warn "they will not see this"
-    before a mention is sent. Answers yes or no for the members of the workspace only."""
+    before a mention is sent. Answers yes or no for the members of the workspace only;
+    refused to a guest of the workspace (403 `permission.guest_not_allowed`)."""
+    if await guests.is_guest(session, access.conversation.workspace_id, access.user_id):
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "permission.guest_not_allowed",
+            "Guests cannot check who reads a conversation",
+        )
     return await conversations.check_readers(session, access.conversation, payload.user_ids)
 
 

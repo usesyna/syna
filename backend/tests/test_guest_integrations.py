@@ -129,7 +129,14 @@ class EveryReader:
         self.readers: list[set[uuid.UUID]] = []
 
     async def __call__(
-        self, session, principals: list[Principal], question: str, *, workspace_id, audience_id
+        self,
+        session,
+        principals: list[Principal],
+        question: str,
+        *,
+        workspace_id,
+        audience_id,
+        level_rank,
     ) -> dict:
         self.readers.append({principal.user_id for principal in principals})
         for principal in principals:

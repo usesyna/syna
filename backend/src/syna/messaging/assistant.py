@@ -2,9 +2,11 @@
 
 Syna is an identity of every workspace, not a bot anyone manages. A person
 mentions it with the reference ``[[syna]]`` (a mention node of the composer,
-never matched in plain text) in a channel, a thread or a direct conversation.
-Mentions written by bots, integrations or the assistant itself are ignored, so
-nothing loops.
+never matched in plain text) in a channel, a thread or a direct conversation,
+from a browser session (``access.may_wake_assistant``). Mentions written by
+bots, integrations or the assistant itself are ignored, so nothing loops, and
+so are those posted with an access token: the assistant would otherwise answer
+with the access of the token's person, beyond the token's restrictions.
 
 What happens
 ------------
@@ -34,16 +36,23 @@ person alone receives ``assistant.limited`` (ephemeral) ``{"conversation_id",
 ``outcome`` is ``answered``, ``sources_only``, ``not_covered``, ``no_model``,
 ``provider_error``, ``over_budget`` (the workspace's assistant already answered
 ``syna.limits.ASSISTANT_ANSWERS_PER_DAY`` questions today, UTC),
-``no_responder`` or ``empty`` (nothing was asked); every one but ``answered``
-gets a plain-language reply.
+``no_responder``, ``empty`` (nothing was asked) or ``above_ceiling`` (the
+conversation's level is above the workspace's external processing ceiling:
+nothing is retrieved and no provider is called); every one but ``answered``
+gets a fixed plain-language reply, which clients may translate by ``outcome``.
+
+The question carries the level of the conversation (:func:`question_rank`): it
+is embedded and sent to a model only within the ceiling, and the answer takes
+that level.
 
 The responder
 -------------
-``async (session, principals, question, *, workspace_id, audience_id) ->
-result``, where ``result`` has ``outcome`` (``answered``, ``not_covered``,
-``sources_only``, ``no_model``, ``provider_error``), ``text`` and
-``sources``: numbered entries with ``number``, ``item_id`` (a memory item),
-``title``, ``kind`` and ``excerpt`` (attributes or keys), and optionally
+``async (session, principals, question, *, workspace_id, audience_id, level_rank)
+-> result`` (``level_rank`` is the level of the question), where ``result``
+has ``outcome`` (``answered``, ``not_covered``, ``sources_only``,
+``no_model``, ``provider_error``), ``text`` and ``sources``: numbered
+entries with ``number``, ``item_id`` (a memory item), ``title``, ``kind`` and
+``excerpt`` (attributes or keys), and optionally
 ``level_rank``, the highest level of what the answer was written from. Only
 ``number`` and ``item_id`` of the sources are used: titles and excerpts are
 never copied into the message. The engine that answers questions registers its
@@ -56,14 +65,11 @@ text of bots and integrations marked as untrusted) as a ``history`` argument.
 Limits
 ------
 The answer is computed from what all its readers could access when it was
-written. Readers who join later read its text (the citations stay checked per
-reader). In the memory, an answer is part of the item of its thread, at the
-conversation's own level and audience; it is left out of the memory when it
-was written from content above the conversation's level, and once the
-conversation's readership widened beyond the one it was computed for: a lower
-level, a channel made public, or, for a private conversation, a member who
-was not a reader then. A public channel whose readers gain access by other
-means (a person joining the workspace, a raised clearance) is not detected.
+written, and checked again for the readers of the moment right before it is
+posted. Every item it was written from is recorded: a reader who cannot read
+all of them now (a reader who joined later, a source raised or trashed) gets
+it withheld (``syna.messaging.messages.withheld``). Answers are never mirrored
+into the memory (``syna.messaging.mirror``).
 """
 
 import logging
@@ -81,13 +87,14 @@ from syna.auth.models import User
 from syna.auth.principal import principal_of_user
 from syna.db import SessionLocal
 from syna.messaging import messages
-from syna.messaging.access import member_ids, readers, recipients, to_readers
+from syna.messaging.access import people, readers_now, to_readers
 from syna.messaging.integration_models import AssistantRequest
-from syna.messaging.models import AuthorKind, Conversation, ConversationKind, Message
+from syna.messaging.models import AuthorKind, Conversation, Message
 from syna.messaging.references import mentioned_users, parse_mentions, with_names
 from syna.permissions import Principal
 from syna.ratelimit import RateLimiter
-from syna.workspaces.models import WorkspaceMember
+from syna.workspaces.models import Project, Workspace
+from syna.workspaces.settings import get_settings
 
 logger = logging.getLogger("syna.messaging.assistant")
 
@@ -101,7 +108,7 @@ STALE_AFTER = timedelta(minutes=15)
 conversation_limiter = RateLimiter(limit=PER_CONVERSATION, window=WINDOW_SECONDS)
 person_limiter = RateLimiter(limit=PER_PERSON, window=WINDOW_SECONDS)
 
-# (session, principals, question, *, workspace_id, audience_id) -> result
+# (session, principals, question, *, workspace_id, audience_id, level_rank) -> result
 Responder = Callable[..., Awaitable[Any]]
 
 _responder: Responder | None = None
@@ -125,6 +132,14 @@ REPLIES = {
     ),
     "no_responder": "Answers are not available on this server yet.",
     "empty": "What would you like to know? Mention me together with your question.",
+    "above_ceiling": (
+        "I cannot answer in this conversation: its confidentiality level is above what this "
+        "workspace allows to be sent to a language model."
+    ),
+    "sources_changed": (
+        "I cannot answer in this conversation: who reads it, or what they can access, "
+        "changed while I was answering. Please ask again."
+    ),
 }
 
 _REFERENCE = re.compile(r"\[\[[^\]\n]*\]\]")
@@ -149,6 +164,9 @@ def asks_assistant(message: Message) -> bool:
 
 
 async def _on_message(session: AsyncSession, event: events.Event) -> None:
+    if not event.payload.get("wakes_assistant"):
+        # Posted with an access token, by a bot, a webhook, a rule or the conversation.
+        return
     message = await session.get(Message, uuid.UUID(str(event.target_id)))
     if message is None or not asks_assistant(message) or message.author_id is None:
         return
@@ -188,19 +206,25 @@ events.subscribe(_on_message, actions=("message.create",))
 # --- Answering --------------------------------------------------------------
 
 
-async def readers_now(session: AsyncSession, conversation: Conversation) -> set[uuid.UUID]:
-    """Every person who can read the conversation at this moment."""
-    if conversation.kind is ConversationKind.CHANNEL and not conversation.is_private:
-        candidates = set(
-            await session.scalars(
-                select(WorkspaceMember.user_id).where(
-                    WorkspaceMember.workspace_id == conversation.workspace_id
-                )
-            )
+async def question_rank(session: AsyncSession, conversation: Conversation) -> int | None:
+    """The level of what is said in a conversation: a channel's own; for a direct one, the
+    level its memory mirror gets (the default level of the workspace's default project)."""
+    if conversation.level_rank is not None:
+        return conversation.level_rank
+    return await session.scalar(
+        select(Project.default_level_rank).where(
+            Project.workspace_id == conversation.workspace_id, Project.is_default
         )
-    else:
-        candidates = await member_ids(session, conversation.id)
-    return await readers(session, conversation, candidates)
+    )
+
+
+async def _above_ceiling(session: AsyncSession, conversation: Conversation) -> bool:
+    workspace = await session.get_one(Workspace, conversation.workspace_id)
+    ceiling = get_settings(workspace).external_processing_max_rank
+    if ceiling is None:
+        return False
+    rank = await question_rank(session, conversation)
+    return rank is None or rank > ceiling
 
 
 async def reader_principals(session: AsyncSession, conversation: Conversation) -> list[Principal]:
@@ -286,14 +310,18 @@ async def _ask(
     question: str,
     conversation: Conversation,
     request_id: uuid.UUID,
-) -> tuple[str, str, int | None]:
-    """``(outcome, reply, level of what the answer was written from)`` from the responder."""
+) -> tuple[str, str, int | None, list[uuid.UUID]]:
+    """``(outcome, reply, level of what the answer was written from, every item it was
+    written from)`` from the responder."""
     if not question:
-        return "empty", REPLIES["empty"], None
+        return "empty", REPLIES["empty"], None, []
     if _responder is None:
-        return "no_responder", REPLIES["no_responder"], None
+        return "no_responder", REPLIES["no_responder"], None, []
+    if await _above_ceiling(session, conversation):
+        # Before any retrieval: not even the question may reach a provider.
+        return "above_ceiling", REPLIES["above_ceiling"], None, []
     if await over_budget(session, request_id, conversation.workspace_id):
-        return "over_budget", REPLIES["over_budget"], None
+        return "over_budget", REPLIES["over_budget"], None, []
     try:
         result = await _responder(
             session,
@@ -301,20 +329,28 @@ async def _ask(
             question,
             workspace_id=conversation.workspace_id,
             audience_id=conversation.audience_id if conversation.is_private else None,
+            level_rank=await question_rank(session, conversation),
         )
         outcome = str(_field(result, "outcome"))
         if outcome not in ("answered", "not_covered", "sources_only", "no_model"):
             outcome = "provider_error"
         level_rank = _field(result, "level_rank")
+        sources = _field(result, "sources") or ()
+        inputs = _field(result, "item_ids")
+        if inputs is None:
+            inputs = _citations(sources).values()
         return (
             outcome,
-            compose(outcome, _field(result, "text") or "", _field(result, "sources") or ()),
+            compose(outcome, _field(result, "text") or "", sources),
             level_rank if isinstance(level_rank, int) and outcome == "answered" else None,
+            list(dict.fromkeys(uuid.UUID(str(item)) for item in inputs))
+            if outcome == "answered"
+            else [],
         )
     except Exception:
         logger.exception("The assistant could not answer a question")
         await session.rollback()
-        return "provider_error", REPLIES["provider_error"], None
+        return "provider_error", REPLIES["provider_error"], None, []
 
 
 async def _start(request_id: uuid.UUID) -> bool:
@@ -338,7 +374,7 @@ async def _start(request_id: uuid.UUID) -> bool:
                 "message_id": request.message_id,
                 "thread_root_id": request.thread_root_id,
             },
-            recipients(conversation),
+            people(conversation),
         )
         await session.commit()
     return True
@@ -365,7 +401,7 @@ async def _finish(
             "reply_id": request.reply_id,
             "outcome": outcome,
         },
-        recipients(conversation),
+        people(conversation),
     )
 
 
@@ -386,17 +422,30 @@ async def answer(request_id: uuid.UUID) -> None:
         principals = await reader_principals(session, conversation)
         reader_ids = {principal.user_id for principal in principals}
         question = await _question(session, message.body)
-        outcome, body, answer_rank = await _ask(
+        outcome, body, answer_rank, item_ids = await _ask(
             session, principals, question, conversation, request_id
         )
         # What the responder wrote (the usage ledger) is kept; its locks are released.
         await session.commit()
         conversation = await session.get_one(Conversation, conversation_id)
+        # Right before posting, under a lock that adding a member waits for: the readers
+        # of now must all read every item the answer was written from.
+        await session.refresh(conversation, with_for_update=True)
+        reader_ids = await readers_now(session, conversation)
+        if outcome == "answered" and not set(item_ids) <= await messages.readable_by_everyone(
+            session, conversation, item_ids, reader_ids
+        ):
+            outcome, body, answer_rank, item_ids = (
+                "sources_changed",
+                REPLIES["sources_changed"],
+                None,
+                [],
+            )
         request = await session.get_one(AssistantRequest, request_id)
+        request.item_ids = item_ids
         request.reader_ids = sorted(reader_ids)
         request.project_id = conversation.project_id
-        # An answer written from content above the conversation's level keeps that level:
-        # the memory leaves it out (``widened_answers``).
+        # The highest level of what the answer was written from.
         request.level_rank = conversation.level_rank
         if answer_rank is not None and conversation.level_rank is not None:
             request.level_rank = max(conversation.level_rank, answer_rank)
@@ -408,6 +457,7 @@ async def answer(request_id: uuid.UUID) -> None:
             body=body,
             thread_root_id=thread_root_id,
             author_kind=AuthorKind.ASSISTANT,
+            readers=reader_ids,
         )
         await _finish(session, request, conversation, outcome, reply)
         await session.commit()
@@ -440,36 +490,3 @@ async def sweep_assistant_requests(session: AsyncSession) -> int:
             session, ANSWER_TASK, idempotency_key=f"assistant:{request_id}", request_id=request_id
         )
     return len(waiting)
-
-
-# --- The memory -------------------------------------------------------------
-
-
-async def widened_answers(
-    session: AsyncSession, conversation: Conversation, message_ids: Sequence[uuid.UUID]
-) -> set[uuid.UUID]:
-    """The answers among ``message_ids`` whose conversation is now read by more people than
-    the ones they were computed for (see the limits above)."""
-    rows = list(
-        await session.scalars(
-            select(AssistantRequest).where(AssistantRequest.reply_id.in_(message_ids))
-        )
-    )
-    if not rows:
-        return set()
-    members = await member_ids(session, conversation.id) if conversation.is_private else set()
-    widened = set()
-    for row in rows:
-        lower = (
-            row.level_rank is not None
-            and conversation.level_rank is not None
-            and conversation.level_rank < row.level_rank
-        )
-        if (
-            lower
-            or row.project_id != conversation.project_id
-            or (row.is_private and not conversation.is_private)
-            or (conversation.is_private and not members <= set(row.reader_ids or ()))
-        ):
-            widened.add(row.reply_id)
-    return widened

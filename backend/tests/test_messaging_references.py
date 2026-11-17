@@ -207,3 +207,31 @@ async def test_whiteboards_and_databases_resolve_as_for_one_message(world: World
         (board["id"], "available", "Sketch"),
         (hidden["id"], "restricted", None),
     ]
+
+
+async def test_a_guest_member_elsewhere_resolves_only_the_people_they_share_a_conversation_with(
+    api, world: World
+) -> None:
+    from .test_guests import invite_guest
+
+    channel = await create_channel(world.editor, world.general, "partners", level_rank=0)
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    # A member of another workspace: not a guest everywhere.
+    await api.add(world.owner, world.other, guest, role="viewer", clearance_rank=0)
+    message = await post(
+        world.editor, channel, f"ask [[user:{world.admin.id}]] or [[user:{world.editor.id}]]"
+    )
+
+    found = by_id(await lookup(guest, message))
+    assert found[str(world.editor.id)]["state"] == "available"
+    hidden = found[str(world.admin.id)]
+    # Like anything the caller cannot reach: a placeholder and nothing else.
+    assert hidden["state"] == "restricted"
+    assert all(value is None for key, value in hidden.items() if key not in ("type", "id", "state"))
+    assert "Admin" not in str(found)
+    # Who can read the channel is not something a guest of it is told.
+    refused = await guest.client.post(
+        f"/conversations/{channel['id']}/can-read", json={"user_ids": [str(world.admin.id)]}
+    )
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "permission.guest_not_allowed"

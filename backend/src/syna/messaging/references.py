@@ -5,6 +5,12 @@ of the conversation), ``[[here]]`` (the members present now),
 ``[[channel:<id>]]``, ``[[page:<id>]]`` (a database is a page),
 ``[[whiteboard:<id>]]`` and ``[[memory:<id>]]``.
 ``[[syna]]`` mentions the built-in assistant (``syna.messaging.assistant``).
+
+Text that does not come from a person's own typing (what a rule posts:
+titles, snippets, model statements) goes through :func:`literal` before it
+becomes a message: its reference syntax and its links are escaped, so they
+read as written and are never parsed. Bots keep their references, but not
+their broadcasts (:func:`without_broadcasts`).
 """
 
 import re
@@ -30,6 +36,26 @@ def parse_mentions(body: str) -> list[dict[str, Any]]:
         {"type": kind, "id": target} if target else {"type": kind}
         for kind, target in list(found)[:_MAX_MENTIONS]
     ]
+
+
+_LINK_SCHEME = re.compile(r"(?i)(https?):/{2}")
+_BROADCAST = re.compile(r"\[\[(everyone|here)\]\]")
+
+
+def literal(text: str) -> str:
+    """Untrusted text as Markdown that shows it as written and refers to nothing.
+
+    Every ``[`` is escaped (no reference, no Markdown link) and so is the ``//`` of a
+    link (no link to Syna becomes a reference, no address a preview): the words stay,
+    nothing notifies or resolves.
+    """
+    escaped = text.replace("\\", "\\\\").replace("[", "\\[")
+    return _LINK_SCHEME.sub(lambda match: f"{match.group(1)}:\\/\\/", escaped)
+
+
+def without_broadcasts(text: str) -> str:
+    """``[[everyone]]`` and ``[[here]]`` escaped: shown as written, notifying nobody."""
+    return _BROADCAST.sub(lambda match: f"\\[\\[{match.group(1)}]]", text)
 
 
 def mentioned_users(mentions: list[dict[str, Any]]) -> set[uuid.UUID]:

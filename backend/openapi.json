@@ -14296,6 +14296,24 @@
             ],
             "description": "Set on a reply.",
             "title": "Thread Root Id"
+          },
+          "withheld": {
+            "default": false,
+            "description": "An answer of the assistant written from something the caller cannot read now: `body` is empty and it has no references; show it with `withheld_reason`.",
+            "title": "Withheld",
+            "type": "boolean"
+          },
+          "withheld_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the answer is withheld, for the client to translate: `sources_unavailable`.",
+            "title": "Withheld Reason"
           }
         },
         "required": [
@@ -14308,6 +14326,8 @@
           "system",
           "body",
           "mentions",
+          "withheld",
+          "withheld_reason",
           "thread_root_id",
           "broadcast",
           "reply_count",
@@ -34076,7 +34096,7 @@
     },
     "/api/v1/conversations/{conversation_id}/can-read": {
       "post": {
-        "description": "Whether these people can read the conversation, to warn \"they will not see this\"\nbefore a mention is sent. Answers yes or no for the members of the workspace only.",
+        "description": "Whether these people can read the conversation, to warn \"they will not see this\"\nbefore a mention is sent. Answers yes or no for the members of the workspace only;\nrefused to a guest of the workspace (403 `permission.guest_not_allowed`).",
         "operationId": "check_conversation_readers",
         "parameters": [
           {
@@ -34950,7 +34970,7 @@
         ]
       },
       "post": {
-        "description": "Post a message. Everyone who can read the conversation can; posting in a public\nchannel joins it.",
+        "description": "Post a message. Everyone who can read the conversation can; posting in a public\nchannel joins it. A mention of the assistant asks it only from a browser session: with\nan access token it stays text.",
         "operationId": "post_message",
         "parameters": [
           {

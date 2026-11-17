@@ -22,12 +22,13 @@ from typing import Annotated, Any, Literal
 
 from pycrdt import Doc
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.ask import router as ask_router
 from syna.ask import service as ask_service
+from syna.auth.models import PersonalAccessToken, User
 from syna.auth.principal import still_valid
 from syna.databases import access as database_access
 from syna.databases import rows as database_rows
@@ -281,6 +282,39 @@ async def _readable_pages(
     return {row.Page.id: row.Page for row in rows}
 
 
+async def still_authorized(call: Call, *, writes: bool = False) -> None:
+    """Read the token again right before a tool writes or returns content.
+
+    A call may outlast the moment its request was authenticated: a token revoked or
+    expired meanwhile, an owner deactivated, gets a ``auth.token_revoked`` tool error
+    and what it wrote is rolled back. For a write the token's row stays locked until
+    the commit, so a revocation either comes first and is seen, or waits for the write.
+    """
+    principal = call.principal
+    stmt = (
+        select(PersonalAccessToken.read_only, PersonalAccessToken.include_conversations)
+        .join(User, User.id == PersonalAccessToken.user_id)
+        .where(
+            PersonalAccessToken.id == principal.token_id,
+            PersonalAccessToken.user_id == principal.user_id,
+            or_(
+                PersonalAccessToken.expires_at.is_(None),
+                PersonalAccessToken.expires_at > func.now(),
+            ),
+            User.is_active,
+        )
+    )
+    if writes:
+        stmt = stmt.with_for_update(key_share=True, of=PersonalAccessToken)
+    row = (await call.session.execute(stmt)).one_or_none()
+    if (
+        row is None
+        or (writes and row.read_only)
+        or (principal.include_conversations and not row.include_conversations)
+    ):
+        raise ToolError("auth.token_revoked", "This token no longer authenticates.")
+
+
 async def _audit_write(
     call: Call,
     *,
@@ -289,7 +323,11 @@ async def _audit_write(
     target_id: uuid.UUID,
     **metadata: Any,
 ) -> None:
-    """Record a write made through MCP: who (the token's user), with which token and tool."""
+    """Record a write made through MCP: who (the token's user), with which token and tool.
+
+    Every write ends here, before its commit: the token is read again first
+    (:func:`still_authorized`), so a write of a token revoked meanwhile is rolled back."""
+    await still_authorized(call, writes=True)
     await events.emit(
         call.session,
         "mcp.write",

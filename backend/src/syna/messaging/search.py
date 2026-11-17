@@ -1,4 +1,5 @@
-"""Full-text search of messages, limited to the conversations the caller can read."""
+"""Full-text search of messages, limited to the conversations the caller can read; an answer
+of the assistant withheld from the caller is never found."""
 
 import uuid
 from datetime import datetime
@@ -7,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.messaging.access import readable_conversations
-from syna.messaging.messages import serialize
+from syna.messaging.messages import serialize, withheld
 from syna.messaging.models import Conversation, Message, MessageAttachment
 from syna.messaging.schemas import MessageSearchPage
 from syna.permissions import Principal
@@ -63,6 +64,10 @@ async def search_messages(
         )
         stmt = stmt.where(attached if has_attachment else ~attached)
     rows = list(await session.scalars(stmt))
+    page = rows[:limit]
+    # An answer withheld from the caller is not found: matching its words would tell them.
+    hidden = await withheld(session, page, principal)
     return MessageSearchPage(
-        items=await serialize(session, rows[:limit]), has_more=len(rows) > limit
+        items=await serialize(session, [row for row in page if row.id not in hidden], principal),
+        has_more=len(rows) > limit,
     )

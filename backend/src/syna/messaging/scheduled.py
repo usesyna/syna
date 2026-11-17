@@ -34,6 +34,7 @@ from syna.messaging import messages
 from syna.messaging.access import (
     ConversationAccess,
     get_access,
+    may_wake_assistant,
     readable_conversations,
 )
 from syna.messaging.models import (
@@ -349,6 +350,7 @@ async def send(session: AsyncSession, row: ScheduledMessage) -> ScheduledMessage
                     thread_root_id=row.thread_root_id,
                     broadcast=row.broadcast,
                     attachment_ids=list(row.attachment_ids),
+                    wakes_assistant=may_wake_assistant(principal),
                 )
         except ApiError as refused:
             failure = refused.code
