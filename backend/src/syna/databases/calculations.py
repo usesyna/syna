@@ -14,6 +14,14 @@ its ``error`` is the ``too_large`` code of computed cells and its value is null.
 That is the case of a budget spent by formulas and rollups, and of a view that
 matches more than :data:`CALCULATION_ROW_LIMIT` rows.
 
+Grouped views
+-------------
+When the view is grouped (or the request names ``group_by``), the answer lists
+the groups of the query (:func:`~syna.databases.query.groups_of`: key, count of
+readable rows, hidden) and, for each, the same calculations over the rows of
+the group. A row of a multi-select or person property counts in each of its
+groups, as in the group counts.
+
 Functions
 ---------
 Every property: ``count`` (rows), ``count_values`` (rows with a value),
@@ -38,10 +46,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases import formula
 from syna.databases.access import DatabaseAccess
-from syna.databases.compute import TOO_LARGE, Computer, RowData, row_from
+from syna.databases.compute import TOO_LARGE, Computer, RowData, fitting_value, row_from
 from syna.databases.formula import FormulaError
 from syna.databases.properties import COMPUTED, Property, PropertyType, Schema, invalid
-from syna.databases.query import QuerySpec, plan
+from syna.databases.query import QuerySpec, groups_of, plan
 from syna.permissions import Principal
 
 T = PropertyType
@@ -235,6 +243,15 @@ def _result(function: str, prop: Property, values: Sequence[Any] | None) -> dict
 class CalculationResult:
     total: int
     results: list[dict[str, Any]]
+    groups: list[dict[str, Any]] | None = None
+
+
+def _group_keys(prop: Property, row: RowData) -> set[str | None]:
+    """The groups a row is in, by the same rule as the group counts."""
+    stored = fitting_value(row, prop)
+    if prop.type in (T.SELECT, T.STATUS):
+        return {stored}
+    return set(stored or []) or {None}
 
 
 async def calculate(
@@ -257,23 +274,40 @@ async def calculate(
         else _usable(compiled.config.get("calculations"), schema)
     )
     total = await session.scalar(select(func.count()).select_from(compiled.matching.subquery()))
+    groups = None
+    if compiled.group_prop is not None:
+        groups = await groups_of(
+            session, computer, compiled.matching, compiled.group_prop, compiled.config
+        )
     props = [prop for prop in schema.active if prop.id in chosen]
+    results: list[dict[str, Any]] = []
+    for group in groups or []:
+        group["results"] = []
     if not props:
-        return CalculationResult(total or 0, [])
+        return CalculationResult(total or 0, results, groups)
 
     records = (await session.execute(compiled.matching.limit(CALCULATION_ROW_LIMIT + 1))).all()
+    too_many = len(records) > CALCULATION_ROW_LIMIT
     loaded: list[RowData] = []
-    if len(records) <= CALCULATION_ROW_LIMIT:
+    if not too_many:
         loaded = [row_from(record) for record in records]
         computer.remember(loaded)
         await computer.prepare(loaded, schema)
-    results = []
+    # For each group, the positions in ``loaded`` of its rows.
+    positions = [
+        [i for i, row in enumerate(loaded) if group["key"] in _group_keys(compiled.group_prop, row)]
+        for group in groups or []
+    ]
     for prop in props:
         values: list[Any] | None = None
-        if len(records) <= CALCULATION_ROW_LIMIT:
+        if not too_many:
             try:
                 values = [await _value(computer, schema, row, prop) for row in loaded]
             except _Failed:
                 values = None
-        results.append(_result(chosen[prop.id], prop, values))
-    return CalculationResult(total or 0, results)
+        function = chosen[prop.id]
+        results.append(_result(function, prop, values))
+        for group, rows_of_group in zip(groups or [], positions, strict=True):
+            picked = None if values is None else [values[i] for i in rows_of_group]
+            group["results"].append(_result(function, prop, picked))
+    return CalculationResult(total or 0, results, groups)

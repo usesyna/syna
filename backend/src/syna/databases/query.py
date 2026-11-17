@@ -827,7 +827,7 @@ async def _group_counts(
     return {row[0]: row[1] for row in await session.execute(statement)}
 
 
-async def _groups(
+async def groups_of(
     session: AsyncSession,
     computer: Computer,
     matching: Select,
@@ -1015,7 +1015,7 @@ async def query(
     schema, computer, matching = compiled.schema, compiled.computer, compiled.matching
     groups = None
     if compiled.group_prop is not None:
-        groups = await _groups(session, computer, matching, compiled.group_prop, compiled.config)
+        groups = await groups_of(session, computer, matching, compiled.group_prop, compiled.config)
         if spec.group is not None:
             key = spec.group.get("key")
             matching = matching.where(

@@ -495,10 +495,11 @@ async def _run_calculations(
             filter=payload.filter,
             filter_mode=payload.filter_mode,
             search=payload.search,
+            group_by=payload.group_by,
         ),
         payload.calculations,
     )
-    return DatabaseCalculations(total=result.total, results=result.results)
+    return DatabaseCalculations(total=result.total, results=result.results, groups=result.groups)
 
 
 @router.post("/databases/{database_id}/calculations")

@@ -9,7 +9,7 @@ from syna.databases import compute
 from syna.databases.properties import PropertyType
 
 from .conftest import Actor, World
-from .database_support import add_property, create_database, create_row
+from .database_support import add_property, create_database, create_row, option_id
 
 
 async def calculate(actor: Actor, database: dict, **body: object) -> dict:
@@ -546,3 +546,162 @@ def test_every_type_has_the_generic_functions() -> None:
     for kind in PropertyType:
         functions = calculations_module.functions_for(kind)
         assert set(calculations_module.GENERIC) <= set(functions)
+
+
+# --- Groups -----------------------------------------------------------------
+
+
+def group_values(result: dict, prop: dict, names: dict[str | None, str]) -> dict:
+    return {
+        names.get(group["key"], group["key"]): (
+            group["count"],
+            [item["value"] for item in group["results"] if item["property"] == prop["id"]],
+        )
+        for group in result["groups"]
+    }
+
+
+async def test_groups_have_counts_and_their_own_calculations(world: World, shop: dict) -> None:
+    database, props = shop["database"], shop["props"]
+    price = props["Price"]
+    body = ask(shop, Price="sum")
+    kinds = {option["id"]: option["name"] for option in props["Kind"]["config"]["options"]}
+    tags = {option["id"]: option["name"] for option in props["Tags"]["config"]["options"]}
+
+    by_kind = await calculate(world.editor, database, group_by=props["Kind"]["id"], **body)
+    assert value(by_kind, price) == 35.5
+    assert group_values(by_kind, price, kinds) == {
+        None: (1, [0]),
+        "Book": (1, [10]),
+        "Film": (2, [25.5]),
+    }
+    # A row in several groups counts in each of them.
+    by_tags = await calculate(world.editor, database, group_by=props["Tags"]["id"], **body)
+    assert group_values(by_tags, price, tags) == {
+        None: (1, [20]),
+        "new": (2, [5.5]),
+        "classic": (2, [15.5]),
+    }
+    by_person = await calculate(world.editor, database, group_by=props["Owner"]["id"], **body)
+    people = {None: None, str(world.admin.id): "admin", str(world.editor.id): "editor"}
+    assert group_values(by_person, price, people) == {
+        None: (2, [20]),
+        "admin": (2, [15.5]),
+        "editor": (1, [5.5]),
+    }
+    # The groups are those of a query, and an ungrouped view has none.
+    queried = await world.editor.client.post(
+        f"/databases/{database['id']}/query", json={"group_by": props["Kind"]["id"]}
+    )
+    assert [(g["key"], g["count"], g["hidden"]) for g in by_kind["groups"]] == [
+        (g["key"], g["count"], g["hidden"]) for g in queried.json()["groups"]
+    ]
+    assert (await calculate(world.editor, database, **body))["groups"] is None
+
+
+async def test_a_grouped_view_calculates_its_groups_and_honours_its_options(
+    world: World, shop: dict
+) -> None:
+    database, props = shop["database"], shop["props"]
+    film = option_id(props["Kind"], "Film")
+    view = (
+        await world.editor.client.post(
+            f"/databases/{database['id']}/views",
+            json={
+                "name": "Board",
+                "layout": "board",
+                "config": {
+                    "group_by": props["Kind"]["id"],
+                    "group_order": [film],
+                    "hidden_groups": [option_id(props["Kind"], "Book")],
+                    "hide_empty_groups": True,
+                    "calculations": {props["Price"]["id"]: "max", "title": "count"},
+                },
+            },
+        )
+    ).json()
+
+    result = await calculate(world.editor, database, view_id=view["id"])
+
+    assert [(g["key"], g["count"], g["hidden"]) for g in result["groups"]] == [
+        (film, 2, False),
+        (None, 1, False),
+        (option_id(props["Kind"], "Book"), 1, True),
+    ]
+    assert result["groups"][0]["key"] == film
+    assert [item["value"] for item in result["groups"][0]["results"]] == [2, 20]
+    # Empty groups are left out, and the filter narrows every group.
+    films_only = {"property": props["Kind"]["id"], "operator": "equals", "value": "Film"}
+    narrowed = await calculate(world.editor, database, view_id=view["id"], filter=films_only)
+    assert [g["key"] for g in narrowed["groups"]] == [film]
+    # A property that cannot group is refused.
+    refused = await world.editor.client.post(
+        f"/databases/{database['id']}/calculations", json={"group_by": props["Price"]["id"]}
+    )
+    assert refused.status_code == 422
+
+
+async def test_a_hidden_row_changes_no_group(world: World) -> None:
+    with_secret, props_a = await build(world, "With", with_secret=True)
+    without, props_b = await build(world, "Without", with_secret=False)
+
+    def anonymous(result: dict, props: dict, group: str) -> list:
+        names = {option["id"]: option["name"] for option in props[group]["config"]["options"]}
+        return [
+            (
+                names.get(entry["key"]),
+                entry["count"],
+                entry["hidden"],
+                [(item["function"], item["value"], item["code"]) for item in entry["results"]],
+            )
+            for entry in result["groups"]
+        ]
+
+    for group in ("Stage", "Tags"):
+        picked = {
+            props_a["Amount"]["id"]: "sum",
+            props_a["Due"]["id"]: "latest",
+            props_a["Done"]["id"]: "count_values",
+            "title": "count_unique",
+        }
+        mirrored = {
+            props_b["Amount"]["id"]: "sum",
+            props_b["Due"]["id"]: "latest",
+            props_b["Done"]["id"]: "count_values",
+            "title": "count_unique",
+        }
+        seen = await calculate(
+            world.viewer, with_secret, group_by=props_a[group]["id"], calculations=picked
+        )
+        control = await calculate(
+            world.viewer, without, group_by=props_b[group]["id"], calculations=mirrored
+        )
+        assert anonymous(seen, props_a, group) == anonymous(control, props_b, group)
+        assert seen["total"] == control["total"] == 3
+    # The owner, who can read the row, sees it in its groups.
+    owner = await calculate(
+        world.owner,
+        with_secret,
+        group_by=props_a["Stage"]["id"],
+        calculations={props_a["Amount"]["id"]: "sum"},
+    )
+    won = option_id(props_a["Stage"], "Won")
+    assert {g["key"]: g["results"][0]["value"] for g in owner["groups"]}[won] == 907
+
+
+async def test_groups_of_a_view_with_too_many_rows_are_too_large(
+    world: World, shop: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(calculations_module, "CALCULATION_ROW_LIMIT", 3)
+
+    result = await calculate(
+        world.editor,
+        shop["database"],
+        group_by=shop["props"]["Kind"]["id"],
+        **ask(shop, Price="sum"),
+    )
+
+    assert [(g["count"]) for g in result["groups"]] == [1, 1, 2]
+    for entry in (result, *result["groups"]):
+        [item] = entry["results"]
+        assert (item["value"], item["code"]) == (None, "too_large")

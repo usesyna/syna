@@ -308,6 +308,9 @@ class DatabaseCalculationQuery(BaseModel):
     )
     filter_mode: Literal["and", "replace"] = "and"
     search: str | None = Field(default=None, max_length=200, description="Matches titles.")
+    group_by: str | None = Field(
+        default=None, description="Replaces the grouping of the view when given."
+    )
     calculations: dict[str, str] | None = Field(
         default=None,
         description=(
@@ -337,10 +340,19 @@ class DatabaseCalculation(BaseModel):
     )
 
 
+class DatabaseCalculationGroup(DatabaseGroup):
+    results: list[DatabaseCalculation] = Field(
+        description="The calculations over the rows of this group, in the order of `results`."
+    )
+
+
 class DatabaseCalculations(BaseModel):
     total: int = Field(description="Matching rows the caller can read.")
     results: list[DatabaseCalculation] = Field(
         description="One per property with a calculation, in display order."
+    )
+    groups: list[DatabaseCalculationGroup] | None = Field(
+        description="When the view is grouped: the groups of a query, each with its results."
     )
 
 
