@@ -110,7 +110,9 @@ test('a whiteboard made under a page sits in the tree and moves by drag and drop
   const sketch = tree.getByRole('link', { name: 'Sketch' })
   await expect(sketch).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Plans')
-  await expect(page.getByText('Follows its page')).toBeVisible()
+  // The top bar shows the level as its badge alone, like a page.
+  await expect(page.getByRole('button', { name: /^Confidentiality level: / })).toBeVisible()
+  await expect(page.getByText('Follows its page')).toHaveCount(0)
 
   // Dropped on another page, it goes inside it.
   const archiveRow = tree.getByRole('link', { name: 'Archive', exact: true })

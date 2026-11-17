@@ -1,7 +1,7 @@
 {
   "title": "Automazioni",
   "lead": "Regole che tengono in ordine la memoria da sole: riassumono, estraggono fatti, etichettano e scrivono riepiloghi, usando solo ciò che il loro proprietario può leggere.",
-  "leadProject": "Regole che tengono in ordine da sole la memoria di {{name}}: le sue e quelle di tutto lo spazio di lavoro che girano anche qui. Ognuna usa solo ciò che il suo proprietario può leggere.",
+  "leadProject": "Regole che curano la memoria di {{name}}.",
   "nav": "Automazioni",
   "sentence": {
     "event": "Quando <t>{{trigger}}</t>, <a>{{action}}</a>.",

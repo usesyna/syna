@@ -44,8 +44,6 @@ pages:
     title: Il rilascio in sintesi
     needs: [board-release]
     body: |
-      # Il rilascio in sintesi
-
       Ogni modifica di Squadra arriva ai clienti passando dagli stessi punti: revisione, release candidate su staging, account del pilota, tutti gli account. Il processo completo, con i comandi, è nel {{page:release-process}}.
 
       {{whiteboard:board-release}}
@@ -58,8 +56,6 @@ pages:
     title: Stato dei lavori
     needs: [launch-tasks]
     body: |
-      # Stato dei lavori
-
       Una fotografia delle attività del lancio, letta direttamente dal database {{page:launch-tasks}}: se cambia lo stato di un'attività, cambia anche qui.
 
       ## Per stato

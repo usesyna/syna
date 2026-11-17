@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { itemLabel, plainText, provenanceKind, retentionDays, sourceInfo } from './describe'
+import {
+  itemLabel,
+  metaParts,
+  plainText,
+  provenanceKind,
+  retentionDays,
+  sourceInfo,
+} from './describe'
 
 describe('plainText', () => {
   it('drops Markdown marks, links and tags but keeps the words', () => {
@@ -43,5 +50,12 @@ describe('retentionDays', () => {
       retentionDays({ trashed_at: '2026-11-01T10:00:00Z', purge_at: '2026-12-01T10:00:00Z' }),
     ).toBe(30)
     expect(retentionDays({ trashed_at: null, purge_at: null })).toBeNull()
+  })
+})
+
+describe('metaParts', () => {
+  it('says each part once and leaves out the missing ones', () => {
+    expect(metaParts(['Page', 'Page', null, 'Support'])).toEqual(['Page', 'Support'])
+    expect(metaParts(['Fact', 'Webhook', undefined])).toEqual(['Fact', 'Webhook'])
   })
 })

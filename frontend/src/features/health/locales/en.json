@@ -15,7 +15,7 @@
   "untitled": "Untitled",
   "pages": {
     "title": "Pages to review",
-    "lead": "Pages nobody has edited or confirmed for a long time, so that what people read stays true. Open one to update it, or confirm it is still accurate.",
+    "lead": "Pages left untouched for too long.",
     "threshold_one": "A page is listed after {{count}} day without an edit or a review.",
     "threshold_other": "A page is listed after {{count}} days without an edit or a review.",
     "thresholdLoading": "Checking the threshold…",

@@ -534,6 +534,10 @@ async def test_pages_carry_comment_threads(
     assert (await clients["writer"].get(f"/comment-threads/{hidden.id}")).status_code == 200
     shown = (await clients["reader"].get(f"/comment-threads/{anchored.id}")).json()
     assert shown["thread"]["detached"] is False
+    # Anchoring a reader's thread marks the text but is not their edit: the page was
+    # last edited by the person who wrote it, never by someone who can only read it.
+    launch_plan = await _page(db, workspace_id, "launch-plan")
+    assert launch_plan.updated_by_id == (await _user(db, "writer")).id
 
 
 async def test_rules_and_the_living_block_wait_quietly_for_a_model(

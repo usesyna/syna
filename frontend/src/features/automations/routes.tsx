@@ -7,26 +7,26 @@ const automations: RouteObject = {
 }
 
 /**
- * Automations are a tab of "All projects" (with a rule and its editor) and of
- * each project: the projects feature mounts these routes.
+ * Automations are a tab of "All projects" (with a rule) and of each project: the
+ * projects feature mounts these routes.
  */
 export const automationsTool = {
   workspace: [
     automations,
     {
-      path: 'automations/new',
-      lazy: async () => ({ Component: (await import('./RuleEditorPage')).RuleEditorPage }),
-    },
-    {
       path: 'automations/:ruleId',
       lazy: async () => ({ Component: (await import('./RulePage')).RulePage }),
-    },
-    {
-      path: 'automations/:ruleId/edit',
-      lazy: async () => ({ Component: (await import('./RuleEditorPage')).RuleEditorPage }),
     },
   ],
   project: [automations],
 } satisfies { workspace: RouteObject[]; project: RouteObject[] }
 
-export default {} satisfies FeatureRoutes
+/** The rule editor is a page of its own, without the header and tabs of the projects. */
+const editor = async () => ({ Component: (await import('./RuleEditorPage')).RuleEditorPage })
+
+export default {
+  workspace: [
+    { path: 'automations/new', lazy: editor },
+    { path: 'automations/:ruleId/edit', lazy: editor },
+  ],
+} satisfies FeatureRoutes

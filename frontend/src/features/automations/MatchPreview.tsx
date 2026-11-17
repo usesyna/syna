@@ -7,7 +7,7 @@ import { ItemIcon } from '@/features/memories/marks'
 import { cn } from '@/lib/cn'
 import { useMatches } from './api'
 import type { Draft } from './draft'
-import { draftBody } from './draft'
+import { checkDraft, draftBody } from './draft'
 
 /** How many of the latest items are looked at: the server's most. */
 export const MATCH_LIMIT = 50
@@ -22,7 +22,10 @@ export function MatchPreview({ workspace, draft }: { workspace: Workspace; draft
   const { t } = useTranslation('automations')
   // Typing a condition is not a request each: look when the hand pauses.
   const body = useDebouncedValue(draftBody(draft), 500)
-  const matches = useMatches(workspace.id, body, MATCH_LIMIT)
+  // A rule half written is refused by the server: no request until it is whole.
+  const whole = checkDraft(draft).length === 0
+  const matches = useMatches(workspace.id, body, MATCH_LIMIT, whole)
+  if (!whole) return null
   if (matches.isPending) return <Skeleton className="h-4 w-2/3" />
   // A rule half written is refused by the server: nothing to show until it is whole.
   if (matches.isError && !matches.data) return null

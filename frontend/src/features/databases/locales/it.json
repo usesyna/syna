@@ -56,7 +56,7 @@
     "filter": "Filtra",
     "sort": "Ordina",
     "group": "Raggruppa",
-    "groupedBy": "Per {{name}}",
+    "groupedBy": "Raggruppa: {{name}}",
     "properties": "Proprietà",
     "hiddenCount_one": "{{count}} nascosta",
     "hiddenCount_other": "{{count}} nascoste",

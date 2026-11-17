@@ -47,8 +47,6 @@ pages:
     by: admin
     title: Guida per chi arriva
     body: |
-      # Guida per chi arriva
-
       Benvenuta, benvenuto. Anche il tuo responsabile ha questa lista: ripassatela insieme il primo venerdì.
 
       Larice sviluppa Squadra, l'app che le imprese di manutenzione usano per pianificare e seguire gli interventi. I tecnici usano l'app sul telefono, spesso senza campo; i pianificatori usano la bacheca nel browser. I nostri clienti vanno da un'impresa di 12 persone a Lagunare Facility, con 140 tecnici.
@@ -74,8 +72,6 @@ pages:
     parent: onboarding
     title: La prima settimana
     body: |
-      # La prima settimana
-
       - [ ] Entra nello spazio di lavoro e metti una foto nel profilo
       - [ ] Leggi {{page:welcome}} e {{page:writing-guide}}
       - [ ] Guarda la registrazione dell'ultima revisione del pilota con Lagunare {{cite:transcript-pilot-review}}
@@ -94,8 +90,6 @@ pages:
     by: admin
     title: Come mettiamo le cose per iscritto
     body: |
-      # Come mettiamo le cose per iscritto
-
       Siamo un gruppo piccolo, diviso tra Padova, Milano e chi lavora da casa. Se una cosa sta solo nella testa di qualcuno o in una conversazione in chat, il giorno che quella persona è in ferie è persa.
 
       ## Pagina o memoria?
@@ -130,8 +124,6 @@ pages:
     versions:
       - label: Prima bozza
         body: |
-          # Piano di lancio di Squadra 3.0
-
           Squadra 3.0 porta la modalità offline nell'app dei tecnici e una nuova bacheca di pianificazione. Anche i percorsi suggeriti sono nel perimetro.
 
           ## Date
@@ -145,8 +137,6 @@ pages:
           - Prezzi per i clienti esistenti
       - label: Dopo la revisione del pilota
         body: |
-          # Piano di lancio di Squadra 3.0
-
           Squadra 3.0 porta la modalità offline nell'app dei tecnici e una nuova bacheca di pianificazione. I percorsi suggeriti restano in beta.
 
           ## Date
@@ -159,8 +149,6 @@ pages:
           - Prezzi per i clienti esistenti
           - Prestazioni della bacheca per i clienti grandi
     body: |
-      # Piano di lancio di Squadra 3.0
-
       Responsabile: Marco Bellotti. Stato: in linea per la riunione di go/no-go.
 
       ## Cosa esce
@@ -196,8 +184,6 @@ pages:
     parent: launch-plan
     title: Checklist del lancio
     body: |
-      # Checklist del lancio
-
       ## Prodotto
 
       - [x] Correzione dei doppioni unita e inclusa nella rc2 {{cite:gh-412}}
@@ -227,8 +213,6 @@ pages:
     level: 20
     title: Prezzi e piani
     body: |
-      # Prezzi e piani
-
       Da non condividere fuori da Larice fino al rilascio generale.
 
       | Piano | Prezzo per licenza al mese | Comprende |
@@ -297,8 +281,6 @@ pages:
     by: writer
     title: Schede delle decisioni
     body: |
-      # Schede delle decisioni
-
       Ogni decisione che cambia cosa costruiamo o come lo vendiamo. Il formato è in {{page:writing-guide}}.
 
       | Scheda | Stato |
@@ -311,8 +293,6 @@ pages:
     parent: decisions
     title: "DEC-007: La modalità offline è attiva per tutti gli account"
     body: |
-      # DEC-007: La modalità offline è attiva per tutti gli account
-
       Stato: accettata.
 
       ## Contesto
@@ -333,8 +313,6 @@ pages:
     parent: decisions
     title: "DEC-008: I percorsi suggeriti restano in beta"
     body: |
-      # DEC-008: I percorsi suggeriti restano in beta
-
       Stato: accettata.
 
       ## Contesto
@@ -356,8 +334,6 @@ pages:
     by: writer
     title: Aggiornamenti settimanali
     body: |
-      # Aggiornamenti settimanali
-
       Ogni venerdì, cinque minuti di lettura. Dal più recente:
 
       - {{page:weekly-go-no-go}}
@@ -368,8 +344,6 @@ pages:
     parent: weekly
     title: "Aggiornamento settimanale: la rc2 sul campo"
     body: |
-      # Aggiornamento settimanale: la rc2 sul campo
-
       **Stato: in linea.**
 
       - Lunedì la rc2 è arrivata a tutti gli account del pilota. Da allora due segnalazioni di doppioni, tutte e due da telefoni ancora sulla 2.9 {{cite:ticket-2304}}.
@@ -385,8 +359,6 @@ pages:
     parent: weekly
     title: "Aggiornamento settimanale: la settimana del go/no-go"
     body: |
-      # Aggiornamento settimanale: la settimana del go/no-go
-
       **Stato: in linea, con un rischio.**
 
       - Il go/no-go è giovedì {{cite:chat-launch-date}}.
@@ -400,8 +372,6 @@ pages:
     by: writer
     title: "Retrospettiva: il pilota con Lagunare"
     body: |
-      # Retrospettiva: il pilota con Lagunare
-
       Sei settimane, 140 tecnici, 6 pianificatori. Piano e criteri di successo: {{cite:doc-pilot-plan}}. Registrazione della revisione con il cliente: {{cite:transcript-pilot-review}}.
 
       ## Cosa è andato bene
@@ -437,8 +407,6 @@ pages:
     by: support
     title: Manuale dell'assistenza
     body: |
-      # Manuale dell'assistenza
-
       Come rispondiamo ai clienti. Orari e tempi di risposta sono in {{cite:doc-support-hours}}.
 
       - {{page:triage}}: come assegnare la priorità a un ticket
@@ -455,8 +423,6 @@ pages:
     parent: support-handbook
     title: Priorità dei ticket
     body: |
-      # Priorità dei ticket
-
       | Priorità | Quando | Esempio |
       | --- | --- | --- |
       | Urgente | Dati esposti, oppure nessuno riesce a lavorare | Link di esportazione aperto senza accesso {{cite:ticket-2322}} |
@@ -473,14 +439,10 @@ pages:
     versions:
       - label: Prima dell'incidente sui link di esportazione
         body: |
-          # Procedura di escalation
-
           1. Controlla che il ticket abbia l'account, la versione dell'app e l'ora del problema.
           2. Scrivi in #sviluppo-squadra con il numero del ticket.
           3. Se nessuno risponde entro un'ora, chiama il reperibile.
     body: |
-      # Procedura di escalation
-
       ## Priorità normale e alta
 
       1. Controlla che il ticket abbia l'account, la versione dell'app e l'ora del problema. Per i problemi di sincronizzazione chiedi prima la versione dell'app {{cite:fact-old-app}}.
@@ -501,8 +463,6 @@ pages:
     parent: support-handbook
     title: Note di credito e rimborsi
     body: |
-      # Note di credito e rimborsi
-
       L'assistenza può offrire senza chiedere:
 
       - una nota di credito fino a un mese per licenze fatturate per errore, come gli utenti disattivati di Brentella {{cite:ticket-2334}};
@@ -515,8 +475,6 @@ pages:
     parent: support-handbook
     title: Problemi noti delle release candidate 3.0
     body: |
-      # Problemi noti delle release candidate 3.0
-
       ## Le foto non si allegano senza campo
 
       Senza rete il pulsante della fotocamera è grigio {{cite:ticket-2310}}. Al cliente diciamo di allegare la foto dalla storia dell'intervento appena torna online. Non promettiamo date.
@@ -553,8 +511,6 @@ pages:
     level: 20
     title: "Scheda contratto: Lagunare Facility"
     body: |
-      # Scheda contratto: Lagunare Facility
-
       | | |
       | --- | --- |
       | Cliente da | Quattro anni |
@@ -577,8 +533,6 @@ pages:
     by: support
     title: "Andamento dell'assistenza: il mese scorso"
     body: |
-      # Andamento dell'assistenza: il mese scorso
-
       **Ticket:** 214 ricevuti, 198 risolti. Prima risposta in 52 minuti (mediana).
 
       ## Temi
@@ -598,8 +552,6 @@ pages:
     by: writer
     title: Manuale dello sviluppo
     body: |
-      # Manuale dello sviluppo
-
       - {{page:architecture}}: come una modifica arriva dal telefono alla bacheca
       - {{page:release-process}}: dalla pull request agli store
       - {{page:runbook-sync}}: cosa fare quando la sincronizzazione resta indietro
@@ -612,8 +564,6 @@ pages:
     parent: engineering-handbook
     title: "Architettura: sincronizzazione offline"
     body: |
-      # Architettura: sincronizzazione offline
-
       Lo schema è sulla lavagna {{cite:board-sync}}.
 
       L'app dei tecnici tiene una coda di modifiche. Quando il telefono si ricollega, la coda viene inviata in ordine all'API di sincronizzazione. Ogni modifica porta una chiave di idempotenza generata quando è entrata in coda, così a una richiesta ripetuta si risponde con il risultato salvato invece di applicarla due volte {{cite:gh-412}}.
@@ -633,8 +583,6 @@ pages:
     parent: engineering-handbook
     title: Processo di rilascio
     body: |
-      # Processo di rilascio
-
       1. Ogni pull request richiede una revisione e i test verdi. Le modifiche alla parte offline richiedono anche il test di riconnessione con un lungo periodo senza rete, aggiunto dopo il pilota.
       2. Le release candidate vanno prima agli account del pilota, poi a tutti una settimana dopo.
       3. Le app vanno negli store tre giorni prima del rilascio del server che le richiede.
@@ -652,13 +600,9 @@ pages:
     versions:
       - label: Prima versione
         body: |
-          # Procedura: la sincronizzazione resta indietro
-
           1. Controlla la lunghezza della coda sul cruscotto della sincronizzazione.
           2. Riavvia i worker di sincronizzazione.
     body: |
-      # Procedura: la sincronizzazione resta indietro
-
       **Sintomi:** i tecnici vedono "modifiche in attesa" per più di dieci minuti, i pianificatori vedono interventi non aggiornati.
 
       1. Controlla la lunghezza della coda sul cruscotto della sincronizzazione. Normalmente è sotto 100.
@@ -673,8 +617,6 @@ pages:
     parent: engineering-handbook
     title: Passaggi di consegne della reperibilità
     body: |
-      # Passaggi di consegne della reperibilità
-
       ## Da Stefano a Federico
 
       - Settimana tranquilla. Martedì notte la sincronizzazione è rimasta indietro durante la manutenzione del database, rientrata in 20 minuti.
@@ -690,8 +632,6 @@ pages:
     level: 20
     title: "Analisi dell'incidente: link di esportazione senza accesso"
     body: |
-      # Analisi dell'incidente: link di esportazione senza accesso
-
       Gravità: alta. Stato: chiuso.
 
       ## Cosa è successo
@@ -725,8 +665,6 @@ pages:
     level: 30
     title: Fasce retributive
     body: |
-      # Fasce retributive
-
       Retribuzione annua lorda (RAL), prima della revisione annuale. Principi: {{cite:doc-comp-philosophy}}.
 
       | Ruolo | Livello 1 | Livello 2 | Livello 3 |
@@ -743,8 +681,6 @@ pages:
     level: 20
     title: Piano assunzioni dei prossimi due trimestri
     body: |
-      # Piano assunzioni dei prossimi due trimestri
-
       | Ruolo | Gruppo | Quando | Perché |
       | --- | --- | --- | --- |
       | Sviluppatore mobile | Sviluppo | Subito | Foto offline e le prossime funzioni offline |

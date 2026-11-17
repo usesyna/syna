@@ -7,6 +7,17 @@
 header:has([data-board-title]) nav [aria-current='page'] {
   display: none;
 }
+/* Short of room, the ancestors give way to the title, never paint under it. */
+header:has([data-board-title]) nav {
+  overflow: hidden;
+}
+header:has([data-board-title]) nav a {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.625rem;
+}
 
 /*
  * Excalidraw's interface in the product's materials: its islands, menus and
@@ -128,10 +139,9 @@ header:has([data-board-title]) nav [aria-current='page'] {
   border-color: transparent !important;
 }
 
-/* The hint under the toolbar and the welcome lines: the app's quiet text. */
-.syna-board .excalidraw .HintViewer,
-.syna-board .excalidraw .welcome-screen-decor {
-  color: var(--color-fg-subtle);
+/* No running commentary over the drawing: the toolbar is enough. */
+.syna-board .excalidraw .HintViewer {
+  display: none;
 }
 
 /* Only the app's own chrome speaks of people and files here. */

@@ -147,10 +147,9 @@ test('the default rules are listed, waiting for a model, with the way to set one
     "When an item is added or changes and it doesn't come from Conversations, summarise it if it is longer than 1,500 characters.",
   )
   await expect(ruleRow('Classify by type')).toContainText('Waiting for a model')
-  await expect(ruleRow('Classify by type')).toContainText('It needs a model and none is set up')
-  await expect(
-    ruleRow('Classify by type').getByRole('link', { name: 'Set up a model' }),
-  ).toBeVisible()
+  // The missing model is said once, for the page; each rule only shows its status.
+  await expect(ruleRow('Classify by type')).not.toContainText('It needs a model')
+  await expect(page.getByRole('link', { name: 'Set up a model' })).toHaveCount(1)
   // The digest writes pages: it ships turned off and needs no model.
   await expect(ruleRow('Weekly digest per project')).toContainText('Off')
   await expect(page.getByRole('heading', { name: 'No rules of your own yet' })).toBeVisible()
@@ -390,7 +389,7 @@ test('a living block fills itself, live for everyone, and becomes text when deta
   const editor = page.locator('.syna-editor [contenteditable="true"]')
   await editor.click()
   await page.keyboard.type('/living')
-  await expect(page.getByText('Answers a question from memory')).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Living block' })).toBeVisible()
   await page.keyboard.press('Enter')
 
   const dialog = page.getByRole('dialog', { name: 'Add a living block' })

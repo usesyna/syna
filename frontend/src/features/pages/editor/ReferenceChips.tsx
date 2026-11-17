@@ -37,7 +37,7 @@ import { useReferences } from './references'
 import type { PageCitation } from './references'
 
 // Long titles stop before they take over the line.
-const chipText = 'max-w-[min(24rem,100%)] [&>span]:min-w-0 [&>span]:truncate'
+const chipText = 'max-w-[min(24rem,calc(100%-1ch))] [&>span]:min-w-0 [&>span]:truncate'
 
 /** Opens the target in the app; with ⌘ or Ctrl held, in a new tab. Text editing keeps the click. */
 function useOpen(href: string | null) {

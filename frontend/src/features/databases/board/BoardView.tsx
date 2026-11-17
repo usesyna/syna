@@ -362,11 +362,7 @@ export function BoardView() {
     >
       {groupsQuery.isPending
         ? Array.from({ length: 3 }, (_, index) => (
-            <div
-              key={index}
-              className="grid shrink-0 gap-2 rounded-lg bg-subtle p-2"
-              style={{ width }}
-            >
+            <div key={index} className="grid shrink-0 gap-2 p-2" style={{ width }}>
               <Skeleton className="w-24" />
               <Skeleton className="h-16 w-full rounded-md" />
               <Skeleton className="h-16 w-full rounded-md" />
@@ -507,7 +503,8 @@ const BoardColumn = memo(function BoardColumn({
         name: groupName(groupProp, group.key, () => undefined, t as never),
       })}
       className={cn(
-        'flex shrink-0 snap-start flex-col rounded-lg bg-subtle/70 p-1.5 transition-colors duration-(--duration-fast)',
+        // No fill of its own: the cards carry the border, the column only its header.
+        'flex shrink-0 snap-start flex-col rounded-lg p-1.5 transition-colors duration-(--duration-fast)',
         target !== null && dragging?.fromKey !== group.key && 'bg-secondary-soft/50',
       )}
       style={{ width }}

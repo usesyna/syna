@@ -24,6 +24,7 @@ import type { RealtimeSession } from './realtimeSession'
 import { ReferenceMenu } from './ReferenceMenu'
 import { ColumnsInEditor, columnsDictionary, pageDropCursor } from './columns'
 import { pageExtensions, pageSchema } from './schema'
+import { SlashMenu } from './SlashMenu'
 import { slashMenuItems, suggestionMenus } from './suggestionMenus'
 import { editorTheme } from './theme'
 import type { CollaborativeEditorProps, PagePerson } from './types'
@@ -54,9 +55,31 @@ function cursorColor(name: string): string {
   return value || 'currentColor'
 }
 
+/** "Elenco Numerato" as Italian writes it: "Elenco numerato". */
+function sentenceCase(text: string): string {
+  return text.charAt(0) + text.slice(1).toLowerCase()
+}
+
+/** BlockNote's Italian menu in sentence case, with one name for the basic blocks. */
+function italianSlashMenu(menu: typeof it.slash_menu): typeof it.slash_menu {
+  return Object.fromEntries(
+    Object.entries(menu).map(([key, item]) => {
+      const group = sentenceCase(item.group)
+      return [
+        key,
+        {
+          ...item,
+          title: sentenceCase(item.title),
+          group: group === 'Blocchi base' ? 'Blocchi di base' : group,
+        },
+      ]
+    }),
+  ) as typeof it.slash_menu
+}
+
 /** The editor's strings in the language of the app, with those of columns. */
 function dictionaryFor(language: 'en' | 'it', t: TFunction<'pages'>) {
-  const base = language === 'it' ? it : en
+  const base = language === 'it' ? { ...it, slash_menu: italianSlashMenu(it.slash_menu) } : en
   return { ...base, multi_column: columnsDictionary(t, base.slash_menu.paragraph.group) }
 }
 
@@ -124,13 +147,15 @@ function BoundEditor({
 
     controlsRef.current = {
       reconnect: sync.reconnect,
-      focusStart: () => {
+      focusStart: (typed) => {
         // Focus moved before the first sync is lost while the document loads.
         const focus = () =>
           requestAnimationFrame(() => {
             const first = editor.document[0]
             if (first) editor.setTextCursorPosition(first, 'start')
             editor.focus()
+            const text = typed?.()
+            if (text) editor.insertInlineContent(text)
           })
         if (provider.synced) focus()
         else provider.once('sync', focus)
@@ -166,6 +191,7 @@ function BoundEditor({
           getItems={async (query) =>
             filterSuggestionItems(slashMenuItems(editor, t, pageId), query)
           }
+          suggestionMenuComponent={SlashMenu}
         />
         <ReferenceMenu />
         <LivingBlockHost />

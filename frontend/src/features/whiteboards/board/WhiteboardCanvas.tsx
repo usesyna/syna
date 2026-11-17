@@ -1,4 +1,4 @@
-import { CaptureUpdateAction, Excalidraw, MainMenu, WelcomeScreen } from '@excalidraw/excalidraw'
+import { CaptureUpdateAction, Excalidraw, FONT_FAMILY, MainMenu } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import type {
@@ -51,6 +51,16 @@ const sessions = realtimeSessions('whiteboards')
 
 // The preview is drawn once edits settle, not on every stroke.
 const PREVIEW_DELAY_MS = 4000
+
+// New shapes in the product's hand: straight edges, thin strokes, a sans label.
+// What is already drawn keeps its own style.
+const NEW_ELEMENTS = {
+  appState: {
+    currentItemRoughness: 0,
+    currentItemFontFamily: FONT_FAMILY.Nunito,
+    currentItemStrokeWidth: 1,
+  },
+}
 
 const UI: Partial<UIOptions> = {
   canvasActions: {
@@ -378,6 +388,7 @@ function BoundCanvas({
         <Excalidraw
           excalidrawAPI={setExcalidraw}
           {...cards.excalidrawProps}
+          initialData={NEW_ELEMENTS}
           renderTopRightUI={renderTopRightUI}
           onChange={onChange}
           onPointerUpdate={onPointerUpdate}
@@ -401,12 +412,6 @@ function BoundCanvas({
               {t('board.exportSvg')}
             </MainMenu.Item>
           </MainMenu>
-          {editable ? (
-            <WelcomeScreen>
-              <WelcomeScreen.Hints.ToolbarHint />
-              <WelcomeScreen.Hints.HelpHint />
-            </WelcomeScreen>
-          ) : null}
         </Excalidraw>
         {cards.picking ? (
           <TargetPicker

@@ -45,9 +45,10 @@ const toolClasses =
 
 /**
  * Filter, sort, group, search, properties and layout options of the open view, and New.
- * `search` is false where the view is not the page's own, as in a block of a document.
+ * `embedded` is a view shown in a document: the view is not the page's own, so there is
+ * no search, and New stays quiet beside the page's text.
  */
-export function Toolbar({ search = true }: { search?: boolean } = {}) {
+export function Toolbar({ embedded = false }: { embedded?: boolean } = {}) {
   const { t } = useTranslation('databases')
   const { canEdit } = useDatabaseContext()
   const controls = useViewControls()
@@ -64,7 +65,7 @@ export function Toolbar({ search = true }: { search?: boolean } = {}) {
       role="toolbar"
       aria-label={t('toolbar.label')}
     >
-      {search ? <SearchBox /> : null}
+      {embedded ? null : <SearchBox />}
       <Popover open={filterOpen} onOpenChange={setFilterOpen}>
         <PopoverTrigger asChild>
           <Button size="sm" variant="ghost" className={toolClasses} data-active={filters > 0}>
@@ -100,11 +101,16 @@ export function Toolbar({ search = true }: { search?: boolean } = {}) {
       <span className="flex-1" />
       {canEdit ? (
         <div className="flex items-center">
-          <Button size="sm" variant="primary" className="rounded-r-none" onClick={() => newRow()}>
+          <Button
+            size="sm"
+            variant={embedded ? 'ghost' : 'primary'}
+            className="rounded-r-none"
+            onClick={() => newRow()}
+          >
             <Plus aria-hidden className="size-3.5" />
             {t('rows.new')}
           </Button>
-          <TemplatesMenu onPick={(templateId) => newRow({ templateId })} />
+          <TemplatesMenu quiet={embedded} onPick={(templateId) => newRow({ templateId })} />
         </div>
       ) : null}
     </div>

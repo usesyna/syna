@@ -56,7 +56,7 @@
     "filter": "Filter",
     "sort": "Sort",
     "group": "Group",
-    "groupedBy": "Grouped by {{name}}",
+    "groupedBy": "Group: {{name}}",
     "properties": "Properties",
     "hiddenCount_one": "{{count}} hidden",
     "hiddenCount_other": "{{count}} hidden",

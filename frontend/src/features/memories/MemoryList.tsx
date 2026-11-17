@@ -11,7 +11,7 @@ import { cn } from '@/lib/cn'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import { usePrefetchItem } from './api'
 import type { MemoryItem } from './api'
-import { itemLabel } from './describe'
+import { itemLabel, metaParts } from './describe'
 import { ItemIcon, ItemLevel, TrustMark, useSourceName, useTypeName } from './marks'
 
 // Two lines (title, then kind, source and project), then checked, level and time.
@@ -186,21 +186,19 @@ export function MemoryList({
                       {itemLabel(item) || t('list.untitled')}
                     </span>
                     <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg-subtle">
-                      {[
+                      {metaParts([
                         typeName(item),
                         sourceName(item.source_type),
                         projectName.get(item.project_id),
-                      ]
-                        .filter(Boolean)
-                        .map((part, index) => (
-                          <span
-                            key={index}
-                            className="flex min-w-0 items-center gap-1.5 truncate last:shrink"
-                          >
-                            {index ? <DotSeparator /> : null}
-                            <span className="truncate">{part}</span>
-                          </span>
-                        ))}
+                      ]).map((part, index) => (
+                        <span
+                          key={index}
+                          className="flex min-w-0 items-center gap-1.5 truncate last:shrink"
+                        >
+                          {index ? <DotSeparator /> : null}
+                          <span className="truncate">{part}</span>
+                        </span>
+                      ))}
                     </span>
                   </span>
                 </span>

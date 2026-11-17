@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Ellipsis, Eye, FileImage, FolderInput, Download, Link2, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { Trans, useTranslation } from 'react-i18next'
+import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { isApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
@@ -10,7 +10,6 @@ import type { Project, Workspace } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Presence } from '@/components/ui/Avatar'
 import { Button, IconButton } from '@/components/ui/Button'
-import { DotSeparator } from '@/components/ui/Citation'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,8 +33,7 @@ import { hasPendingWork, isStopped } from '@/features/pages/page/syncStatus'
 import type { SyncStatus } from '@/features/pages/page/syncStatus'
 import { pagePaths } from '@/features/pages/paths'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
-import { shortDate, timeAgo } from '@/features/pages/time'
-import { useMembers } from '@/features/people/api'
+import { shortDate } from '@/features/pages/time'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { ToolPage } from '@/features/shell/ToolPage'
 import { useShell } from '@/features/shell/ShellContext'
@@ -132,7 +130,6 @@ function BoardView({
   const notify = useToast()
   const queryClient = useQueryClient()
   const me = useMe().data!
-  const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const actions = useWhiteboardActions(workspace, project)
   const restore = useRestoreWhiteboard()
   const controlsRef = useRef<BoardControls | null>(null)
@@ -208,12 +205,6 @@ function BoardView({
   const focusCanvas = () =>
     canvasRef.current?.querySelector<HTMLElement>('.excalidraw-container, .excalidraw')?.focus()
 
-  const nameOf = (id: string | null) => {
-    if (!id) return null
-    if (id === me.user.id) return me.user.name
-    return members.data?.find((member) => member.user_id === id)?.name ?? null
-  }
-  const editedBy = nameOf(board.updated_by_id)
   const editors = people.filter((person) => person.canEdit)
   const presenceLabel =
     editors.length === people.length
@@ -308,27 +299,12 @@ function BoardView({
         </TopBarSlot>
       ) : null}
       <TopBarSlot slot="actions">
-        <span className="mr-1 hidden items-center text-xs text-fg-subtle sm:flex [&_b]:font-medium [&_b]:text-fg-muted">
-          <span className="hidden truncate xl:inline">
-            {editedBy ? (
-              <Trans
-                t={tCommon}
-                i18nKey="page.edited"
-                values={{ time: timeAgo(board.updated_at, i18n.language), name: editedBy }}
-                components={{ b: <b /> }}
-              />
-            ) : (
-              t('board.edited', { time: timeAgo(board.updated_at, i18n.language) })
-            )}
+        {/* Readers have nothing to save: the view-only note says it, unless something went wrong. */}
+        {canEdit || trashed || !quiet ? (
+          <span className="mr-1 hidden items-center text-xs text-fg-subtle sm:flex">
+            <SyncIndicator status={status} readOnly={!canEdit} uploadProgress={uploadProgress} />
           </span>
-          {/* Readers have nothing to save: the view-only note says it, unless something went wrong. */}
-          {canEdit || trashed || !quiet ? (
-            <>
-              <DotSeparator className="mx-1.5 hidden align-middle xl:inline-block" />
-              <SyncIndicator status={status} readOnly={!canEdit} uploadProgress={uploadProgress} />
-            </>
-          ) : null}
-        </span>
+        ) : null}
         <IconButton label={t('board.copyLink')} icon={<Link2 aria-hidden />} onClick={copyLink} />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
