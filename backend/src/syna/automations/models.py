@@ -1,0 +1,142 @@
+"""Rules, their runs, and the page blocks they keep up to date."""
+
+import enum
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from syna.db import Base, UpdatedAtMixin, string_enum
+
+
+class AutomationRule(UpdatedAtMixin, Base):
+    """A trigger, typed conditions and one action, run with the access of its owner.
+
+    ``trigger``, ``conditions`` and ``action`` hold the JSON of the shapes in
+    ``syna.automations.schemas``. ``default_key`` marks a rule shipped by default:
+    it can be edited, disabled and restored, not deleted. A paused rule
+    (``paused_at``) does nothing until a person resumes it; ``pause_reason``
+    says why in plain language.
+    """
+
+    __tablename__ = "automation_rules"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "project_id"],
+            ["projects.workspace_id", "projects.id"],
+            name="fk_automation_rules_project",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("workspace_id", "default_key"),
+        Index(
+            "ix_automation_rules_next_run_at",
+            "next_run_at",
+            postgresql_where=text("enabled AND paused_at IS NULL AND next_run_at IS NOT NULL"),
+        ),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    # None: the rule covers the whole workspace.
+    project_id: Mapped[uuid.UUID | None] = mapped_column()
+    name: Mapped[str] = mapped_column(String(120))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    trigger: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    conditions: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    action: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Whose access the rule runs with, checked again on every run.
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    default_key: Mapped[str | None] = mapped_column(String(64))
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pause_code: Mapped[str | None] = mapped_column(String(32))
+    pause_reason: Mapped[str | None] = mapped_column(Text)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    # Scheduled rules: when the next run is due.
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RunStatus(enum.StrEnum):
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    # Nothing to do, or not allowed to: ``skipped`` says why.
+    SKIPPED = "skipped"
+    FAILED = "failed"
+
+
+class AutomationRun(Base):
+    """One run of a rule: what started it, what it read and wrote as counts, and the cost.
+
+    ``dedupe_key`` names what the run is about (an item and its content, a page
+    and its content, a scheduled time): a second delivery of the same event
+    finds the run and does nothing.
+    """
+
+    __tablename__ = "automation_runs"
+    __table_args__ = (
+        UniqueConstraint("rule_id", "dedupe_key"),
+        Index(None, "rule_id", "created_at"),
+        Index(None, "workspace_id", "created_at"),
+    )
+
+    rule_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("automation_rules.id", ondelete="CASCADE")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    trigger: Mapped[str] = mapped_column(String(16))
+    dedupe_key: Mapped[str] = mapped_column(String(200))
+    status: Mapped[RunStatus] = mapped_column(string_enum(RunStatus, "status"))
+    target_type: Mapped[str | None] = mapped_column(String(16))
+    target_id: Mapped[uuid.UUID | None] = mapped_column()
+    read_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    written_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    # Reason -> how many: confidentiality, no_access, unchanged, duplicate, ...
+    skipped: Mapped[dict[str, int]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    model_calls: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    input_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    output_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(14, 8))
+    attempts: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    error: Mapped[str | None] = mapped_column(Text)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AutomationPageBlock(Base):
+    """A page region a rule owns: a living block, or the digest of a project.
+
+    The document holds the block itself (see ``syna.pages.document``); this row
+    lets the rule find its pages and keeps what it last wrote.
+    """
+
+    __tablename__ = "automation_page_blocks"
+    __table_args__ = (UniqueConstraint("rule_id", "page_id"),)
+
+    rule_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("automation_rules.id", ondelete="CASCADE")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    page_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("pages.id", ondelete="CASCADE"), index=True
+    )
+    # The project a digest page covers, for a rule writing one page per project.
+    scope_project_id: Mapped[uuid.UUID | None] = mapped_column()
+    source_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), server_default=text("'{}'"))
+    content_hash: Mapped[str | None] = mapped_column(String(64))
+    generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
