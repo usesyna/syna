@@ -220,7 +220,7 @@ export function ViewTabs({ view, onSelect }: { view: View; onSelect: (id: string
                   key={layout}
                   type="button"
                   onClick={() => void create(layout)}
-                  className="flex h-(--row-height) w-full cursor-pointer items-center gap-2 rounded-xs px-2 text-left text-sm font-medium hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                  className="flex h-(--row-height) w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-glass-hover focus-visible:bg-glass-hover focus-visible:outline-none"
                 >
                   <Icon aria-hidden className="size-4 text-fg-subtle" />
                   {t(`layouts.${layout}`)}

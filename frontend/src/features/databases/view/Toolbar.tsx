@@ -374,7 +374,7 @@ function PropertiesMenu() {
           {visible.map((prop, index) => (
             <li
               key={prop.id}
-              className="flex h-(--row-height) items-center gap-2 rounded-xs px-2 hover:bg-subtle"
+              className="flex h-(--row-height) items-center gap-2 rounded-md px-2 hover:bg-glass-hover"
             >
               <TypeIcon type={prop.type} className="text-fg-subtle" />
               <span className="min-w-0 flex-1 truncate text-sm font-medium">{prop.name}</span>
@@ -430,7 +430,7 @@ function PropertiesMenu() {
               {hidden.map((prop) => (
                 <li
                   key={prop.id}
-                  className="flex h-(--row-height) items-center gap-2 rounded-xs px-2 hover:bg-subtle"
+                  className="flex h-(--row-height) items-center gap-2 rounded-md px-2 hover:bg-glass-hover"
                 >
                   <TypeIcon type={prop.type} className="text-fg-disabled" />
                   <span className="min-w-0 flex-1 truncate text-sm text-fg-muted">{prop.name}</span>
@@ -492,7 +492,7 @@ function SettingsMenu() {
                     'grid h-14 cursor-pointer place-items-center gap-0.5 rounded-sm border text-xs font-medium transition-colors duration-(--duration-fast)',
                     view.layout === layout
                       ? 'border-secondary bg-secondary-soft text-secondary-text'
-                      : 'border-border text-fg-muted hover:bg-subtle',
+                      : 'border-glass-divider text-fg-muted hover:bg-glass-hover',
                   )}
                 >
                   <Icon aria-hidden className="size-4" />

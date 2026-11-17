@@ -59,7 +59,7 @@ export function SelectionBar({ rows, onClear }: { rows: Row[]; onClear: () => vo
     <div
       role="toolbar"
       aria-label={t('rows.selection', { count: rows.length })}
-      className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-md border border-border-strong bg-raised py-1 pr-1 pl-3 text-sm shadow-pop motion-safe:animate-[db-rise_var(--duration-base)_var(--ease-out)]"
+      className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 glass rounded-lg py-1 pr-1 pl-3 text-sm motion-safe:animate-[db-rise_var(--duration-base)_var(--ease-out)]"
     >
       <span className="mr-2 font-semibold tabular-nums">
         {t('rows.selected', { count: rows.length })}

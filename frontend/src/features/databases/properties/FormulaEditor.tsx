@@ -131,13 +131,13 @@ export function FormulaEditor({
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
           placeholder='if(prop("Done"), "✓", "")'
-          className="block w-full resize-none rounded-sm border border-border-control bg-surface px-2.5 py-2 font-mono text-sm leading-relaxed text-fg caret-accent outline-none focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus-soft aria-invalid:border-danger"
+          className="block w-full resize-none rounded-sm border border-border-control bg-surface px-2.5 py-2 font-mono text-sm leading-relaxed text-fg caret-accent outline-none focus-visible:border-focus focus-visible:shadow-[inset_0_0_0_0.5px_var(--color-focus),0_0_0_3px_var(--color-focus-soft)] aria-invalid:border-danger"
         />
         {completions.length ? (
           <ul
             role="listbox"
             aria-label={t('formula.suggestions')}
-            className="absolute inset-x-0 top-full z-10 mt-1 max-h-52 overflow-y-auto rounded-md border border-border-strong bg-raised p-1 shadow-pop"
+            className="absolute inset-x-0 top-full z-10 mt-1 max-h-52 overflow-y-auto glass rounded-lg p-1"
           >
             {completions.map((completion, index) => (
               <li
@@ -149,8 +149,8 @@ export function FormulaEditor({
                   accept(completion)
                 }}
                 className={cn(
-                  'flex cursor-pointer items-baseline gap-2 rounded-xs px-2 py-1 text-sm',
-                  index === shownActive && 'bg-muted',
+                  'flex cursor-pointer items-baseline gap-2 rounded-md px-2 py-1 text-sm',
+                  index === shownActive && 'bg-glass-accent',
                 )}
               >
                 <span className="font-mono font-medium">{completion.label}</span>

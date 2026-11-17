@@ -99,7 +99,7 @@ export function AddProperty({
             value={type}
             keywords={[t(`types.${type}`)]}
             onSelect={() => void choose(type)}
-            className="flex h-(--row-height) cursor-pointer items-center gap-2 rounded-xs px-2 text-sm font-medium select-none data-[selected=true]:bg-muted [&>svg]:text-fg-subtle"
+            className="flex h-(--row-height) cursor-pointer items-center gap-2 rounded-md px-2 text-sm font-medium select-none data-[selected=true]:bg-glass-accent [&>svg]:text-fg-subtle"
           >
             <TypeIcon type={type} />
             {t(`types.${type}`)}

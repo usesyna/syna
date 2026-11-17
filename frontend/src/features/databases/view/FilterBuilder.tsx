@@ -26,7 +26,7 @@ import { parseNumber } from '../model/values'
 
 const fieldClasses = '[&_select]:h-(--control-sm) [&_select]:text-sm'
 const inputClasses =
-  'h-(--control-sm) w-full min-w-0 rounded-sm border border-border-control bg-surface px-2 text-sm caret-accent outline-none focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus-soft'
+  'h-(--control-sm) w-full min-w-0 rounded-sm border border-border-control bg-surface px-2 text-sm caret-accent outline-none focus-visible:border-focus focus-visible:shadow-[inset_0_0_0_0.5px_var(--color-focus),0_0_0_3px_var(--color-focus-soft)]'
 
 /**
  * Conditions that read as a sentence: "Where Status is Done, and Due is
@@ -62,7 +62,7 @@ export function FilterBuilder({
               onJoin={(join) => setChildren(root.children, join)}
             />
             {isGroup(child) ? (
-              <div className="grid gap-1.5 rounded-md border border-border bg-subtle p-2">
+              <div className="grid gap-1.5 rounded-md border border-glass-divider bg-glass-hover p-2">
                 {groupChildren(child).map((leaf, inner) => (
                   <div
                     key={inner}
@@ -399,7 +399,7 @@ function ValueField({
                   'h-6 cursor-pointer rounded-xs border px-1.5 text-xs font-medium transition-colors duration-(--duration-fast)',
                   on
                     ? 'border-transparent bg-secondary-soft text-secondary-text'
-                    : 'border-border-strong text-fg-muted hover:bg-subtle',
+                    : 'border-glass-divider text-fg-muted hover:bg-glass-hover',
                 )}
               >
                 {option.name}
