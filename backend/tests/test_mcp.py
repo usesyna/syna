@@ -568,3 +568,24 @@ async def test_update_page_merges_what_another_process_wrote(
     await rooms.flush(page_id)
     text = await db.scalar(select(Page.content_text).where(Page.id == page_id))
     assert text.split("\n") == ["One", "Two", "Three"]
+
+
+async def test_update_page_keeps_the_document_within_its_limit(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Editors' own updates are held to the limit: a write from an agent cannot exceed it."""
+    monkeypatch.setattr(get_settings(), "realtime_max_document_bytes", 4_000)
+    async with connect(await token(api, world.editor)) as client:
+        page = (
+            await ok(client, "create_page", project_id=world.general, title="Log", markdown="One")
+        ).data["page"]
+        refused = await call(
+            client, "update_page", id=page["id"], markdown="word " * 2_000, mode="append"
+        )
+        appended = await ok(client, "update_page", id=page["id"], markdown="Two", mode="append")
+
+    assert refused.error["code"] == "page.too_large"
+    assert appended.data["page"]["version"] == page["version"] + 1
+    await rooms.flush(uuid.UUID(page["id"]))
+    text = await db.scalar(select(Page.content_text).where(Page.id == uuid.UUID(page["id"])))
+    assert text.split("\n") == ["One", "Two"]

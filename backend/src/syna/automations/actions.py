@@ -573,7 +573,7 @@ async def _record_write(
     )
     if outcome == "unchanged":
         return ctx.skip("unchanged")
-    if outcome == "gone":
+    if outcome in ("gone", "too_large"):
         return ctx.skip("page_unavailable")
     if outcome == "missing":
         raise BlockRemoved()

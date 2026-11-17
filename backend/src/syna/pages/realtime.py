@@ -117,6 +117,10 @@ class UpdateRejected(Exception):
         self.code = code
 
 
+class DocumentTooLarge(Exception):
+    """A write from the server would make the document exceed its limit: nothing is written."""
+
+
 class VersionConflict(Exception):
     """The content changed since the version the caller read."""
 
@@ -337,7 +341,11 @@ class Room:
             raise UpdateRejected(
                 f"Update too large: the limit is {settings.realtime_max_update_bytes} bytes"
             )
-        limit = settings.realtime_max_document_bytes
+        self.check_document_size(update)
+
+    def check_document_size(self, update: bytes) -> None:
+        """Refuse an update that would make the document exceed its limit; count it otherwise."""
+        limit = get_settings().realtime_max_document_bytes
         if self.size + len(update) > limit:
             self.size = len(self.doc.get_update())
             if self.size + len(update) > limit:
@@ -587,8 +595,9 @@ class RoomManager:
 
         Returns the version. Raises `VersionConflict` when ``base_version`` is
         given and the content is no longer at it, which includes edits of
-        connected editors and of other processes, and `PageGone` when the page
-        no longer exists.
+        connected editors and of other processes, `DocumentTooLarge` when the
+        change would make the document exceed ``SYNA_REALTIME_MAX_DOCUMENT_BYTES``,
+        and `PageGone` when the page no longer exists.
         """
         async with self.open(page_id) as room, room.lock:
             # Until nothing is pending: an edit can arrive while the previous ones are stored.
@@ -598,8 +607,17 @@ class RoomManager:
                 await room.merge_stored(session)
             if base_version is not None and room.version != base_version:
                 raise VersionConflict(room.version)
-            if not change(room.doc):
+            # The change is made on a copy and measured, so that the document of
+            # connected editors stays within the limit their own updates are held to.
+            draft = document.load(room.doc.get_update())
+            if not change(draft):
                 return room.version
+            update = draft.get_update(room.doc.get_state())
+            try:
+                room.check_document_size(update)
+            except UpdateRejected as rejected:
+                raise DocumentTooLarge(rejected.reason) from None
+            room.doc.apply_update(update)
             if editor_id is not None:
                 room.last_editor_id = editor_id
             room.dirty = True

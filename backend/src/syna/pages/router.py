@@ -246,6 +246,10 @@ async def update_page_content(
             f"The page changed since version {payload.base_version}: it is now at version "
             f"{conflict.version}. Read it again before writing.",
         ) from conflict
+    except realtime.DocumentTooLarge as too_large:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, f"The page would be too large: {too_large}"
+        ) from too_large
     except realtime.PageGone as gone:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Page not found") from gone
     return await _content(session, found.page.id)
