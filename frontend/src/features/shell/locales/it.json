@@ -22,6 +22,8 @@
     "home": "Vai alla home"
   },
   "palette": {
+    "create": "Crea",
+    "writeNote": "Scrivi una nota",
     "workspaces": "Spazi di lavoro",
     "projects": "Progetti",
     "account": "Account",
