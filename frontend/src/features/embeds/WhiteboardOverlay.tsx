@@ -46,6 +46,7 @@ export function WhiteboardOverlay() {
   const open = asked && asked.hostId === host.references?.pageId ? asked : null
   const queryClient = useQueryClient()
   const board = useWhiteboard(open?.whiteboardId)
+  const contentRef = useRef<HTMLDivElement>(null)
   if (!open) return null
   const close = () => {
     openBoard(null)
@@ -58,11 +59,19 @@ export function WhiteboardOverlay() {
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className={veilClasses} />
         <DialogPrimitive.Content
+          ref={contentRef}
           aria-describedby={undefined}
           onEscapeKeyDown={(event) => {
-            // Escape while typing a label on the board belongs to the board.
+            // Escape belongs to the board first: it ends typing a label, a selection or a
+            // tool. Once the board has nothing to let go of, Escape closes it.
             const target = event.target as HTMLElement | null
-            if (target?.closest('textarea, input')) event.preventDefault()
+            const content = contentRef.current
+            if (
+              target?.closest('textarea, input') ||
+              content?.querySelector('.excalidraw .selected-shape-actions')
+            ) {
+              event.preventDefault()
+            }
           }}
           className="glass-modal fixed inset-0 z-(--z-modal) flex flex-col overflow-hidden text-fg outline-none data-[state=open]:anim-rise sm:inset-3 sm:rounded-xl"
         >
