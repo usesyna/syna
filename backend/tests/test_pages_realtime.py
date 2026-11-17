@@ -715,6 +715,53 @@ async def test_access_revoked_while_a_connection_joins_is_checked_before_anythin
     await admin.leave()
 
 
+@pytest.mark.parametrize("access", ["kept", "removed"])
+async def test_a_server_write_while_a_connection_joins_waits_for_its_access_check(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch, access: str
+) -> None:
+    """A rule or an agent writes while a connection is in its room and not checked again yet."""
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.editor, world.general, "Shared")
+    admin = await Collaborator.join(server, world.admin, page)
+    await admin.type("Typed live")
+    text = "Typed live\nWritten by the server"
+    authorize = realtime._authorize
+    joining: str | None = None
+    written = False
+
+    async def write_before_the_check_after_joining(
+        token: str | None, page_id: uuid.UUID
+    ) -> tuple[uuid.UUID, bool]:
+        nonlocal joining, written
+        if token == joining and not written:
+            written = True
+            if access == "removed":
+                removed = await world.owner.client.delete(
+                    f"/workspaces/{world.acme}/members/{world.editor.id}"
+                )
+                assert removed.status_code == 204
+            await write(world.admin, page, text)
+        user_id, can_write = await authorize(token, page_id)
+        if user_id == world.editor.id:
+            joining = token
+        return user_id, can_write
+
+    monkeypatch.setattr(realtime, "_authorize", write_before_the_check_after_joining)
+    editor = await Collaborator.join(server, world.editor, page)
+
+    await eventually(lambda: admin.text == text)
+    if access == "kept":
+        await eventually(lambda: editor.text == text)
+        await editor.leave()
+    else:
+        assert await editor.closed() == 4403
+        assert editor.text == ""
+        assert not editor.synced.is_set()
+    assert written
+    assert await stored_text(world.owner, page) == text
+    await admin.leave()
+
+
 async def test_the_recheck_after_a_change_waits_for_its_outer_commit_not_a_savepoint(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
