@@ -608,6 +608,37 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "FacetOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the project or workspace.",
+            "title": "Label"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "count",
+          "label"
+        ],
+        "title": "FacetOut",
+        "type": "object"
+      },
       "FactOrigin": {
         "enum": [
           "auto",
@@ -4640,6 +4671,17 @@
         "title": "ReferenceTarget",
         "type": "string"
       },
+      "ReindexRequest": {
+        "properties": {
+          "embeddings": {
+            "description": "Also compute every embedding again (costs model usage).",
+            "title": "Embeddings",
+            "type": "boolean"
+          }
+        },
+        "title": "ReindexRequest",
+        "type": "object"
+      },
       "RelatedItem": {
         "description": "An item referenced by another one.\n\nOnly an ``available`` reference has fields. ``restricted`` stands for\neverything the caller cannot access and ``removed`` for what was deleted:\neach appears at most once in a list, whatever the number of items behind it.",
         "properties": {
@@ -5195,6 +5237,331 @@
         "title": "Role",
         "type": "string"
       },
+      "SearchFacetsOut": {
+        "description": "Results per kind, source, project and workspace, over all pages.",
+        "properties": {
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/FacetOut"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/FacetOut"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "source_types": {
+            "items": {
+              "$ref": "#/components/schemas/FacetOut"
+            },
+            "title": "Source Types",
+            "type": "array"
+          },
+          "workspaces": {
+            "items": {
+              "$ref": "#/components/schemas/FacetOut"
+            },
+            "title": "Workspaces",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds",
+          "source_types",
+          "projects",
+          "workspaces"
+        ],
+        "title": "SearchFacetsOut",
+        "type": "object"
+      },
+      "SearchHitOut": {
+        "properties": {
+          "author_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Name"
+          },
+          "chunk_id": {
+            "format": "uuid",
+            "title": "Chunk Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_type": {
+            "title": "Item Type",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MemoryKind"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Facts only: auto-extracted or written by hand."
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the item mirrors a page: open it.",
+            "title": "Page Id"
+          },
+          "private": {
+            "description": "Only the participants of a conversation the caller is part of can read it.",
+            "title": "Private",
+            "type": "boolean"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "snippet": {
+            "description": "The best matching passage.",
+            "items": {
+              "$ref": "#/components/schemas/SnippetPartOut"
+            },
+            "title": "Snippet",
+            "type": "array"
+          },
+          "source_type": {
+            "title": "Source Type",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Link to the item in its source.",
+            "title": "Url"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          },
+          "workspace_name": {
+            "title": "Workspace Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "chunk_id",
+          "kind",
+          "workspace_id",
+          "workspace_name",
+          "project_id",
+          "project_name",
+          "title",
+          "url",
+          "page_id",
+          "source_type",
+          "item_type",
+          "level_rank",
+          "private",
+          "author_name",
+          "occurred_at",
+          "origin",
+          "verified",
+          "snippet",
+          "score"
+        ],
+        "title": "SearchHitOut",
+        "type": "object"
+      },
+      "SearchIndexStatus": {
+        "description": "Indexing of what the caller can read in a workspace.",
+        "properties": {
+          "above_ceiling": {
+            "description": "Above the external processing ceiling: words only.",
+            "title": "Above Ceiling",
+            "type": "integer"
+          },
+          "embedded": {
+            "title": "Embedded",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last provider error, for an administrator.",
+            "title": "Last Error"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "not_configured": {
+            "title": "Not Configured",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "semantic": {
+            "description": "Whether an embedding model is configured for the workspace.",
+            "enum": [
+              "available",
+              "not_configured"
+            ],
+            "title": "Semantic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "semantic",
+          "model",
+          "embedded",
+          "pending",
+          "failed",
+          "above_ceiling",
+          "not_configured",
+          "last_error"
+        ],
+        "title": "SearchIndexStatus",
+        "type": "object"
+      },
+      "SearchPage": {
+        "properties": {
+          "facets": {
+            "$ref": "#/components/schemas/SearchFacetsOut"
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/SearchHitOut"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "mode": {
+            "description": "hybrid: words and meaning; text: words only (no embedding model available).",
+            "enum": [
+              "hybrid",
+              "text"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_model",
+                  "provider_error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the search used words only: no_model or provider_error.",
+            "title": "Notice"
+          }
+        },
+        "required": [
+          "hits",
+          "mode",
+          "notice",
+          "next_cursor",
+          "facets"
+        ],
+        "title": "SearchPage",
+        "type": "object"
+      },
       "SessionOut": {
         "properties": {
           "created_at": {
@@ -5260,6 +5627,25 @@
           "password"
         ],
         "title": "SetupRequest",
+        "type": "object"
+      },
+      "SnippetPartOut": {
+        "description": "Plain text: render it as text, emphasising the parts that match.",
+        "properties": {
+          "match": {
+            "title": "Match",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "match"
+        ],
+        "title": "SnippetPartOut",
         "type": "object"
       },
       "StorageUsage": {
@@ -11824,6 +12210,273 @@
         ]
       }
     },
+    "/api/v1/search": {
+      "get": {
+        "description": "Search everything the caller can read, in every workspace or the ones given.\n\n`mode` is `text` when no embedding model could be used: results then match\nwords only. Results depend on the caller's access.",
+        "operationId": "search_memory",
+        "parameters": [
+          {
+            "description": "What to look for. Quotes, -word and or work as on the web.",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "What to look for. Quotes, -word and or work as on the web.",
+              "maxLength": 500,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only these projects.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these projects.",
+              "title": "Project Id"
+            }
+          },
+          {
+            "description": "Only these kinds.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "description": "Only these kinds.",
+              "items": {
+                "$ref": "#/components/schemas/MemoryKind"
+              },
+              "title": "Kind",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only these sources (github, jira, manual, page...).",
+            "in": "query",
+            "name": "source_type",
+            "required": false,
+            "schema": {
+              "description": "Only these sources (github, jira, manual, page...).",
+              "items": {
+                "type": "string"
+              },
+              "title": "Source Type",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "connection_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Connection Id"
+            }
+          },
+          {
+            "description": "Author name in the source, any case.",
+            "in": "query",
+            "name": "author",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Author name in the source, any case.",
+              "title": "Author"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author_user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author User Id"
+            }
+          },
+          {
+            "description": "Happened at or after.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Happened at or after.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Happened before.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Happened before.",
+              "title": "Until"
+            }
+          },
+          {
+            "description": "Only facts confirmed by a person.",
+            "in": "query",
+            "name": "verified",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only facts confirmed by a person.",
+              "title": "Verified",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only these workspaces; by default every workspace of the caller.",
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these workspaces; by default every workspace of the caller.",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Search Memory",
+        "tags": [
+          "search"
+        ]
+      }
+    },
     "/api/v1/workspaces": {
       "get": {
         "operationId": "list_workspaces",
@@ -13923,6 +14576,453 @@
         "summary": "Create Project",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/search": {
+      "get": {
+        "description": "Search one workspace. Results depend on the caller's access.",
+        "operationId": "search_workspace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What to look for. Quotes, -word and or work as on the web.",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "What to look for. Quotes, -word and or work as on the web.",
+              "maxLength": 500,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only these projects.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these projects.",
+              "title": "Project Id"
+            }
+          },
+          {
+            "description": "Only these kinds.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "description": "Only these kinds.",
+              "items": {
+                "$ref": "#/components/schemas/MemoryKind"
+              },
+              "title": "Kind",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only these sources (github, jira, manual, page...).",
+            "in": "query",
+            "name": "source_type",
+            "required": false,
+            "schema": {
+              "description": "Only these sources (github, jira, manual, page...).",
+              "items": {
+                "type": "string"
+              },
+              "title": "Source Type",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "connection_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Connection Id"
+            }
+          },
+          {
+            "description": "Author name in the source, any case.",
+            "in": "query",
+            "name": "author",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Author name in the source, any case.",
+              "title": "Author"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author_user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author User Id"
+            }
+          },
+          {
+            "description": "Happened at or after.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Happened at or after.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Happened before.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Happened before.",
+              "title": "Until"
+            }
+          },
+          {
+            "description": "Only facts confirmed by a person.",
+            "in": "query",
+            "name": "verified",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only facts confirmed by a person.",
+              "title": "Verified",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Search Workspace",
+        "tags": [
+          "search"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/search/reindex": {
+      "post": {
+        "description": "Rebuild the search index of the workspace in the background.",
+        "operationId": "reindex_workspace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReindexRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Reindex Workspace",
+        "tags": [
+          "search"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/search/status": {
+      "get": {
+        "description": "Whether search understands meaning in this workspace, and how far indexing is.\n\nCounts cover the items the caller can read.",
+        "operationId": "get_search_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchIndexStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Search Status",
+        "tags": [
+          "search"
         ]
       }
     },
