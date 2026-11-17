@@ -190,6 +190,23 @@ async def test_the_sweeper_repairs_what_the_events_missed(db: AsyncSession, worl
     assert (await entry_of(db, item.id)).content_hash == indexing.source_hash(stored)
 
 
+async def test_labels_set_by_a_rule_reach_the_index_at_once(db: AsyncSession, world: World) -> None:
+    item = await note(db, world.editor, world.general, "Call with Dana", "About the renewal")
+    assert titles(await search(world.editor.client, "escalation")) == []
+
+    await memory.set_labels(db, item.id, add=["escalation"])
+    await db.commit()
+
+    assert titles(await search(world.editor.client, "escalation")) == ["Call with Dana"]
+    stored = await db.scalar(
+        select(MemoryItem).where(MemoryItem.id == item.id).execution_options(populate_existing=True)
+    )
+    assert (await entry_of(db, item.id)).content_hash == indexing.source_hash(stored)
+    # The sweeper computes the same hash: nothing left to repair.
+    assert await indexing.index_stale(db, workspace_id=item.workspace_id, limit=10) == 0
+    await db.rollback()
+
+
 async def test_a_failing_indexer_never_fails_the_change(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
