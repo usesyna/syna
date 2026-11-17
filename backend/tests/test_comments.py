@@ -186,7 +186,7 @@ async def hidden_from(actor: Actor, target_id: str, thread_id: str, comment_id: 
         response = await request
         assert response.status_code == 404, response.text
     mine = await actor.client.get("/comment-threads/mine")
-    assert thread_id not in {row["id"] for row in mine.json()}
+    assert thread_id not in {row["id"] for row in mine.json()["items"]}
 
 
 # --- Life cycle ---------------------------------------------------------------
@@ -690,7 +690,7 @@ async def test_my_open_threads_follow_access(world: World) -> None:
     await open_thread(world.owner, other["id"])
 
     response = await world.editor.client.get("/comment-threads/mine")
-    assert [(row["id"], row["mentioned"]) for row in response.json()] == [
+    assert [(row["id"], row["mentioned"]) for row in response.json()["items"]] == [
         (mentioned["thread"]["id"], True),
         (mine["thread"]["id"], False),
     ]
@@ -698,7 +698,7 @@ async def test_my_open_threads_follow_access(world: World) -> None:
     response = await world.editor.client.get(
         "/comment-threads/mine", params={"workspace_id": world.acme}
     )
-    assert [row["id"] for row in response.json()] == [mentioned["thread"]["id"]]
+    assert [row["id"] for row in response.json()["items"]] == [mentioned["thread"]["id"]]
 
 
 # --- Anchors ------------------------------------------------------------------

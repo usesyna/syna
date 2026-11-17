@@ -48,6 +48,9 @@ class Target:
     audience_id: uuid.UUID | None = None
     # Version of the content, for targets whose anchors live in a document.
     version: int | None = None
+    # What the caller may call it: set by ``find`` only, for the one who can read the target.
+    title: str | None = None
+    kind: str | None = None
 
 
 class TargetType(Protocol):
@@ -180,6 +183,8 @@ class PageTarget:
                 Page.level_rank,
                 Page.created_by_id,
                 Page.version,
+                Page.title,
+                Page.kind,
                 scope.c.role,
             )
             .join(
@@ -198,6 +203,8 @@ class PageTarget:
                 role=Role(row.role),
                 owner_id=row.created_by_id,
                 version=row.version,
+                title=row.title,
+                kind=row.kind.value,
             )
             for row in rows
         }
@@ -257,6 +264,8 @@ class MemoryItemTarget:
                 MemoryItem.level_rank,
                 MemoryItem.audience_id,
                 MemoryItem.created_by_user_id,
+                MemoryItem.title,
+                MemoryItem.kind,
                 scope.c.role,
             )
             .join(scope, access.readable(principal, scope))
@@ -272,6 +281,8 @@ class MemoryItemTarget:
                 role=Role(row.role),
                 owner_id=row.created_by_user_id,
                 audience_id=row.audience_id,
+                title=row.title,
+                kind=row.kind.value,
             )
             for row in rows
         }

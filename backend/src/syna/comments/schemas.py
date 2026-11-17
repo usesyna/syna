@@ -249,11 +249,44 @@ class CommentCount(BaseModel):
 
 
 class MyCommentThread(BaseModel):
-    """An open thread the caller started, replied to or was mentioned in."""
+    """A thread the caller started, replied to or was mentioned in, on something they can
+    read now."""
 
     id: uuid.UUID
     target_type: str
     target_id: uuid.UUID
     workspace_id: uuid.UUID
-    mentioned: bool
+    title: str | None = Field(
+        description="The title of the page or item, as the caller may read it."
+    )
+    target_kind: str | None = Field(
+        description="The kind of the page (`doc`, `database`, `row`) or of the memory item "
+        "(`source`, `fact`)."
+    )
+    status: Literal["open", "resolved"]
+    anchored: bool
+    quote: str | None = Field(description="The passage the thread was opened on, if any.")
+    mentioned: bool = Field(description="Whether a comment of the thread mentions the caller.")
+    comment_count: int
+    last_comment: CommentOut | None = Field(description="The latest comment that was not deleted.")
     last_activity_at: datetime
+    last_read_at: datetime | None = Field(
+        description="Up to when the caller has read the thread; null when never."
+    )
+    unread_count: int = Field(
+        description="Comments of other people written after `last_read_at`, not deleted."
+    )
+
+
+class MyCommentThreadPage(BaseModel):
+    items: list[MyCommentThread] = Field(description="Latest activity first.")
+    next_cursor: uuid.UUID | None = Field(
+        description="Pass it as `cursor` for the next page; null on the last one."
+    )
+    unread_count: int = Field(
+        description="How many threads have unread comments, among the 200 threads of the caller "
+        "most recently active that match `status` and that they can read."
+    )
+    references: CommentReferences = Field(
+        description="What the last comments mention, resolved for the caller."
+    )

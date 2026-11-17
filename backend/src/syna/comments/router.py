@@ -17,7 +17,7 @@ from syna.comments.schemas import (
     CommentThreadDetail,
     CommentThreadPage,
     CommentWrite,
-    MyCommentThread,
+    MyCommentThreadPage,
 )
 from syna.db import SessionDep
 from syna.errors import responses
@@ -67,15 +67,22 @@ async def count_comment_threads(
     return await service.count_threads(session, principal, target_type, target_id)
 
 
-@router.get("/comment-threads/mine")
+@router.get("/comment-threads/mine", responses=responses(404))
 async def list_my_comment_threads(
     principal: PrincipalDep,
     session: SessionDep,
     workspace_id: uuid.UUID | None = None,
+    status_: Annotated[service.Status, Query(alias="status")] = "open",
+    cursor: Annotated[
+        uuid.UUID | None, Query(description="`next_cursor` of the last page.")
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-) -> list[MyCommentThread]:
-    """Open threads the caller opened, replied to or was mentioned in."""
-    return await service.my_threads(session, principal, workspace_id=workspace_id, limit=limit)
+) -> MyCommentThreadPage:
+    """Threads the caller opened, replied to or was mentioned in, latest activity first, with
+    the title of what they are on, the last comment and what the caller has not read."""
+    return await service.my_threads(
+        session, principal, workspace_id=workspace_id, status_=status_, cursor=cursor, limit=limit
+    )
 
 
 @router.post(
@@ -131,6 +138,20 @@ async def anchor_comment_thread(
     thread, target = await service.get_thread(session, principal, thread_id)
     out, references = await service.thread_out(session, principal, thread, target)
     return CommentThreadDetail(thread=out, references=references)
+
+
+@router.post(
+    "/comment-threads/{thread_id}/read",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(404),
+)
+async def mark_comment_thread_read(
+    thread_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> None:
+    """The caller has read the thread: its comments written so far are no longer unread."""
+    thread, _ = await service.get_thread(session, principal, thread_id)
+    await service.mark_read(session, principal, thread)
+    await session.commit()
 
 
 @router.get("/comment-threads/{thread_id}", responses=responses(404))
