@@ -62,6 +62,7 @@ async def _blank(session: AsyncSession, binding: AutomationPageBlock) -> None:
     binding.source_ids = []
     binding.content_hash = None
     binding.generated_at = None
+    binding.state = "pending"
     state = await session.scalar(
         select(Page.state).where(Page.id == binding.page_id).with_for_update()
     )

@@ -99,6 +99,12 @@ COLORS = (
 
 _QUERY_AWARENESS = 3
 _EMPTY_UPDATE = b"\x00\x00"
+
+# Before a document is stored, each guard may put back what the server owns in it (the
+# state of living blocks, set by ``syna.automations``): ``guard(session, page_id, doc)``
+# changes ``doc`` in place and returns whether it did. Connected clients receive it.
+DocumentGuard = Callable[[AsyncSession, uuid.UUID, Doc], Awaitable[bool]]
+document_guards: list[DocumentGuard] = []
 # What a protocol message adds around the update it carries: its types and its length.
 _FRAME_OVERHEAD = 16
 
@@ -487,6 +493,12 @@ class Room:
                 session = await stack.enter_async_context(SessionLocal())
             if await self.merge_stored(session):
                 state = self.doc.get_update()
+            dirty = self.dirty
+            for guard in document_guards:
+                if await guard(session, self.page_id, self.doc):
+                    state = self.doc.get_update()
+            # What a guard put back is stored now: it leaves nothing new to store.
+            self.dirty = dirty
             # Other kinds of page lay out their document on their own: nothing to derive yet.
             text, snapshot = (
                 document.derive(self.doc) if self.kind in DOCUMENT_KINDS else ("", None)

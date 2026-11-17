@@ -255,6 +255,46 @@ async def test_a_living_block_is_written_live_without_touching_the_rest_of_the_p
     assert stored == ["Intro", "Now at risk.", "Typed live", "After the merge"]
 
 
+async def test_the_state_of_a_living_block_is_the_servers(
+    world: World,
+    model: FakeModel,
+    db: AsyncSession,
+    server: Server,  # noqa: F811
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Status")
+    await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract")
+    rule = await add_block(world.editor, page)
+    await run_due()
+    # The next refresh fails for good: the block keeps its text and says so.
+    model.status = 400
+    await world.editor.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    alice = await Collaborator.join(server, world.editor, page)
+    bob = await Collaborator.join(server, world.admin, page)
+
+    def states(doc: Doc) -> list[str]:
+        return [block.attributes["state"] for block in document.living_block_elements(doc)]
+
+    await eventually(lambda: states(bob.doc) == ["failed"])
+
+    def forge(doc: Doc) -> None:
+        with doc.transaction():
+            document.living_block_elements(doc)[0].attributes["state"] = "ready"
+
+    await alice.edit(forge)
+    await rooms.flush(uuid.UUID(page["id"]))
+
+    # Put back for everyone, and never believed.
+    await eventually(lambda: states(alice.doc) == states(bob.doc) == ["failed"])
+    listed = await world.admin.client.get(f"/pages/{page['id']}/living-blocks")
+    assert [block["content_state"] for block in listed.json()] == ["failed"]
+    [block] = living_blocks((await content(world.admin, page))["content"])
+    assert block["state"] == "failed"
+    await alice.leave()
+    await bob.leave()
+
+
 async def test_detaching_turns_the_block_into_ordinary_content(
     world: World,
     model: FakeModel,
