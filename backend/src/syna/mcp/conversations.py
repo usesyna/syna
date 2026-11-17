@@ -63,6 +63,8 @@ def _message(message: MessageOut, people: dict[uuid.UUID, str]) -> Json:
         "conversation_id": message.conversation_id,
         "author": _author(message, people),
         "text": message.body,
+        # What happened to the conversation (a person joined, a rename): no text, an event.
+        "event": message.system.event if message.system else None,
         "deleted": message.deleted_at is not None,
         "thread_root_id": message.thread_root_id,
         "reply_count": message.reply_count,
@@ -75,6 +77,9 @@ def _message(message: MessageOut, people: dict[uuid.UUID, str]) -> Json:
 
 def _message_line(message: Json) -> str:
     author = message["author"]
+    if author["kind"] is AuthorKind.SYSTEM:
+        when = f"{message['created_at']:%Y-%m-%d %H:%M}"
+        return f"- {when} system: {message['event']} id={message['id']}"
     who = author["name"] or author["kind"]
     if author["kind"] is not AuthorKind.PERSON:
         who = f"{who} ({author['kind']})"

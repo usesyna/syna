@@ -10,11 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.audit.models import AuditEvent
 from syna.auth.models import PersonalAccessToken
 from syna.mcp.server import rate_limit
+from syna.messaging import assistant
 from syna.messaging.models import Message, ScheduledMessage
 
 from .conftest import Api, World
 from .mcp_support import call, connect, ok
 from .messaging import add_member, create_channel, open_direct, post
+from .test_messaging_assistant import ASK, FakeResponder, Result, answer_all
 
 CONVERSATION_TOOLS = {
     "list_conversations",
@@ -98,7 +100,7 @@ async def test_reading_and_searching_stay_within_reach(
 ) -> None:
     async with connect(await token(api, world.editor, include_conversations=True)) as client:
         history = await ok(client, "read_conversation", conversation_id=spaces["private"]["id"])
-        [message] = history.data["messages"]
+        [message] = [m for m in history.data["messages"] if m["author"]["kind"] == "person"]
         assert message["text"] == "zephyr budget is tight"
         assert message["author"]["name"] == "Editor"
         assert message["untrusted"] is True
@@ -192,3 +194,35 @@ async def test_a_token_schedules_nothing_through_the_agent_server(
         select(Message.body).where(Message.conversation_id == uuid.UUID(public))
     )
     assert sorted(bodies) == ["for now", "zephyr rollout starts monday"]
+
+
+async def test_the_assistant_and_what_happened_are_listed_as_what_they_are(
+    api: Api, world: World, spaces: dict[str, dict], db: AsyncSession
+) -> None:
+    public = spaces["public"]
+    assert (await world.admin.client.post(f"/conversations/{public['id']}/join")).is_success
+    fake = FakeResponder()
+    fake.result = Result("answered", "On Monday.")
+    previous = assistant.register_responder(fake)
+    try:
+        await post(world.editor, public, ASK)
+        await answer_all(db)
+    finally:
+        assistant.register_responder(previous)
+
+    async with connect(await token(api, world.editor, include_conversations=True)) as client:
+        read = await ok(client, "read_conversation", conversation_id=public["id"])
+    listed = read.data["messages"]
+    kinds = [message["author"]["kind"] for message in listed]
+    assert {"person", "system"} <= set(kinds)
+    joined = [message for message in listed if message["author"]["kind"] == "system"]
+    assert "member.joined" in {message["event"] for message in joined}
+    assert all(message["text"] == "" for message in joined)
+    assert "system: member.joined" in read.text
+    assert all(message["untrusted"] is True for message in listed)
+    async with connect(await token(api, world.editor, include_conversations=True)) as client:
+        asked = next(message for message in listed if message["text"] == ASK)
+        thread = await ok(client, "read_thread", message_id=asked["id"])
+    replies = [m for m in thread.data["replies"] if m["author"]["kind"] == "assistant"]
+    assert len(replies) == 1
+    assert (replies[0]["author"]["id"], replies[0]["untrusted"]) == (None, True)
