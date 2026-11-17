@@ -152,7 +152,7 @@ test('turning a rule off and on responds at once, and can be undone', async () =
   await expect(toggle).toBeChecked()
   await toggle.click()
   await expect(toggle).not.toBeChecked()
-  await expect(page.getByText('“Summarise long items” is off')).toBeVisible()
+  await expect(page.getByText('“Summarise long items” is off', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Undo' }).click()
   await expect(toggle).toBeChecked()
 
@@ -371,7 +371,12 @@ test('a living block fills itself, live for everyone, and becomes text when deta
   await expect(block).toContainText(/Updated .* from \d+ sources?/)
 
   // People don't type into it: their keystrokes are refused, and the block says why.
-  await page.locator('.syna-editor').getByText('Signing keys rotate every 90 days').click()
+  // At the start of the line, not on its citation chip, which opens the source.
+  await page
+    .locator('.syna-editor .bn-inline-content')
+    .filter({ hasText: 'Signing keys rotate every 90 days' })
+    .first()
+    .click({ position: { x: 4, y: 8 } })
   await page.keyboard.type('zz')
   await expect(page.locator('.syna-editor')).not.toContainText('zz')
 
@@ -381,7 +386,7 @@ test('a living block fills itself, live for everyone, and becomes text when deta
 
   await block.getByRole('button', { name: 'Turn into ordinary text' }).click()
   await page.getByRole('button', { name: 'Turn into text' }).click()
-  await expect(page.getByText('The block is now ordinary text')).toBeVisible()
+  await expect(page.getByText('The block is now ordinary text', { exact: true })).toBeVisible()
   await expect(page.locator('.syna-living')).toHaveCount(0)
   await expect(page.locator('.syna-editor')).toContainText('Signing keys rotate every 90 days')
   await expect(bobPage.locator('.syna-living')).toHaveCount(0)
