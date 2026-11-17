@@ -16,7 +16,9 @@
     "favourites": "Preferiti",
     "projects": "Progetti",
     "conversations": "Conversazioni",
-    "sources": "Fonti"
+    "sources": "Fonti",
+    "collapse": "Chiudi {{name}}",
+    "expand": "Apri {{name}}"
   },
   "allHidden": "Qui è tutto nascosto",
   "allProjects": "Tutti i progetti",

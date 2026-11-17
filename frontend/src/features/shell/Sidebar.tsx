@@ -44,9 +44,11 @@ import {
 } from '@/features/sidebar/ArrangeMenu'
 import { useSidebarArrangement, WithoutArrangement } from '@/features/sidebar/context'
 import { FavouriteMenuItem } from '@/features/sidebar/FavouriteControls'
+import { useSectionCollapsed } from '@/features/sidebar/collapsed'
 import { SECTION_KEYS } from '@/features/sidebar/layout'
 import type { SectionKey } from '@/features/sidebar/layout'
 import { ArrangeSlot } from '@/features/sidebar/slot'
+import { SectionToggle } from '@/features/sidebar/SectionToggle'
 import { useSortable } from '@/features/sidebar/sortable'
 import { cn } from '@/lib/cn'
 import { UserMenu } from '@/features/account/status/UserMenu'
@@ -290,6 +292,13 @@ export function Sidebar({
             first={index === 0}
             custom={key === 'conversations' || key === 'favourites'}
             headless={key === 'tools'}
+            workspaceId={workspace.id}
+            // Folded, Projects still says what waits for review.
+            badge={
+              key === 'projects' && allProjects?.count ? (
+                <ReviewWaiting count={allProjects.count} />
+              ) : null
+            }
             title={key === 'projects' ? t('shell.projects') : t('shell.sources')}
             actionLabel={key === 'projects' ? t('shell.newProject') : t('shell.addSource')}
             onAction={key === 'projects' ? onCreateProject : onAddSource}
@@ -437,6 +446,8 @@ function SectionBlock({
   title,
   actionLabel,
   onAction,
+  workspaceId,
+  badge,
   children,
 }: {
   id: SectionKey
@@ -446,9 +457,14 @@ function SectionBlock({
   title: string
   actionLabel: string
   onAction?: () => void
+  workspaceId: string
+  /** Shown next to the title while the section is folded. */
+  badge?: ReactNode
   children: ReactNode
 }) {
   const { t } = useTranslation('sidebar')
+  const [collapsed, toggle] = useSectionCollapsed(workspaceId, id)
+  const bodyId = `sidebar-section-${id}`
   const arranging = useSidebarArrangement()
   const menu = useRowMenu()
   const sections = arranging?.arrangement.sections
@@ -499,7 +515,12 @@ function SectionBlock({
               {...sortable.handle}
               className="group/row flex h-6.5 items-center justify-between gap-1 pr-1 pl-2 text-xs font-semibold text-fg-subtle"
             >
-              <h2 className="min-w-0 flex-1 truncate">{title}</h2>
+              <h2 className="flex min-w-0 flex-1">
+                <SectionToggle collapsed={collapsed} onToggle={toggle} controls={bodyId}>
+                  {title}
+                </SectionToggle>
+              </h2>
+              {collapsed ? badge : null}
               {arrangeMenu}
               {onAction ? (
                 <IconButton
@@ -512,11 +533,23 @@ function SectionBlock({
               ) : null}
             </div>
           )}
-          {children}
+          {headless ? (
+            children
+          ) : (
+            <div id={bodyId} hidden={collapsed}>
+              {children}
+            </div>
+          )}
         </>
       )}
     </div>
   )
+}
+
+/** What waits for review across the projects, on the header of the folded section. */
+function ReviewWaiting({ count }: { count: number }) {
+  const { t } = useTranslation('projects')
+  return <Count value={count} aria-label={t('tabs.reviewWaiting', { count })} />
 }
 
 /** A tool entry: a link, dragged among the others, with its "…". */

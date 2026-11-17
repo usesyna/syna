@@ -45,6 +45,8 @@ import { useSidebarArrangement } from '@/features/sidebar/context'
 import { FavouriteMenuItem } from '@/features/sidebar/FavouriteControls'
 import { useArrangeSlot } from '@/features/sidebar/slot'
 import { useSortable } from '@/features/sidebar/sortable'
+import { useSectionCollapsed } from '@/features/sidebar/collapsed'
+import { SectionChevron } from '@/features/sidebar/SectionToggle'
 import { useBrowseChannels, useConversations } from '../api'
 import type { Conversation } from '../api'
 import { draftKey, useDrafts } from '../composer/drafts'
@@ -101,6 +103,12 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
   }, [conversations.data, projects, arranging])
   const total = (conversations.data ?? []).filter((item) => !item.archived_at).length
   const allHidden = Boolean(arranging) && total > 0 && groups.length === 0
+  const [collapsed, toggleCollapsed] = useSectionCollapsed(workspace.id, 'conversations')
+  // Folded, the header still counts what waits, as the rows would have.
+  const heard = (conversations.data ?? []).filter(
+    (item) => unreadOf(item).unread && !item.membership?.muted,
+  )
+  const waiting = heard.reduce((sum, item) => sum + unreadOf(item).count, 0)
   // Someone in no conversation is offered the channels they can join before a new one.
   const lonely = !conversations.isPending && total === 0 && !guest
   const joinable = useBrowseChannels(workspace.id, lonely && canCreate)
@@ -218,11 +226,29 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
         {...slot?.handle}
         className="group/row flex h-6.5 items-center justify-between gap-1 pr-1 pl-2 text-xs font-semibold text-fg-subtle"
       >
-        <h2 className="min-w-0 flex-1 truncate">
-          <Link to={paths.conversations(ws)} draggable={false} className="hover:text-fg">
+        <h2 className="flex min-w-0 flex-1 items-center gap-0.5">
+          <Link to={paths.conversations(ws)} draggable={false} className="truncate hover:text-fg">
             {t('nav.title')}
           </Link>
+          <SectionChevron
+            collapsed={collapsed}
+            onToggle={toggleCollapsed}
+            controls="sidebar-section-conversations"
+            name={t('nav.title')}
+          />
         </h2>
+        {collapsed && waiting > 0 ? (
+          <Count
+            value={waiting}
+            tone="accent"
+            aria-label={t('sidebar.unreadCount', { count: waiting })}
+          />
+        ) : collapsed && heard.length > 0 ? (
+          <span className="grid size-4 place-items-center">
+            <span aria-hidden className="size-1.5 rounded-full bg-fg-muted" />
+            <span className="sr-only">{t('sidebar.unread')}</span>
+          </span>
+        ) : null}
         {slot?.menu}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -259,7 +285,12 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <nav aria-label={t('nav.title')} className="grid gap-px">
+      <nav
+        id="sidebar-section-conversations"
+        hidden={collapsed}
+        aria-label={t('nav.title')}
+        className="grid gap-px"
+      >
         <Link
           to={viewHref('threads')}
           aria-current={pathname === viewHref('threads') ? 'page' : undefined}

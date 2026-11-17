@@ -279,3 +279,49 @@ test('the list scrolls only up and down, with long Italian labels too', async ()
     await adaContext.request.patch('/api/v1/auth/me', { data: { language: 'en' } })
   }
 })
+
+test('a folded section stays folded after a reload and still counts what waits', async ({
+  browser,
+}) => {
+  // Bea writes to Ada directly: one message waiting for her.
+  const me = (await (await adaContext.request.get('/api/v1/auth/me')).json()) as {
+    user: { id: string }
+  }
+  const beaContext = await signedIn(browser, bea)
+  const direct = await beaContext.request.post(
+    `/api/v1/workspaces/${workspace.id}/direct-conversations`,
+    { data: { user_ids: [me.user.id] } },
+  )
+  expect(direct.ok()).toBe(true)
+  const { id } = (await direct.json()) as { id: string }
+  const sent = await beaContext.request.post(`/api/v1/conversations/${id}/messages`, {
+    data: { body: 'Are the release notes ready?' },
+  })
+  expect(sent.ok()).toBe(true)
+  await beaContext.close()
+
+  await page.goto(`/w/${workspace.slug}`)
+  const sidebar = sidebarOf(page)
+  const fold = sidebar.getByRole('button', { name: 'Fold Conversations' })
+  await expect(sidebar.getByRole('link', { name: 'Threads' })).toBeVisible()
+  await fold.click()
+  await expect(sidebar.getByRole('link', { name: 'Threads' })).toBeHidden()
+  await expect(sidebar.getByLabel('1 waiting for you', { exact: true })).toBeVisible()
+
+  await page.reload()
+  const unfold = sidebar.getByRole('button', { name: 'Unfold Conversations' })
+  await expect(unfold).toHaveAttribute('aria-expanded', 'false')
+  await expect(sidebar.getByRole('link', { name: 'Threads' })).toBeHidden()
+  await expect(sidebar.getByLabel('1 waiting for you', { exact: true })).toBeVisible()
+
+  // Projects folds from its title, and both open again.
+  const projects = sidebar.getByRole('button', { name: 'Projects', exact: true })
+  await projects.click()
+  await expect(projects).toHaveAttribute('aria-expanded', 'false')
+  await expect(sidebar.getByRole('link', { name: 'All projects' })).toBeHidden()
+  await projects.click()
+  await unfold.click()
+  await expect(sidebar.getByRole('link', { name: 'Threads' })).toBeVisible()
+  await expect(sidebar.getByRole('link', { name: 'All projects' })).toBeVisible()
+  expect(problems).toEqual([])
+})
