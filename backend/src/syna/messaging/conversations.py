@@ -587,6 +587,12 @@ async def _reader_sets(
     )
     if is_private:
         proposed &= await member_ids(session, conversation.id)
+    # Guests read the channels they are in, up to their clearance, whatever the visibility.
+    guests = await permissions.guests_with_access(
+        session, conversation.workspace_id, level_rank, everyone
+    )
+    if guests:
+        proposed |= await member_ids(session, conversation.id, guests)
     return current, proposed
 
 

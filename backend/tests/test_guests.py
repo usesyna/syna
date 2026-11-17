@@ -332,3 +332,20 @@ async def test_converting_a_guest_states_what_they_gain_and_needs_confirmation(
         f"/workspaces/{world.acme}/members/{world.viewer.id}", json={"role": "guest"}
     )
     assert demote.status_code == 409
+
+
+async def test_the_audience_preview_counts_the_guests_of_the_channel(
+    world: World, channel: dict, guest: Actor
+) -> None:
+    url = f"/conversations/{channel['id']}/audience-preview"
+    same = (await world.editor.client.get(url)).json()
+    assert (same["gained_readers"], same["lost_readers"]) == (0, 0)
+    assert same["new_readers"] == same["current_readers"]
+    # Made private, the channel keeps its members, the guest among them.
+    private = (await world.editor.client.get(url, params={"is_private": True})).json()
+    assert private["new_readers"] == 2
+    # Above the guest's clearance, the guest is among those who lose it.
+    raised = (await world.admin.client.get(url, params={"level_rank": 20})).json()
+    lowered_for = raised["current_readers"] - raised["new_readers"]
+    assert raised["lost_readers"] == lowered_for
+    assert raised["lost_readers"] >= 1
