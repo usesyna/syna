@@ -4,12 +4,13 @@ option, reading what the token's person reads, posting as that person, nothing m
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
+from syna.auth.models import PersonalAccessToken
 from syna.mcp.server import rate_limit
-from syna.messaging.models import Message
+from syna.messaging.models import Message, ScheduledMessage
 
 from .conftest import Api, World
 from .mcp_support import call, connect, ok
@@ -161,3 +162,33 @@ async def test_posting_writes_as_the_person_and_is_audited(
         select(Message.body).where(Message.conversation_id == uuid.UUID(spaces["hidden"]["id"]))
     )
     assert list(hidden_messages) == ["zephyr acquisition talks"]
+
+
+async def test_a_token_schedules_nothing_through_the_agent_server(
+    api: Api, world: World, spaces: dict[str, dict], db: AsyncSession
+) -> None:
+    public = spaces["public"]["id"]
+    opted = await token(api, world.editor, include_conversations=True)
+    async with connect(opted) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        assert not any("schedul" in name for name in names)
+        refused = await call(
+            client,
+            "post_message",
+            conversation_id=public,
+            text="for later",
+            send_at="2030-01-01T09:00:00Z",
+        )
+        assert refused.error["code"] == "request.invalid"
+        await ok(client, "post_message", conversation_id=public, text="for now")
+    # Posted at once or not at all: nothing waits for a token that may lose the option.
+    assert await db.scalar(select(func.count()).select_from(ScheduledMessage)) == 0
+    await db.execute(update(PersonalAccessToken).values(include_conversations=False))
+    await db.commit()
+    async with connect(opted) as client:
+        refused = await call(client, "post_message", conversation_id=public, text="after")
+        assert refused.error["code"] == "tool.not_found"
+    bodies = await db.scalars(
+        select(Message.body).where(Message.conversation_id == uuid.UUID(public))
+    )
+    assert sorted(bodies) == ["for now", "zephyr rollout starts monday"]
