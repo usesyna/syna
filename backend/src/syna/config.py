@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     oidc_allowed_hosts: Annotated[list[str], NoDecode] = []
     # The same for the sources of connections (an internal Jira, a GitHub Enterprise Server).
     connector_allowed_hosts: Annotated[list[str], NoDecode] = []
+    # The same for the addresses bots receive their events at (a bot on this machine or the LAN).
+    bot_allowed_hosts: Annotated[list[str], NoDecode] = []
     # Lets workspaces publish pages with public links; false forbids them on the instance.
     public_links_enabled: bool = True
 
@@ -73,6 +75,7 @@ class Settings(BaseSettings):
         "llm_allowed_hosts",
         "oidc_allowed_hosts",
         "connector_allowed_hosts",
+        "bot_allowed_hosts",
         mode="before",
     )
     @classmethod

@@ -53,3 +53,7 @@ async def purge_unposted_uploads() -> None:
         )
         await storage.purge_attachments(session, list(abandoned))
         await session.commit()
+
+
+# Bots and integrations declare their tasks in their own modules.
+from syna.messaging import outgoing as _outgoing  # noqa: E402, F401

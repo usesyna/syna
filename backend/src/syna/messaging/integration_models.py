@@ -4,8 +4,10 @@ Imported by ``syna.messaging.models``, so they are part of the metadata like
 every other table of the domain.
 """
 
+import enum
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     DateTime,
@@ -16,12 +18,14 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from syna.db import Base, UpdatedAtMixin
+from syna.db import Base, UpdatedAtMixin, string_enum
 
-__all__ = ["Bot", "ConversationBot"]
+__all__ = ["Bot", "BotDelivery", "BotDeliveryStatus", "ConversationBot"]
 
 
 class Bot(UpdatedAtMixin, Base):
@@ -91,3 +95,47 @@ class ConversationBot(Base):
     added_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+
+
+class BotDeliveryStatus(enum.StrEnum):
+    # Waiting for its next attempt.
+    PENDING = "pending"
+    DELIVERED = "delivered"
+    # Every attempt failed.
+    FAILED = "failed"
+    # Not sent: the events were paused or turned off, or the message was deleted meanwhile.
+    DROPPED = "dropped"
+
+
+class BotDelivery(Base):
+    """A signed request carrying one event to a bot, and how it went.
+
+    ``payload`` is what is sent (the event as the realtime stream carries it,
+    which the bot may read anyway); it is cleared once the delivery is settled.
+    The log keeps the status only.
+    """
+
+    __tablename__ = "bot_deliveries"
+    __table_args__ = (
+        Index(None, "bot_id", "created_at"),
+        Index(
+            "ix_bot_deliveries_pending",
+            "next_attempt_at",
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+    bot_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("bots.id", ondelete="CASCADE"))
+    event_type: Mapped[str] = mapped_column(String(64))
+    # What the payload carries the content of, as in ``realtime_events.subject``.
+    subject: Mapped[str | None] = mapped_column(String(100))
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    status: Mapped[BotDeliveryStatus] = mapped_column(string_enum(BotDeliveryStatus, "status"))
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The HTTP status of the last answer, when there was one.
+    response_status: Mapped[int | None] = mapped_column(Integer)
+    # What went wrong with the last attempt, in plain language.
+    error: Mapped[str | None] = mapped_column(String(300))
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -1,0 +1,324 @@
+"""Signed outgoing events: what a bot receives at its address, how it is signed, retried,
+paused and logged, and where it is never sent."""
+
+import hashlib
+import hmac
+import ipaddress
+import json
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import net
+from syna.messaging import outgoing
+from syna.messaging.integration_models import Bot, BotDelivery
+
+from .bot_support import add_bot, bot_post, bot_token, install_bot
+from .conftest import Api, World
+from .messaging import create_channel, post
+
+URL = "https://bot.example.com/events"
+
+
+@pytest.fixture(autouse=True)
+def public_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every name resolves to a public address: nothing is looked up for real."""
+
+    async def resolve(host: str, port: int) -> list:
+        return [ipaddress.ip_address("93.184.215.14")]
+
+    monkeypatch.setattr(net, "_resolve", resolve)
+
+
+class Receiver:
+    """A fake bot server: records the requests and answers with ``status``."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+        self.status = 200
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        return httpx.Response(self.status, headers={"Location": "https://elsewhere.example"})
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self.handler))
+
+    def bodies(self) -> list[dict]:
+        return [json.loads(request.content) for request in self.requests]
+
+
+@pytest.fixture
+def receiver(monkeypatch: pytest.MonkeyPatch) -> Receiver:
+    fake = Receiver()
+    monkeypatch.setattr(outgoing, "client", fake.client)
+    return fake
+
+
+@pytest.fixture
+async def bot(world: World) -> dict:
+    return await install_bot(world.admin, world.acme)
+
+
+async def configure(world: World, bot: dict, url: str = URL) -> str:
+    response = await world.admin.client.put(f"/bots/{bot['id']}/events", json={"url": url})
+    assert response.status_code == 200, response.text
+    return response.json()["secret"]
+
+
+async def pending(db: AsyncSession, bot: dict) -> list[BotDelivery]:
+    rows = await db.scalars(
+        select(BotDelivery)
+        .where(BotDelivery.bot_id == uuid.UUID(bot["id"]))
+        .order_by(BotDelivery.created_at)
+        .execution_options(populate_existing=True)
+    )
+    return list(rows)
+
+
+async def deliver_all(db: AsyncSession, bot: dict) -> None:
+    for delivery in await pending(db, bot):
+        await outgoing.attempt(delivery.id)
+    await db.rollback()
+
+
+def verify(secret: str, request: httpx.Request) -> bool:
+    """What a receiver does."""
+    timestamp = request.headers["X-Syna-Timestamp"]
+    expected = hmac.new(
+        secret.encode(), timestamp.encode() + b"." + request.content, hashlib.sha256
+    ).hexdigest()
+    return hmac.compare_digest("sha256=" + expected, request.headers["X-Syna-Signature"])
+
+
+# --- Configuration ----------------------------------------------------------
+
+
+async def test_the_address_is_checked_and_the_secret_shown_once(
+    api: Api, world: World, bot: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secret = await configure(world, bot)
+    assert secret.startswith("syna_whsec_")
+    shown = await world.admin.client.get(f"/bots/{bot['id']}/events")
+    assert shown.json()["secret"] is None
+    assert shown.json()["active"] is True
+    # Changing the address keeps the secret; rotating gives a new one, once.
+    again = await world.admin.client.put(f"/bots/{bot['id']}/events", json={"url": URL + "/v2"})
+    assert again.json()["secret"] is None
+    rotated = await world.admin.client.post(f"/bots/{bot['id']}/events/secret")
+    assert rotated.json()["secret"] not in (None, secret)
+
+    http = await world.admin.client.put(
+        f"/bots/{bot['id']}/events", json={"url": "http://bot.example.com/events"}
+    )
+    assert http.json()["code"] == "bot.events_url_blocked"
+
+    async def private(host: str, port: int) -> list:
+        return [ipaddress.ip_address("10.1.2.3")]
+
+    monkeypatch.setattr(net, "_resolve", private)
+    blocked = await world.admin.client.put(
+        f"/bots/{bot['id']}/events", json={"url": "https://intranet.example.com/hook"}
+    )
+    assert blocked.json()["code"] == "bot.events_url_blocked"
+    for literal in ("https://127.0.0.1/x", "https://169.254.169.254/latest", "https://[::1]/x"):
+        refused = await world.admin.client.put(f"/bots/{bot['id']}/events", json={"url": literal})
+        assert refused.status_code == 422, literal
+
+    assert (await world.editor.client.get(f"/bots/{bot['id']}/events")).status_code == 403
+    audit = str(await api.audit(world.owner, world.acme))
+    assert "bot.events_configure" in audit
+    assert secret not in audit
+    assert rotated.json()["secret"] not in audit
+
+
+# --- What is sent -----------------------------------------------------------
+
+
+async def test_events_of_its_conversations_are_signed_and_sent(
+    api: Api, world: World, bot: dict, receiver: Receiver, db: AsyncSession
+) -> None:
+    secret = await configure(world, bot)
+    client, _ = await bot_token(api, world.admin, bot)
+    channel = await create_channel(world.editor, world.general, "deploys")
+    other = await create_channel(world.editor, world.general, "elsewhere")
+    await add_bot(world.editor, channel, bot)
+    await post(world.editor, other, "not for the bot")
+    message = await post(world.editor, channel, "ship it")
+    await world.editor.client.put(f"/messages/{message['id']}/reactions/%F0%9F%9A%80")
+    # What the bot does itself is not sent back to it.
+    await bot_post(client, channel, "shipping")
+
+    await deliver_all(db, bot)
+    types = [body["type"] for body in receiver.bodies()]
+    assert types == ["bot.added", "message.created", "reaction.added"]
+    created = receiver.bodies()[1]
+    assert created["data"]["message"]["body"] == "ship it"
+    assert created["bot_id"] == bot["id"]
+    assert created["workspace_id"] == world.acme
+
+    request = receiver.requests[1]
+    assert request.headers["X-Syna-Delivery"] == created["id"]
+    assert request.headers["X-Syna-Event"] == "message.created"
+    assert abs(int(request.headers["X-Syna-Timestamp"]) - datetime.now(UTC).timestamp()) < 60
+    assert verify(secret, request)
+    # A forged body or another secret does not verify.
+    forged = httpx.Request("POST", URL, headers=request.headers, content=request.content + b" ")
+    assert not verify(secret, forged)
+    assert not verify("syna_whsec_other", request)
+
+    log = await world.admin.client.get(f"/bots/{bot['id']}/deliveries")
+    assert [item["status"] for item in log.json()] == ["delivered"] * 3
+    assert "ship it" not in log.text
+    # The content does not stay once delivered.
+    assert all(row.payload is None for row in await pending(db, bot))
+
+
+async def test_a_removed_bot_is_told_and_then_receives_nothing(
+    world: World, bot: dict, receiver: Receiver, db: AsyncSession
+) -> None:
+    await configure(world, bot)
+    channel = await create_channel(world.editor, world.general, "deploys")
+    await add_bot(world.editor, channel, bot)
+    await world.editor.client.delete(f"/conversations/{channel['id']}/bots/{bot['id']}")
+    await post(world.editor, channel, "after the bot left")
+    await deliver_all(db, bot)
+    assert [body["type"] for body in receiver.bodies()] == ["bot.added", "bot.removed"]
+
+
+async def test_a_message_deleted_before_its_delivery_is_not_sent(
+    world: World, bot: dict, receiver: Receiver, db: AsyncSession
+) -> None:
+    await configure(world, bot)
+    channel = await create_channel(world.editor, world.general, "deploys")
+    await add_bot(world.editor, channel, bot)
+    await deliver_all(db, bot)
+    message = await post(world.editor, channel, "oops, a password")
+    await world.editor.client.delete(f"/messages/{message['id']}")
+    await deliver_all(db, bot)
+
+    sent = [body["type"] for body in receiver.bodies()]
+    assert sent == ["bot.added", "message.deleted"]
+    assert "password" not in str(receiver.bodies())
+    rows = await pending(db, bot)
+    assert [row.status for row in rows if row.event_type == "message.created"] == ["dropped"]
+
+
+# --- Failures ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("status", [500, 302])
+async def test_failed_attempts_are_retried_with_backoff_then_given_up(
+    world: World, bot: dict, receiver: Receiver, db: AsyncSession, status: int
+) -> None:
+    await configure(world, bot)
+    receiver.status = status
+    channel = await create_channel(world.editor, world.general, "deploys")
+    await add_bot(world.editor, channel, bot)
+    [delivery] = await pending(db, bot)
+
+    await outgoing.attempt(delivery.id)
+    [delivery] = await pending(db, bot)
+    assert delivery.status == "pending"
+    assert delivery.attempts == 1
+    assert delivery.response_status == status
+    wait = delivery.next_attempt_at - delivery.last_attempt_at
+    assert wait == outgoing.BACKOFF[0]
+    # A redirect is never followed.
+    assert len(receiver.requests) == 1
+
+    for _ in range(outgoing.MAX_ATTEMPTS - 1):
+        await outgoing.attempt(delivery.id)
+    [delivery] = await pending(db, bot)
+    assert delivery.status == "failed"
+    assert delivery.attempts == outgoing.MAX_ATTEMPTS
+    assert delivery.payload is None
+    assert str(status) in delivery.error
+    # Settled: running it again does nothing.
+    await outgoing.attempt(delivery.id)
+    assert len(receiver.requests) == outgoing.MAX_ATTEMPTS
+
+
+async def test_sustained_failure_pauses_the_events_until_an_admin_resumes(
+    api: Api, world: World, bot: dict, receiver: Receiver, db: AsyncSession
+) -> None:
+    await configure(world, bot)
+    receiver.status = 503
+    channel = await create_channel(world.editor, world.general, "deploys")
+    await add_bot(world.editor, channel, bot)
+    await post(world.editor, channel, "first")
+    await db.execute(
+        update(Bot)
+        .where(Bot.id == uuid.UUID(bot["id"]))
+        .values(
+            failure_count=outgoing.PAUSE_AFTER_FAILURES - 1,
+            failing_since=datetime.now(UTC) - outgoing.PAUSE_AFTER - timedelta(minutes=1),
+        )
+    )
+    await db.commit()
+    first, second = await pending(db, bot)
+    await outgoing.attempt(first.id)
+
+    events = (await world.admin.client.get(f"/bots/{bot['id']}/events")).json()
+    assert events["active"] is False
+    assert "Paused after 10 failed attempts" in events["pause_reason"]
+    assert "503" in events["pause_reason"]
+    rows = {row.id: row for row in await pending(db, bot)}
+    assert rows[second.id].status == "dropped"
+    # Nothing is recorded while paused.
+    await post(world.editor, channel, "while paused")
+    assert len(await pending(db, bot)) == 2
+
+    # The test event goes out anyway and says how it went.
+    receiver.status = 200
+    tested = await world.admin.client.post(f"/bots/{bot['id']}/events/test")
+    assert tested.json()["status"] == "delivered"
+    assert receiver.bodies()[-1]["type"] == "ping"
+
+    resumed = await world.admin.client.post(f"/bots/{bot['id']}/events/resume")
+    assert resumed.json()["active"] is True
+    await post(world.editor, channel, "after resuming")
+    await deliver_all(db, bot)
+    assert receiver.bodies()[-1]["data"]["message"]["body"] == "after resuming"
+    actions = [event["action"] for event in await api.audit(world.owner, world.acme)]
+    assert {"bot.events_pause", "bot.events_resume"} <= set(actions)
+
+
+async def test_an_address_that_now_resolves_to_a_private_network_is_not_reached(
+    world: World, bot: dict, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await configure(world, bot)
+    channel = await create_channel(world.editor, world.general, "deploys")
+
+    async def rebound(host: str, port: int) -> list:
+        return [ipaddress.ip_address("192.168.1.20")]
+
+    monkeypatch.setattr(net, "_resolve", rebound)
+    await add_bot(world.editor, channel, bot)
+    [delivery] = await pending(db, bot)
+    await outgoing.attempt(delivery.id)
+    [delivery] = await pending(db, bot)
+    assert delivery.status == "pending"
+    assert "private network" in delivery.error
+
+
+async def test_turning_the_events_off_drops_what_waits(
+    world: World, bot: dict, db: AsyncSession, receiver: Receiver
+) -> None:
+    await configure(world, bot)
+    channel = await create_channel(world.editor, world.general, "deploys")
+    await add_bot(world.editor, channel, bot)
+    off = await world.admin.client.delete(f"/bots/{bot['id']}/events")
+    assert off.json()["url"] is None
+    await deliver_all(db, bot)
+    assert receiver.requests == []
+    assert [row.status for row in await pending(db, bot)] == ["dropped"]
+    test: Callable = world.admin.client.post
+    assert (await test(f"/bots/{bot['id']}/events/test")).json()["code"] == (
+        "bot.events_not_configured"
+    )
