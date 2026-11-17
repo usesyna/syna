@@ -1,6 +1,7 @@
 """Link pages to each other the way typing a page link in the editor does, for the graph checks.
 
-    uv run --directory ../backend python ../frontend/e2e/link_pages.py <from id> <to id> [<from id> <to id> ...]
+    uv run --directory ../backend python ../frontend/e2e/link_pages.py \
+        <from id> <to id> [<from id> <to id> ...]
 
 Each pair becomes a reference of the first page to the second. The database is
 ``SYNA_E2E_DATABASE`` on the server of ``SYNA_DATABASE_URL`` when set, otherwise
