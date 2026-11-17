@@ -1,0 +1,649 @@
+"""Searching the memory: :func:`search` for people, :func:`retrieve` for grounded answers.
+
+How a query runs
+----------------
+1. The target workspaces are the caller's (``permissions.workspace_scope``),
+   narrowed by ``workspace_ids``.
+2. Full text: the chunks matching the query (``syna.search.text``), ranked by
+   ``ts_rank``, best 200.
+3. Vectors: for each embedding model among the target workspaces, the query is
+   embedded once through ``syna.llm.embed`` and compared, by cosine distance,
+   with the chunks of those workspaces embedded by that same model and
+   dimensions, best 200. Without a model, or when the provider fails, this step
+   is skipped and the response says ``mode="text"``.
+4. Reciprocal rank fusion: a chunk scores ``sum(1 / (60 + rank))`` over the
+   lists it appears in, plus a boost when the item's title is the query or
+   contains all its words. Items are ranked by their best chunk, which also
+   gives the snippet.
+
+Every SQL statement joins ``memory_items`` to the caller's access scope through
+``syna.memory.access.readable``: project, level, audience, token limits, trash
+and review status apply inside the query, read from the items at that moment.
+Nothing a caller cannot read reaches ranking, counts, facets or snippets.
+
+Pages of results are positions in the fused list (at most a few hundred
+items); the cursor is tied to the query and its filters.
+"""
+
+import asyncio
+import base64
+import hashlib
+import json
+import uuid
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Literal
+
+from fastapi import HTTPException, status
+from sqlalchemy import (
+    ColumnElement,
+    Float,
+    Select,
+    and_,
+    cast,
+    func,
+    literal,
+    literal_column,
+    or_,
+    select,
+    text,
+)
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import llm, permissions
+from syna.llm import settings as llm_settings
+from syna.memory import access
+from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
+from syna.permissions import Principal
+from syna.search.models import MemoryChunk, Vector
+from syna.search.text import (
+    SnippetPart,
+    query_terms,
+    same_text,
+    snippet,
+    text_query,
+    title_matches,
+)
+from syna.workspaces.models import Project, Workspace
+from syna.workspaces.settings import get_settings
+
+__all__ = [
+    "Facet",
+    "Facets",
+    "InvalidCursor",
+    "RetrievedChunk",
+    "SearchFilters",
+    "SearchHit",
+    "SearchResults",
+    "SnippetPart",
+    "retrieve",
+    "search",
+]
+
+RRF_K = 60
+TEXT_CANDIDATES = 200
+VECTOR_CANDIDATES = 200
+# Cosine distance beyond which a neighbour is noise rather than a match (with
+# text-embedding-3-small, related texts measure about 0.55, unrelated ones 0.8 and more).
+MAX_VECTOR_DISTANCE = 0.75
+EXACT_TITLE_BOOST = 2 / (RRF_K + 1)
+TITLE_BOOST = 1 / (RRF_K + 1)
+MAX_QUERY_LENGTH = 500
+# Search falls back to full text rather than wait longer for the provider.
+QUERY_EMBEDDING_TIMEOUT = 8.0
+
+Mode = Literal["hybrid", "text"]
+# Why a search ran on full text only.
+Notice = Literal["no_model", "provider_error"]
+
+
+class InvalidCursor(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid cursor")
+
+
+@dataclass(frozen=True, slots=True)
+class SearchFilters:
+    kinds: tuple[MemoryKind, ...] = ()
+    source_types: tuple[str, ...] = ()
+    connection_id: uuid.UUID | None = None
+    author_user_id: uuid.UUID | None = None
+    # The author's name in the source, compared without case.
+    author: str | None = None
+    # On ``occurred_at``: since inclusive, until exclusive.
+    since: datetime | None = None
+    until: datetime | None = None
+    # Facts a person confirmed.
+    verified_only: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class SearchHit:
+    item_id: uuid.UUID
+    chunk_id: uuid.UUID
+    kind: MemoryKind
+    workspace_id: uuid.UUID
+    workspace_name: str
+    project_id: uuid.UUID
+    project_name: str
+    title: str | None
+    url: str | None
+    # Set for the mirror of a page: the page to open.
+    page_id: uuid.UUID | None
+    source_type: str
+    item_type: str
+    level_rank: int
+    # Restricted to the participants of a conversation the caller is part of.
+    private: bool
+    author_name: str | None
+    occurred_at: datetime
+    origin: FactOrigin | None
+    verified: bool
+    snippet: list[SnippetPart]
+    score: float
+
+
+@dataclass(frozen=True, slots=True)
+class Facet:
+    value: str
+    count: int
+    # The name of a project or a workspace.
+    label: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Facets:
+    """Number of results of each kind, source, project and workspace, over all pages."""
+
+    kinds: list[Facet] = field(default_factory=list)
+    source_types: list[Facet] = field(default_factory=list)
+    projects: list[Facet] = field(default_factory=list)
+    workspaces: list[Facet] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class SearchResults:
+    hits: list[SearchHit]
+    mode: Mode
+    notice: Notice | None
+    next_cursor: str | None
+    facets: Facets
+
+
+@dataclass(frozen=True, slots=True)
+class RetrievedChunk:
+    """A passage to ground an answer on, with what a citation needs."""
+
+    chunk_id: uuid.UUID
+    item_id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    kind: MemoryKind
+    title: str | None
+    text: str
+    url: str | None
+    page_id: uuid.UUID | None
+    source_type: str
+    item_type: str
+    level_rank: int
+    origin: FactOrigin | None
+    verified: bool
+    occurred_at: datetime
+    score: float
+
+
+# --- Candidates -------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class _Candidate:
+    chunk_id: uuid.UUID
+    item_id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    kind: MemoryKind
+    source_type: str
+    title: str | None
+
+
+_CANDIDATE_COLUMNS = (
+    MemoryChunk.id.label("chunk_id"),
+    MemoryItem.id.label("item_id"),
+    MemoryItem.workspace_id,
+    MemoryItem.project_id,
+    MemoryItem.kind,
+    MemoryItem.source_type,
+    MemoryItem.title,
+)
+
+
+def _candidate(row) -> _Candidate:
+    return _Candidate(
+        row.chunk_id,
+        row.item_id,
+        row.workspace_id,
+        row.project_id,
+        row.kind,
+        row.source_type,
+        row.title,
+    )
+
+
+async def _workspaces(
+    session: AsyncSession, principal: Principal, workspace_ids: Sequence[uuid.UUID] | None
+) -> list[Workspace]:
+    reachable = permissions.workspace_scope(principal).subquery()
+    stmt = select(Workspace).where(Workspace.id.in_(select(reachable.c.workspace_id)))
+    if workspace_ids is not None:
+        stmt = stmt.where(Workspace.id.in_(list(workspace_ids)))
+    return list(await session.scalars(stmt.order_by(Workspace.id)))
+
+
+def _filtered(stmt: Select, filters: SearchFilters) -> Select:
+    if filters.kinds:
+        stmt = stmt.where(MemoryItem.kind.in_(filters.kinds))
+    if filters.source_types:
+        stmt = stmt.where(MemoryItem.source_type.in_(filters.source_types))
+    if filters.connection_id is not None:
+        stmt = stmt.where(MemoryItem.connection_id == filters.connection_id)
+    if filters.author_user_id is not None:
+        stmt = stmt.where(MemoryItem.author_user_id == filters.author_user_id)
+    if filters.author is not None:
+        stmt = stmt.where(func.lower(MemoryItem.author_name) == filters.author.lower())
+    if filters.since is not None:
+        stmt = stmt.where(MemoryItem.occurred_at >= filters.since)
+    if filters.until is not None:
+        stmt = stmt.where(MemoryItem.occurred_at < filters.until)
+    if filters.verified_only:
+        stmt = stmt.where(MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(True))
+    return stmt
+
+
+def _within_ceiling(workspaces: list[Workspace]) -> ColumnElement[bool]:
+    """Items each workspace allows to send to an external model provider."""
+    conditions = []
+    for workspace in workspaces:
+        ceiling = get_settings(workspace).external_processing_max_rank
+        condition = MemoryItem.workspace_id == workspace.id
+        if ceiling is not None:
+            condition = and_(condition, MemoryItem.level_rank <= ceiling)
+        conditions.append(condition)
+    return or_(*conditions)
+
+
+def _readable_chunks(
+    principal: Principal,
+    columns: Sequence[ColumnElement],
+    workspaces: list[Workspace],
+    project_ids: Sequence[uuid.UUID] | None,
+    filters: SearchFilters,
+    within_ceiling: bool,
+) -> Select:
+    """Chunks of the items the caller can read in the target workspaces, filtered."""
+    scope = permissions.access_scope_cte(principal)
+    stmt = (
+        select(*columns)
+        .select_from(MemoryChunk)
+        .join(MemoryItem, MemoryItem.id == MemoryChunk.item_id)
+        .join(scope, access.readable(principal, scope))
+        .where(MemoryItem.workspace_id.in_([workspace.id for workspace in workspaces]))
+    )
+    if project_ids is not None:
+        stmt = stmt.where(MemoryItem.project_id.in_(list(project_ids)))
+    if within_ceiling:
+        stmt = stmt.where(_within_ceiling(workspaces))
+    return _filtered(stmt, filters)
+
+
+@dataclass(frozen=True, slots=True)
+class _QueryVector:
+    model: str
+    dimensions: int
+    workspace_ids: list[uuid.UUID]
+    vector: list[float]
+
+
+async def _query_vectors(
+    session: AsyncSession, principal: Principal, query: str, workspaces: list[Workspace]
+) -> tuple[list[_QueryVector], Notice | None]:
+    """Embed the query once per embedding model of the target workspaces."""
+    groups: dict[tuple[str, str | None], list[uuid.UUID]] = {}
+    for workspace in workspaces:
+        try:
+            model_config = await llm_settings.resolve(session, workspace, "embedding")
+        except llm.NotConfigured:
+            continue
+        groups.setdefault((model_config.model, model_config.base_url), []).append(workspace.id)
+    if not groups:
+        return [], "no_model"
+    vectors = []
+    for workspace_ids in groups.values():
+        try:
+            # The query is the caller's own text, not content of a level.
+            embeddings = await asyncio.wait_for(
+                llm.embed(
+                    [query],
+                    feature="search.query",
+                    max_level_rank=0,
+                    workspace_id=workspace_ids[0],
+                    user_id=principal.user_id,
+                ),
+                QUERY_EMBEDDING_TIMEOUT,
+            )
+        except (llm.LlmError, TimeoutError):
+            continue
+        vectors.append(
+            _QueryVector(
+                embeddings.model, embeddings.dimensions, workspace_ids, embeddings.vectors[0]
+            )
+        )
+    return vectors, None if vectors else "provider_error"
+
+
+async def _text_candidates(session: AsyncSession, base: Select, query: str) -> list[_Candidate]:
+    tsquery = select(text_query(literal(query))).scalar_subquery()
+    rank = func.ts_rank(MemoryChunk.search_vector, tsquery, 1)
+    rows = await session.execute(
+        base.add_columns(rank.label("rank"))
+        .where(MemoryChunk.search_vector.op("@@")(tsquery))
+        .order_by(rank.desc(), MemoryChunk.id)
+        .limit(TEXT_CANDIDATES)
+    )
+    return [_candidate(row) for row in rows]
+
+
+async def _vector_candidates(
+    session: AsyncSession, base: Select, query_vector: _QueryVector
+) -> list[_Candidate]:
+    dimensions = query_vector.dimensions
+    # The literal dimensions let the planner use the partial index of the default size.
+    distance = cast(MemoryChunk.embedding, Vector(dimensions)).op("<=>", return_type=Float)(
+        literal(query_vector.vector, Vector(dimensions))
+    )
+    # With filters, keep scanning the index until enough rows pass them.
+    await session.execute(text("SET LOCAL hnsw.iterative_scan = relaxed_order"))
+    rows = (
+        await session.execute(
+            base.add_columns(distance.label("distance"))
+            .where(
+                MemoryChunk.embedding_model == query_vector.model,
+                MemoryChunk.embedding_dimensions == literal_column(str(int(dimensions))),
+                MemoryChunk.embedding.is_not(None),
+                MemoryItem.workspace_id.in_(query_vector.workspace_ids),
+            )
+            .order_by(distance, MemoryChunk.id)
+            .limit(VECTOR_CANDIDATES)
+        )
+    ).all()
+    rows = sorted(
+        (row for row in rows if row.distance <= MAX_VECTOR_DISTANCE),
+        key=lambda row: (row.distance, row.chunk_id),
+    )
+    return [_candidate(row) for row in rows]
+
+
+@dataclass(frozen=True, slots=True)
+class _Scored:
+    candidate: _Candidate
+    score: float
+
+
+async def _ranked_chunks(
+    session: AsyncSession,
+    principal: Principal,
+    query: str,
+    workspaces: list[Workspace],
+    project_ids: Sequence[uuid.UUID] | None,
+    filters: SearchFilters,
+    within_ceiling: bool,
+) -> tuple[list[_Scored], Mode, Notice | None]:
+    """Every candidate chunk with its fused score, best first."""
+    base = _readable_chunks(
+        principal, _CANDIDATE_COLUMNS, workspaces, project_ids, filters, within_ceiling
+    )
+    lists = [await _text_candidates(session, base, query)]
+    query_vectors, notice = await _query_vectors(session, principal, query, workspaces)
+    for query_vector in query_vectors:
+        lists.append(await _vector_candidates(session, base, query_vector))
+    scores: dict[uuid.UUID, float] = {}
+    candidates: dict[uuid.UUID, _Candidate] = {}
+    for ranked in lists:
+        for rank, candidate in enumerate(ranked, start=1):
+            scores[candidate.chunk_id] = scores.get(candidate.chunk_id, 0.0) + 1 / (RRF_K + rank)
+            candidates[candidate.chunk_id] = candidate
+    terms = query_terms(query)
+    scored = []
+    for chunk_id, score in scores.items():
+        candidate = candidates[chunk_id]
+        if same_text(candidate.title, query):
+            score += EXACT_TITLE_BOOST
+        elif title_matches(candidate.title, terms):
+            score += TITLE_BOOST
+        scored.append(_Scored(candidate, score))
+    scored.sort(key=lambda entry: (-entry.score, str(entry.candidate.chunk_id)))
+    return scored, "hybrid" if query_vectors else "text", notice
+
+
+def _clean(query: str) -> str:
+    return " ".join(query.split())[:MAX_QUERY_LENGTH]
+
+
+# --- Cursor -----------------------------------------------------------------
+
+
+def _fingerprint(*parts: object) -> str:
+    canonical = json.dumps(parts, default=str, sort_keys=True)
+    return hashlib.sha256(canonical.encode()).hexdigest()[:16]
+
+
+def _encode_cursor(offset: int, fingerprint: str) -> str:
+    return base64.urlsafe_b64encode(f"{fingerprint}:{offset}".encode()).decode()
+
+
+def _decode_cursor(cursor: str, fingerprint: str) -> int:
+    try:
+        tied_to, offset = base64.urlsafe_b64decode(cursor.encode()).decode().split(":")
+        position = int(offset)
+    except ValueError:
+        raise InvalidCursor() from None
+    if tied_to != fingerprint or position < 0:
+        raise InvalidCursor()
+    return position
+
+
+# --- Public API -------------------------------------------------------------
+
+
+def _counted(values: Counter, labels: dict | None = None) -> list[Facet]:
+    return [
+        Facet(str(value), count, labels.get(value) if labels else None)
+        for value, count in sorted(values.items(), key=lambda pair: (-pair[1], str(pair[0])))
+    ]
+
+
+async def search(
+    session: AsyncSession,
+    principal: Principal,
+    query: str,
+    *,
+    workspace_ids: Sequence[uuid.UUID] | None = None,
+    project_ids: Sequence[uuid.UUID] | None = None,
+    filters: SearchFilters = SearchFilters(),
+    limit: int = 20,
+    cursor: str | None = None,
+) -> SearchResults:
+    """Items matching ``query`` that the caller can read, best first, one hit per item.
+
+    ``workspace_ids`` and ``project_ids`` narrow the search; without them it
+    spans every workspace of the caller. A workspace or project the caller
+    cannot reach simply yields nothing. Raises :class:`InvalidCursor`.
+    """
+    query = _clean(query)
+    fingerprint = _fingerprint(
+        query,
+        sorted(map(str, workspace_ids)) if workspace_ids is not None else None,
+        sorted(map(str, project_ids)) if project_ids is not None else None,
+        filters,
+    )
+    offset = _decode_cursor(cursor, fingerprint) if cursor else 0
+    workspaces = await _workspaces(session, principal, workspace_ids)
+    if not query or not workspaces:
+        mode, notice = "text", None
+        return SearchResults([], mode, notice, None, Facets())
+    scored, mode, notice = await _ranked_chunks(
+        session, principal, query, workspaces, project_ids, filters, within_ceiling=False
+    )
+    best: dict[uuid.UUID, _Scored] = {}
+    for entry in scored:
+        best.setdefault(entry.candidate.item_id, entry)
+    ranked = list(best.values())
+    page = ranked[offset : offset + limit]
+    next_cursor = (
+        _encode_cursor(offset + limit, fingerprint) if offset + limit < len(ranked) else None
+    )
+
+    project_names = dict(
+        (
+            await session.execute(
+                select(Project.id, Project.name).where(
+                    Project.id.in_({entry.candidate.project_id for entry in ranked})
+                )
+            )
+        ).all()
+    )
+    workspace_names = {workspace.id: workspace.name for workspace in workspaces}
+    facets = Facets(
+        kinds=_counted(Counter(entry.candidate.kind.value for entry in ranked)),
+        source_types=_counted(Counter(entry.candidate.source_type for entry in ranked)),
+        projects=_counted(Counter(entry.candidate.project_id for entry in ranked), project_names),
+        workspaces=_counted(
+            Counter(entry.candidate.workspace_id for entry in ranked), workspace_names
+        ),
+    )
+    hits = await _hits(session, principal, page, query, project_names, workspace_names)
+    return SearchResults(hits, mode, notice, next_cursor, facets)
+
+
+def _page_id(item: MemoryItem) -> uuid.UUID | None:
+    if item.kind is not MemoryKind.PAGE or item.external_id is None:
+        return None
+    try:
+        return uuid.UUID(item.external_id)
+    except ValueError:
+        return None
+
+
+async def _load(
+    session: AsyncSession, principal: Principal, chunk_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, tuple[MemoryItem, str]]:
+    """Items and chunk texts by chunk id, read again through the access scope."""
+    if not chunk_ids:
+        return {}
+    scope = permissions.access_scope_cte(principal)
+    rows = await session.execute(
+        select(MemoryChunk.id, MemoryChunk.body, MemoryItem)
+        .select_from(MemoryChunk)
+        .join(MemoryItem, MemoryItem.id == MemoryChunk.item_id)
+        .join(scope, access.readable(principal, scope))
+        .where(MemoryChunk.id.in_(chunk_ids))
+    )
+    return {chunk_id: (item, body) for chunk_id, body, item in rows}
+
+
+async def _hits(
+    session: AsyncSession,
+    principal: Principal,
+    page: list[_Scored],
+    query: str,
+    project_names: dict[uuid.UUID, str],
+    workspace_names: dict[uuid.UUID, str],
+) -> list[SearchHit]:
+    loaded = await _load(session, principal, [entry.candidate.chunk_id for entry in page])
+    terms = query_terms(query)
+    hits = []
+    for entry in page:
+        if entry.candidate.chunk_id not in loaded:
+            continue
+        item, body = loaded[entry.candidate.chunk_id]
+        hits.append(
+            SearchHit(
+                item_id=item.id,
+                chunk_id=entry.candidate.chunk_id,
+                kind=item.kind,
+                workspace_id=item.workspace_id,
+                workspace_name=workspace_names.get(item.workspace_id, ""),
+                project_id=item.project_id,
+                project_name=project_names.get(item.project_id, ""),
+                title=item.title,
+                url=item.url,
+                page_id=_page_id(item),
+                source_type=item.source_type,
+                item_type=item.item_type,
+                level_rank=item.level_rank,
+                private=item.audience_id is not None,
+                author_name=item.author_name,
+                occurred_at=item.occurred_at,
+                origin=item.origin,
+                verified=item.verified,
+                snippet=snippet(body, terms),
+                score=entry.score,
+            )
+        )
+    return hits
+
+
+async def retrieve(
+    session: AsyncSession,
+    principal: Principal,
+    query: str,
+    *,
+    workspace_ids: Sequence[uuid.UUID] | None = None,
+    project_ids: Sequence[uuid.UUID] | None = None,
+    filters: SearchFilters = SearchFilters(),
+    k: int = 8,
+    within_ceiling: bool = True,
+) -> list[RetrievedChunk]:
+    """The ``k`` passages that best match ``query`` among what the caller can read.
+
+    For grounding an answer: each passage carries its text and what a citation
+    needs. ``within_ceiling`` (the default) keeps only content each workspace
+    allows to send to an external model provider; pass False only when the
+    passages will not be sent to one.
+    """
+    query = _clean(query)
+    workspaces = await _workspaces(session, principal, workspace_ids)
+    if not query or not workspaces:
+        return []
+    scored, _, _ = await _ranked_chunks(
+        session, principal, query, workspaces, project_ids, filters, within_ceiling
+    )
+    top = scored[:k]
+    loaded = await _load(session, principal, [entry.candidate.chunk_id for entry in top])
+    passages = []
+    for entry in top:
+        if entry.candidate.chunk_id not in loaded:
+            continue
+        item, body = loaded[entry.candidate.chunk_id]
+        passages.append(
+            RetrievedChunk(
+                chunk_id=entry.candidate.chunk_id,
+                item_id=item.id,
+                workspace_id=item.workspace_id,
+                project_id=item.project_id,
+                kind=item.kind,
+                title=item.title,
+                text=body,
+                url=item.url,
+                page_id=_page_id(item),
+                source_type=item.source_type,
+                item_type=item.item_type,
+                level_rank=item.level_rank,
+                origin=item.origin,
+                verified=item.verified,
+                occurred_at=item.occurred_at,
+                score=entry.score,
+            )
+        )
+    return passages
