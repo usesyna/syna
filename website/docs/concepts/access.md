@@ -1,0 +1,68 @@
+---
+title: Roles, levels and projects
+nav: Roles and levels
+description: Who can read and change what. One rule, computed on every request, applied the same way in pages, search, answers, rules and the agent server.
+---
+
+Access in Syna rests on three things: the role a person has, the projects they can reach, and their clearance against the confidentiality level of each item.
+
+## Roles
+
+Every member of a company workspace has one role.
+
+| Role | What it allows |
+| --- | --- |
+| `owner` | Everything an admin can do, with unlimited clearance. Only an owner can make someone an owner. |
+| `admin` | Manage settings, members, levels, connections and all projects. |
+| `editor` | Create and edit content, and add personal connections. |
+| `viewer` | Read, search, ask, comment, and use the agent server in read mode. |
+
+A project member can carry a role of their own for that project (`admin`, `editor` or `viewer`), which replaces their workspace role inside the project. In the sample company, Tomás Ferreira is a viewer of the workspace and an editor in the Customer support project.
+
+## Projects
+
+A project with `workspace` visibility is open to every member of the workspace. A `private` project is open only to its members and to the workspace's owners and admins. People outside a private project do not see that it exists.
+
+## Levels and clearance
+
+Each workspace keeps an ordered list of confidentiality levels. A level is identified by an integer rank; the higher the rank, the fewer people can read it. New workspaces start with four:
+
+| Level | Rank |
+| --- | --- |
+| Public | 0 |
+| Internal | 10 |
+| Restricted | 20 |
+| Confidential | 30 |
+
+Names and colours can be changed and levels can be added. A rank never changes once the level exists.
+
+Every member has a clearance, which is a rank. Owners have unlimited clearance. Every page, database row, whiteboard and memory item has a level.
+
+## The rule
+
+A person can see an item when both are true:
+
+1. the item's project is open to them, and
+2. the item's level rank is at or below their clearance.
+
+Two limits keep the model safe to delegate:
+
+- Nobody can give content a level above their own clearance.
+- An admin cannot grant a clearance above their own.
+
+The rule is computed on every request, in one place in the code. Pages, search, Ask Syna, backlinks, citations, rules and the agent server all use the same functions, so a change of role, clearance or membership takes effect at once everywhere.
+
+## Personal access tokens
+
+Scripts and agents act through personal access tokens. A token always acts as its owner, with the owner's role and clearance, and can only narrow them:
+
+- to one workspace, or all the owner's workspaces;
+- to some projects;
+- to a maximum level;
+- to read-only.
+
+A token never reads more than its owner could. Suspending or removing a member revokes their tokens for that workspace. See [Agent server](../develop/agent-server.md).
+
+## What people without access see
+
+Something you cannot open is not shown with a title, a snippet or a count. A citation or a link to it appears as a restricted placeholder, and a list of results does not say how many items were left out. A link to something that does not exist, or that belongs to another workspace, looks exactly the same. The [trust rules](trust-rules.md) list every place this applies.

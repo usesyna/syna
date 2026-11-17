@@ -1,0 +1,105 @@
+---
+title: Quick start
+description: Run Syna on your machine with Docker, load the sample company and see how access shapes search and answers. About ten minutes, most of it spent building the images.
+---
+
+This guide starts the production stack on one machine, without a domain, and fills it with the sample company: Larchwood, a fictional maker of Dispatch, a scheduling app for maintenance teams. Every account of the sample has a different role and clearance, so you can sign in as several people and compare what each one sees.
+
+For a real installation, with a domain and HTTPS, follow [Installation](operate/install.md) instead.
+
+## What you need
+
+- Docker with Compose v2, `git` and `make`, on Linux or macOS.
+- Port 80 free on the machine, or another port of your choice.
+
+No model provider key is needed to start. Pages and full-text search work without one; see [Add a model provider](#add-a-model-provider) at the end.
+
+## 1. Get the code and configure it
+
+```bash
+git clone <repository-url> syna && cd syna
+cp .env.production.example .env.production
+```
+
+Open `.env.production` and set the two required values:
+
+```env
+SYNA_SECRET_KEY=<output of: openssl rand -hex 32>
+POSTGRES_PASSWORD=<output of: openssl rand -hex 24>
+```
+
+Leave `SYNA_DOMAIN` empty: Syna is then served over plain HTTP at `http://localhost`. If port 80 is taken, set `SYNA_HTTP_PORT=8080` and use `http://localhost:8080` below.
+
+## 2. Start the stack
+
+```bash
+make up
+```
+
+The first run builds the images, then applies the database migrations and starts four services: the database, the API, the worker and the web server. The command returns when they are healthy.
+
+## 3. Load the sample company
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production exec api syna demo seed --force
+```
+
+The command creates the sample workspace and one account per kind of person, all at `demo.example`, and prints a table with their passwords. Copy it: the passwords are shown only once. It also prints a read-only agent token, limited to the sample workspace and to the Internal level.
+
+`--force` is needed because the stack always runs with its own secret key, which `syna demo seed` treats as a production instance: demo accounts have passwords printed in a terminal, so the command makes you say you want them. Add `--language it` for the Italian version of the company, Larice Software. Running the command again changes nothing; `--reset-passwords` sets new passwords and replaces the agent token.
+
+On a fresh instance the command also creates `operator@demo.example`, an instance admin with no access to the company's content, and completes the first-time setup, so you do not need a setup token.
+
+## 4. Sign in as different people
+
+Open `http://localhost` and sign in with one of the accounts:
+
+| Account | Who | What to try |
+| --- | --- | --- |
+| `admin@demo.example` | Maya Lindqvist, owner of the sample company | Everything, Confidential pay data included: People and Sources screens, the review queue, access overview, removing the sample. |
+| `writer@demo.example` | Daniel Okafor, editor, clearance Restricted | Write pages with citations; open the Restricted contract summary and incident review; read the private conversation with the support lead. |
+| `reader@demo.example` | Priya Raman, viewer, clearance Internal | Search and read; Restricted and Confidential items stay out of reach, the private People project is not even listed. |
+| `support@demo.example` | Tomás Ferreira, viewer, editor in Customer support only | Edit the support handbook while everything else is read-only; review the facts waiting in the support queue. |
+| `solo@demo.example` | Sam Whitaker, personal workspace only | A personal second brain: notes and pages nobody else sees. |
+| `operator@demo.example` | Instance operator, no workspace access | Instance settings, users and the status page; it cannot read the company's content. |
+
+Things worth comparing between Daniel and Priya:
+
+- Search for `harbourline renewal`. Daniel sees the Restricted renewal email and the contract summary; Priya does not, and nothing tells her that more exists.
+- Open the page "Dispatch 3.0 launch plan". Both see the citation of the call note about the rollout order. The link to the pricing page, which is Restricted, shows no title for Priya.
+- The project "People and operations" is private: neither of them sees it. Maya does.
+
+The web interface is still being built, and some of the features of the sample have an API before they have a screen. The [HTTP API](develop/api.md) and the interactive documentation at `http://localhost/api/v1/docs` reach all of them.
+
+## 5. Connect an agent
+
+The token printed in step 3 works with any client of the Model Context Protocol. Point the client at `http://localhost/mcp` with the header `Authorization: Bearer <token>`, then ask it to search the sample, for example for the go/no-go date of Dispatch 3.0. The token reads up to the Internal level, so the agent misses the same items as Priya. See [Agent server](develop/agent-server.md).
+
+## Add a model provider
+
+Without a model key, Syna still stores, links and searches everything by its words. A search says that it matched words only, Ask Syna returns the best passages instead of a written answer, and rules that need a model wait.
+
+To turn on answers, rules and meaning-based search, add a key to `.env.production` and start the stack again:
+
+```env
+ANTHROPIC_API_KEY=...
+OPENAI_API_KEY=...
+```
+
+With an Anthropic key, answers and rules use Anthropic. Meaning-based search needs an OpenAI-compatible embeddings endpoint: `OPENAI_API_KEY`, or the `SYNA_EMBEDDING_BASE_URL`, `SYNA_EMBEDDING_API_KEY` and `SYNA_EMBEDDING_MODEL` settings. The worker computes the embeddings of existing content in the background. See [Model providers](operate/model-providers.md) and [What leaves the instance](concepts/what-leaves.md).
+
+```bash
+make up
+```
+
+## Remove the sample, or everything
+
+```bash
+# Deactivate the demo accounts and remove the sample workspace.
+docker compose -f docker-compose.prod.yml --env-file .env.production exec api syna demo remove --force
+
+# Stop the stack. The data is kept in Docker volumes.
+make down
+```
+
+To delete the data as well, remove the stack's volumes with `docker compose -f docker-compose.prod.yml --env-file .env.production down --volumes`. This cannot be undone.

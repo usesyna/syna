@@ -308,15 +308,15 @@ cp .env.production.example .env.production</code></pre></div>
 <section class="try" id="try" aria-labelledby="try-title">
   <div class="try__text">
     <h2 id="try-title">See it with the sample workspace.</h2>
-    <p>On a fresh instance, the first sign-in offers a sample workspace: Larchwood, a small fictional company that makes Dispatch, a scheduling app for maintenance teams. It comes with projects, levels, connected sources, facts, cited pages, a feedback database and saved answers, and it is removed in one click.</p>
-    <p>On a development instance, <code>make demo</code> creates the same company with an account for each kind of person. The passwords are printed once, and the command refuses an instance configured for production.</p>
+    <p>A fresh instance can be filled with a sample workspace: Larchwood, a small fictional company that makes Dispatch, a scheduling app for maintenance teams. It comes with projects, levels, connected sources, facts, cited pages, a feedback database and saved answers, and it can be removed again.</p>
+    <p><code>syna demo seed</code> creates it with an account for each kind of person and prints their passwords once. Because those passwords are known, the command asks for <code>--force</code> on an instance configured for production.</p>
     <div class="hero__actions">
       <a class="btn btn--primary" href="/docs/quick-start/">Follow the quick start</a>
     </div>
   </div>
   <div class="personas paper">
     <table>
-      <caption class="sr-only">Demo accounts created by make demo</caption>
+      <caption class="sr-only">Demo accounts created by syna demo seed</caption>
       <thead><tr><th scope="col">Account</th><th scope="col">What to try</th></tr></thead>
       <tbody>
         <tr><th scope="row"><div class="persona"><span class="avatar avatar--sm id-2" aria-hidden="true">ML</span><span><b>Maya Lindqvist</b><small>Owner of the sample company</small></span></div></th><td>Everything, Confidential pay data included: People and Sources screens, the review queue, access overview, removing the sample.</td></tr>

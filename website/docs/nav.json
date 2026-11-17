@@ -1,4 +1,5 @@
 [
-  { "title": "Start", "pages": ["index"] },
+  { "title": "Start", "pages": ["index", "quick-start"] },
+  { "title": "Concepts", "pages": ["concepts/workspaces", "concepts/access", "concepts/trust-rules", "concepts/memory", "concepts/what-leaves"] },
   { "title": "Reference", "pages": ["reference/configuration"] }
 ]
