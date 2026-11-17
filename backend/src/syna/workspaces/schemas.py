@@ -33,6 +33,11 @@ class WorkspaceOut(BaseModel):
     is_sample: bool = Field(
         description="Filled with sample content, to try Syna; it can be removed in one action."
     )
+    index_direct_messages: bool | None = Field(
+        description="Whether direct and group conversations are mirrored into the memory, which "
+        "the conversation screens tell everyone about (the other settings are for admins: "
+        "`/settings`). Null for a guest, who is never in an audience of the memory."
+    )
 
 
 class WorkspaceCreate(BaseModel):
