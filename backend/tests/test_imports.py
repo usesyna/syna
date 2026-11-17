@@ -490,6 +490,42 @@ async def test_confirming_checks_the_parent_as_it_is_now(world: World) -> None:
 # --- Permissions ------------------------------------------------------------
 
 
+async def test_earlier_imports_are_reported_only_to_who_may_open_them(
+    world: World, api: Api
+) -> None:
+    restricted = await run_import(world.admin, world.general, notion_export(), level_rank=20)
+    assert restricted["state"] == "done", restricted["error"]
+
+    lower = await analyze(world.editor, world.general, notion_export())
+    assert lower.status_code == 201, lower.text
+    assert lower.json()["duplicates"] == []
+
+    capped, _ = await api.token(world.admin, max_level_rank=10)
+    through_token = await capped.post(
+        f"/projects/{world.general}/imports",
+        files={"file": ("export.zip", notion_export(), "application/zip")},
+    )
+    assert through_token.status_code == 201, through_token.text
+    assert through_token.json()["duplicates"] == []
+    listed = await capped.get(f"/projects/{world.general}/imports")
+    assert [row["id"] for row in listed.json()] == [through_token.json()["id"]]
+
+    own = await analyze(world.admin, world.general, notion_export())
+    assert [row["import_id"] for row in own.json()["duplicates"]] == [restricted["id"]]
+
+
+async def test_the_report_lists_only_the_pages_the_reader_can_open(world: World) -> None:
+    result = await run_import(world.editor, world.general, notion_export())
+    wiki_id = (await children(world.editor, result["root_page_id"]))["Team Wiki"]
+    onboarding_id = (await children(world.editor, wiki_id))["Onboarding"]
+    raised = await world.admin.client.put(f"/pages/{onboarding_id}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+
+    report = (await world.editor.client.get(f"/imports/{result['id']}")).json()["report"]
+    titles = {page["title"] for page in report["created"]}
+    assert titles == {"Notion import", "Team Wiki", "Tasks", "Ship"}
+
+
 async def test_who_can_import_and_see_an_import(world: World) -> None:
     archive = notion_export()
     assert (await analyze(world.viewer, world.general, archive)).status_code == 403

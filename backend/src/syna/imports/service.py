@@ -243,12 +243,21 @@ async def audience(session: AsyncSession, row: Import) -> int:
     return await audience_size(session, row.workspace_id, row.project_id, row.level_rank)
 
 
-async def duplicates(session: AsyncSession, row: Import) -> list[Import]:
-    """Earlier imports of the same archive into the same project that were not undone."""
+async def duplicates(session: AsyncSession, principal: Principal, row: Import) -> list[Import]:
+    """Earlier imports of the same archive into the same project that were not undone.
+
+    Only those the caller may open themselves (:func:`get_import`): their own,
+    at a level within the clearance of the credential.
+    """
+    access = await permissions.get_project_access(session, principal, row.project_id)
+    if access is None or not access.role.at_least(Role.EDITOR):
+        return []
     rows = await session.scalars(
         select(Import)
         .where(
             Import.project_id == row.project_id,
+            Import.created_by_id == principal.user_id,
+            Import.level_rank <= access.clearance_rank,
             Import.sha256 == row.sha256,
             Import.id != row.id,
             Import.state.in_((ImportState.QUEUED, ImportState.RUNNING, ImportState.DONE)),
@@ -256,6 +265,28 @@ async def duplicates(session: AsyncSession, row: Import) -> list[Import]:
         .order_by(Import.created_at.desc())
     )
     return list(rows)
+
+
+async def visible_report(
+    session: AsyncSession, principal: Principal, row: Import
+) -> dict[str, Any] | None:
+    """The report, listing only the created pages the caller can open as they are now."""
+    if not row.report:
+        return None
+    created = row.report.get("created", [])
+    scope = permissions.access_scope_cte(principal)
+    visible = {
+        str(page_id)
+        for page_id in await session.scalars(
+            select(Page.id)
+            .join(
+                scope,
+                permissions.content_visible(principal, scope, Page.project_id, Page.level_rank),
+            )
+            .where(Page.id.in_([uuid.UUID(page["page_id"]) for page in created]))
+        )
+    }
+    return {**row.report, "created": [page for page in created if page["page_id"] in visible]}
 
 
 def undo_until(row: Import) -> datetime | None:
