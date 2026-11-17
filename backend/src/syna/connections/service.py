@@ -1171,11 +1171,16 @@ async def _check_owners(session: AsyncSession, event: events.Event) -> None:
     """A change of role, clearance or project access: owners who can no longer feed their
     personal connections see them paused, once the change is committed.
 
-    Until then, pulls and webhook deliveries check the owner themselves.
+    Until then, pulls and webhook deliveries check the owner themselves. A workspace that
+    starts requiring two-step verification checks every owner in it.
     """
     if event.workspace_id is None or event.target_id is None:
         return
-    if event.target_type == "user":
+    if event.action == "workspace.change_settings":
+        if not event.metadata.get("changes", {}).get("require_two_step", {}).get("to"):
+            return
+        user_id = project_id = None
+    elif event.target_type == "user":
         user_id, project_id = event.target_id, None
     else:
         user_id, project_id = event.metadata.get("user_id"), event.target_id
@@ -1197,5 +1202,6 @@ events.subscribe(
         "project_member.change_role",
         "project_member.remove",
         "project.change_visibility",
+        "workspace.change_settings",
     ),
 )

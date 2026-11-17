@@ -37,6 +37,7 @@ from .connection_fakes import (
     load,
     webhook_body,
 )
+from .test_two_step import enrol
 
 
 @pytest.fixture
@@ -681,6 +682,31 @@ async def test_a_permission_change_pauses_the_connections_its_owner_can_no_longe
     assert (await load(db, connection["id"])).state == "paused"
     still = "paused" if change in ("workspace role", "clearance") else "active"
     assert (await load(db, other["id"])).state == still
+
+
+async def test_requiring_two_step_pauses_the_connections_of_owners_without_it(
+    world: World, scenario: Scenario, db: AsyncSession
+) -> None:
+    unverified = await activate(
+        world.editor, await create(world.editor, world.acme, scope="personal")
+    )
+    verified = await activate(world.admin, await create(world.admin, world.acme, scope="personal"))
+    shared = await activate(world.admin, await create(world.admin, world.acme))
+    await enrol(world.owner)
+    await enrol(world.admin)
+    await db.execute(text("DELETE FROM procrastinate_jobs"))
+    await db.commit()
+
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"require_two_step": True}
+    )
+    assert response.status_code == 200, response.text
+    for job in await jobs_named(db, "connections.check_owners"):
+        await tasks.check_owners.func(**job)
+
+    assert (await load(db, unverified["id"])).state == "paused"
+    assert (await load(db, verified["id"])).state == "active"
+    assert (await load(db, shared["id"])).state == "active"
 
 
 async def test_retargeting_is_audited_with_the_audience(
