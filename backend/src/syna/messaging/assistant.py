@@ -36,13 +36,19 @@ person alone receives ``assistant.limited`` (ephemeral) ``{"conversation_id",
 ``outcome`` is ``answered``, ``sources_only``, ``not_covered``, ``no_model``,
 ``provider_error``, ``over_budget`` (the workspace's assistant already answered
 ``syna.limits.ASSISTANT_ANSWERS_PER_DAY`` questions today, UTC),
-``no_responder`` or ``empty`` (nothing was asked); every one but ``answered``
-gets a plain-language reply.
+``no_responder``, ``empty`` (nothing was asked) or ``above_ceiling`` (the
+conversation's level is above the workspace's external processing ceiling:
+nothing is retrieved and no provider is called); every one but ``answered``
+gets a fixed plain-language reply, which clients may translate by ``outcome``.
+
+The question carries the level of the conversation (:func:`question_rank`): it
+is embedded and sent to a model only within the ceiling, and the answer takes
+that level.
 
 The responder
 -------------
-``async (session, principals, question, *, workspace_id, audience_id) ->
-result``, where ``result`` has ``outcome`` (``answered``, ``not_covered``,
+``async (session, principals, question, *, workspace_id, audience_id, level_rank)
+-> result`` (``level_rank`` is the level of the question), where ``result`` has ``outcome`` (``answered``, ``not_covered``,
 ``sources_only``, ``no_model``, ``provider_error``), ``text`` and
 ``sources``: numbered entries with ``number``, ``item_id`` (a memory item),
 ``title``, ``kind`` and ``excerpt`` (attributes or keys), and optionally
@@ -89,7 +95,8 @@ from syna.messaging.models import AuthorKind, Conversation, ConversationKind, Me
 from syna.messaging.references import mentioned_users, parse_mentions, with_names
 from syna.permissions import Principal
 from syna.ratelimit import RateLimiter
-from syna.workspaces.models import WorkspaceMember
+from syna.workspaces.models import Project, Workspace, WorkspaceMember
+from syna.workspaces.settings import get_settings
 
 logger = logging.getLogger("syna.messaging.assistant")
 
@@ -103,7 +110,7 @@ STALE_AFTER = timedelta(minutes=15)
 conversation_limiter = RateLimiter(limit=PER_CONVERSATION, window=WINDOW_SECONDS)
 person_limiter = RateLimiter(limit=PER_PERSON, window=WINDOW_SECONDS)
 
-# (session, principals, question, *, workspace_id, audience_id) -> result
+# (session, principals, question, *, workspace_id, audience_id, level_rank) -> result
 Responder = Callable[..., Awaitable[Any]]
 
 _responder: Responder | None = None
@@ -127,6 +134,10 @@ REPLIES = {
     ),
     "no_responder": "Answers are not available on this server yet.",
     "empty": "What would you like to know? Mention me together with your question.",
+    "above_ceiling": (
+        "I cannot answer in this conversation: its confidentiality level is above what this "
+        "workspace allows to be sent to a language model."
+    ),
 }
 
 _REFERENCE = re.compile(r"\[\[[^\]\n]*\]\]")
@@ -206,6 +217,27 @@ async def readers_now(session: AsyncSession, conversation: Conversation) -> set[
     else:
         candidates = await member_ids(session, conversation.id)
     return await readers(session, conversation, candidates)
+
+
+async def question_rank(session: AsyncSession, conversation: Conversation) -> int | None:
+    """The level of what is said in a conversation: a channel's own; for a direct one, the
+    level its memory mirror gets (the default level of the workspace's default project)."""
+    if conversation.level_rank is not None:
+        return conversation.level_rank
+    return await session.scalar(
+        select(Project.default_level_rank).where(
+            Project.workspace_id == conversation.workspace_id, Project.is_default
+        )
+    )
+
+
+async def _above_ceiling(session: AsyncSession, conversation: Conversation) -> bool:
+    workspace = await session.get_one(Workspace, conversation.workspace_id)
+    ceiling = get_settings(workspace).external_processing_max_rank
+    if ceiling is None:
+        return False
+    rank = await question_rank(session, conversation)
+    return rank is None or rank > ceiling
 
 
 async def _question(session: AsyncSession, body: str) -> str:
@@ -288,6 +320,9 @@ async def _ask(
         return "empty", REPLIES["empty"], None
     if _responder is None:
         return "no_responder", REPLIES["no_responder"], None
+    if await _above_ceiling(session, conversation):
+        # Before any retrieval: not even the question may reach a provider.
+        return "above_ceiling", REPLIES["above_ceiling"], None
     if await over_budget(session, request_id, conversation.workspace_id):
         return "over_budget", REPLIES["over_budget"], None
     try:
@@ -297,6 +332,7 @@ async def _ask(
             question,
             workspace_id=conversation.workspace_id,
             audience_id=conversation.audience_id if conversation.is_private else None,
+            level_rank=await question_rank(session, conversation),
         )
         outcome = str(_field(result, "outcome"))
         if outcome not in ("answered", "not_covered", "sources_only", "no_model"):

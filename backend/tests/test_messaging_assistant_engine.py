@@ -291,3 +291,62 @@ async def test_an_answer_triggers_no_rule(
     )
     assert set(ran) <= {uuid.UUID(rule["id"])}
     await db.commit()
+
+
+async def set_ceiling(owner: Actor, workspace_id: str, rank: int | None) -> None:
+    response = await owner.client.patch(
+        f"/workspaces/{workspace_id}/settings", json={"external_processing_max_rank": rank}
+    )
+    assert response.status_code == 200, response.text
+
+
+async def test_a_question_above_the_ceiling_reaches_no_provider(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = install_models(monkeypatch)
+    await note(db, world.owner, world.general, "Launch", SECRET, level_rank=0)
+    await run_jobs()
+    await set_ceiling(world.owner, world.acme, 10)
+    channel = await create_channel(world.admin, world.general, "board", level_rank=20)
+    question = await post(world.admin, channel, "[[syna]] zanzibar acquisition launch?")
+    [request] = await answer_all(db)
+
+    assert request.outcome == "above_ceiling"
+    reply = await reply_to(world.admin, question)
+    assert reply["body"] == assistant.REPLIES["above_ceiling"]
+    assert reply["mentions"] == []
+    # Neither embedded nor sent to the chat model.
+    assert not fake.sent("zanzibar")
+    assert fake.requests == []
+
+
+async def test_a_question_within_the_ceiling_carries_the_level_of_its_conversation(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from syna import llm
+
+    fake = install_models(monkeypatch)
+    await note(db, world.owner, world.general, "Launch", SECRET, level_rank=0)
+    await run_jobs()
+    await set_ceiling(world.owner, world.acme, 20)
+    levels: list[tuple[str, int]] = []
+    embed, stream = llm.embed, llm.stream
+
+    async def spy_embed(*args, **kwargs):
+        levels.append(("embed", kwargs["max_level_rank"]))
+        return await embed(*args, **kwargs)
+
+    async def spy_stream(*args, **kwargs):
+        levels.append(("chat", kwargs["max_level_rank"]))
+        return await stream(*args, **kwargs)
+
+    monkeypatch.setattr(llm, "embed", spy_embed)
+    monkeypatch.setattr(llm, "stream", spy_stream)
+    channel = await create_channel(world.admin, world.general, "board", level_rank=20)
+    await post(world.admin, channel, ASK)
+    [request] = await answer_all(db)
+
+    assert request.outcome == "answered"
+    assert fake.prompts()
+    assert ("chat", 20) in levels
+    assert levels and all(rank == 20 for _, rank in levels)

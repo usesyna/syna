@@ -1192,6 +1192,7 @@ async def retrieve_shared(
     k: int = 8,
     within_ceiling: bool = True,
     match: Match = "any",
+    rewritten: Rewritten | None = None,
 ) -> list[RetrievedChunk]:
     """Passages that every one of ``principals`` can read, for an answer they all see.
 
@@ -1220,6 +1221,7 @@ async def retrieve_shared(
         k=k,
         within_ceiling=within_ceiling,
         match=match,
+        rewritten=rewritten,
     )
 
 

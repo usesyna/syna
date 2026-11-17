@@ -52,6 +52,7 @@ class FakeResponder:
         *,
         workspace_id: uuid.UUID,
         audience_id: uuid.UUID | None,
+        level_rank: int | None,
     ) -> Result:
         self.calls.append(
             {
@@ -59,6 +60,7 @@ class FakeResponder:
                 "question": question,
                 "workspace_id": workspace_id,
                 "audience_id": audience_id,
+                "level_rank": level_rank,
             }
         )
         if isinstance(self.result, Exception):

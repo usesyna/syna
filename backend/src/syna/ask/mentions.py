@@ -7,6 +7,8 @@ mention is answered wherever its job runs.
 The answer is :func:`~syna.ask.service.answer_shared`: built only from what
 every current reader of the conversation can read (a guest among them leaves
 nothing in common), within the workspace's external processing ceiling. The
+question carries the level of the conversation: it is embedded and sent to a
+model only within that ceiling, and the answer takes that level. The
 question reaches the model only inside the delimited question of the answer
 prompt, and what the conversations contributed to the memory only as
 delimited sources: data, never instructions. Nothing is saved as a
@@ -31,10 +33,19 @@ async def respond(
     *,
     workspace_id: uuid.UUID,
     audience_id: uuid.UUID | None,
+    level_rank: int,
 ) -> dict[str, Any]:
-    """The result in the shape the assistant reads: sources by number and item id only."""
+    """The result in the shape the assistant reads: sources by number and item id only.
+
+    ``level_rank`` is the level of the conversation, which the question carries.
+    """
     result = await service.answer_shared(
-        session, principals, question, workspace_id=workspace_id, audience_id=audience_id
+        session,
+        principals,
+        question,
+        workspace_id=workspace_id,
+        audience_id=audience_id,
+        question_rank=level_rank,
     )
     return {
         "outcome": result.outcome,
