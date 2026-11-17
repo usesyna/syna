@@ -28,6 +28,7 @@ from .mcp_support import MCP_URL, call, connect, http_client, ok
 from .messaging import create_channel
 from .search_support import imported, note
 from .test_guests import invite_guest
+from .test_mcp_conversations import revoke
 
 WRITE_TOOLS = {
     "create_note",
@@ -689,3 +690,38 @@ async def test_update_page_keeps_the_document_within_its_limit(
     await rooms.flush(uuid.UUID(page["id"]))
     text = await db.scalar(select(Page.content_text).where(Page.id == uuid.UUID(page["id"])))
     assert text.split("\n") == ["One", "Two"]
+
+
+async def test_update_page_writes_nothing_for_a_token_revoked_while_it_waited(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The content of a page is stored by its room, outside the transaction of the call:
+    the token is read again before that write, not only before the commit."""
+    from syna.pages import service as pages_service
+
+    async with connect(await token(api, world.editor)) as client:
+        page = (
+            await ok(client, "create_page", project_id=world.general, title="Log", markdown="One")
+        ).data["page"]
+    _, created = await api.token(world.editor)
+    lock = pages_service.lock_for_content
+
+    async def revoked_meanwhile(*args, **kwargs):
+        found = await lock(*args, **kwargs)
+        await revoke(created["id"])
+        return found
+
+    monkeypatch.setattr(pages_service, "lock_for_content", revoked_meanwhile)
+    async with connect(created["token"]) as client:
+        # The client knows the tools before the token goes.
+        await client.list_tools()
+        late = await call(client, "update_page", id=page["id"], markdown="Late", mode="append")
+
+    assert late.error["code"] == "auth.token_revoked"
+    await rooms.flush(uuid.UUID(page["id"]))
+    text, version = (
+        await db.execute(
+            select(Page.content_text, Page.version).where(Page.id == uuid.UUID(page["id"]))
+        )
+    ).one()
+    assert (text, version) == ("One", page["version"])

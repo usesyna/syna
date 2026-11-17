@@ -1412,6 +1412,9 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
             "page.not_text", f"This is a {found.page.kind} page: only doc pages and rows hold text"
         )
     found = await pages.lock_for_content(call.session, found)
+    # The room stores the content in a transaction of its own, which the rollback of this
+    # call does not undo: the token is read again before it, under the lock.
+    await still_authorized(call, writes=True)
     page_content = content.from_markdown(args.markdown)
 
     def write(doc: Doc) -> bool:
