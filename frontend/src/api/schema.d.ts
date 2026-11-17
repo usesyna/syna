@@ -676,6 +676,29 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/automation-rules/{rule_id}/matches': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Matches Of Automation Rule
+     * @description The latest items the rule matches (its trigger and conditions), newest first.
+     *
+     *     For people who can change the rule. Only items both the caller and the rule's owner
+     *     can read appear, since the rule acts with its owner's access.
+     */
+    get: operations['matches_of_automation_rule']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/automation-rules/{rule_id}/restore-default': {
     parameters: {
       query?: never
@@ -739,7 +762,7 @@ export interface paths {
     }
     /**
      * List Automation Runs
-     * @description The latest runs of a rule, newest first: counts only, never content.
+     * @description The runs of a rule, newest first, a page at a time: counts only, never content.
      */
     get: operations['list_automation_runs']
     put?: never
@@ -2495,6 +2518,33 @@ export interface paths {
     patch: operations['update_database']
     trace?: never
   }
+  '/api/v1/databases/{database_id}/calculations': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Calculate Database By Get
+     * @description The same as the POST variant, for clients limited to reading (read-only tokens).
+     */
+    get: operations['calculate_database_by_get']
+    put?: never
+    /**
+     * Calculate Database
+     * @description The calculations shown under the columns of a view, for the rows it matches.
+     *
+     *     Only rows and values the caller can read are used. A calculation that would
+     *     take too much has no value and the code `too_large`: never a partial number.
+     */
+    post: operations['calculate_database']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/databases/{database_id}/export': {
     parameters: {
       query?: never
@@ -2688,6 +2738,26 @@ export interface paths {
     put?: never
     /** Create Database Row */
     post: operations['create_database_row']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/databases/{database_id}/rows/bulk-restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Bulk Restore Database Rows
+     * @description Take up to 500 rows out of the trash. Answers 404 unless the caller can read all.
+     */
+    post: operations['bulk_restore_database_rows']
     delete?: never
     options?: never
     head?: never
@@ -3300,7 +3370,8 @@ export interface paths {
      * @description What the caller can read in the memory, most recent first.
      *
      *     Without `workspace_id` or `project_id` the list spans every workspace of
-     *     the caller. Results depend on the caller's access.
+     *     the caller. Results depend on the caller's access. With `q` the items are
+     *     those the search finds, best match first, under the same filters.
      */
     get: operations['list_memory_items']
     put?: never
@@ -3728,9 +3799,10 @@ export interface paths {
     }
     /**
      * Get Message References
-     * @description The memory items and pages the message refers to, as the caller may see them.
+     * @description The memory items, pages and whiteboards the message refers to, as the caller may see
+     *     them.
      *
-     *     An item or a page the caller cannot open is a placeholder (`restricted` or
+     *     An item, a page or a whiteboard the caller cannot open is a placeholder (`restricted` or
      *     `removed`) without title or excerpt: the citations of an answer of the
      *     assistant are checked for every reader, also one who joined later.
      */
@@ -4144,7 +4216,9 @@ export interface paths {
     }
     /**
      * List Page Children
-     * @description Children the caller can open. Others are left out without a trace.
+     * @description Children the caller can open, in order: sub-pages (``node`` ``page``) and the
+     *     whiteboards nested under the page (``node`` ``whiteboard``, always leaves).
+     *     Others are left out without a trace.
      */
     get: operations['list_page_children']
     put?: never
@@ -4221,7 +4295,9 @@ export interface paths {
     put?: never
     /**
      * Create Living Block
-     * @description Add a block at the end of the page that a rule keeps answering, and fill it now.
+     * @description Add a block to the page that a rule keeps answering, and fill it now.
+     *
+     *     It goes after `after_block_id`, at the start (`at_start`) or, by default, at the end.
      */
     post: operations['create_living_block']
     delete?: never
@@ -4813,7 +4889,13 @@ export interface paths {
     put?: never
     /**
      * Create Whiteboard
-     * @description Create a whiteboard. Its level defaults to the default level of the project.
+     * @description Create a whiteboard, at the top level of the project or under one of its pages.
+     *
+     *     Its level defaults to the level of the page, or to the default level of the
+     *     project. A page the caller cannot open, of another project or in the trash
+     *     is 404 ``whiteboard.parent_not_found``; a database is 409
+     *     ``whiteboard.parent_not_allowed``; a level below the page's is 409
+     *     ``whiteboard.level_below_parent``.
      */
     post: operations['create_whiteboard']
     delete?: never
@@ -5112,6 +5194,27 @@ export interface paths {
     patch: operations['update_whiteboard']
     trace?: never
   }
+  '/api/v1/whiteboards/{whiteboard_id}/backlinks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Whiteboard Backlinks
+     * @description The pages that embed the whiteboard (or cite its memory mirror) and that the caller
+     *     can open, most recently changed first. Empty while the whiteboard is in the trash.
+     */
+    get: operations['list_whiteboard_backlinks']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/whiteboards/{whiteboard_id}/images': {
     parameters: {
       query?: never
@@ -5169,12 +5272,18 @@ export interface paths {
     put?: never
     /**
      * Move Whiteboard
-     * @description Move the whiteboard to another project of the same workspace, with its images.
+     * @description Move the whiteboard under a page or to the top level, in its project or another
+     *     project of the same workspace, with its images.
      *
-     *     The caller needs the editor role in both projects. A move whose target
+     *     Under a page (``parent_page_id``, which the caller must be able to open, in
+     *     the target project, not in the trash nor a database) it is placed before
+     *     ``before_id`` or last, and raised to the page's level when that is higher.
+     *     Another project needs the editor role there too. A move whose target
      *     readers would gain access (``move_change``) is previewed with ``dry_run``
      *     and needs ``confirm_widening`` and a browser session (409
      *     ``whiteboard.widening_confirmation_required`` with ``params.move_change``).
+     *     Errors: 404 ``whiteboard.parent_not_found``, 409 ``whiteboard.parent_not_allowed``,
+     *     409 ``whiteboard.before_not_sibling``.
      */
     post: operations['move_whiteboard']
     delete?: never
@@ -5193,6 +5302,11 @@ export interface paths {
     /**
      * Get Whiteboard Preview
      * @description The preview image of the whiteboard, for whoever can open it.
+     *
+     *     Also what a page shows for an embedded whiteboard. The answer carries an
+     *     ``ETag`` of the image: a browser keeps it privately and revalidates it on
+     *     every use (``If-None-Match`` answers 304 when it did not change), so access
+     *     is checked every time and nobody else is served it.
      */
     get: operations['get_whiteboard_preview']
     /**
@@ -5442,9 +5556,57 @@ export interface paths {
      * Create Automation Rule
      * @description Create a rule: editors for a project, admins for the whole workspace.
      *
-     *     The rule runs with the caller's access, checked again on every run.
+     *     The rule runs with the caller's access, checked again on every run: from a browser
+     *     session, not with an access token.
      */
     post: operations['create_automation_rule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/automation-rules/dry-run': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Dry Run Unsaved Automation Rule
+     * @description Show what a rule that is not saved yet would write, like the dry run of a saved rule.
+     *
+     *     Needs what creating the rule needs, from a browser session: the caller would be its
+     *     owner. The model is called and its usage counted against the daily budget; no rule, run
+     *     or audit event is recorded.
+     */
+    post: operations['dry_run_unsaved_automation_rule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/automation-rules/matches': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Matches Of Unsaved Automation Rule
+     * @description The latest items a rule that is not saved yet would match, to see examples.
+     *
+     *     Needs what creating the rule needs, from a browser session. Only items the caller can
+     *     read appear.
+     */
+    post: operations['matches_of_unsaved_automation_rule']
     delete?: never
     options?: never
     head?: never
@@ -6625,6 +6787,11 @@ export interface components {
       url: string | null
       /** Verified */
       verified: boolean | null
+      /**
+       * Whiteboard Id
+       * @description Set for a whiteboard: open it. `page_id` is then null.
+       */
+      whiteboard_id: string | null
       /** Workspace Id */
       workspace_id: string | null
     }
@@ -6644,6 +6811,11 @@ export interface components {
       question: string
       /** Title */
       title: string
+      /**
+       * Whiteboard Id
+       * @description Set when the topic is a whiteboard: `page_id` is then null.
+       */
+      whiteboard_id: string | null
     }
     /**
      * AskSuggestions
@@ -7051,6 +7223,12 @@ export interface components {
       status: 'would_write' | 'nothing_to_do' | 'skipped'
       /** Summary */
       summary: string | null
+      /**
+       * Unchanged
+       * @description What the rule would write is what is there already: nothing would change.
+       * @default false
+       */
+      unchanged: boolean
     }
     /** AutomationDryRunFact */
     AutomationDryRunFact: {
@@ -7077,6 +7255,16 @@ export interface components {
     /** AutomationLivingBlockCreate */
     AutomationLivingBlockCreate: {
       /**
+       * After Block Id
+       * @description The id of the block of the page after which the new block goes; it must be a block of the page outside living blocks. Without it, and without `at_start`, the block goes at the end.
+       */
+      after_block_id?: string | null
+      /**
+       * At Start
+       * @description Put the block first on the page.
+       */
+      at_start?: boolean
+      /**
        * Instruction
        * @description The question or instruction the block answers.
        */
@@ -7093,10 +7281,10 @@ export interface components {
        * @description A schedule, `memory_item` (when sources change) or `manual`.
        */
       trigger?:
-        | components['schemas']['RuleMemoryTriggerInput']
-        | components['schemas']['RulePageTriggerInput']
-        | components['schemas']['RuleScheduleTriggerInput']
-        | components['schemas']['RuleManualTriggerInput']
+        | components['schemas']['RuleMemoryTrigger']
+        | components['schemas']['RulePageTrigger']
+        | components['schemas']['RuleScheduleTrigger']
+        | components['schemas']['RuleManualTrigger']
     }
     /** AutomationLivingBlockOut */
     AutomationLivingBlockOut: {
@@ -7105,6 +7293,12 @@ export interface components {
        * @enum {string}
        */
       action: 'living_block' | 'digest'
+      /**
+       * Content State
+       * @description What the block shows, for clients to translate its text: waiting for its first refresh, emptied and waiting for one, ready, nothing found, or its last refresh failed (what is shown is from before).
+       * @enum {string}
+       */
+      content_state: 'preparing' | 'pending' | 'ready' | 'empty' | 'failed'
       /** Generated At */
       generated_at: string | null
       /** Instruction */
@@ -7128,6 +7322,14 @@ export interface components {
        * @enum {string}
        */
       state: 'active' | 'disabled' | 'paused' | 'waiting_for_model'
+    }
+    /**
+     * AutomationMatches
+     * @description The latest items a rule would act on, as the caller may read them.
+     */
+    AutomationMatches: {
+      /** Items */
+      items: components['schemas']['MemoryItemOut'][]
     }
     /** AutomationOverview */
     AutomationOverview: {
@@ -7186,14 +7388,14 @@ export interface components {
     AutomationRuleCreate: {
       /** Action */
       action:
-        | components['schemas']['RuleSummariseActionInput']
-        | components['schemas']['RuleExtractFactsActionInput']
-        | components['schemas']['RuleClassifyActionInput']
-        | components['schemas']['RuleDigestActionInput']
-        | components['schemas']['RuleNotifyActionInput']
-        | components['schemas']['RuleConnectionActionInput']
-        | components['schemas']['RuleLivingBlockActionInput']
-      conditions?: components['schemas']['RuleConditionsInput']
+        | components['schemas']['RuleSummariseAction']
+        | components['schemas']['RuleExtractFactsAction']
+        | components['schemas']['RuleClassifyAction']
+        | components['schemas']['RuleDigestAction']
+        | components['schemas']['RuleNotifyAction']
+        | components['schemas']['RuleConnectionAction']
+        | components['schemas']['RuleLivingBlockAction']
+      conditions?: components['schemas']['RuleConditions']
       /** Enabled */
       enabled?: boolean
       /** Name */
@@ -7205,13 +7407,16 @@ export interface components {
       project_id?: string | null
       /** Trigger */
       trigger:
-        | components['schemas']['RuleMemoryTriggerInput']
-        | components['schemas']['RulePageTriggerInput']
-        | components['schemas']['RuleScheduleTriggerInput']
-        | components['schemas']['RuleManualTriggerInput']
+        | components['schemas']['RuleMemoryTrigger']
+        | components['schemas']['RulePageTrigger']
+        | components['schemas']['RuleScheduleTrigger']
+        | components['schemas']['RuleManualTrigger']
     }
-    /** AutomationRuleOut */
-    AutomationRuleOut: {
+    /**
+     * AutomationRuleDraft
+     * @description A rule that is not saved: what creating it would take.
+     */
+    AutomationRuleDraft: {
       /** Action */
       action:
         | components['schemas']['RuleSummariseAction']
@@ -7221,12 +7426,65 @@ export interface components {
         | components['schemas']['RuleNotifyAction']
         | components['schemas']['RuleConnectionAction']
         | components['schemas']['RuleLivingBlockAction']
+      conditions?: components['schemas']['RuleConditions']
+      /**
+       * Project Id
+       * @description Null: a workspace-wide rule (admins only).
+       */
+      project_id?: string | null
+      /** Trigger */
+      trigger:
+        | components['schemas']['RuleMemoryTrigger']
+        | components['schemas']['RulePageTrigger']
+        | components['schemas']['RuleScheduleTrigger']
+        | components['schemas']['RuleManualTrigger']
+    }
+    /** AutomationRuleDryRunRequest */
+    AutomationRuleDryRunRequest: {
+      /** Action */
+      action:
+        | components['schemas']['RuleSummariseAction']
+        | components['schemas']['RuleExtractFactsAction']
+        | components['schemas']['RuleClassifyAction']
+        | components['schemas']['RuleDigestAction']
+        | components['schemas']['RuleNotifyAction']
+        | components['schemas']['RuleConnectionAction']
+        | components['schemas']['RuleLivingBlockAction']
+      conditions?: components['schemas']['RuleConditions']
+      /**
+       * Item Id
+       * @description The item to try an item rule on; page rules ignore it.
+       */
+      item_id?: string | null
+      /**
+       * Project Id
+       * @description Null: a workspace-wide rule (admins only).
+       */
+      project_id?: string | null
+      /** Trigger */
+      trigger:
+        | components['schemas']['RuleMemoryTrigger']
+        | components['schemas']['RulePageTrigger']
+        | components['schemas']['RuleScheduleTrigger']
+        | components['schemas']['RuleManualTrigger']
+    }
+    /** AutomationRuleOut */
+    AutomationRuleOut: {
+      /** Action */
+      action:
+        | components['schemas']['RuleSummariseActionOut']
+        | components['schemas']['RuleExtractFactsActionOut']
+        | components['schemas']['RuleClassifyActionOut']
+        | components['schemas']['RuleDigestActionOut']
+        | components['schemas']['RuleNotifyActionOut']
+        | components['schemas']['RuleConnectionActionOut']
+        | components['schemas']['RuleLivingBlockActionOut']
       /**
        * Can Edit
        * @description Whether the caller may change this rule.
        */
       can_edit: boolean
-      conditions: components['schemas']['RuleConditions']
+      conditions: components['schemas']['RuleConditionsOut']
       /**
        * Created At
        * Format: date-time
@@ -7276,10 +7534,10 @@ export interface components {
       state: 'active' | 'disabled' | 'paused' | 'waiting_for_model'
       /** Trigger */
       trigger:
-        | components['schemas']['RuleMemoryTrigger']
-        | components['schemas']['RulePageTrigger']
-        | components['schemas']['RuleScheduleTrigger']
-        | components['schemas']['RuleManualTrigger']
+        | components['schemas']['RuleMemoryTriggerOut']
+        | components['schemas']['RulePageTriggerOut']
+        | components['schemas']['RuleScheduleTriggerOut']
+        | components['schemas']['RuleManualTriggerOut']
       /**
        * Updated At
        * Format: date-time
@@ -7299,16 +7557,16 @@ export interface components {
       /** Action */
       action?:
         | (
-            | components['schemas']['RuleSummariseActionInput']
-            | components['schemas']['RuleExtractFactsActionInput']
-            | components['schemas']['RuleClassifyActionInput']
-            | components['schemas']['RuleDigestActionInput']
-            | components['schemas']['RuleNotifyActionInput']
-            | components['schemas']['RuleConnectionActionInput']
-            | components['schemas']['RuleLivingBlockActionInput']
+            | components['schemas']['RuleSummariseAction']
+            | components['schemas']['RuleExtractFactsAction']
+            | components['schemas']['RuleClassifyAction']
+            | components['schemas']['RuleDigestAction']
+            | components['schemas']['RuleNotifyAction']
+            | components['schemas']['RuleConnectionAction']
+            | components['schemas']['RuleLivingBlockAction']
           )
         | null
-      conditions?: components['schemas']['RuleConditionsInput'] | null
+      conditions?: components['schemas']['RuleConditions'] | null
       /** Enabled */
       enabled?: boolean | null
       /** Name */
@@ -7316,10 +7574,10 @@ export interface components {
       /** Trigger */
       trigger?:
         | (
-            | components['schemas']['RuleMemoryTriggerInput']
-            | components['schemas']['RulePageTriggerInput']
-            | components['schemas']['RuleScheduleTriggerInput']
-            | components['schemas']['RuleManualTriggerInput']
+            | components['schemas']['RuleMemoryTrigger']
+            | components['schemas']['RulePageTrigger']
+            | components['schemas']['RuleScheduleTrigger']
+            | components['schemas']['RuleManualTrigger']
           )
         | null
     }
@@ -7374,8 +7632,23 @@ export interface components {
       target_type: string | null
       /** Trigger */
       trigger: string
+      /**
+       * Unchanged
+       * @description The run produced what was there already, so it wrote nothing.
+       */
+      readonly unchanged: boolean
       /** Written Count */
       written_count: number
+    }
+    /** AutomationRunPage */
+    AutomationRunPage: {
+      /** Items */
+      items: components['schemas']['AutomationRunOut'][]
+      /**
+       * Next Cursor
+       * @description Pass it as `cursor` to get the next, older page. Null on the last page.
+       */
+      next_cursor: string | null
     }
     /** AutomationRunQueued */
     AutomationRunQueued: {
@@ -8536,6 +8809,18 @@ export interface components {
        * @description The state in plain language.
        */
       sentence: string
+      /**
+       * Sentence Code
+       * @description Stable code of the sentence, `connection.health.*`.
+       */
+      sentence_code: string
+      /**
+       * Sentence Params
+       * @description The values the sentence states.
+       */
+      sentence_params: {
+        [key: string]: unknown
+      }
     }
     /** ConnectionOut */
     ConnectionOut: {
@@ -8617,8 +8902,25 @@ export interface components {
       code: string
       /** Fix */
       fix: string | null
+      /**
+       * Fix Code
+       * @description Stable code of the fix.
+       */
+      fix_code: string | null
       /** Message */
       message: string
+      /**
+       * Message Code
+       * @description Stable code of the sentence, to say it in another language: `connection.from_connector` when a connector wrote it (its text is all there is). Null for a problem recorded before codes existed.
+       */
+      message_code: string | null
+      /**
+       * Params
+       * @description The values the sentences state.
+       */
+      params: {
+        [key: string]: unknown
+      }
     }
     /**
      * ConnectionRunOut
@@ -8659,6 +8961,18 @@ export interface components {
       id: string
       /** Message */
       message: string | null
+      /**
+       * Message Code
+       * @description Stable code of the message, to say it in another language: `connection.run.*`, or the code of the problem that failed the run. Null for a run recorded before codes existed.
+       */
+      message_code: string | null
+      /**
+       * Message Params
+       * @description The values the message states.
+       */
+      message_params: {
+        [key: string]: unknown
+      }
       /**
        * Seen
        * @description None when the caller cannot read everything the connection may import (its items at the top level of the workspace included).
@@ -9052,8 +9366,13 @@ export interface components {
     DatabaseBulkOutcome: {
       /**
        * Row Ids
-       * @description Rows changed, or pages trashed.
+       * @description Rows changed, or pages trashed or restored.
        */
+      row_ids: string[]
+    }
+    /** DatabaseBulkRestore */
+    DatabaseBulkRestore: {
+      /** Row Ids */
       row_ids: string[]
     }
     /** DatabaseBulkTrash */
@@ -9069,6 +9388,97 @@ export interface components {
       values: {
         [key: string]: unknown
       }
+    }
+    /** DatabaseCalculation */
+    DatabaseCalculation: {
+      /**
+       * Code
+       * @description `too_large` when computing it would take too much (never a partial number), `not_applicable` when a formula or rollup gives values the function does not fit.
+       */
+      code: string | null
+      /**
+       * Error
+       * @description Why there is no value, in plain English; `code` tells it apart.
+       */
+      error: string | null
+      /** Function */
+      function: string
+      /** Property */
+      property: string
+      /**
+       * Value
+       * @description A number, an ISO date for `earliest` and `latest`, or null: no value to calculate from, or `error` is set.
+       */
+      value: number | string | null
+    }
+    /** DatabaseCalculationGroup */
+    DatabaseCalculationGroup: {
+      /** Count */
+      count: number
+      /** Hidden */
+      hidden: boolean
+      /** Key */
+      key: string | null
+      /**
+       * Results
+       * @description The calculations over the rows of this group, in the order of `results`.
+       */
+      results: components['schemas']['DatabaseCalculation'][]
+    }
+    /**
+     * DatabaseCalculationQuery
+     * @description What to calculate over: a view and, on top of it, an ad-hoc filter, as in a query.
+     */
+    DatabaseCalculationQuery: {
+      /**
+       * Calculations
+       * @description `{property id: function}` to use instead of the `calculations` of the view, to try them before saving them. `none` leaves a property out.
+       */
+      calculations?: {
+        [key: string]: string
+      } | null
+      /**
+       * Filter
+       * @description AND-ed with the filter of the view (see filter_mode).
+       */
+      filter?: {
+        [key: string]: unknown
+      } | null
+      /**
+       * Filter Mode
+       * @enum {string}
+       */
+      filter_mode?: 'and' | 'replace'
+      /**
+       * Group By
+       * @description Replaces the grouping of the view when given.
+       */
+      group_by?: string | null
+      /**
+       * Search
+       * @description Matches titles.
+       */
+      search?: string | null
+      /** View Id */
+      view_id?: string | null
+    }
+    /** DatabaseCalculations */
+    DatabaseCalculations: {
+      /**
+       * Groups
+       * @description When the view is grouped: the groups of a query, each with its results.
+       */
+      groups: components['schemas']['DatabaseCalculationGroup'][] | null
+      /**
+       * Results
+       * @description One per property with a calculation, in display order.
+       */
+      results: components['schemas']['DatabaseCalculation'][]
+      /**
+       * Total
+       * @description Matching rows the caller can read.
+       */
+      total: number
     }
     /** DatabaseCreate */
     DatabaseCreate: {
@@ -9360,11 +9770,17 @@ export interface components {
       cursor?: string | null
       /**
        * Filter
-       * @description AND-ed with the filter of the view.
+       * @description AND-ed with the filter of the view (see filter_mode).
        */
       filter?: {
         [key: string]: unknown
       } | null
+      /**
+       * Filter Mode
+       * @description `replace` ignores the filter of the view for this request and uses `filter` alone (none at all when it is absent), to try a filter before saving it.
+       * @enum {string}
+       */
+      filter_mode?: 'and' | 'replace'
       /** @description Return only the rows of this group (counts cover all). */
       group?: components['schemas']['DatabaseGroupKey'] | null
       /**
@@ -9830,10 +10246,27 @@ export interface components {
       field: string | null
       /** Fix */
       fix: string | null
+      /**
+       * Fix Code
+       * @description Stable code of the fix.
+       */
+      fix_code: string | null
       /** Message */
       message: string
+      /**
+       * Message Code
+       * @description Stable code of the message, to say it in another language: `connection.from_connector` when a connector wrote it.
+       */
+      message_code: string
       /** Ok */
       ok: boolean
+      /**
+       * Params
+       * @description The values the sentences state.
+       */
+      params: {
+        [key: string]: unknown
+      }
       /** Resources */
       resources: components['schemas']['DiscoveredResource'][]
     }
@@ -9886,10 +10319,20 @@ export interface components {
       code: components['schemas']['ProblemCode'] | null
       /** Fix */
       fix: string | null
+      /**
+       * Fix Code
+       * @description Stable code of the fix.
+       */
+      fix_code: string | null
       /** Items */
       items: number | null
       /** Message */
       message: string
+      /**
+       * Message Code
+       * @description Stable code of the message, to say it in another language: `connection.from_connector` when a connector wrote it.
+       */
+      message_code: string
       /**
        * Minutes
        * @description Rough duration of the first import.
@@ -9899,6 +10342,13 @@ export interface components {
       note: string | null
       /** Ok */
       ok: boolean
+      /**
+       * Params
+       * @description The values the sentences state.
+       */
+      params: {
+        [key: string]: unknown
+      }
     }
     /** ExportCreate */
     ExportCreate: {
@@ -11157,6 +11607,42 @@ export interface components {
        */
       reason: 'already_member'
     }
+    /**
+     * ItemCan
+     * @description What the caller may do with the item, by the rules the actions themselves apply.
+     */
+    ItemCan: {
+      /**
+       * Change Level
+       * @description Change its level: raise it within their clearance, or lower it explicitly. Not a mirror of a page.
+       */
+      change_level: boolean
+      /**
+       * Edit
+       * @description Change its text: not an item imported by a connection or a mirror of a page.
+       */
+      edit: boolean
+      /**
+       * Purge
+       * @description Delete it for good: not offered to anyone, the trash is emptied after 30 days.
+       */
+      purge: boolean
+      /**
+       * Restore
+       * @description Take it out of the trash.
+       */
+      restore: boolean
+      /**
+       * Trash
+       * @description Move it to the trash. Not a mirror of a page.
+       */
+      trash: boolean
+      /**
+       * Verify
+       * @description Mark it as confirmed (or take the mark back): approved facts.
+       */
+      verify: boolean
+    }
     /** ItemCreate */
     ItemCreate: {
       /** Body */
@@ -11207,6 +11693,32 @@ export interface components {
       url?: string | null
     }
     JsonValue: unknown
+    /**
+     * LabelOrigin
+     * @description Who put a label on an item: a person, a rule, or nobody known (it came with the source).
+     */
+    LabelOrigin: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'person' | 'rule' | 'unknown'
+      /**
+       * Rule Id
+       * @description Set for a rule the caller can read; null for any other.
+       */
+      rule_id: string | null
+      /**
+       * Rule Name
+       * @description Set with `rule_id`.
+       */
+      rule_name: string | null
+      /**
+       * User Id
+       * @description Set for a person.
+       */
+      user_id: string | null
+    }
     /** LevelChangeOut */
     LevelChangeOut: {
       audience: components['schemas']['AudienceOut']
@@ -11451,6 +11963,7 @@ export interface components {
       body: string
       /** Body Format */
       body_format: string
+      can: components['schemas']['ItemCan']
       /** Connection Id */
       connection_id: string | null
       /**
@@ -11493,6 +12006,13 @@ export interface components {
       /** Item Type */
       item_type: string
       kind: components['schemas']['MemoryKind']
+      /**
+       * Label Origins
+       * @description For each label, who put it there.
+       */
+      label_origins: {
+        [key: string]: components['schemas']['LabelOrigin']
+      }
       /** Labels */
       labels: string[]
       /** Level Rank */
@@ -11605,6 +12125,13 @@ export interface components {
       /** Item Type */
       item_type: string
       kind: components['schemas']['MemoryKind']
+      /**
+       * Label Origins
+       * @description For each label, who put it there.
+       */
+      label_origins: {
+        [key: string]: components['schemas']['LabelOrigin']
+      }
       /** Labels */
       labels: string[]
       /** Level Rank */
@@ -11713,7 +12240,7 @@ export interface components {
        * @description `syna` mentions the built-in assistant, which answers in the thread.
        * @enum {string}
        */
-      type: 'user' | 'everyone' | 'here' | 'syna' | 'channel' | 'page' | 'memory'
+      type: 'user' | 'everyone' | 'here' | 'syna' | 'channel' | 'page' | 'whiteboard' | 'memory'
     }
     /** MessageAttachmentOut */
     MessageAttachmentOut: {
@@ -11747,6 +12274,11 @@ export interface components {
        * @description Set when the item is the mirror of a page: open that page.
        */
       page_id: string | null
+      /**
+       * Whiteboard Id
+       * @description Set when the item is the mirror of a whiteboard: open that whiteboard. `page_id` is then null.
+       */
+      whiteboard_id: string | null
     }
     /** MessageCreate */
     MessageCreate: {
@@ -11864,9 +12396,14 @@ export interface components {
       citations: components['schemas']['MessageCitation'][]
       /**
        * Pages
-       * @description The pages the message links to.
+       * @description The pages the message links to, databases among them.
        */
       pages: components['schemas']['PageMention'][]
+      /**
+       * Whiteboards
+       * @description The whiteboards the message links to, resolved like the pages.
+       */
+      whiteboards: components['schemas']['PageWhiteboard'][]
     }
     /** MessageSearchPage */
     MessageSearchPage: {
@@ -12372,6 +12909,11 @@ export interface components {
        * @description Editors only, available items only: how many of the people who can read this page can also read the item. Fewer than `page_readers` means that some readers of the page will see a restricted reference.
        */
       readers: number | null
+      /**
+       * Whiteboard Id
+       * @description Set when the cited item is the mirror of a whiteboard: open that whiteboard. `page_id` is then null.
+       */
+      whiteboard_id: string | null
     }
     /**
      * PageContent
@@ -12454,7 +12996,7 @@ export interface components {
       page: components['schemas']['PageOut']
       /**
        * Raised Descendants
-       * @description Pages below this one raised with it so none is less confidential.
+       * @description Pages, and whiteboards under them, below this one raised with it so none is less confidential.
        */
       raised_descendants: number
       /** To Rank */
@@ -12554,7 +13096,7 @@ export interface components {
       full_width: boolean
       /**
        * Has Children
-       * @description Whether the page has children the caller can open; load them lazily.
+       * @description Whether the page has children the caller can open, sub-pages or whiteboards; load them lazily.
        */
       has_children: boolean
       /** Icon */
@@ -12569,6 +13111,13 @@ export interface components {
       level_rank: number
       /** @description Who gains access, for a move to another project; null otherwise. */
       move_change: components['schemas']['ContentMoveChange'] | null
+      /**
+       * Node
+       * @description What the node is: a page, or a whiteboard under a page.
+       * @default page
+       * @constant
+       */
+      node: 'page'
       /** Parent Id */
       parent_id: string | null
       /**
@@ -12610,7 +13159,7 @@ export interface components {
     PageNode: {
       /**
        * Has Children
-       * @description Whether the page has children the caller can open; load them lazily.
+       * @description Whether the page has children the caller can open, sub-pages or whiteboards; load them lazily.
        */
       has_children: boolean
       /** Icon */
@@ -12623,6 +13172,11 @@ export interface components {
       kind: components['schemas']['PageKind']
       /** Level Rank */
       level_rank: number
+      /**
+       * @description What the node is: a page, or a whiteboard under a page. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      node: 'page'
       /** Parent Id */
       parent_id: string | null
       /**
@@ -12662,7 +13216,7 @@ export interface components {
       full_width: boolean
       /**
        * Has Children
-       * @description Whether the page has children the caller can open; load them lazily.
+       * @description Whether the page has children the caller can open, sub-pages or whiteboards; load them lazily.
        */
       has_children: boolean
       /** Icon */
@@ -12675,6 +13229,13 @@ export interface components {
       kind: components['schemas']['PageKind']
       /** Level Rank */
       level_rank: number
+      /**
+       * Node
+       * @description What the node is: a page, or a whiteboard under a page.
+       * @default page
+       * @constant
+       */
+      node: 'page'
       /** Parent Id */
       parent_id: string | null
       /**
@@ -12720,6 +13281,11 @@ export interface components {
        * @description Editors only: how many people can read this page.
        */
       page_readers: number | null
+      /**
+       * Whiteboards
+       * @description Whiteboards embedded in the page, in document order.
+       */
+      whiteboards: components['schemas']['PageWhiteboard'][]
     }
     /**
      * PageReviewOut
@@ -12825,6 +13391,38 @@ export interface components {
       icon?: string | null
       /** Title */
       title?: string | null
+    }
+    /**
+     * PageWhiteboard
+     * @description A whiteboard embedded in a page. Only an ``available`` one has fields.
+     *
+     *     ``restricted`` stands for a whiteboard the caller cannot open, of another
+     *     workspace or that does not exist (any more): render the same placeholder
+     *     as for a page the caller cannot open. ``removed`` is one in a trash the
+     *     caller can read. The preview of an available one is read from
+     *     ``GET /whiteboards/{whiteboard_id}/preview`` when ``has_preview``.
+     */
+    PageWhiteboard: {
+      /** Has Preview */
+      has_preview: boolean | null
+      /** Level Rank */
+      level_rank: number | null
+      /** Project Id */
+      project_id: string | null
+      state: components['schemas']['ReferenceState']
+      /** Title */
+      title: string | null
+      /**
+       * Version
+       * @description Changes when the scene changes.
+       */
+      version: number | null
+      /**
+       * Whiteboard Id
+       * Format: uuid
+       * @description The id written in the document.
+       */
+      whiteboard_id: string
     }
     /** PasswordChange */
     PasswordChange: {
@@ -13207,6 +13805,16 @@ export interface components {
        * @description Memory citations shown as a placeholder.
        */
       citations: number
+      /**
+       * Embedded Databases
+       * @description Databases shown inside those pages: they are never public and are left out.
+       */
+      embedded_databases: number
+      /**
+       * Embedded Whiteboards
+       * @description Whiteboards embedded in those pages: they are never public and are left out. Whiteboards nested under the pages are never part of a link either.
+       */
+      embedded_whiteboards: number
       /** Include Subpages */
       include_subpages: boolean
       /** Level Rank */
@@ -13496,7 +14104,7 @@ export interface components {
      * ReferenceTarget
      * @enum {string}
      */
-    ReferenceTarget: 'memory_item' | 'page'
+    ReferenceTarget: 'memory_item' | 'page' | 'whiteboard'
     /** ReindexRequest */
     ReindexRequest: {
       /**
@@ -13713,6 +14321,21 @@ export interface components {
       /**
        * Multiple
        * @description Allow more than one label per item.
+       */
+      multiple?: boolean
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'classify'
+    }
+    /** RuleClassifyActionOut */
+    RuleClassifyActionOut: {
+      /** Labels */
+      labels: string[]
+      /**
+       * Multiple
+       * @description Allow more than one label per item.
        * @default false
        */
       multiple: boolean
@@ -13723,28 +14346,37 @@ export interface components {
       type: 'classify'
     }
     /**
-     * RuleClassifyAction
-     * @description Assign labels from a closed set; the model may answer that none applies.
-     */
-    RuleClassifyActionInput: {
-      /** Labels */
-      labels: string[]
-      /**
-       * Multiple
-       * @description Allow more than one label per item.
-       */
-      multiple?: boolean
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RuleClassifyActionInput'
-    }
-    /**
      * RuleConditions
      * @description Typed filters on the item a rule acts on; empty lists match everything.
      */
     RuleConditions: {
+      /** Connection Ids */
+      connection_ids?: string[]
+      /** Exclude Source Types */
+      exclude_source_types?: string[]
+      /** Kinds */
+      kinds?: ('source' | 'fact' | 'page')[]
+      /**
+       * Labels
+       * @description Any of these labels.
+       */
+      labels?: string[]
+      /** Max Level Rank */
+      max_level_rank?: number | null
+      /** Min Level Rank */
+      min_level_rank?: number | null
+      /** Project Ids */
+      project_ids?: string[]
+      /** Source Types */
+      source_types?: string[]
+      /**
+       * Text Contains
+       * @description In the title or the text, ignoring case.
+       */
+      text_contains?: string | null
+    }
+    /** RuleConditionsOut */
+    RuleConditionsOut: {
       /** Connection Ids */
       connection_ids: string[]
       /** Exclude Source Types */
@@ -13771,36 +14403,6 @@ export interface components {
       text_contains: string | null
     }
     /**
-     * RuleConditions
-     * @description Typed filters on the item a rule acts on; empty lists match everything.
-     */
-    RuleConditionsInput: {
-      /** Connection Ids */
-      connection_ids?: string[]
-      /** Exclude Source Types */
-      exclude_source_types?: string[]
-      /** Kinds */
-      kinds?: ('source' | 'fact' | 'page')[]
-      /**
-       * Labels
-       * @description Any of these labels.
-       */
-      labels?: string[]
-      /** Max Level Rank */
-      max_level_rank?: number | null
-      /** Min Level Rank */
-      min_level_rank?: number | null
-      /** Project Ids */
-      project_ids?: string[]
-      /** Source Types */
-      source_types?: string[]
-      /**
-       * Text Contains
-       * @description In the title or the text, ignoring case.
-       */
-      text_contains?: string | null
-    }
-    /**
      * RuleConnectionAction
      * @description Call a write-back action of a connection with inputs templated from the item.
      *
@@ -13821,22 +14423,15 @@ export interface components {
         [key: string]: string
       }
       /** Model Text Inputs */
-      model_text_inputs: string[]
+      model_text_inputs?: string[]
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
       type: 'connection_action'
     }
-    /**
-     * RuleConnectionAction
-     * @description Call a write-back action of a connection with inputs templated from the item.
-     *
-     *     Inputs are strings with ``{{item.title}}``-style placeholders, limited to
-     *     whitelisted fields. Text written by a model (``item.summary``, ``item.labels``)
-     *     is interpolated only into the inputs listed in ``model_text_inputs``.
-     */
-    RuleConnectionActionInput: {
+    /** RuleConnectionActionOut */
+    RuleConnectionActionOut: {
       /** Action */
       action: string
       /**
@@ -13849,12 +14444,12 @@ export interface components {
         [key: string]: string
       }
       /** Model Text Inputs */
-      model_text_inputs?: string[]
+      model_text_inputs: string[]
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
-      type: 'RuleConnectionActionInput'
+      type: 'connection_action'
     }
     /**
      * RuleDigestAction
@@ -13864,6 +14459,30 @@ export interface components {
      *     With ``per_project`` a workspace-wide rule keeps one page per project.
      */
     RuleDigestAction: {
+      /** Max Items */
+      max_items?: number
+      /**
+       * Page Id
+       * @description Null: the rule creates its page on the first run.
+       */
+      page_id?: string | null
+      /** Per Project */
+      per_project?: boolean
+      /**
+       * Target
+       * @constant
+       */
+      target?: 'page'
+      /** Title */
+      title?: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'digest'
+    }
+    /** RuleDigestActionOut */
+    RuleDigestActionOut: {
       /**
        * Max Items
        * @default 40
@@ -13897,40 +14516,22 @@ export interface components {
       type: 'digest'
     }
     /**
-     * RuleDigestAction
-     * @description Write what changed in the scope since the last run into a page, with citations.
-     *
-     *     ``target`` is ``page`` for now; posting to a conversation is a later target.
-     *     With ``per_project`` a workspace-wide rule keeps one page per project.
-     */
-    RuleDigestActionInput: {
-      /** Max Items */
-      max_items?: number
-      /**
-       * Page Id
-       * @description Null: the rule creates its page on the first run.
-       */
-      page_id?: string | null
-      /** Per Project */
-      per_project?: boolean
-      /**
-       * Target
-       * @constant
-       */
-      target?: 'page'
-      /** Title */
-      title?: string
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RuleDigestActionInput'
-    }
-    /**
      * RuleExtractFactsAction
      * @description Propose atomic facts with the item as evidence; the project's review setting applies.
      */
     RuleExtractFactsAction: {
+      /** Max Facts */
+      max_facts?: number
+      /** Min Chars */
+      min_chars?: number
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'extract_facts'
+    }
+    /** RuleExtractFactsActionOut */
+    RuleExtractFactsActionOut: {
       /**
        * Max Facts
        * @default 8
@@ -13948,25 +14549,32 @@ export interface components {
       type: 'extract_facts'
     }
     /**
-     * RuleExtractFactsAction
-     * @description Propose atomic facts with the item as evidence; the project's review setting applies.
-     */
-    RuleExtractFactsActionInput: {
-      /** Max Facts */
-      max_facts?: number
-      /** Min Chars */
-      min_chars?: number
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RuleExtractFactsActionInput'
-    }
-    /**
      * RuleLivingBlockAction
      * @description Keep a block of a page answering an instruction, grounded with citations.
      */
     RuleLivingBlockAction: {
+      /** Instruction */
+      instruction: string
+      /** Max Statements */
+      max_statements?: number
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /**
+       * Project Ids
+       * @description Where to look; empty: every project the page allows.
+       */
+      project_ids?: string[]
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'living_block'
+    }
+    /** RuleLivingBlockActionOut */
+    RuleLivingBlockActionOut: {
       /** Instruction */
       instruction: string
       /**
@@ -13991,31 +14599,6 @@ export interface components {
       type: 'living_block'
     }
     /**
-     * RuleLivingBlockAction
-     * @description Keep a block of a page answering an instruction, grounded with citations.
-     */
-    RuleLivingBlockActionInput: {
-      /** Instruction */
-      instruction: string
-      /** Max Statements */
-      max_statements?: number
-      /**
-       * Page Id
-       * Format: uuid
-       */
-      page_id: string
-      /**
-       * Project Ids
-       * @description Where to look; empty: every project the page allows.
-       */
-      project_ids?: string[]
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RuleLivingBlockActionInput'
-    }
-    /**
      * RuleManualTrigger
      * @description Only when someone asks: run now.
      */
@@ -14026,22 +14609,31 @@ export interface components {
        */
       type: 'manual'
     }
-    /**
-     * RuleManualTrigger
-     * @description Only when someone asks: run now.
-     */
-    RuleManualTriggerInput: {
+    /** RuleManualTriggerOut */
+    RuleManualTriggerOut: {
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
-      type: 'RuleManualTriggerInput'
+      type: 'manual'
     }
     /**
      * RuleMemoryTrigger
      * @description A memory item was created or its content changed (debounced).
      */
     RuleMemoryTrigger: {
+      /** Debounce Seconds */
+      debounce_seconds?: number
+      /** Events */
+      events?: ('created' | 'updated')[]
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'memory_item'
+    }
+    /** RuleMemoryTriggerOut */
+    RuleMemoryTriggerOut: {
       /**
        * Debounce Seconds
        * @default 30
@@ -14056,21 +14648,6 @@ export interface components {
       type: 'memory_item'
     }
     /**
-     * RuleMemoryTrigger
-     * @description A memory item was created or its content changed (debounced).
-     */
-    RuleMemoryTriggerInput: {
-      /** Debounce Seconds */
-      debounce_seconds?: number
-      /** Events */
-      events?: ('created' | 'updated')[]
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RuleMemoryTriggerInput'
-    }
-    /**
      * RuleNotifyAction
      * @description Emit a notification for these people (those who can read the item) when the rule matches.
      */
@@ -14083,16 +14660,13 @@ export interface components {
       /** User Ids */
       user_ids: string[]
     }
-    /**
-     * RuleNotifyAction
-     * @description Emit a notification for these people (those who can read the item) when the rule matches.
-     */
-    RuleNotifyActionInput: {
+    /** RuleNotifyActionOut */
+    RuleNotifyActionOut: {
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
-      type: 'RuleNotifyActionInput'
+      type: 'notify'
       /** User Ids */
       user_ids: string[]
     }
@@ -14101,6 +14675,21 @@ export interface components {
      * @description A page changed (debounced: edits are continuous). Changes made by rules do not count.
      */
     RulePageTrigger: {
+      /** Debounce Seconds */
+      debounce_seconds?: number
+      /**
+       * Page Id
+       * @description Only this page; null: any page.
+       */
+      page_id?: string | null
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'page'
+    }
+    /** RulePageTriggerOut */
+    RulePageTriggerOut: {
       /**
        * Debounce Seconds
        * @default 120
@@ -14118,28 +14707,33 @@ export interface components {
       type: 'page'
     }
     /**
-     * RulePageTrigger
-     * @description A page changed (debounced: edits are continuous). Changes made by rules do not count.
-     */
-    RulePageTriggerInput: {
-      /** Debounce Seconds */
-      debounce_seconds?: number
-      /**
-       * Page Id
-       * @description Only this page; null: any page.
-       */
-      page_id?: string | null
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RulePageTriggerInput'
-    }
-    /**
      * RuleScheduleTrigger
      * @description Daily or weekly at a time of the workspace's time zone, or every few minutes.
      */
     RuleScheduleTrigger: {
+      /**
+       * Every
+       * @enum {string}
+       */
+      every: 'daily' | 'weekly' | 'interval'
+      /** Interval Minutes */
+      interval_minutes?: number | null
+      /**
+       * Time
+       * @description `HH:MM`, for daily and weekly.
+       */
+      time?: string | null
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'schedule'
+      /** Weekday */
+      weekday?:
+        ('monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday') | null
+    }
+    /** RuleScheduleTriggerOut */
+    RuleScheduleTriggerOut: {
       /**
        * Every
        * @enum {string}
@@ -14162,36 +14756,22 @@ export interface components {
         ('monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday') | null
     }
     /**
-     * RuleScheduleTrigger
-     * @description Daily or weekly at a time of the workspace's time zone, or every few minutes.
-     */
-    RuleScheduleTriggerInput: {
-      /**
-       * Every
-       * @enum {string}
-       */
-      every: 'daily' | 'weekly' | 'interval'
-      /** Interval Minutes */
-      interval_minutes?: number | null
-      /**
-       * Time
-       * @description `HH:MM`, for daily and weekly.
-       */
-      time?: string | null
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RuleScheduleTriggerInput'
-      /** Weekday */
-      weekday?:
-        ('monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday') | null
-    }
-    /**
      * RuleSummariseAction
      * @description Write a short summary on items longer than ``min_chars``.
      */
     RuleSummariseAction: {
+      /** Max Words */
+      max_words?: number
+      /** Min Chars */
+      min_chars?: number
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'summarise'
+    }
+    /** RuleSummariseActionOut */
+    RuleSummariseActionOut: {
       /**
        * Max Words
        * @default 60
@@ -14208,23 +14788,13 @@ export interface components {
        */
       type: 'summarise'
     }
-    /**
-     * RuleSummariseAction
-     * @description Write a short summary on items longer than ``min_chars``.
-     */
-    RuleSummariseActionInput: {
-      /** Max Words */
-      max_words?: number
-      /** Min Chars */
-      min_chars?: number
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      type: 'RuleSummariseActionInput'
-    }
     /** RunProblem */
     RunProblem: {
+      /**
+       * Code
+       * @description Stable code of the message, `connection.item.*`.
+       */
+      code: string | null
       /**
        * External Id
        * @description Identifier of the item in the source.
@@ -14232,6 +14802,10 @@ export interface components {
       external_id: string | null
       /** Message */
       message: string
+      /** Params */
+      params: {
+        [key: string]: unknown
+      }
     }
     /**
      * RunStatus
@@ -14448,6 +15022,11 @@ export interface components {
       /** Verified */
       verified: boolean
       /**
+       * Whiteboard Id
+       * @description Set when the item mirrors a whiteboard: open it. `page_id` is then null.
+       */
+      whiteboard_id: string | null
+      /**
        * Workspace Id
        * Format: uuid
        */
@@ -14569,10 +15148,27 @@ export interface components {
       code: components['schemas']['ProblemCode'] | null
       /** Fix */
       fix: string | null
+      /**
+       * Fix Code
+       * @description Stable code of the fix.
+       */
+      fix_code: string | null
       /** Message */
       message: string
+      /**
+       * Message Code
+       * @description Stable code of the message, to say it in another language: `connection.from_connector` when a connector wrote it.
+       */
+      message_code: string
       /** Ok */
       ok: boolean
+      /**
+       * Params
+       * @description The values the sentences state.
+       */
+      params: {
+        [key: string]: unknown
+      }
     }
     /**
      * SnippetPartOut
@@ -14738,6 +15334,8 @@ export interface components {
        * Format: uuid
        */
       project_id: string
+      /** Project Name */
+      project_name: string
       /** Source Type */
       source_type: string
       /** Title */
@@ -14747,10 +15345,17 @@ export interface components {
       /** Verified */
       verified: boolean
       /**
+       * Whiteboard Id
+       * @description Set when the item mirrors a whiteboard: open it. `page_id` is then null.
+       */
+      whiteboard_id: string | null
+      /**
        * Workspace Id
        * Format: uuid
        */
       workspace_id: string
+      /** Workspace Name */
+      workspace_name: string
     }
     /** Suggestions */
     Suggestions: {
@@ -15122,6 +15727,18 @@ export interface components {
       id: string
       /** Message */
       message: string | null
+      /**
+       * Message Code
+       * @description Stable code of the message, `connection.delivery.*`, `connection.run.summary` or the code of the problem that rejected it. Null for one recorded before codes existed.
+       */
+      message_code: string | null
+      /**
+       * Message Params
+       * @description The values the message states.
+       */
+      message_params: {
+        [key: string]: unknown
+      }
       /** Processed At */
       processed_at: string | null
       /**
@@ -15145,9 +15762,14 @@ export interface components {
     WhiteboardCreate: {
       /**
        * Level Rank
-       * @description Defaults to the default level of the project.
+       * @description Defaults to the level of the parent page, or to the default level of the project. Never below the level of the parent page.
        */
       level_rank?: number | null
+      /**
+       * Parent Page Id
+       * @description A page of the project, not in the trash and not a database, to nest the whiteboard under; it is placed last among the page's children. Null: the top level.
+       */
+      parent_page_id?: string | null
       /** Title */
       title?: string
     }
@@ -15253,6 +15875,11 @@ export interface components {
     /** WhiteboardMove */
     WhiteboardMove: {
       /**
+       * Before Id
+       * @description A child of the parent page (sub-page or whiteboard) to place the whiteboard before. Null places it last.
+       */
+      before_id?: string | null
+      /**
        * Confirm Widening
        * @description Needed when the move lets more people read the whiteboard (`move_change.widening`); needs a browser session.
        */
@@ -15263,11 +15890,15 @@ export interface components {
        */
       dry_run?: boolean
       /**
-       * Project Id
-       * Format: uuid
-       * @description Another project of the same workspace.
+       * Parent Page Id
+       * @description A page of the target project to nest the whiteboard under. Null or omitted: the top level of the project. Under a more confidential page the whiteboard is raised to its level.
        */
-      project_id: string
+      parent_page_id?: string | null
+      /**
+       * Project Id
+       * @description A project of the same workspace. Omit to stay.
+       */
+      project_id?: string | null
     }
     /**
      * WhiteboardMoved
@@ -15279,6 +15910,11 @@ export interface components {
        * @description False for a dry run: nothing changed.
        */
       applied: boolean
+      /**
+       * Breadcrumbs
+       * @description The parent page and its ancestors, from the root down. Only filled when one whiteboard is returned, empty in lists.
+       */
+      breadcrumbs: components['schemas']['PageBreadcrumb'][]
       /**
        * Created At
        * Format: date-time
@@ -15297,6 +15933,16 @@ export interface components {
       level_rank: number
       /** @description Who gains access, for a move to another project; null otherwise. */
       move_change: components['schemas']['ContentMoveChange'] | null
+      /**
+       * Parent Page Id
+       * @description The page the whiteboard is nested under; null at the top level of the project.
+       */
+      parent_page_id: string | null
+      /**
+       * Position
+       * @description Order among the children of the parent page (sub-pages and whiteboards); meaningless at the top level.
+       */
+      position: number
       /**
        * Project Id
        * Format: uuid
@@ -15329,8 +15975,65 @@ export interface components {
        */
       workspace_id: string
     }
+    /**
+     * WhiteboardNode
+     * @description A whiteboard nested under a page, as it appears in the tree: always a leaf.
+     */
+    WhiteboardNode: {
+      /**
+       * Has Children
+       * @default false
+       * @constant
+       */
+      has_children: false
+      /** Has Preview */
+      has_preview: boolean
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Level Rank */
+      level_rank: number
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      node: 'whiteboard'
+      /**
+       * Parent Id
+       * Format: uuid
+       * @description The page the whiteboard is nested under.
+       */
+      parent_id: string
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Title
+       * @description May be empty: the whiteboard is untitled.
+       */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /**
+       * Version
+       * @description Version of the stored scene.
+       */
+      version: number
+    }
     /** WhiteboardOut */
     WhiteboardOut: {
+      /**
+       * Breadcrumbs
+       * @description The parent page and its ancestors, from the root down. Only filled when one whiteboard is returned, empty in lists.
+       */
+      breadcrumbs: components['schemas']['PageBreadcrumb'][]
       /**
        * Created At
        * Format: date-time
@@ -15347,6 +16050,16 @@ export interface components {
       id: string
       /** Level Rank */
       level_rank: number
+      /**
+       * Parent Page Id
+       * @description The page the whiteboard is nested under; null at the top level of the project.
+       */
+      parent_page_id: string | null
+      /**
+       * Position
+       * @description Order among the children of the parent page (sub-pages and whiteboards); meaningless at the top level.
+       */
+      position: number
       /**
        * Project Id
        * Format: uuid
@@ -15522,6 +16235,11 @@ export interface components {
       role: components['schemas']['Role']
       /** Slug */
       slug: string
+      /**
+       * Time Zone
+       * @description IANA time zone of the workspace (`Europe/Rome`), which schedules follow.
+       */
+      time_zone: string
     }
     /** WorkspacePublicLink */
     WorkspacePublicLink: {
@@ -17859,6 +18577,66 @@ export interface operations {
       }
     }
   }
+  matches_of_automation_rule: {
+    parameters: {
+      query?: {
+        limit?: number
+      }
+      header?: never
+      path: {
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationMatches']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   restore_automation_rule_default: {
     parameters: {
       query?: never
@@ -18064,6 +18842,9 @@ export interface operations {
     parameters: {
       query?: {
         limit?: number
+        cursor?: string | null
+        /** @description Only runs that ended this way; running ones show without a filter. */
+        outcome?: ('done' | 'skipped' | 'failed') | null
       }
       header?: never
       path: {
@@ -18079,7 +18860,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['AutomationRunOut'][]
+          'application/json': components['schemas']['AutomationRunPage']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -24240,6 +25021,102 @@ export interface operations {
       }
     }
   }
+  calculate_database_by_get: {
+    parameters: {
+      query?: {
+        /** @description The body of the POST variant as JSON, for read-only tokens. */
+        q?: string | null
+      }
+      header?: never
+      path: {
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseCalculations']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  calculate_database: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DatabaseCalculationQuery']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseCalculations']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   export_database_csv: {
     parameters: {
       query?: {
@@ -24821,6 +25698,59 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['DatabaseRowDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  bulk_restore_database_rows: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        database_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DatabaseBulkRestore']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DatabaseBulkOutcome']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -25443,6 +26373,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -25489,6 +26428,24 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -25545,6 +26502,24 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -25594,6 +26569,24 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -25636,6 +26629,24 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -26561,8 +27572,12 @@ export interface operations {
   list_memory_items: {
     parameters: {
       query?: {
+        /** @description Words to look for, through the search: every word must match, the best matches come first instead of the most recent, and the other filters apply. Only what the search reads is found, so combined with `review_status` it is `approved`. */
+        q?: string | null
         workspace_id?: string | null
         project_id?: string | null
+        /** @description Items at exactly this confidentiality level. */
+        level_rank?: number | null
         kind?: components['schemas']['MemoryKind'] | null
         source_type?: string | null
         item_type?: string | null
@@ -26579,6 +27594,8 @@ export interface operations {
         review_status?: components['schemas']['ReviewStatus'] | null
         /** @description Facts confirmed by a human, or not. */
         verified?: boolean | null
+        /** @description Items with this label (exact match). */
+        label?: string | null
         cursor?: string | null
         limit?: number
       }
@@ -29372,7 +30389,9 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['PageNode'][]
+          'application/json': (
+            components['schemas']['PageNode'] | components['schemas']['WhiteboardNode']
+          )[]
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -31257,6 +32276,24 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -31855,6 +32892,15 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -32890,6 +33936,46 @@ export interface operations {
       }
     }
   }
+  list_whiteboard_backlinks: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        whiteboard_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageBacklink'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   upload_whiteboard_image: {
     parameters: {
       query?: never
@@ -33031,6 +34117,15 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -33931,6 +35026,150 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  dry_run_unsaved_automation_rule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AutomationRuleDryRunRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationDryRun']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  matches_of_unsaved_automation_rule: {
+    parameters: {
+      query?: {
+        limit?: number
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AutomationRuleDraft']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationMatches']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
