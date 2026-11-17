@@ -517,3 +517,48 @@ async def test_messages_are_marked_and_a_lost_job_is_enqueued_again(
     )
     assert marked == 0
     assert set(await items(db, channel)) == {"day"}
+
+
+async def test_bot_scheduled_and_guest_text_follows_the_rules_of_the_mirror(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    from syna.messaging.models import ScheduledMessage
+
+    from .bot_support import add_bot, bot_post, bot_token, install_bot
+    from .test_guests import invite_guest
+    from .test_scheduled_messages import run_due, schedule
+
+    channel = await create_channel(world.editor, world.general, "Launch", level_rank=0)
+    bot = await install_bot(world.admin, world.acme)
+    client, _ = await bot_token(api, world.admin, bot)
+    await add_bot(world.editor, channel, bot)
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    said = await bot_post(client, channel, "the kestrel build is green")
+    await post(
+        world.editor,
+        channel,
+        f"thanks [[user:{bot['user_id']}]] and {mention(guest)} for the kestrel",
+    )
+    waiting = await schedule(world.editor, channel, "the kestrel launch is tomorrow")
+    await mirror_now(channel)
+    body = (await items(db, channel))["day"].body
+    # A bot is never a mention: it reads as anyone not mentioned; a guest is named.
+    assert "thanks @someone and @Gina Guest for the kestrel" in body
+    assert "(bot)" in body
+    # Not mirrored before it is posted, then as any message of its author.
+    assert "launch is tomorrow" not in body
+    await run_due(db, waiting["id"])
+    assert await db.scalar(
+        select(ScheduledMessage.message_id).where(ScheduledMessage.id == uuid.UUID(waiting["id"]))
+    )
+    await db.commit()
+    await mirror_now(channel)
+    assert "launch is tomorrow" in (await items(db, channel))["day"].body
+
+    # An edit of the bot takes the earlier text out of the memory in the request.
+    edited = await client.patch(f"/messages/{said['id']}", json={"body": "the build is red"})
+    assert edited.status_code == 200, edited.text
+    assert "is green" not in str([row.body for row in (await items(db, channel)).values()])
+    deleted = await client.delete(f"/messages/{said['id']}")
+    assert deleted.status_code == 204, deleted.text
+    assert "is red" not in str([row.body for row in (await items(db, channel)).values()])
