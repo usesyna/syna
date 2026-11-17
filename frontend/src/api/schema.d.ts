@@ -2114,7 +2114,8 @@ export interface paths {
     /**
      * Check Conversation Readers
      * @description Whether these people can read the conversation, to warn "they will not see this"
-     *     before a mention is sent. Answers yes or no for the members of the workspace only.
+     *     before a mention is sent. Answers yes or no for the members of the workspace only;
+     *     refused to a guest of the workspace (403 `permission.guest_not_allowed`).
      */
     post: operations['check_conversation_readers']
     delete?: never
@@ -2256,7 +2257,8 @@ export interface paths {
     /**
      * Post Message
      * @description Post a message. Everyone who can read the conversation can; posting in a public
-     *     channel joins it.
+     *     channel joins it. A mention of the assistant asks it only from a browser session: with
+     *     an access token it stays text.
      */
     post: operations['post_message']
     delete?: never
@@ -12628,6 +12630,17 @@ export interface components {
        * @description Set on a reply.
        */
       thread_root_id: string | null
+      /**
+       * Withheld
+       * @description An answer of the assistant written from something the caller cannot read now: `body` is empty and it has no references; show it with `withheld_reason`.
+       * @default false
+       */
+      withheld: boolean
+      /**
+       * Withheld Reason
+       * @description Why the answer is withheld, for the client to translate: `sources_unavailable`.
+       */
+      withheld_reason: string | null
     }
     /** MessagePage */
     MessagePage: {

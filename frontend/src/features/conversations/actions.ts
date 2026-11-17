@@ -186,6 +186,8 @@ export function useMessageActions(conversation: Conversation, me: string) {
         pinned_at: null,
         pinned_by_id: null,
         system: null,
+        withheld: false,
+        withheld_reason: null,
         outgoing: {
           clientId,
           state: 'sending',
