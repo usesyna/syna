@@ -23,15 +23,16 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import status
-from sqlalchemy import Select, delete, exists, func, or_, select, tuple_
-from sqlalchemy.dialects.postgresql import insert
+from pycrdt import Doc
+from sqlalchemy import Select, and_, delete, exists, func, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from syna import events
+from syna import events, realtime
 from syna.auth.models import User
 from syna.comments import targets
-from syna.comments.models import Comment, CommentReaction, CommentThread
+from syna.comments.models import Comment, CommentReaction, CommentThread, CommentThreadRead
 from syna.comments.schemas import (
     CommentCitedItem,
     CommentCount,
@@ -41,19 +42,24 @@ from syna.comments.schemas import (
     CommentThreadOut,
     CommentUser,
     MyCommentThread,
+    MyCommentThreadPage,
 )
 from syna.comments.targets import Target
 from syna.errors import ApiError, raise_on_unique
 from syna.memory import access
 from syna.memory.schemas import RelatedItem
+from syna.pages import document
+from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
 from syna.pages.references import resolve_mentions
 from syna.permissions import Principal, Role
-from syna.workspaces.models import WorkspaceMember
+from syna.workspaces.models import Project, WorkspaceMember
 
 Status = Literal["open", "resolved", "all"]
 
-# Open threads looked at for "my threads" before keeping those the caller can read.
+# Threads looked at for the count of unread ones, and for one page of "my threads", before
+# keeping those the caller can read.
 MY_THREADS_WINDOW = 200
+MY_THREADS_SCAN = 500
 
 
 def _not_found(what: Literal["comment_thread", "comment", "comment_target"]) -> ApiError:
@@ -67,6 +73,10 @@ def _not_found(what: Literal["comment_thread", "comment", "comment_target"]) -> 
 
 def _forbidden(code: str, detail: str) -> ApiError:
     return ApiError(status.HTTP_403_FORBIDDEN, code, detail)
+
+
+def _conflict(code: str, detail: str) -> ApiError:
+    return ApiError(status.HTTP_409_CONFLICT, code, detail)
 
 
 # --- Finding ----------------------------------------------------------------
@@ -443,14 +453,8 @@ async def count_threads(
     ]
 
 
-async def my_threads(
-    session: AsyncSession, principal: Principal, *, workspace_id: uuid.UUID | None, limit: int
-) -> list[MyCommentThread]:
-    """Open threads the caller opened, replied to or was mentioned in, latest activity first.
-
-    Only threads whose target the caller can read now are returned.
-    """
-    me = principal.user_id
+def _my_candidates(me: uuid.UUID, workspace_id: uuid.UUID | None, status_: Status) -> Select:
+    """The threads the caller opened, replied to or was mentioned in, newest activity first."""
     live = Comment.deleted_at.is_(None)
     took_part = exists().where(Comment.thread_id == CommentThread.id, Comment.author_id == me, live)
     mentioned = exists().where(
@@ -458,42 +462,221 @@ async def my_threads(
     )
     stmt = (
         select(CommentThread, mentioned.label("mentioned"))
-        .where(
-            CommentThread.resolved_at.is_(None),
-            or_(CommentThread.created_by_id == me, took_part, mentioned),
-        )
-        .order_by(CommentThread.last_activity_at.desc(), CommentThread.id)
-        .limit(MY_THREADS_WINDOW)
+        .where(or_(CommentThread.created_by_id == me, took_part, mentioned))
+        .order_by(CommentThread.last_activity_at.desc(), CommentThread.id.desc())
     )
+    stmt = _status_filter(stmt, status_)
     if workspace_id is not None:
         stmt = stmt.where(CommentThread.workspace_id == workspace_id)
-    rows = (await session.execute(stmt)).all()
-    readable: dict[str, dict[uuid.UUID, Target]] = {}
-    for target_type in {row.CommentThread.target_type for row in rows}:
-        ids = [
-            row.CommentThread.target_id
-            for row in rows
-            if row.CommentThread.target_type == target_type
-        ]
-        readable[target_type] = await targets.find(session, principal, target_type, ids)
-    result = []
-    for row in rows:
-        thread = row.CommentThread
-        if thread.target_id not in readable.get(thread.target_type, {}):
-            continue
-        result.append(
+    return stmt
+
+
+async def _readable_targets(
+    session: AsyncSession, principal: Principal, threads: Iterable[CommentThread]
+) -> dict[tuple[str, uuid.UUID], Target]:
+    """The targets of these threads the caller can read now."""
+    wanted: dict[str, list[uuid.UUID]] = {}
+    for thread in threads:
+        wanted.setdefault(thread.target_type, []).append(thread.target_id)
+    found: dict[tuple[str, uuid.UUID], Target] = {}
+    for target_type, ids in wanted.items():
+        for target_id, target in (await targets.find(session, principal, target_type, ids)).items():
+            found[(target_type, target_id)] = target
+    return found
+
+
+async def _unread_counts(
+    session: AsyncSession, me: uuid.UUID, thread_ids: list[uuid.UUID]
+) -> tuple[dict[uuid.UUID, int], dict[uuid.UUID, datetime]]:
+    """Comments of other people the caller has not read, and when they read each thread."""
+    if not thread_ids:
+        return {}, {}
+    marks = dict(
+        (
+            await session.execute(
+                select(CommentThreadRead.thread_id, CommentThreadRead.last_read_at).where(
+                    CommentThreadRead.user_id == me, CommentThreadRead.thread_id.in_(thread_ids)
+                )
+            )
+        ).all()
+    )
+    mark = aliased(CommentThreadRead)
+    counts = dict(
+        (
+            await session.execute(
+                select(Comment.thread_id, func.count())
+                .outerjoin(mark, and_(mark.thread_id == Comment.thread_id, mark.user_id == me))
+                .where(
+                    Comment.thread_id.in_(thread_ids),
+                    Comment.deleted_at.is_(None),
+                    Comment.author_id.is_distinct_from(me),
+                    or_(mark.id.is_(None), Comment.created_at > mark.last_read_at),
+                )
+                .group_by(Comment.thread_id)
+            )
+        ).all()
+    )
+    return counts, marks
+
+
+async def my_threads(
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    workspace_id: uuid.UUID | None,
+    status_: Status,
+    cursor: uuid.UUID | None,
+    limit: int,
+) -> MyCommentThreadPage:
+    """The threads the caller opened, replied to or was mentioned in, latest activity first,
+    with what they are on and what the caller has not read.
+
+    Only threads whose target the caller can read now are returned or counted. Threads are
+    looked at in batches until a page is filled or ``MY_THREADS_SCAN`` of them were looked
+    at, so a page can be shorter than ``limit`` and still have a ``next_cursor``.
+    """
+    me = principal.user_id
+    base = _my_candidates(me, workspace_id, status_)
+    stmt = base
+    if cursor is not None:
+        after = (
+            await session.execute(
+                base.with_only_columns(CommentThread.last_activity_at, CommentThread.id).where(
+                    CommentThread.id == cursor
+                )
+            )
+        ).one_or_none()
+        if after is None:
+            raise _not_found("comment_thread")
+        stmt = base.where(tuple_(CommentThread.last_activity_at, CommentThread.id) < tuple_(*after))
+    picked: list[tuple[CommentThread, bool, Target]] = []
+    scanned = 0
+    last_scanned: uuid.UUID | None = None
+    exhausted = False
+    position = 0
+    while len(picked) <= limit and scanned < MY_THREADS_SCAN:
+        batch = max(limit + 1, 50)
+        rows = (await session.execute(stmt.offset(position).limit(batch))).all()
+        if not rows:
+            exhausted = True
+            break
+        position += len(rows)
+        readable = await _readable_targets(session, principal, [row[0] for row in rows])
+        for thread, mentioned in rows:
+            scanned += 1
+            last_scanned = thread.id
+            target = readable.get((thread.target_type, thread.target_id))
+            if target is not None:
+                picked.append((thread, mentioned, target))
+                if len(picked) > limit:
+                    break
+        if len(rows) < batch:
+            exhausted = True
+            break
+    more = len(picked) > limit
+    page = picked[:limit]
+    next_cursor = page[-1][0].id if more else (None if exhausted else last_scanned)
+    thread_ids = [thread.id for thread, _, _ in page]
+    unread, marks = await _unread_counts(session, me, thread_ids)
+    counts = dict(
+        (
+            await session.execute(
+                select(Comment.thread_id, func.count())
+                .where(Comment.thread_id.in_(thread_ids), Comment.deleted_at.is_(None))
+                .group_by(Comment.thread_id)
+            )
+        ).all()
+    )
+    last: dict[uuid.UUID, Comment] = {}
+    if thread_ids:
+        for comment in await session.scalars(
+            select(Comment)
+            .ext(distinct_on(Comment.thread_id))
+            .where(Comment.thread_id.in_(thread_ids), Comment.deleted_at.is_(None))
+            .order_by(Comment.thread_id, Comment.created_at.desc(), Comment.id.desc())
+        ):
+            last[comment.thread_id] = comment
+    items: list[MyCommentThread] = []
+    merged = CommentReferences(users=[], pages=[], items=[])
+    for thread, mentioned, target in page:
+        comment = last.get(thread.id)
+        shown = None
+        if comment is not None:
+            [shown] = await comments_out(session, principal, target, [comment])
+            found = await references(session, principal, target, [comment])
+            merged = _merge(merged, found)
+        items.append(
             MyCommentThread(
                 id=thread.id,
                 target_type=thread.target_type,
                 target_id=thread.target_id,
                 workspace_id=thread.workspace_id,
-                mentioned=row.mentioned,
+                title=target.title,
+                target_kind=target.kind,
+                status="resolved" if thread.resolved_at else "open",
+                anchored=thread.anchored,
+                quote=thread.quote,
+                mentioned=mentioned,
+                comment_count=counts.get(thread.id, 0),
+                last_comment=shown,
                 last_activity_at=thread.last_activity_at,
+                last_read_at=marks.get(thread.id),
+                unread_count=unread.get(thread.id, 0),
             )
         )
-        if len(result) == limit:
-            break
-    return result
+    return MyCommentThreadPage(
+        items=items,
+        next_cursor=next_cursor,
+        unread_count=await _unread_threads(session, principal, workspace_id, status_),
+        references=merged,
+    )
+
+
+def _merge(left: CommentReferences, right: CommentReferences) -> CommentReferences:
+    """Both sets of references, each person, page and item once."""
+    users = {user.id: user for user in [*left.users, *right.users]}
+    pages = {mention.page_id: mention for mention in [*left.pages, *right.pages]}
+    items = {cited.item_id: cited for cited in [*left.items, *right.items]}
+    return CommentReferences(
+        users=list(users.values()), pages=list(pages.values()), items=list(items.values())
+    )
+
+
+async def _unread_threads(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID | None, status_: Status
+) -> int:
+    """How many of the caller's most recently active threads have comments they have not read."""
+    me = principal.user_id
+    rows = (
+        await session.scalars(
+            _my_candidates(me, workspace_id, status_)
+            .with_only_columns(CommentThread)
+            .limit(MY_THREADS_WINDOW)
+        )
+    ).all()
+    readable = await _readable_targets(session, principal, rows)
+    unread, _ = await _unread_counts(
+        session, me, [t.id for t in rows if (t.target_type, t.target_id) in readable]
+    )
+    return len(unread)
+
+
+async def mark_read(session: AsyncSession, principal: Principal, thread: CommentThread) -> None:
+    """The caller has read the thread up to now."""
+    await _mark_read(session, thread.id, principal.user_id, datetime.now(UTC))
+
+
+async def _mark_read(
+    session: AsyncSession, thread_id: uuid.UUID, user_id: uuid.UUID, at: datetime
+) -> None:
+    await session.execute(
+        insert(CommentThreadRead)
+        .values(thread_id=thread_id, user_id=user_id, last_read_at=at)
+        .on_conflict_do_update(
+            index_elements=[CommentThreadRead.thread_id, CommentThreadRead.user_id],
+            set_={"last_read_at": at},
+        )
+    )
 
 
 # --- Notifications ----------------------------------------------------------
@@ -578,6 +761,32 @@ async def _announce(
     return sorted((users[user_id] for user_id in hidden if user_id in users), key=lambda u: u.name)
 
 
+async def _publish(
+    session: AsyncSession,
+    type: str,
+    target: Target,
+    thread_id: uuid.UUID,
+    comment_id: uuid.UUID | None,
+) -> None:
+    """Tell the readers of the target that a thread changed, so that they load it again.
+
+    Ids and the version of the target only, never text or titles. The last step of a
+    change: nothing is written after it.
+    """
+    await realtime.publish(
+        session,
+        type,
+        {
+            "target_type": target.type,
+            "target_id": target.id,
+            "target_version": target.version,
+            "thread_id": thread_id,
+            "comment_id": comment_id,
+        },
+        targets.recipients(target),
+    )
+
+
 # --- Writing ----------------------------------------------------------------
 
 
@@ -630,6 +839,7 @@ async def create_thread(
     comment = _new_comment(principal, thread.id, body, mentioned)
     session.add(comment)
     await session.flush()
+    await _mark_read(session, thread.id, principal.user_id, comment.created_at)
     owner = {target.owner_id} if target.owner_id else set()
     hidden = await _announce(
         session,
@@ -641,7 +851,59 @@ async def create_thread(
         others=owner,
         new_mentions=mentioned,
     )
+    await _publish(session, "comment_thread.created", target, thread.id, comment.id)
     return thread, hidden
+
+
+async def anchor_thread(
+    session: AsyncSession,
+    principal: Principal,
+    thread: CommentThread,
+    target: Target,
+    *,
+    block_id: str,
+    start: int,
+    end: int,
+) -> None:
+    """Mark the passage of a thread in its page, for the person who opened it.
+
+    A viewer may comment but their edits of the document are dropped, so the server
+    writes the anchor mark for them through the path of every server-side write
+    (``rooms.write``), and changes nothing else. Asking again changes nothing.
+    """
+    if thread.created_by_id != principal.user_id:
+        raise _forbidden(
+            "comment_thread.not_creator", "Only who opened the thread can anchor it to a passage"
+        )
+    if not thread.anchored or thread.quote is None:
+        raise _conflict("comment_thread.not_anchored", "This thread is on the whole page")
+    if target.type != "page":
+        raise _conflict(
+            "comment_thread.anchor_unsupported", "Only passages of pages are marked in the page"
+        )
+    # No level change, move or trash runs between this check and the write.
+    await session.execute(
+        select(Project.id).where(Project.id == target.project_id).with_for_update(read=True)
+    )
+    if thread.target_id not in await targets.find(session, principal, target.type, [target.id]):
+        raise _not_found("comment_thread")
+    quote = thread.quote
+
+    def mark(doc: Doc) -> bool:
+        return document.anchor_passage(doc, str(thread.id), block_id, start, end, quote)
+
+    try:
+        await rooms.write(target.id, mark)
+    except document.AnchorError as error:
+        raise _conflict("comment_thread.anchor_mismatch", str(error)) from None
+    except DocumentTooLarge as too_large:
+        raise ApiError(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            "page.too_large",
+            f"The page would be too large: {too_large}",
+        ) from too_large
+    except PageGone:
+        raise _not_found("comment_thread") from None
 
 
 async def reply(
@@ -660,6 +922,8 @@ async def reply(
     thread.resolved_at = None
     thread.resolved_by_id = None
     await session.flush()
+    # Writing in a thread is reading it.
+    await _mark_read(session, thread.id, principal.user_id, comment.created_at)
     hidden = await _announce(
         session,
         "comment.reply",
@@ -670,6 +934,7 @@ async def reply(
         others=participants,
         new_mentions=mentioned,
     )
+    await _publish(session, "comment.created", target, thread.id, comment.id)
     return comment, hidden
 
 
@@ -691,9 +956,11 @@ async def edit(
     comment.edited_at = datetime.now(UTC)
     await session.flush()
     await _notify(session, "comment.edit", target, thread, comment_id=comment.id, recipients=())
-    return await _announce(
+    hidden = await _announce(
         session, "", principal, target, thread, comment, others=set(), new_mentions=new_mentions
     )
+    await _publish(session, "comment.updated", target, thread.id, comment.id)
+    return hidden
 
 
 async def delete_comment(
@@ -750,6 +1017,13 @@ async def delete_comment(
             "thread_deleted": thread_deleted,
         },
     )
+    await _publish(
+        session,
+        "comment_thread.deleted" if thread_deleted else "comment.deleted",
+        target,
+        thread.id,
+        comment.id,
+    )
 
 
 async def set_resolved(
@@ -781,6 +1055,13 @@ async def set_resolved(
         thread,
         comment_id=None,
         recipients=can_read,
+    )
+    await _publish(
+        session,
+        "comment_thread.resolved" if resolved else "comment_thread.reopened",
+        target,
+        thread.id,
+        None,
     )
 
 

@@ -1,0 +1,171 @@
+"""Anchoring a thread to a passage on behalf of someone who can only view the page."""
+
+import uuid
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.comments import targets
+from syna.pages import document
+from syna.pages.models import Page
+
+from .conftest import Actor, World
+from .test_comments import note, open_thread, page, store, threads
+
+SENTENCE = "The deadline is next Friday"
+
+
+async def stored(db: AsyncSession, page_id: str):
+    """What the database holds of the page now: version, text, snapshot and Yjs state."""
+    await db.rollback()
+    return (
+        await db.execute(
+            select(Page.version, Page.content_text, Page.content_json, Page.state).where(
+                Page.id == uuid.UUID(page_id)
+            )
+        )
+    ).one()
+
+
+async def anchor(
+    actor: Actor,
+    thread_id: str,
+    *,
+    block: str = "b1",
+    start: int,
+    end: int,
+    expect: int = 200,
+) -> dict:
+    response = await actor.client.post(
+        f"/comment-threads/{thread_id}/anchor",
+        json={"block_id": block, "start": start, "end": end},
+    )
+    assert response.status_code == expect, response.text
+    return response.json()
+
+
+async def anchored_thread(actor: Actor, page_id: str, quote: str) -> str:
+    created = await open_thread(actor, page_id, anchor={"quote": quote})
+    return created["thread"]["id"]
+
+
+async def test_a_viewer_anchors_their_thread_and_nothing_else_of_the_page_changes(
+    world: World, db: AsyncSession
+) -> None:
+    target = await page(world.owner, world.general, level_rank=0)
+    await store(target["id"], (SENTENCE, None))
+    version = (await stored(db, target["id"])).version
+    thread_id = await anchored_thread(world.viewer, target["id"], "next Friday")
+
+    detail = await anchor(world.viewer, thread_id, start=16, end=27)
+
+    assert (detail["thread"]["id"], detail["thread"]["detached"]) == (thread_id, False)
+    after = await stored(db, target["id"])
+    assert after.version == version + 1
+    assert after.content_text == SENTENCE
+    assert targets.anchors(after.content_json) == {thread_id}
+    marked = [
+        node["text"]
+        for node in after.content_json["content"][0]["content"][0]["content"][0]["content"]
+        if node.get("marks")
+    ]
+    assert marked == ["next Friday"]
+    without_marks = document.to_json(document.load(after.state))
+    assert "commentAnchor" in str(without_marks)
+    # Later versions that keep the mark keep the thread attached; asking again changes nothing.
+    again = await anchor(world.viewer, thread_id, start=16, end=27)
+    assert again["thread"]["detached"] is False
+    assert (await stored(db, target["id"])).version == version + 1
+    assert (await threads(world.editor, target["id"]))["items"][0]["detached"] is False
+
+
+async def test_positions_count_utf16_units_and_the_text_must_be_the_quote(
+    world: World, db: AsyncSession
+) -> None:
+    target = await page(world.owner, world.general, level_rank=0)
+    await store(target["id"], ("🎉 héllo party time", None))
+    thread_id = await anchored_thread(world.viewer, target["id"], "party")
+    version = (await stored(db, target["id"])).version
+
+    # Counting the emoji as one position, as code points do, is off by one.
+    wrong = await anchor(world.viewer, thread_id, start=8, end=13, expect=409)
+    assert wrong["code"] == "comment_thread.anchor_mismatch"
+    unknown = await anchor(world.viewer, thread_id, block="nope", start=9, end=14, expect=409)
+    assert unknown["code"] == "comment_thread.anchor_mismatch"
+    half_emoji = await anchor(world.viewer, thread_id, start=1, end=6, expect=409)
+    assert half_emoji["code"] == "comment_thread.anchor_mismatch"
+    beyond = await anchor(world.viewer, thread_id, start=9, end=900, expect=409)
+    assert beyond["code"] == "comment_thread.anchor_mismatch"
+    assert (await stored(db, target["id"])).version == version
+
+    await anchor(world.viewer, thread_id, start=9, end=14)
+
+    assert targets.anchors((await stored(db, target["id"])).content_json) == {thread_id}
+
+
+async def test_threads_may_overlap(world: World, db: AsyncSession) -> None:
+    target = await page(world.owner, world.general, level_rank=0)
+    await store(target["id"], (SENTENCE, None))
+    first = await anchored_thread(world.viewer, target["id"], "is next Friday")
+    second = await anchored_thread(world.admin, target["id"], "next")
+
+    await anchor(world.viewer, first, start=13, end=27)
+    await anchor(world.admin, second, start=16, end=20)
+
+    assert targets.anchors((await stored(db, target["id"])).content_json) == {first, second}
+    assert (await stored(db, target["id"])).content_text == SENTENCE
+
+
+async def test_who_may_anchor_what(world: World, db: AsyncSession) -> None:
+    target = await page(world.owner, world.general, level_rank=0)
+    await store(target["id"], (SENTENCE, None))
+    thread_id = await anchored_thread(world.viewer, target["id"], "next Friday")
+    whole = (await open_thread(world.viewer, target["id"]))["thread"]["id"]
+    item = await note(world.owner, world.general, "Decision", level_rank=0)
+    on_item = await open_thread(
+        world.viewer, item["id"], target_type="memory_item", anchor={"quote": "Body of"}
+    )
+
+    # Only who opened the thread; people who cannot read the page learn nothing.
+    other = await anchor(world.admin, thread_id, start=16, end=27, expect=403)
+    assert other["code"] == "comment_thread.not_creator"
+    hidden = await anchor(world.outsider, thread_id, start=16, end=27, expect=404)
+    assert hidden["code"] == "comment_thread.not_found"
+    for thread in (whole, on_item["thread"]["id"]):
+        refused = await anchor(world.viewer, thread, start=0, end=3, expect=409)
+        assert refused["code"] in (
+            "comment_thread.not_anchored",
+            "comment_thread.anchor_unsupported",
+        )
+    assert (await anchor(world.viewer, on_item["thread"]["id"], start=0, end=3, expect=409))[
+        "code"
+    ] == "comment_thread.anchor_unsupported"
+    assert targets.anchors((await stored(db, target["id"])).content_json) == set()
+
+
+async def test_the_page_is_not_written_once_it_is_out_of_reach(world: World) -> None:
+    target = await page(world.owner, world.general, level_rank=0)
+    await store(target["id"], (SENTENCE, None))
+    thread_id = await anchored_thread(world.viewer, target["id"], "next Friday")
+    raised = await world.owner.client.put(f"/pages/{target['id']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+
+    gone = await anchor(world.viewer, thread_id, start=16, end=27, expect=404)
+
+    assert gone["code"] == "comment_thread.not_found"
+
+
+@pytest.mark.parametrize(
+    "bad", [{"start": -1, "end": 3}, {"start": 5, "end": 5}, {"start": 7, "end": 3}]
+)
+async def test_a_range_must_be_a_passage(world: World, bad: dict) -> None:
+    target = await page(world.owner, world.general, level_rank=0)
+    await store(target["id"], (SENTENCE, None))
+    thread_id = await anchored_thread(world.viewer, target["id"], "next Friday")
+
+    response = await world.viewer.client.post(
+        f"/comment-threads/{thread_id}/anchor", json={"block_id": "b1", **bad}
+    )
+
+    assert response.status_code == 422

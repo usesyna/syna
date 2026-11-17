@@ -21,7 +21,7 @@ from typing import Protocol
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions
+from syna import permissions, realtime
 from syna.audiences.models import AudienceMember
 from syna.comments.models import CommentThread
 from syna.memory import access
@@ -30,7 +30,7 @@ from syna.pages import document
 from syna.pages.models import Page
 from syna.permissions import Principal, Role
 
-__all__ = ["Target", "TargetType", "find", "readers", "register", "types"]
+__all__ = ["Target", "TargetType", "find", "readers", "recipients", "register", "types"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +48,9 @@ class Target:
     audience_id: uuid.UUID | None = None
     # Version of the content, for targets whose anchors live in a document.
     version: int | None = None
+    # What the caller may call it: set by ``find`` only, for the one who can read the target.
+    title: str | None = None
+    kind: str | None = None
 
 
 class TargetType(Protocol):
@@ -57,6 +60,11 @@ class TargetType(Protocol):
         self, session: AsyncSession, principal: Principal, ids: Collection[uuid.UUID]
     ) -> dict[uuid.UUID, Target]:
         """The targets among ``ids`` that the principal can read now (not in the trash)."""
+        ...
+
+    async def current(self, session: AsyncSession, target_id: uuid.UUID) -> Target | None:
+        """Where the target lives now, for deciding who may hear about its comments; ``None``
+        when nobody reads it (gone, in the trash). The role is not the caller's: the least."""
         ...
 
     async def detached(
@@ -71,6 +79,26 @@ _types: dict[str, TargetType] = {}
 
 def register(target_type: TargetType) -> None:
     _types[target_type.name] = target_type
+
+    async def resolve(
+        session: AsyncSession, recipients: realtime.Recipients, user_ids: Collection[uuid.UUID]
+    ) -> Collection[uuid.UUID]:
+        # Read again at every delivery: access changes, and the session of a hub outlives events.
+        target = await target_type.current(session, recipients.id) if recipients.id else None
+        return await readers(session, target, user_ids) if target is not None else ()
+
+    realtime.register_recipients(recipients_kind(target_type.name), resolve)
+
+
+def recipients_kind(target_type: str) -> str:
+    return f"comment_target:{target_type}"
+
+
+def recipients(target: Target) -> realtime.Recipients:
+    """The people who can read the target when an event about its comments is delivered."""
+    return realtime.to_recipients(
+        recipients_kind(target.type), target.id, workspace_id=target.workspace_id
+    )
 
 
 def types() -> list[str]:
@@ -155,6 +183,8 @@ class PageTarget:
                 Page.level_rank,
                 Page.created_by_id,
                 Page.version,
+                Page.title,
+                Page.kind,
                 scope.c.role,
             )
             .join(
@@ -173,9 +203,30 @@ class PageTarget:
                 role=Role(row.role),
                 owner_id=row.created_by_id,
                 version=row.version,
+                title=row.title,
+                kind=row.kind.value,
             )
             for row in rows
         }
+
+    async def current(self, session: AsyncSession, target_id: uuid.UUID) -> Target | None:
+        page = await session.scalar(
+            select(Page)
+            .where(Page.id == target_id, Page.trashed_at.is_(None))
+            .execution_options(populate_existing=True)
+        )
+        if page is None:
+            return None
+        return Target(
+            type=self.name,
+            id=page.id,
+            workspace_id=page.workspace_id,
+            project_id=page.project_id,
+            level_rank=page.level_rank,
+            role=Role.VIEWER,
+            owner_id=page.created_by_id,
+            version=page.version,
+        )
 
     async def detached(
         self, session: AsyncSession, target: Target, threads: list[CommentThread]
@@ -213,6 +264,8 @@ class MemoryItemTarget:
                 MemoryItem.level_rank,
                 MemoryItem.audience_id,
                 MemoryItem.created_by_user_id,
+                MemoryItem.title,
+                MemoryItem.kind,
                 scope.c.role,
             )
             .join(scope, access.readable(principal, scope))
@@ -228,9 +281,30 @@ class MemoryItemTarget:
                 role=Role(row.role),
                 owner_id=row.created_by_user_id,
                 audience_id=row.audience_id,
+                title=row.title,
+                kind=row.kind.value,
             )
             for row in rows
         }
+
+    async def current(self, session: AsyncSession, target_id: uuid.UUID) -> Target | None:
+        item = await session.scalar(
+            select(MemoryItem)
+            .where(MemoryItem.id == target_id, MemoryItem.kind != MemoryKind.PAGE, access.shown())
+            .execution_options(populate_existing=True)
+        )
+        if item is None:
+            return None
+        return Target(
+            type=self.name,
+            id=item.id,
+            workspace_id=item.workspace_id,
+            project_id=item.project_id,
+            level_rank=item.level_rank,
+            role=Role.VIEWER,
+            owner_id=item.created_by_user_id,
+            audience_id=item.audience_id,
+        )
 
     async def detached(
         self, session: AsyncSession, target: Target, threads: list[CommentThread]

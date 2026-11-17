@@ -19,6 +19,8 @@ from syna.messaging.schemas import (
     DirectOpen,
     MemberAdd,
     PreferencesUpdate,
+    ReadersCheck,
+    ReadersOut,
 )
 from syna.permissions import (
     ProjectAccess,
@@ -162,6 +164,7 @@ async def join_conversation(access: ConversationDep, session: SessionDep) -> Con
     responses=responses(404, 409),
 )
 async def leave_conversation(access: ConversationDep, session: SessionDep) -> None:
+    """Leave a channel or a group conversation (which keeps at least two people)."""
     await conversations.remove_member(session, access, access.user_id)
     await session.commit()
 
@@ -174,7 +177,7 @@ async def list_conversation_members(
 
 
 @router.put(
-    "/conversations/{conversation_id}/members/{user_id}", responses=responses(403, 409, 422)
+    "/conversations/{conversation_id}/members/{user_id}", responses=responses(403, 404, 409, 422)
 )
 async def set_conversation_member(
     user_id: uuid.UUID,
@@ -183,13 +186,22 @@ async def set_conversation_member(
     principal: PrincipalDep,
     session: SessionDep,
 ) -> ConversationMemberOut:
-    """Add a person to a channel, or change whether they manage it.
+    """Add a person to a channel or to a group conversation, or change whether they manage a
+    channel.
 
     Adding someone to a private channel, adding a guest anywhere and making someone a
     manager need a browser session.
+    So does adding someone to a group, where `confirm_widening` states that they read
+    everything already said (without it: 409 `conversation.confirmation_required`, with the
+    number of `messages`); a group has at most 9 people and anyone in it may add.
     """
     member = await conversations.set_member(
-        session, principal, access, user_id, is_manager=payload.is_manager
+        session,
+        principal,
+        access,
+        user_id,
+        is_manager=payload.is_manager,
+        confirm_widening=payload.confirm_widening,
     )
     await session.commit()
     return conversations.member_out(member)
@@ -203,8 +215,19 @@ async def set_conversation_member(
 async def remove_conversation_member(
     user_id: uuid.UUID, access: ConversationDep, session: SessionDep
 ) -> None:
+    """Remove a person from a channel (its managers) or from a group conversation (who
+    started it)."""
     await conversations.remove_member(session, access, user_id)
     await session.commit()
+
+
+@router.post("/conversations/{conversation_id}/can-read")
+async def check_conversation_readers(
+    payload: ReadersCheck, access: ConversationDep, session: SessionDep
+) -> ReadersOut:
+    """Whether these people can read the conversation, to warn "they will not see this"
+    before a mention is sent. Answers yes or no for the members of the workspace only."""
+    return await conversations.check_readers(session, access.conversation, payload.user_ids)
 
 
 @router.patch("/conversations/{conversation_id}/preferences", responses=responses(409))

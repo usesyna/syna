@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs
 from syna.db import SessionLocal
-from syna.messaging import mirror, scheduled
+from syna.messaging import mirror, scheduled, unread
 from syna.messaging.models import (
     Conversation,
     Message,
@@ -33,6 +33,14 @@ async def sync_memory(*, conversation_id: str) -> None:
         async with SessionLocal() as session:
             more = await mirror.sync_step(session, uuid.UUID(conversation_id))
             await session.commit()
+
+
+@jobs.task(unread.TASK)
+async def publish_unread(*, conversation_id: str) -> None:
+    """Send the members of a conversation their unread counts after new messages."""
+    async with SessionLocal() as session:
+        await unread.publish(session, uuid.UUID(conversation_id))
+        await session.commit()
 
 
 @jobs.sweeper("messaging.sweep_memory_sync", cron="* * * * *")

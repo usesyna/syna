@@ -36,6 +36,11 @@ class WorkspaceOut(BaseModel):
     time_zone: str = Field(
         description="IANA time zone of the workspace (`Europe/Rome`), which schedules follow."
     )
+    index_direct_messages: bool | None = Field(
+        description="Whether direct and group conversations are mirrored into the memory, which "
+        "the conversation screens tell everyone about (the other settings are for admins: "
+        "`/settings`). Null for a guest, who is never in an audience of the memory."
+    )
 
 
 class WorkspaceCreate(BaseModel):

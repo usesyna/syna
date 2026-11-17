@@ -25,6 +25,8 @@ Modules
   notified of a message (conversations are a source of the notification centre,
   ``syna.notifications``); read positions, unread counts, the list of message
   notifications.
+* :mod:`~syna.messaging.unread`: the job that sends members their unread counts after new
+  messages.
 * :mod:`~syna.messaging.guests`: guests, people who only take part in the
   channels they were added to; invitations, contacts, becoming a member.
 * :mod:`~syna.messaging.presence`: custom status and typing indicators.
@@ -97,7 +99,9 @@ To the people who can read the conversation when the event is delivered:
 To one person, on all their devices:
 
 * ``read.updated``: ``{"conversation_id", "last_read_seq", "unread_count",
-  "mention_count"}``.
+  "mention_count"}``: when the person reads or marks as unread, and about a second after
+  new messages arrive (one event per person and conversation for a burst of messages,
+  only for people with something unread; ``syna.messaging.unread``).
 * ``preferences.updated``: ``{"conversation_id", "notify", "muted",
   "muted_until"}``.
 * ``notification.created`` and ``notification.read``: see ``syna.notifications``.
@@ -105,6 +109,12 @@ To one person, on all their devices:
 To a workspace: ``access.changed`` ``{"workspace_id"}`` when the level or the
 visibility of a channel changed, and ``status.changed`` (ephemeral)
 ``{"user_id", "status"}``.
+
+What happens to a conversation (someone joins, leaves, is added or removed; a rename,
+a change of level or visibility) is a message of the ``system`` kind in its history,
+announced as ``message.created``: data in ``message.system``, no text and no author (see
+``conversations.record_system``). It is never mirrored, notified, counted as unread or
+sent to bots, and no domain event is emitted for it.
 
 Conversations and messages in these events are the same for every recipient:
 what depends on the reader (membership, unread counts) is left out and read
