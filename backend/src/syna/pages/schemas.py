@@ -217,6 +217,10 @@ class PageCitation(BaseModel):
     page_id: uuid.UUID | None = Field(
         description="Set when the cited item is the mirror of a page: open that page."
     )
+    whiteboard_id: uuid.UUID | None = Field(
+        description="Set when the cited item is the mirror of a whiteboard: open that "
+        "whiteboard. `page_id` is then null."
+    )
     readers: int | None = Field(
         description="Editors only, available items only: how many of the people who can read "
         "this page can also read the item. Fewer than `page_readers` means that some readers "

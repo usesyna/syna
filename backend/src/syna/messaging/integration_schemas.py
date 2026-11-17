@@ -258,6 +258,10 @@ class MessageCitation(BaseModel):
     page_id: uuid.UUID | None = Field(
         description="Set when the item is the mirror of a page: open that page."
     )
+    whiteboard_id: uuid.UUID | None = Field(
+        description="Set when the item is the mirror of a whiteboard: open that whiteboard. "
+        "`page_id` is then null."
+    )
 
 
 class MessageReferences(BaseModel):

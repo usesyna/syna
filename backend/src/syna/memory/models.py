@@ -3,7 +3,7 @@
 import enum
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import (
     Boolean,
@@ -276,3 +276,33 @@ class MemoryReport(Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# The ``source_type`` of the mirror of a whiteboard (``syna.whiteboards``). An item of kind
+# ``page`` with any other source type mirrors a page.
+WHITEBOARD_SOURCE_TYPE = "whiteboard"
+
+
+class Mirrored(NamedTuple):
+    """What an item of kind ``page`` mirrors: at most one of the two is set."""
+
+    page_id: uuid.UUID | None = None
+    whiteboard_id: uuid.UUID | None = None
+
+
+def mirrored(item: Any) -> Mirrored:
+    """The page or the whiteboard a memory item mirrors, for whoever describes the item.
+
+    ``item`` is a `MemoryItem` or a row with its ``kind``, ``external_id`` and
+    ``source_type``. The one place that tells the two apart: a whiteboard is not
+    a page, and its id opens nothing as a ``page_id``.
+    """
+    if item is None or item.kind is not MemoryKind.PAGE or item.external_id is None:
+        return Mirrored()
+    try:
+        target = uuid.UUID(item.external_id)
+    except ValueError:
+        return Mirrored()
+    if item.source_type == WHITEBOARD_SOURCE_TYPE:
+        return Mirrored(whiteboard_id=target)
+    return Mirrored(page_id=target)

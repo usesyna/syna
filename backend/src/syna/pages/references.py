@@ -21,7 +21,7 @@ from syna import permissions
 from syna.audiences.models import AudienceMember
 from syna.memory import access
 from syna.memory.access import ReferenceState
-from syna.memory.models import MemoryItem, MemoryKind
+from syna.memory.models import MemoryItem, MemoryKind, mirrored
 from syna.memory.schemas import RelatedItem
 from syna.pages import document
 from syna.pages.models import Page, PageReference, ReferenceTarget
@@ -112,12 +112,6 @@ async def references_of(session: AsyncSession, page: Page) -> list[PageReference
 # --- Resolution -------------------------------------------------------------
 
 
-def _mirrored_page(item: MemoryItem | None) -> uuid.UUID | None:
-    if item is None or item.kind is not MemoryKind.PAGE or item.external_id is None:
-        return None
-    return uuid.UUID(item.external_id)
-
-
 async def _readers(session: AsyncSession, page: Page, item: MemoryItem) -> int:
     """How many people can read the page and the item both."""
     on_page = permissions.workspace_access_overview(page.workspace_id).subquery("on_page")
@@ -164,7 +158,8 @@ async def _citations(
             PageCitation(
                 item_id=item_id,
                 item=RelatedItem.of(reference),
-                page_id=_mirrored_page(item),
+                page_id=mirrored(item).page_id,
+                whiteboard_id=mirrored(item).whiteboard_id,
                 readers=count,
             )
         )
@@ -351,9 +346,11 @@ async def backlinks_of(
         if reference.state is not ReferenceState.AVAILABLE:
             return []
         item_ids.append(target.id)
-        mirrored = _mirrored_page(target)
-        if mirrored is not None:
-            page_ids.append(mirrored)
+        source = mirrored(target)
+        if source.page_id is not None:
+            page_ids.append(source.page_id)
+        if source.whiteboard_id is not None:
+            board_ids.append(source.whiteboard_id)
     else:
         opened = await find_page(session, principal, target.id)
         if opened is None or opened.page.trashed_at is not None:

@@ -66,7 +66,7 @@ from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep, SessionLocal
 from syna.errors import ApiError
 from syna.memory import access
-from syna.memory.models import MemoryItem, MemoryKind
+from syna.memory.models import MemoryItem, MemoryKind, mirrored
 from syna.permissions import Principal, ProjectAccess, require_project_role
 
 router = APIRouter(tags=["ask"])
@@ -552,7 +552,8 @@ async def get_ask_suggestions(
                 title=item.title,
                 question=suggested_question(item.title),
                 item_id=item.id,
-                page_id=conversations.page_id_of(item),
+                page_id=mirrored(item).page_id,
+                whiteboard_id=mirrored(item).whiteboard_id,
             )
             for item in items
         ]

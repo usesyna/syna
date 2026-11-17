@@ -76,7 +76,7 @@ from syna import llm, permissions
 from syna.extensions import registry
 from syna.llm import settings as llm_settings
 from syna.memory import access
-from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
+from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, mirrored
 from syna.permissions import Principal, Role
 from syna.search.models import MemoryChunk, Vector
 from syna.search.text import (
@@ -183,8 +183,9 @@ class SearchHit:
     project_name: str
     title: str | None
     url: str | None
-    # Set for the mirror of a page: the page to open.
+    # Set for the mirror of a page or of a whiteboard: what to open.
     page_id: uuid.UUID | None
+    whiteboard_id: uuid.UUID | None
     source_type: str
     item_type: str
     level_rank: int
@@ -238,6 +239,7 @@ class RetrievedChunk:
     text: str
     url: str | None
     page_id: uuid.UUID | None
+    whiteboard_id: uuid.UUID | None
     source_type: str
     item_type: str
     level_rank: int
@@ -876,15 +878,6 @@ async def _surviving(
     return list((await session.execute(stmt)).all())
 
 
-def _page_id(item: MemoryItem) -> uuid.UUID | None:
-    if item.kind is not MemoryKind.PAGE or item.external_id is None:
-        return None
-    try:
-        return uuid.UUID(item.external_id)
-    except ValueError:
-        return None
-
-
 async def _load(
     session: AsyncSession, visibility: _Visibility, chunk_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, tuple[MemoryItem, str]]:
@@ -918,7 +911,8 @@ def _hit(
         project_name=project_names.get(row.project_id, ""),
         title=row.title,
         url=row.url,
-        page_id=_page_id(row),
+        page_id=mirrored(row).page_id,
+        whiteboard_id=mirrored(row).whiteboard_id,
         source_type=row.source_type,
         item_type=row.item_type,
         level_rank=row.level_rank,
@@ -1091,7 +1085,8 @@ async def _passages(
                 title=item.title,
                 text=body,
                 url=item.url,
-                page_id=_page_id(item),
+                page_id=mirrored(item).page_id,
+                whiteboard_id=mirrored(item).whiteboard_id,
                 source_type=item.source_type,
                 item_type=item.item_type,
                 level_rank=item.level_rank,
@@ -1228,6 +1223,7 @@ class Suggestion:
     workspace_id: uuid.UUID
     project_id: uuid.UUID
     page_id: uuid.UUID | None
+    whiteboard_id: uuid.UUID | None
     url: str | None
     source_type: str
     item_type: str
@@ -1284,7 +1280,8 @@ async def suggest(
             title=item.title,
             workspace_id=item.workspace_id,
             project_id=item.project_id,
-            page_id=_page_id(item),
+            page_id=mirrored(item).page_id,
+            whiteboard_id=mirrored(item).whiteboard_id,
             url=item.url,
             source_type=item.source_type,
             item_type=item.item_type,

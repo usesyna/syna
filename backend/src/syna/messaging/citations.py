@@ -14,6 +14,7 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.memory import access as memory_access
+from syna.memory.models import mirrored
 from syna.memory.schemas import RelatedItem
 from syna.messaging.integration_schemas import MessageCitation, MessageReferences
 from syna.messaging.models import Message
@@ -35,7 +36,8 @@ async def resolve(
         MessageCitation(
             item_id=item_id,
             item=RelatedItem.of(resolved[item_id]),
-            page_id=page_references._mirrored_page(resolved[item_id].item),
+            page_id=mirrored(resolved[item_id].item).page_id,
+            whiteboard_id=mirrored(resolved[item_id].item).whiteboard_id,
         )
         for item_id in items
     ]

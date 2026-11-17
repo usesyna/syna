@@ -34,7 +34,7 @@ from syna.mcp import content
 from syna.memory import access as memory_access
 from syna.memory import service as memory
 from syna.memory.access import ReferenceState
-from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
+from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, mirrored
 from syna.pages import document
 from syna.pages import references as page_references
 from syna.pages import service as pages
@@ -189,17 +189,8 @@ class Names:
         return f"{self.workspaces.get(workspace_id, '?')} / {self.projects.get(project_id, '?')}"
 
 
-def _page_id(item: MemoryItem) -> uuid.UUID | None:
-    if item.kind is not MemoryKind.PAGE or item.external_id is None:
-        return None
-    try:
-        return uuid.UUID(item.external_id)
-    except ValueError:
-        return None
-
-
 def _item_summary(item: MemoryItem, names: Names) -> Json:
-    page_id = _page_id(item)
+    page_id, whiteboard_id = mirrored(item)
     return {
         "id": item.id,
         "uri": content.memory_uri(item.id),
@@ -212,6 +203,7 @@ def _item_summary(item: MemoryItem, names: Names) -> Json:
         "link": content.page_link(page_id) if page_id else content.memory_link(item.id),
         "source_url": item.url,
         "page_id": page_id,
+        "whiteboard_id": whiteboard_id,
         "origin": item.origin,
         "verified": item.verified,
         "occurred_at": item.occurred_at,
@@ -506,6 +498,7 @@ async def search(call: Call, args: Search) -> Outcome:
                 ),
                 "source_url": hit.url,
                 "page_id": hit.page_id,
+                "whiteboard_id": hit.whiteboard_id,
                 "source_type": hit.source_type,
                 "origin": hit.origin,
                 "verified": hit.verified,
@@ -1104,6 +1097,7 @@ async def ask(call: Call, args: Ask) -> Outcome:
                 "kind": passage.kind,
                 "item_type": passage.item_type,
                 "page_id": passage.page_id,
+                "whiteboard_id": passage.whiteboard_id,
                 "level": names.level(passage.workspace_id, passage.level_rank),
                 "link": link,
                 "excerpt": passage.text,

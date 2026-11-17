@@ -20,6 +20,7 @@ from syna.auth.models import User
 from syna.db import after_outer_commit
 from syna.errors import ApiError
 from syna.memory import service as memory
+from syna.memory.models import WHITEBOARD_SOURCE_TYPE
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.pages.schemas import PageBreadcrumb
@@ -43,7 +44,7 @@ from syna.workspaces.service import ensure_level_exists, ensure_widening_confirm
 MIRROR_DELAY = timedelta(seconds=30)
 # A mirror still pending after this long is enqueued again by the sweeper.
 MIRROR_STALE_AFTER = timedelta(minutes=10)
-MIRROR_SOURCE_TYPE = "whiteboard"
+MIRROR_SOURCE_TYPE = WHITEBOARD_SOURCE_TYPE
 
 # The largest preview a client may store.
 PREVIEW_MAX_BYTES = 512 * 1024
