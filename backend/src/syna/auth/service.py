@@ -265,6 +265,15 @@ async def delete_access_token(
     )
     if pat is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "token.not_found", "Token not found")
+    from syna.messaging.models import ScheduledMessage, ScheduledState
+
+    # The messages it scheduled are not sent any more (``syna.messaging.scheduled``).
+    unsent = await session.scalar(
+        select(func.count()).where(
+            ScheduledMessage.token_id == token_id,
+            ScheduledMessage.state == ScheduledState.PENDING,
+        )
+    )
     await session.delete(pat)
     await session.flush()
     await events.emit(
@@ -273,5 +282,5 @@ async def delete_access_token(
         workspace_id=pat.workspace_id,
         target_type="token",
         target_id=token_id,
-        metadata={"name": pat.name},
+        metadata={"name": pat.name, "unsent_scheduled_messages": unsent or 0},
     )

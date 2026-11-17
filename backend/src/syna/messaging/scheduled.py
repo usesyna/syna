@@ -7,7 +7,9 @@ mirrors it into the memory, search does not find it and nobody is notified.
 
 At its time a job posts it through the normal path (``messages.post_message``)
 as the author, after checking again that they can still read the conversation
-(and so post in it). When they cannot, or posting is refused, the message stays
+(and so post in it). A message scheduled with an access token is posted with
+that token's access: when the token was revoked or expired since, it fails with
+``no_access``. When they cannot, or posting is refused, the message stays
 in their list as ``failed`` with the reason, and they get a notification
 (``scheduled_message_failed``) that tells them without naming a conversation
 they may no longer read. Once sent, the text is the message's alone: the row
@@ -24,7 +26,7 @@ from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs, weblinks
-from syna.auth.principal import principal_of_user
+from syna.auth.principal import principal_of_token, principal_of_user
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.limits import MAX_SCHEDULED_MESSAGES_PER_PERSON
@@ -44,7 +46,7 @@ from syna.messaging.models import (
 from syna.messaging.schemas import MessageBody
 from syna.notifications import registry
 from syna.notifications.registry import Notice, Ref, Rendered
-from syna.permissions import Principal
+from syna.permissions import Principal, reaches_conversations
 from syna.workspaces.models import Workspace
 
 logger = logging.getLogger("syna.messaging")
@@ -186,7 +188,10 @@ async def _enqueue(session: AsyncSession, row: ScheduledMessage) -> None:
 
 
 async def create(
-    session: AsyncSession, access: ConversationAccess, payload: ScheduledCreate
+    session: AsyncSession,
+    principal: Principal,
+    access: ConversationAccess,
+    payload: ScheduledCreate,
 ) -> ScheduledMessage:
     _check_time(payload.send_at)
     await _check_content(
@@ -210,6 +215,7 @@ async def create(
         workspace_id=access.conversation.workspace_id,
         conversation_id=access.conversation.id,
         author_id=access.user_id,
+        token_id=principal.token_id,
         thread_root_id=payload.thread_root_id,
         body=payload.body,
         broadcast=payload.thread_root_id is not None and payload.broadcast,
@@ -274,6 +280,8 @@ async def update(
     await _check_content(session, access, body, list(attachments), row.thread_root_id)
     row.body = body
     row.attachment_ids = list(dict.fromkeys(attachments))
+    # Whoever scheduled it last is who it is sent for.
+    row.token_id = principal.token_id
     if payload.send_at is not None:
         _check_time(payload.send_at)
         row.send_at = payload.send_at
@@ -291,12 +299,41 @@ async def cancel(session: AsyncSession, row: ScheduledMessage) -> None:
     await session.flush()
 
 
+async def _sender(session: AsyncSession, row: ScheduledMessage) -> Principal | None:
+    """Who it is posted for: the author, or the token that scheduled it while it still
+    authenticates and reaches conversations."""
+    if row.token_id is None:
+        return await principal_of_user(session, row.author_id)
+    principal = await principal_of_token(session, row.token_id)
+    if (
+        principal is None
+        or principal.user_id != row.author_id
+        or principal.read_only
+        or not reaches_conversations(principal)
+    ):
+        return None
+    return principal
+
+
+async def send_now(
+    session: AsyncSession, principal: Principal, row: ScheduledMessage
+) -> ScheduledMessage:
+    """Post it now at the request of the caller, for whom it is then sent."""
+    if row.state is ScheduledState.SENT:
+        return row
+    row.token_id = principal.token_id
+    row.state = ScheduledState.PENDING
+    return await send(session, row)
+
+
 async def send(session: AsyncSession, row: ScheduledMessage) -> ScheduledMessage:
     """Post it now as its author, or record why it cannot be posted. The row is locked."""
     if row.state is not ScheduledState.PENDING:
         return row
-    principal = await principal_of_user(session, row.author_id)
-    access = await get_access(session, principal, row.conversation_id)
+    principal = await _sender(session, row)
+    access = None
+    if principal is not None:
+        access = await get_access(session, principal, row.conversation_id)
     failure = None
     if access is None:
         failure = "no_access"
