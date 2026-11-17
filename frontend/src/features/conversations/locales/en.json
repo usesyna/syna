@@ -1,0 +1,471 @@
+{
+  "nav": {
+    "title": "Conversations"
+  },
+  "firstRun": {
+    "title": "Talk next to the work",
+    "body": "Conversations are channels for a project and direct messages between people, right beside your pages and memories. What you write here becomes searchable knowledge, so answers from a thread are not lost.",
+    "audience": "Only the people who can read a conversation find its messages."
+  },
+  "sidebar": {
+    "new": "New conversation",
+    "newChannel": "New channel",
+    "newMessage": "New message",
+    "browse": "Browse channels",
+    "direct": "Direct messages",
+    "draft": "Draft",
+    "muted": "Muted",
+    "unread": "Unread",
+    "unreadCount_one": "{{count}} waiting for you",
+    "unreadCount_other": "{{count}} waiting for you",
+    "loading": "Loading conversations",
+    "firstChannel": "Start the first channel"
+  },
+  "people": {
+    "someone": "Someone",
+    "formerMember": "Former member"
+  },
+  "direct": {
+    "notes": "Your notes",
+    "title": "New message",
+    "lead": "Write to one person, or to a few at once. Only the people you pick can read it.",
+    "to": "To",
+    "privateNote": "A direct conversation is private to the two of you, even from workspace admins.",
+    "groupNote_one": "A group of {{count}}: only the people in it can read it.",
+    "groupNote_other": "A group of {{count}}: only the people in it can read it.",
+    "start": "Open conversation",
+    "startGroup": "Start group",
+    "failed": "Couldn't open the conversation"
+  },
+  "audience": {
+    "public": "Everyone in {{project}} up to {{level}}",
+    "privateProject": "The members of {{project}} up to {{level}}",
+    "private_one": "Only its {{count}} member",
+    "private_other": "Only its {{count}} members",
+    "privateUnknown": "Only its members",
+    "direct": "Only you and {{name}}",
+    "group_one": "Only the {{count}} person in it",
+    "group_other": "Only the {{count}} people in it",
+    "onlyYou": "Only you"
+  },
+  "intro": {
+    "channel": "This channel started on {{date}}.",
+    "channelBy": "{{name}} started this channel on {{date}}.",
+    "direct": "This is the start of your conversation with {{names}}.",
+    "notes": "A place to jot things down for yourself.",
+    "memoryChannel": "Its messages become searchable knowledge for the same people.",
+    "memoryDirect": "Its messages are searchable only by the people in it.",
+    "memoryOff": "Its messages are kept out of memory: they show here and nowhere else."
+  },
+  "header": {
+    "audience": "Who can read it: {{audience}}. Details",
+    "private": "Private",
+    "members_one": "{{count}} member",
+    "members_other": "{{count}} members",
+    "search": "Search messages",
+    "details": "Details",
+    "more": "More",
+    "markRead": "Mark all as read",
+    "notify": "Notify me about",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "leave": "Leave channel",
+    "left": "You left #{{name}}",
+    "leaveFailed": "Couldn't leave the channel",
+    "preferencesFailed": "Couldn't change the notifications"
+  },
+  "notify": {
+    "all": "Every message",
+    "mentions": "Mentions and threads I follow",
+    "nothing": "Nothing",
+    "allHelp": "Each new message here lands in your notifications.",
+    "mentionsHelp": "Only when someone mentions you or replies in a thread you follow.",
+    "nothingHelp": "Nothing here notifies you; it still shows as unread.",
+    "muted": "Muted",
+    "mutedHelp": "A muted conversation is dimmed in the list and doesn't show counts."
+  },
+  "view": {
+    "archived": "This channel is archived. Its history stays readable; nobody can write in it.",
+    "unarchive": "Unarchive",
+    "unarchiveFailed": "Couldn't unarchive the channel",
+    "previewing": "You're previewing #{{name}}. Join to write here and follow what's new.",
+    "join": "Join",
+    "joined": "You joined #{{name}}",
+    "joinFailed": "Couldn't join the channel"
+  },
+  "unavailable": {
+    "title": "This conversation isn't available",
+    "body": "It may be private, it may have been removed, or the link is wrong. Ask someone in it to add you.",
+    "back": "Back to conversations"
+  },
+  "list": {
+    "label": "Messages in {{name}}",
+    "new": "New",
+    "newMessages": "New messages from here",
+    "jumpToLatest": "Jump to latest",
+    "joined_one": "{{names}} joined",
+    "joined_other": "{{names}} joined",
+    "joinedMany_one": "{{names}} and {{count}} other joined",
+    "joinedMany_other": "{{names}} and {{count}} others joined",
+    "targetMissing": "That message isn't here anymore, or you can't read it."
+  },
+  "live": {
+    "one": "New message from {{name}}",
+    "many_one": "{{count}} new message from {{names}}",
+    "many_other": "{{count}} new messages from {{names}}"
+  },
+  "typing": {
+    "one": "{{name}} is typing",
+    "two": "{{first}} and {{second}} are typing",
+    "many": "Several people are typing"
+  },
+  "time": {
+    "today": "Today",
+    "yesterday": "Yesterday"
+  },
+  "message": {
+    "label": "{{name}} at {{time}}",
+    "edited": "(edited)",
+    "history": "Earlier versions",
+    "deleted": "This message was deleted.",
+    "pinned": "Pinned",
+    "fromThread": "replied in a thread",
+    "sending": "Sending…",
+    "notSent": "Not sent.",
+    "retry": "Retry",
+    "discard": "Discard"
+  },
+  "actions": {
+    "replyInThread": "Reply in thread",
+    "more": "More actions",
+    "edit": "Edit",
+    "copyLink": "Copy link",
+    "copyText": "Copy text",
+    "save": "Save for later",
+    "unsave": "Remove from saved",
+    "pin": "Pin to conversation",
+    "unpin": "Unpin",
+    "markUnread": "Mark unread from here",
+    "delete": "Delete",
+    "deleteTitle": "Delete this message?",
+    "deleteBody": "It disappears for everyone, here and in search.",
+    "deleteWithThread": "It disappears for everyone; its thread stays, under a placeholder.",
+    "linkCopied": "Link copied",
+    "textCopied": "Text copied",
+    "pinned": "Pinned",
+    "unpinned": "Unpinned",
+    "saved": "Saved for later",
+    "unsaved": "Removed from saved",
+    "editFailed": "Couldn't save your edit",
+    "deleteFailed": "Couldn't delete the message",
+    "reactFailed": "Couldn't add the reaction",
+    "pinFailed": "Couldn't change the pin",
+    "saveFailed": "Couldn't change your saved messages",
+    "followFailed": "Couldn't change how you follow the thread",
+    "unreadFailed": "Couldn't mark it unread"
+  },
+  "reactions": {
+    "add": "Add reaction",
+    "reactWith": "React with {{emoji}}",
+    "label_one": "{{emoji}}, {{count}} reaction. Toggle yours",
+    "label_other": "{{emoji}}, {{count}} reactions. Toggle yours",
+    "who": "{{names}} reacted with {{emoji}}",
+    "you": "You"
+  },
+  "attachments": {
+    "openImage": "Open {{name}}",
+    "imageFailed": "{{name}} couldn't be shown",
+    "download": "Download {{name}}",
+    "close": "Close"
+  },
+  "composer": {
+    "placeholderChannel": "Message #{{name}}",
+    "placeholderDirect": "Message {{name}}",
+    "replyPlaceholder": "Reply in thread",
+    "editPlaceholder": "Edit your message",
+    "attach": "Attach files",
+    "mentionSomeone": "Mention someone or something",
+    "emojiButton": "Emoji",
+    "alsoSend": "Also send to channel",
+    "alsoSendDirect": "Also send to the conversation",
+    "send": "Send",
+    "sendReply": "Send reply",
+    "save": "Save",
+    "cancel": "Cancel",
+    "sendHint": "to send",
+    "newLineHint": "for a new line",
+    "saveHint": "to save",
+    "cancelHint": "to cancel",
+    "files": "Files to send",
+    "uploading": "Uploading, {{percent}}%",
+    "removeFile": "Remove {{name}}",
+    "retryFile": "Upload {{name}} again",
+    "stillUploading": "Wait for the files to finish uploading",
+    "refused": {
+      "tooLarge": "{{name}} is too large to attach",
+      "tooMany": "{{name}} wasn't added: a message holds up to 10 files"
+    },
+    "cannotReadWarning_one": "{{names}} can't read this conversation, so the mention won't reach them.",
+    "cannotReadWarning_other": "{{names}} can't read this conversation, so the mention won't reach them.",
+    "notMemberWarning_one": "{{names}} isn't in this conversation, so the mention won't reach them. Add them first if they should read it.",
+    "notMemberWarning_other": "{{names}} aren't in this conversation, so the mention won't reach them. Add them first if they should read it.",
+    "mention": "Mention",
+    "channels": "Channels",
+    "emoji": "Emoji",
+    "people": "People",
+    "pages": "Pages",
+    "memories": "Memories",
+    "untitled": "Untitled",
+    "you": "{{name}} (you)",
+    "hereHelp": "Everyone in the conversation who is online",
+    "everyoneHelp": "Everyone in the conversation",
+    "nobody": "Nobody or nothing by that name",
+    "noChannel": "No channel by that name",
+    "searching": "Searching",
+    "insert": "to insert"
+  },
+  "references": {
+    "privateChannel": "private channel"
+  },
+  "thread": {
+    "label": "Thread",
+    "title": "Thread",
+    "back": "Back to the conversation",
+    "close": "Close thread",
+    "follow": "Follow thread",
+    "unfollow": "Stop following",
+    "loading": "Loading the thread",
+    "older": "Show earlier replies",
+    "replies_one": "{{count}} reply",
+    "replies_other": "{{count}} replies",
+    "noReplies": "No replies yet",
+    "lastReply": "Last reply {{time}}",
+    "emptyTitle": "Start the thread",
+    "emptyBody": "Replies stay together here, so the conversation stays readable."
+  },
+  "threads": {
+    "title": "Threads",
+    "lead": "Threads that replied to you or mentioned you, the ones with something new first.",
+    "emptyTitle": "No threads yet",
+    "emptyBody": "When someone replies in a thread you follow or mentions you in one, it shows up here.",
+    "new_one": "{{count}} new",
+    "new_other": "{{count}} new"
+  },
+  "saved": {
+    "title": "Saved",
+    "lead": "Messages you kept for later. Only you see this list.",
+    "emptyTitle": "Nothing saved yet",
+    "emptyBody": "Save a message from its menu, or press S on it, to find it here later.",
+    "elsewhere": "A conversation"
+  },
+  "unread": {
+    "title": "Unread",
+    "lead": "Every conversation with something new, the ones waiting for you first.",
+    "readAll": "Mark all as read",
+    "emptyTitle": "You're all caught up",
+    "emptyBody": "New messages in your channels and direct conversations will show up here."
+  },
+  "pins": {
+    "title": "Pinned messages",
+    "empty": "Nothing is pinned here. Pin a message from its menu so everyone finds it."
+  },
+  "search": {
+    "label": "Search messages",
+    "title": "Search",
+    "back": "Back to the conversation",
+    "close": "Close search",
+    "field": "Words to find",
+    "placeholderHere": "Search in {{name}}",
+    "placeholderAll": "Search all conversations",
+    "scope": "Where to search",
+    "here": "This conversation",
+    "all": "All conversations",
+    "hint": "Type a few words. Only conversations you can read are searched.",
+    "emptyTitle": "No messages match",
+    "emptyBody": "Try other words, or search all conversations.",
+    "more": "Showing the 50 newest. Add words to narrow it down."
+  },
+  "details": {
+    "about": "About",
+    "members": "Members",
+    "access": "Access",
+    "notifications": "Notifications",
+    "whoReads": "Who can read it",
+    "topic": "Topic",
+    "topicHelp": "A line shown at the top of the channel.",
+    "description": "Description",
+    "save": "Save changes",
+    "saved": "Channel updated",
+    "created": "Started on {{date}}.",
+    "createdBy": "Started by {{name}} on {{date}}.",
+    "archiveTitle": "Archive",
+    "archiveBody": "An archived channel keeps its history readable but nobody can write in it. You can bring it back at any time.",
+    "unarchiveTitle": "Archived",
+    "unarchiveBody": "Bring the channel back so that people can write in it again.",
+    "archive": "Archive channel",
+    "archived": "Channel archived",
+    "unarchived": "Channel is back",
+    "archiveFailed": "Couldn't change the channel"
+  },
+  "members": {
+    "count_one": "{{count}} member",
+    "count_other": "{{count}} members",
+    "manager": "Manages the channel",
+    "member": "Member",
+    "makeManager": "Make manager",
+    "makeMember": "Make member",
+    "remove": "Remove {{name}}",
+    "removed": "{{name}} removed",
+    "removeFailed": "Couldn't remove them",
+    "roleFailed": "Couldn't change their role",
+    "addButton": "Add people",
+    "addPeople": "Add people",
+    "addLabel": "People to add",
+    "add_one": "Add {{count}} person",
+    "add_other": "Add {{count}} people",
+    "added_one": "{{count}} person added",
+    "added_other": "{{count}} people added",
+    "addFailed": "Couldn't add someone",
+    "startGroup": "Start a group with them",
+    "groupFailed": "Couldn't start the group",
+    "addPrivateHelp": "They'll read the whole history of this private channel.",
+    "addPublicHelp": "They can already read this channel; adding them puts it in their list.",
+    "addDirectHelp": "The people of a conversation stay the same, so this starts a new group with everyone here and the people you pick.",
+    "belowLevel": "Not cleared for this channel's level",
+    "publicNote": "Everyone who can read this channel can join it; members are the people who did."
+  },
+  "access": {
+    "visibility": "Who can find it",
+    "levelHelp": "Who in {{project}} can read it, by clearance.",
+    "current": "current",
+    "projectDefault": "project default",
+    "projectDefaultHint": "(project default)",
+    "gain_one": "{{count}} person would start reading this channel and its {{messages}} messages",
+    "gain_other": "{{count}} people would start reading this channel and its {{messages}} messages",
+    "lose_one": "{{count}} person would stop reading this channel",
+    "lose_other": "{{count}} people would stop reading this channel",
+    "same": "The same people would read it",
+    "readers": "Readers now: {{before}}. After the change: {{after}}.",
+    "confirm_one": "I understand that {{count}} more person will read the whole history",
+    "confirm_other": "I understand that {{count}} more people will read the whole history",
+    "apply": "Apply",
+    "changed": "Access changed",
+    "memory": "Keep messages as searchable knowledge",
+    "memoryOnHelp": "Messages become memories that search and Ask Syna find, for the same people who read the channel.",
+    "memoryOffHelp": "Messages stay in this channel only: search and Ask Syna never see them.",
+    "memoryOn": "Messages will be kept as knowledge",
+    "memoryOffDone": "Messages are kept out of memory"
+  },
+  "create": {
+    "title": "New channel",
+    "project": "Project",
+    "name": "Name",
+    "nameHelp": "Short and recognizable, such as release-planning.",
+    "namePlaceholder": "release-planning",
+    "topicPlaceholder": "What this channel is for",
+    "public": "Public",
+    "publicHelp": "Everyone who can read the project at this level can find and join it.",
+    "private": "Private",
+    "privateHelp": "Only the people you add can find and read it. Workspace admins too need to be added.",
+    "levelHelp": "Messages take this level, like a page.",
+    "audiencePrivate": "Only the people you add",
+    "noProject": "You need to be an editor of a project to create a channel in it.",
+    "submit": "Create channel",
+    "created": "#{{name}} is ready"
+  },
+  "browse": {
+    "title": "Browse channels",
+    "lead": "Channels of the projects you can reach. Preview one before joining it.",
+    "search": "Find a channel",
+    "project": "Project",
+    "allProjects": "All projects",
+    "preview": "Preview",
+    "member": "Joined",
+    "noMatch": "No channel by that name",
+    "emptyTitle": "No channels yet",
+    "emptyBody": "Channels keep a project's conversation in one place, next to its pages.",
+    "access": "Private channels show here only when you're in them."
+  },
+  "picker": {
+    "placeholder": "Name or email",
+    "nobody": "Nobody matches"
+  },
+  "presence": {
+    "online": "Online",
+    "away": "Away",
+    "offline": "Offline"
+  },
+  "status": {
+    "title": "Set a status",
+    "text": "Status",
+    "emoji": "Choose an emoji",
+    "placeholder": "In a workshop until 3",
+    "clearAfter": "Clear after",
+    "save": "Save status",
+    "saved": "Status set",
+    "clear": "Clear status",
+    "cleared": "Status cleared",
+    "suggestions": {
+      "meeting": "In a meeting",
+      "focus": "Focusing",
+      "sick": "Off sick",
+      "vacation": "On holiday"
+    },
+    "until": {
+      "30m": "30 minutes",
+      "1h": "1 hour",
+      "4h": "4 hours",
+      "today": "Today",
+      "week": "This week",
+      "never": "Don't clear"
+    }
+  },
+  "emoji": {
+    "label": "Emoji",
+    "search": "Search emoji",
+    "recent": "Frequently used",
+    "results": "Results",
+    "none": "No emoji by that name",
+    "groups": {
+      "smileys": "Smileys and emotion",
+      "people": "People",
+      "nature": "Animals and nature",
+      "food": "Food and drink",
+      "travel": "Travel and places",
+      "activities": "Activities",
+      "objects": "Objects",
+      "symbols": "Symbols",
+      "flags": "Flags"
+    }
+  },
+  "palette": {
+    "group": "Conversations",
+    "goTo": "Conversations",
+    "writeTo": "Write to",
+    "switch": "Go to conversation…",
+    "newMessage": "New message to…",
+    "newChannel": "New channel",
+    "browse": "Browse channels",
+    "unread": "Unread conversations",
+    "status": "Set a status",
+    "messagePerson": "Message {{name}}"
+  },
+  "switcher": {
+    "placeholder": "Go to a channel or a person",
+    "empty": "No conversation by that name"
+  },
+  "connection": {
+    "reconnecting": "Reconnecting. New messages will catch up."
+  },
+  "memory": {
+    "open": "Open conversation"
+  },
+  "settings": {
+    "title": "Direct messages in memory",
+    "label": "Keep direct messages as searchable knowledge",
+    "onHelp": "Direct and group conversations are kept in memory, where only the people in each one find them. Turning this off removes what was kept.",
+    "offHelp": "Direct and group conversations stay out of memory: search and Ask Syna never see them. Channels follow their own setting.",
+    "on": "Direct messages are kept in memory",
+    "off": "Direct messages are kept out of memory"
+  }
+}
