@@ -463,7 +463,8 @@ function RuleRow({
             </span>
           ) : null}
         </div>
-        {rule.state === 'paused' || rule.state === 'waiting_for_model' ? (
+        {/* Waiting for a model is said once for the page, above the list: the status says the rest. */}
+        {rule.state === 'paused' ? (
           <StateNote rule={rule} compact className="relative mt-1.5" />
         ) : null}
         {rule.is_default && rule.edited && rule.can_edit ? (
