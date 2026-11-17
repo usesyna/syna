@@ -1,0 +1,241 @@
+import uuid
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+
+from syna.memory.schemas import RelatedItem
+from syna.pages.schemas import PageMention
+
+# --- Comment body -----------------------------------------------------------
+# Inline content in the ProseMirror JSON shape of the page editor: formatted
+# text, line breaks and the reference nodes of ``syna.pages.document``.
+
+MAX_BODY_NODES = 500
+MAX_BODY_CHARACTERS = 10_000
+
+
+class CommentPlainMark(BaseModel):
+    type: Literal["bold", "italic", "underline", "strike", "code"]
+
+
+class CommentLinkAttrs(BaseModel):
+    href: Annotated[str, StringConstraints(max_length=2048, pattern=r"^(https?://|mailto:)")]
+
+
+class CommentLinkMark(BaseModel):
+    type: Literal["link"]
+    attrs: CommentLinkAttrs
+
+
+CommentMark = Annotated[CommentPlainMark | CommentLinkMark, Field(discriminator="type")]
+
+
+class CommentText(BaseModel):
+    type: Literal["text"]
+    text: Annotated[str, StringConstraints(min_length=1, max_length=MAX_BODY_CHARACTERS)]
+    marks: list[CommentMark] = Field(default_factory=list, max_length=6)
+
+
+class CommentLineBreak(BaseModel):
+    type: Literal["hardBreak"]
+
+
+class CommentUserMentionAttrs(BaseModel):
+    userId: uuid.UUID  # The attribute names of the editor.
+
+
+class CommentUserMention(BaseModel):
+    type: Literal["userMention"]
+    attrs: CommentUserMentionAttrs
+
+
+class CommentPageMentionAttrs(BaseModel):
+    pageId: uuid.UUID
+
+
+class CommentPageMention(BaseModel):
+    type: Literal["pageMention"]
+    attrs: CommentPageMentionAttrs
+
+
+class CommentCitationAttrs(BaseModel):
+    itemId: uuid.UUID
+
+
+class CommentCitation(BaseModel):
+    type: Literal["memoryCitation"]
+    attrs: CommentCitationAttrs
+
+
+CommentNode = Annotated[
+    CommentText | CommentLineBreak | CommentUserMention | CommentPageMention | CommentCitation,
+    Field(discriminator="type"),
+]
+
+
+def _check_body(body: list[CommentNode]) -> list[CommentNode]:
+    text = "".join(node.text for node in body if isinstance(node, CommentText))
+    if len(text) > MAX_BODY_CHARACTERS:
+        raise ValueError(f"A comment holds at most {MAX_BODY_CHARACTERS} characters")
+    if not text.strip() and all(isinstance(node, CommentText | CommentLineBreak) for node in body):
+        raise ValueError("A comment cannot be empty")
+    return body
+
+
+CommentBody = Annotated[
+    list[CommentNode],
+    Field(min_length=1, max_length=MAX_BODY_NODES),
+    AfterValidator(_check_body),
+]
+
+
+# --- Requests ---------------------------------------------------------------
+
+TargetType = Annotated[str, StringConstraints(pattern=r"^[a-z_]{1,32}$")]
+
+
+class CommentAnchor(BaseModel):
+    quote: Annotated[str, StringConstraints(min_length=1, max_length=1000)] = Field(
+        description="The passage as it reads now: shown when the anchor is gone."
+    )
+
+
+class CommentThreadCreate(BaseModel):
+    id: uuid.UUID | None = Field(
+        default=None,
+        description="Optional id chosen by the client, so that the editor can write the "
+        "`commentAnchor` mark with it before the thread is created.",
+    )
+    target_type: TargetType = Field(description="`page` or `memory_item`.")
+    target_id: uuid.UUID
+    anchor: CommentAnchor | None = Field(
+        default=None, description="Null for a thread on the whole target."
+    )
+    body: CommentBody
+
+
+class CommentWrite(BaseModel):
+    """A reply, or the new text of a comment."""
+
+    body: CommentBody
+
+
+# --- Responses --------------------------------------------------------------
+
+
+class CommentUser(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class CommentReactionCount(BaseModel):
+    emoji: str
+    count: int
+    mine: bool = Field(description="Whether the caller reacted with this emoji.")
+
+
+class CommentOut(BaseModel):
+    id: uuid.UUID
+    thread_id: uuid.UUID
+    author: CommentUser | None = Field(description="Null when the account was deleted.")
+    body: list[CommentNode] | None = Field(description="Null for a deleted comment (tombstone).")
+    deleted: bool
+    edited_at: datetime | None
+    created_at: datetime
+    reactions: list[CommentReactionCount]
+    can_edit: bool
+    can_delete: bool = Field(description="The author, or an admin of the target's project.")
+
+
+class CommentCitedItem(BaseModel):
+    """A memory item cited in a comment, as the caller may see it."""
+
+    item_id: uuid.UUID = Field(description="The id written in the comment.")
+    item: RelatedItem
+
+
+class CommentReferences(BaseModel):
+    """What the comments of the answer mention, resolved for the caller.
+
+    A page or an item the caller cannot read is a placeholder without a title.
+    """
+
+    users: list[CommentUser]
+    pages: list[PageMention]
+    items: list[CommentCitedItem]
+
+
+class CommentThreadOut(BaseModel):
+    id: uuid.UUID
+    target_type: str
+    target_id: uuid.UUID
+    anchored: bool
+    quote: str | None = Field(description="Anchored threads: the passage when it was opened.")
+    detached: bool = Field(description="Anchored threads: the passage is no longer there.")
+    status: Literal["open", "resolved"]
+    created_by: CommentUser | None
+    created_at: datetime
+    resolved_at: datetime | None
+    resolved_by: CommentUser | None
+    last_activity_at: datetime
+    comment_count: int = Field(description="Comments not deleted.")
+    comments: list[CommentOut] = Field(description="The first comments, oldest first.")
+    more_comments: bool = Field(
+        description="More comments follow: list them with /comment-threads/{id}/comments."
+    )
+    can_resolve: bool
+
+
+class CommentThreadPage(BaseModel):
+    items: list[CommentThreadOut]
+    next_cursor: uuid.UUID | None = Field(
+        description="Pass it as `cursor` for the next, older threads. Null on the last page."
+    )
+    references: CommentReferences
+
+
+class CommentPage(BaseModel):
+    items: list[CommentOut]
+    next_cursor: uuid.UUID | None = Field(
+        description="Pass it as `after` for the next comments. Null on the last page."
+    )
+    references: CommentReferences
+
+
+class CommentThreadDetail(BaseModel):
+    thread: CommentThreadOut
+    references: CommentReferences
+
+
+class CommentThreadCreated(CommentThreadDetail):
+    mentioned_without_access: list[CommentUser] = Field(
+        description="People mentioned who cannot read the target: they were not notified. "
+        "Tell the author."
+    )
+
+
+class CommentPosted(BaseModel):
+    comment: CommentOut
+    references: CommentReferences
+    mentioned_without_access: list[CommentUser] = Field(
+        description="People mentioned who cannot read the target: they were not notified."
+    )
+
+
+class CommentCount(BaseModel):
+    target_type: str
+    target_id: uuid.UUID
+    open: int
+    resolved: int
+
+
+class MyCommentThread(BaseModel):
+    """An open thread the caller started, replied to or was mentioned in."""
+
+    id: uuid.UUID
+    target_type: str
+    target_id: uuid.UUID
+    workspace_id: uuid.UUID
+    mentioned: bool
+    last_activity_at: datetime

@@ -1,0 +1,94 @@
+"""Comment threads on a target (a page, a memory item), their comments and reactions."""
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from syna.db import Base
+
+
+class CommentThread(Base):
+    """A discussion on a target, on the whole of it or anchored to a passage.
+
+    The target is ``(target_type, target_id)`` without a foreign key: who can
+    see the thread is decided by the target at every request (see
+    ``syna.comments.targets``), and the thread goes when the target is purged.
+    Only the workspace, which a target never leaves, is stored.
+    """
+
+    __tablename__ = "comment_threads"
+    __table_args__ = (
+        Index(None, "target_type", "target_id", "created_at"),
+        CheckConstraint("anchored = (quote IS NOT NULL)", name="anchor_quote"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    target_type: Mapped[str] = mapped_column(String(32))
+    target_id: Mapped[uuid.UUID] = mapped_column()
+    # Anchored to a passage: the passage as it read when the thread was opened.
+    anchored: Mapped[bool] = mapped_column(server_default=text("false"))
+    quote: Mapped[str | None] = mapped_column(Text)
+    # Version of the page content when the thread was opened: an anchor missing
+    # from a later version means the passage is gone (the thread is detached).
+    anchor_version: Mapped[int | None] = mapped_column(Integer)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    last_activity_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class Comment(Base):
+    __tablename__ = "comments"
+    __table_args__ = (
+        Index(None, "thread_id", "created_at"),
+        Index(None, "mentioned_user_ids", postgresql_using="gin"),
+        CheckConstraint("(deleted_at IS NULL) = (body IS NOT NULL)", name="tombstone"),
+    )
+
+    thread_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("comment_threads.id", ondelete="CASCADE")
+    )
+    author_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    # Inline content (see ``syna.comments.schemas.CommentNode``); NULL once deleted.
+    body: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
+    mentioned_user_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), server_default=text("'{}'")
+    )
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A deleted comment that others replied to stays as a tombstone.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CommentReaction(Base):
+    __tablename__ = "comment_reactions"
+    __table_args__ = (UniqueConstraint("comment_id", "user_id", "emoji"),)
+
+    comment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("comments.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    emoji: Mapped[str] = mapped_column(String(32))
