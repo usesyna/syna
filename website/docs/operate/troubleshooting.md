@@ -29,7 +29,7 @@ Start with `make logs`, and with the status page if you can sign in as the insta
 
 ## Signing in
 
-**Too many attempts.** After 5 failed attempts for one email, or 20 from one address, within 15 minutes, sign-in is refused for a while. Wait, or reset the password: `syna admin reset-password <email>`.
+**Too many attempts.** After 5 failed attempts for one email, or 20 from one address, within 15 minutes, sign-in is refused for a while, without checking the password. Resetting the password does not lift the block: wait until the earlier failures are older than 15 minutes, or restart the API, which clears the counters (they live in the API process).
 
 **Lost two-step device.** Use a recovery code. Without one, an instance admin turns two-step verification off for that person, or the operator runs `syna admin reset-two-step <email>`.
 
@@ -45,7 +45,7 @@ The health sentence of each connection says what is wrong and how to fix it, for
 
 **A source on the company network is refused.** Connections reach https on public addresses only. Add the host or its range to `SYNA_CONNECTOR_ALLOWED_HOSTS` and run `make up`.
 
-**Webhook deliveries are refused.** Check that the secret saved in the connection matches the one on the source. The connection lists its last deliveries with their status. See the page of the [connector](../connectors/index.md).
+**Webhook deliveries are refused.** A `404` means the connection does not take deliveries right now: it is a draft, it is paused, or its connector takes no webhooks; only active connections and connections stopped in `error` receive them. A `401` means the signature or secret does not match: check that the secret saved in the connection matches the one on the source. The connection lists its last deliveries with their status, but records at most 20 rejected ones an hour, so a flood of bad requests is only partly listed. See the page of the [connector](../connectors/index.md).
 
 ## Search and answers
 
