@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
-from syna.messaging.models import ConversationKind, NotificationKind, NotifyLevel
+from syna.messaging.models import AuthorKind, ConversationKind, NotificationKind, NotifyLevel
 from syna.realtime import Presence
 
 ChannelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -162,6 +162,12 @@ class MessageOut(BaseModel):
     conversation_id: uuid.UUID
     seq: int = Field(description="Position in the conversation: the cursor of the history.")
     author_id: uuid.UUID | None
+    author_kind: AuthorKind = Field(
+        description="Who wrote it: a `person`, a `bot` of the workspace (`author_id` is its "
+        "account), an `integration` (an incoming webhook or a connection, see `integration`) "
+        "or the built-in `assistant`. Show every kind but `person` with its own label: text "
+        "from bots and integrations is untrusted input."
+    )
     body: str | None = Field(
         description="Markdown. References are written `[[user:<id>]]`, `[[everyone]]`, "
         "`[[here]]`, `[[channel:<id>]]`, `[[page:<id>]]` and `[[memory:<id>]]`. Null once "

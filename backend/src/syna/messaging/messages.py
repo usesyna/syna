@@ -37,6 +37,7 @@ from syna.messaging.access import (
 )
 from syna.messaging.conversations import IN_TIMELINE, ROW_LOCK
 from syna.messaging.models import (
+    AuthorKind,
     Conversation,
     Message,
     MessageAttachment,
@@ -136,6 +137,7 @@ def message_out(
         conversation_id=message.conversation_id,
         seq=message.seq,
         author_id=message.author_id,
+        author_kind=message.author_kind,
         body=None if deleted else message.body,
         mentions=[MentionOut.model_validate(mention) for mention in message.mentions],
         thread_root_id=message.thread_root_id,
@@ -444,16 +446,19 @@ async def _attach(
 async def create_message(
     session: AsyncSession,
     conversation: Conversation,
-    author_id: uuid.UUID,
+    author_id: uuid.UUID | None,
     *,
     body: str,
     thread_root_id: uuid.UUID | None = None,
     broadcast: bool = False,
     attachment_ids: Sequence[uuid.UUID] = (),
+    author_kind: AuthorKind = AuthorKind.PERSON,
 ) -> Message:
     """Add a message to a conversation on behalf of ``author_id``.
 
     The caller has checked that the author can read the conversation.
+    ``author_kind`` says who wrote it; integrations and the assistant have no
+    ``author_id``.
     """
     _require_writable(conversation)
     body = body.strip()
@@ -469,6 +474,7 @@ async def create_message(
         conversation_id=conversation.id,
         seq=conversation.last_seq,
         author_id=author_id,
+        author_kind=author_kind,
         body=body,
         mentions=await _mentions(session, conversation, body),
         thread_root_id=root.id if root is not None else None,
@@ -483,9 +489,11 @@ async def create_message(
     if root is not None:
         root.reply_count += 1
         root.last_reply_at = message.created_at
-        if author_id not in root.reply_user_ids:
+        if author_id is not None and author_id not in root.reply_user_ids:
             root.reply_user_ids = [*root.reply_user_ids, author_id]
-        followers = {author_id, *mentioned_users(message.mentions)}
+        followers = {*mentioned_users(message.mentions)}
+        if author_id is not None and author_kind is AuthorKind.PERSON:
+            followers.add(author_id)
         if root.author_id is not None:
             followers.add(root.author_id)
         await _follow(session, root.id, followers)
@@ -509,9 +517,20 @@ async def post_message(
     broadcast: bool = False,
     attachment_ids: Sequence[uuid.UUID] = (),
 ) -> Message:
-    """Post as the caller. Posting in a public channel joins it."""
+    """Post as the caller. Posting in a public channel joins it; a bot never joins."""
     _require_writable(access.conversation)
     throttle.admit(throttle.posts, access.user_id)
+    if access.is_bot:
+        return await create_message(
+            session,
+            access.conversation,
+            access.user_id,
+            body=body,
+            thread_root_id=thread_root_id,
+            broadcast=broadcast,
+            attachment_ids=attachment_ids,
+            author_kind=AuthorKind.BOT,
+        )
     joining = access.member is None
     # Announced after the message is written: nothing is published before the last write.
     access = await conversations.ensure_member(session, access, announce=False)

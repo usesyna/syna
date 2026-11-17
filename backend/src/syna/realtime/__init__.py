@@ -51,7 +51,9 @@ Messages from clients:
 Protocol
 --------
 ``GET /api/v1/realtime`` upgrades to a WebSocket, authenticated by the session
-cookie. Every frame is a JSON object ``{"type", "seq", "at", "workspace_id",
+cookie, or for a bot (``syna.messaging.bots``) by its token in
+``Authorization: Bearer`` (``4401`` also when the token is revoked or the bot
+deactivated). Every frame is a JSON object ``{"type", "seq", "at", "workspace_id",
 "data"}``. ``seq`` is set on durable events and grows in commit order; the
 cursor of a client is the highest ``seq`` it has received in any frame.
 

@@ -22,6 +22,11 @@ Who reads an item is who reads the conversation:
 
 Nothing of a conversation with ``exclude_from_memory`` is in the memory.
 
+Text written by bots and integrations is untrusted input, like everything a
+connection imports: its lines name the author with ``(bot)`` or
+``(integration)``, and the item carries the label ``integration`` and the
+metadata ``untrusted_authors: true``.
+
 The mirror follows the conversation in two ways:
 
 * What narrows who reads is applied **in the transaction of the change**:
@@ -52,7 +57,7 @@ from syna.memory import service as memory
 from syna.memory.content import Author, SourceItem
 from syna.memory.errors import RuleViolation
 from syna.memory.models import MemoryItem
-from syna.messaging.models import Conversation, ConversationKind, Message
+from syna.messaging.models import AuthorKind, Conversation, ConversationKind, Message
 from syna.messaging.references import mentioned_users, parse_mentions, with_names
 from syna.workspaces.models import ConfidentialityLevel, Project, Workspace
 from syna.workspaces.settings import get_settings
@@ -217,6 +222,23 @@ class _Line:
     author_id: uuid.UUID | None
     body: str
     created_at: datetime
+    author_kind: AuthorKind = AuthorKind.PERSON
+
+    @property
+    def untrusted(self) -> bool:
+        return self.author_kind in (AuthorKind.BOT, AuthorKind.INTEGRATION)
+
+
+def _author(line: _Line, names: dict[uuid.UUID, str]) -> str:
+    """Who wrote a line, with what they are when it is not a person."""
+    name = names.get(line.author_id, "Someone") if line.author_id else "Someone"
+    if line.author_kind is AuthorKind.BOT:
+        return f"{name} (bot)"
+    if line.author_kind is AuthorKind.ASSISTANT:
+        return "Syna (assistant)"
+    if line.author_kind is AuthorKind.INTEGRATION:
+        return "Integration (integration)"
+    return name
 
 
 async def _transcript(session: AsyncSession, lines: list[_Line]) -> str:
@@ -230,7 +252,7 @@ async def _transcript(session: AsyncSession, lines: list[_Line]) -> str:
     )
 
     return "\n\n".join(
-        f"**{names.get(line.author_id, 'Someone')}** "
+        f"**{_author(line, names)}** "
         f"({line.created_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC):\n{with_names(line.body, names)}"
         for line in lines
     )
@@ -239,7 +261,7 @@ async def _transcript(session: AsyncSession, lines: list[_Line]) -> str:
 def _live(conversation_id: uuid.UUID):
     """The messages of a conversation that have text to mirror."""
     return (
-        select(Message.id, Message.author_id, Message.body, Message.created_at)
+        select(Message.id, Message.author_id, Message.body, Message.created_at, Message.author_kind)
         .where(
             Message.conversation_id == conversation_id,
             Message.deleted_at.is_(None),
@@ -274,8 +296,9 @@ async def _write(
         return
     first = lines[0]
     name = None
-    if author and first.author_id is not None:
+    if author and first.author_id is not None and first.author_kind is AuthorKind.PERSON:
         name = await session.scalar(select(User.name).where(User.id == first.author_id))
+    untrusted = any(line.untrusted for line in lines)
     await memory.upsert_source_item(
         session,
         connection_id=conversation.id,
@@ -290,7 +313,12 @@ async def _write(
             body=await _transcript(session, lines),
             author=Author(name=name, external_id=str(first.author_id)) if name else None,
             created_at=first.created_at,
-            metadata={"conversation_id": str(conversation.id), "message_id": str(first.id)},
+            labels=("integration",) if untrusted else (),
+            metadata={
+                "conversation_id": str(conversation.id),
+                "message_id": str(first.id),
+                **({"untrusted_authors": True} if untrusted else {}),
+            },
         ),
     )
 

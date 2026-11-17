@@ -15,6 +15,10 @@ conversations, which have neither.
 
 Everyone who can read a conversation can post in it.
 
+Bots are the exception to all of the above: a bot reads exactly the
+conversations it was added to (``syna.messaging.bots``), whatever their
+project, level or audience, and nothing else.
+
 Forward checks (what a caller reaches): :func:`readable_conversations`,
 :func:`get_access`, :func:`require_access`. Reverse lookup (who reaches a
 conversation, for realtime delivery and notifications): :func:`readers`.
@@ -49,6 +53,8 @@ class ConversationAccess:
     # direct conversation.
     role: Role | None
     clearance_rank: int | None
+    # The caller is a bot added to the conversation: it is never a member and manages nothing.
+    is_bot: bool = False
 
     @property
     def can_manage(self) -> bool:
@@ -125,6 +131,10 @@ def access_from_row(principal: Principal, row: Row) -> ConversationAccess:
 async def get_access(
     session: AsyncSession, principal: Principal, conversation_id: uuid.UUID
 ) -> ConversationAccess | None:
+    if principal.is_bot:
+        from syna.messaging.bots import bot_access
+
+        return await bot_access(session, principal, conversation_id)
     row = (
         await session.execute(
             readable_conversations(principal).where(Conversation.id == conversation_id)
@@ -209,7 +219,12 @@ async def _resolve_recipients(
         .where(Conversation.id == target.id)
         .execution_options(populate_existing=True)
     )
-    return await readers(session, conversation, user_ids) if conversation is not None else ()
+    if conversation is None:
+        return ()
+    from syna.messaging.bots import bot_readers
+
+    found = await readers(session, conversation, user_ids)
+    return found | await bot_readers(session, conversation.id, user_ids)
 
 
 realtime.register_recipients("conversation", _resolve_recipients)

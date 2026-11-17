@@ -11,9 +11,16 @@ of an account with two-step verification on, or opened through single sign-on
 (the identity provider is responsible for the second factor); a token of an
 account with two-step verification on, or of an account without a password,
 which signs in only through single sign-on.
+
+Bots (``syna.messaging.bots``) authenticate with tokens of their own account,
+of kind ``bot``. Their principal has ``is_bot`` set and reaches only the
+handlers registered with :func:`allow_bots`: every other route answers 401
+``bot.not_allowed`` to a bot, before its handler runs. A bot has no session
+and no workspace membership, so ``syna.permissions`` gives it nothing either.
 """
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
@@ -24,7 +31,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
-from syna.auth.models import PersonalAccessToken, SessionMethod, User, UserSession
+from syna.auth.models import PersonalAccessToken, SessionMethod, User, UserKind, UserSession
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
 from syna.security import PAT_PREFIX, hash_token
@@ -63,6 +70,23 @@ class Principal:
     session_id: uuid.UUID | None = None
     # Whether the credential satisfies a workspace that requires two-step verification.
     two_step_verified: bool = False
+    # A token of a bot account: only the handlers of ``allow_bots`` accept it.
+    is_bot: bool = False
+
+
+# The route handlers a bot may call; registered by the domains that serve bots.
+_bot_endpoints: set[Callable[..., object]] = set()
+
+
+def allow_bots(*endpoints: Callable[..., object]) -> None:
+    """Let bot tokens call these route handlers (the functions decorated with the route)."""
+    _bot_endpoints.update(endpoints)
+
+
+def bot_allowed(request: Request) -> bool:
+    """Whether the route the request was matched to accepts bots."""
+    route = request.scope.get("route")
+    return getattr(route, "endpoint", None) in _bot_endpoints
 
 
 async def principal_from_session_token(session: AsyncSession, token: str) -> Principal | None:
@@ -81,6 +105,8 @@ async def principal_from_session_token(session: AsyncSession, token: str) -> Pri
                 UserSession.token_hash == hash_token(token),
                 UserSession.expires_at > func.now(),
                 User.is_active,
+                # A bot never has a session, whatever was done to its account.
+                User.kind == UserKind.PERSON,
             )
         )
     ).one_or_none()
@@ -114,6 +140,7 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
             select(
                 PersonalAccessToken,
                 or_(User.two_step_enabled_at.is_not(None), User.password_hash.is_(None)),
+                User.kind,
             )
             .join(User, User.id == PersonalAccessToken.user_id)
             .where(
@@ -128,7 +155,7 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
     ).one_or_none()
     if row is None:
         return None
-    pat, two_step_verified = row
+    pat, two_step_verified, kind = row
     now = datetime.now(UTC)
     if pat.last_used_at is None or now - pat.last_used_at > _LAST_USED_RESOLUTION:
         pat.last_used_at = now
@@ -142,6 +169,7 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
         max_level_rank=pat.max_level_rank,
         include_conversations=pat.include_conversations,
         two_step_verified=two_step_verified,
+        is_bot=kind is UserKind.BOT,
     )
 
 
@@ -155,7 +183,8 @@ async def optional_principal(
     """The caller, or None when the request carries no valid session.
 
     A bearer token takes precedence over the cookie and must be valid.
-    Read-only tokens are rejected on every mutating HTTP method.
+    Read-only tokens are rejected on every mutating HTTP method, and bot tokens
+    on every route that does not accept bots (:func:`allow_bots`).
     """
     principal = None
     if bearer is not None:
@@ -171,6 +200,12 @@ async def optional_principal(
         principal = await principal_from_session_token(session, cookie)
     if principal is None:
         return None
+    if principal.is_bot and not bot_allowed(request):
+        raise ApiError(
+            status.HTTP_401_UNAUTHORIZED,
+            "bot.not_allowed",
+            "A bot token only reaches the messaging API of the conversations the bot was added to",
+        )
     if principal.read_only and request.method not in _SAFE_METHODS:
         raise ApiError(
             status.HTTP_403_FORBIDDEN, "auth.token_read_only", "This access token is read-only"

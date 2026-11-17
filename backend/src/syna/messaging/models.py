@@ -49,6 +49,18 @@ class NotificationKind(enum.StrEnum):
     MESSAGE = "message"
 
 
+class AuthorKind(enum.StrEnum):
+    """Who wrote a message. Text of bots and integrations is untrusted input."""
+
+    PERSON = "person"
+    # A bot account of the workspace (``author_id`` is its account).
+    BOT = "bot"
+    # An incoming webhook or another domain posting as a named integration (no author).
+    INTEGRATION = "integration"
+    # The built-in assistant (no author).
+    ASSISTANT = "assistant"
+
+
 class Conversation(UpdatedAtMixin, Base):
     """A channel of a project, or a direct conversation of a workspace.
 
@@ -210,6 +222,9 @@ class Message(Base):
     )
     seq: Mapped[int] = mapped_column(BigInteger)
     author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    author_kind: Mapped[AuthorKind] = mapped_column(
+        string_enum(AuthorKind, "author_kind"), server_default=AuthorKind.PERSON.value
+    )
     # Markdown. Emptied when the message is deleted: the row stays as a tombstone.
     body: Mapped[str] = mapped_column(Text)
     # What the body refers to, as data: [{"type": "user", "id": "..."}, {"type": "everyone"}].
@@ -359,3 +374,7 @@ class UserStatus(UpdatedAtMixin, Base):
     emoji: Mapped[str] = mapped_column(String(64), server_default="")
     # NULL: until the person clears it.
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# The tables of bots and integrations live in their own module.
+from syna.messaging.integration_models import *  # noqa: E402, F403
