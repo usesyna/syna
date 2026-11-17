@@ -40,8 +40,9 @@ export function LoginPage() {
   const { t } = useTranslation('auth')
   const [params] = useSearchParams()
   const ssoError = params.get('sso_error')
-  const next =
-    safeNext(params.get('next')) ?? (ssoError ? safeNext(recallSsoNext()) : null) ?? paths.root
+  // The page asked for, which a failed single sign-on no longer carries in the address.
+  const requested = safeNext(params.get('next')) ?? (ssoError ? safeNext(recallSsoNext()) : null)
+  const next = requested ?? paths.root
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const instance = useInstance()
@@ -172,7 +173,6 @@ export function LoginPage() {
   const passwordError = showErrors && !password ? t('passwordRequired') : undefined
   const waiting = wait.remaining > 0
   const providers = status.data?.identity_providers ?? []
-  const wanted = safeNext(params.get('next'))
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -239,7 +239,10 @@ export function LoginPage() {
           </div>
           {providers.map((provider) => (
             <Button key={provider.id} asChild size="lg">
-              <a href={ssoStartUrl(provider.id, wanted)} onClick={() => rememberSsoNext(wanted)}>
+              <a
+                href={ssoStartUrl(provider.id, requested)}
+                onClick={() => rememberSsoNext(requested)}
+              >
                 {t('sso.continueWith', { name: provider.name })}
               </a>
             </Button>
