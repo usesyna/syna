@@ -5,8 +5,10 @@ requires-python = "==3.12.*"
 [manifest]
 members = [
     "syna",
+    "syna-connector-confluence",
     "syna-connector-github",
     "syna-connector-jira",
+    "syna-connector-linear",
     "syna-connector-sdk",
     "syna-connector-webhook",
 ]
@@ -918,6 +920,30 @@ dev = [
 ]
 
 [[package]]
+name = "syna-connector-confluence"
+source = { editable = "connectors/confluence" }
+dependencies = [
+    { name = "syna-connector-sdk" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "syna-connector-sdk", editable = "packages/connector-sdk" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[[package]]
 name = "syna-connector-github"
 source = { editable = "connectors/github" }
 dependencies = [
@@ -944,6 +970,30 @@ dev = [
 [[package]]
 name = "syna-connector-jira"
 source = { editable = "connectors/jira" }
+dependencies = [
+    { name = "syna-connector-sdk" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "syna-connector-sdk", editable = "packages/connector-sdk" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[[package]]
+name = "syna-connector-linear"
+source = { editable = "connectors/linear" }
 dependencies = [
     { name = "syna-connector-sdk" },
 ]
