@@ -4,7 +4,7 @@ import type { Browser, BrowserContext, Locator, Page } from '@playwright/test'
 // Must match e2e/stack.py and the first account of app.spec.ts.
 const SETUP_TOKEN = 'e2e-setup-token'
 const ada = { name: 'Ada Lovelace', email: 'ada@example.com', password: 'analytical-engine' }
-const linus = { name: 'Linus Pauling', email: 'linus@example.com', password: 'vitamin-c-daily' }
+const vera = { name: 'Vera Rubin', email: 'vera.width@example.com', password: 'rotation-curves' }
 
 const WINDOW = { width: 1440, height: 900 }
 // The reading column is 640px of text between two paddings; anything wider is the full width.
@@ -75,19 +75,19 @@ test.beforeAll(async ({ browser }: { browser: Browser }) => {
   pageUrl = `/w/${workspace.slug}/p/${project.slug}/pages/${made.id}`
 
   const invite = await adaContext.request.post(`/api/v1/workspaces/${workspace.id}/invites`, {
-    data: { email: linus.email, role: 'viewer', clearance_rank: 10, projects: [] },
+    data: { email: vera.email, role: 'viewer', clearance_rank: 10, projects: [] },
   })
   expect(invite.ok()).toBe(true)
   const { token } = (await invite.json()) as { token: string }
   const joining = await browser.newContext()
   const accepted = await joining.request.post(`/api/v1/auth/invites/${token}/accept`, {
-    data: { name: linus.name, password: linus.password },
+    data: { name: vera.name, password: vera.password },
   })
   expect(accepted.ok()).toBe(true)
   await joining.close()
   viewerContext = await browser.newContext({ viewport: WINDOW })
   const login = await viewerContext.request.post('/api/v1/auth/login', {
-    data: { email: linus.email, password: linus.password },
+    data: { email: vera.email, password: vera.password },
   })
   expect(login.ok()).toBe(true)
   page = await adaContext.newPage()
