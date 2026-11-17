@@ -96,7 +96,7 @@ ${body}
       <a href="/docs/reference/configuration/">Configuration</a>
       <a href="/docs/editions/">Editions</a>
     </nav>
-    <p class="foot__fonts">Set in Bricolage Grotesque and Figtree, both under the SIL Open Font License (<a href="/assets/fonts/LICENSE-bricolage-grotesque.txt">text</a>, <a href="/assets/fonts/LICENSE-figtree.txt">text</a>).</p>
+    <p class="foot__fonts">Set in Bricolage Grotesque and Figtree, served from this site under the SIL Open Font License 1.1: <a href="/assets/fonts/LICENSE-bricolage-grotesque.txt">Bricolage Grotesque licence</a>, <a href="/assets/fonts/LICENSE-figtree.txt">Figtree licence</a>.</p>
   </div>
 </footer>
 <script src="/assets/site.js" defer></script>
@@ -171,17 +171,23 @@ export function docsPage({ page, nav, pages, previous, next, section }) {
   });
 }
 
-/** A slot for a real screenshot: shown once website/assets/screens/<name>.png exists. */
-function screen(screens, name, alt) {
-  if (!screens.has(`${name}.png`)) return '';
+/**
+ * A slot for a real screenshot: {{screen:name "alt"}} vignette {{/screen}}. The HTML vignette is
+ * shown until website/assets/screens/<name>.png exists, then the screenshot replaces it.
+ */
+function screen(screens, name, alt, vignette) {
+  if (!screens.has(`${name}.png`)) return vignette;
   return `<img class="screen" src="/assets/screens/${name}.png" alt="${escape(alt)}" loading="lazy" decoding="async">`;
 }
 
 export function landingPage({ screens }) {
   let body = readFileSync(join(SRC, 'landing.html'), 'utf8');
   body = body
+    .replace(/\{\{screen:([a-z0-9-]+) "([^"]*)"\}\}([\s\S]*?)\{\{\/screen\}\}/g, (_, name, alt, inner) =>
+      screen(screens, name, alt, inner),
+    )
     .replace(/\{\{icon:([a-z0-9-]+)(?: ([a-z0-9 _-]+))?\}\}/g, (_, name, extra) => icon(name, extra || ''))
-    .replace(/\{\{screen:([a-z0-9-]+) "([^"]*)"\}\}/g, (_, name, alt) => screen(screens, name, alt));
+    .replace(/\{\{mark\}\}/g, mark());
   return frame({
     title: 'Syna, a self-hosted second brain for your company',
     description:

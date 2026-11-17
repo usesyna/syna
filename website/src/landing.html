@@ -1,1 +1,332 @@
-<main id="main"><h1>Syna</h1></main>
+<main id="main" class="landing">
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero__text">
+    <h1 id="hero-title">A second brain for your company that cites its sources.</h1>
+    <p class="hero__lead">Syna keeps your pages, databases and the memory imported from the tools you already use in one workspace, on your own server. Ask it a question and the answer comes only from what you are allowed to read, with a source behind every statement. When the sources do not cover it, it says so.</p>
+    <div class="hero__actions">
+      <a class="btn btn--accent" href="#try">Try the sample workspace</a>
+      <a class="btn btn--secondary" href="/docs/">Read the documentation</a>
+    </div>
+    <p class="hero__note">Self-hosted with Docker. In early development.</p>
+  </div>
+
+  <figure class="hero__figure">
+    {{screen:page-citation "A page of the sample workspace with a citation open, seen by a reader with Internal clearance"}}
+    <div class="window glass glass--chrome" aria-hidden="true">
+      <div class="window__bar">
+        <span class="crumbs"><span>Dispatch 3.0 launch</span><span class="crumbs__sep">/</span><b>Dispatch 3.0 launch plan</b></span>
+        <span class="level level--internal">{{icon:lvl-1}}Internal</span>
+        <span class="window__who"><span class="avatar avatar--sm id-4">PR</span>Priya Raman, Viewer</span>
+      </div>
+      <div class="sheet paper">
+        <p class="sheet__title">Dispatch 3.0 launch plan</p>
+        <p class="sheet__meta">Owner: Daniel Okafor. Status: on track for the go/no-go meeting.</p>
+        <p class="sheet__h">What ships</p>
+        <ul class="sheet__list">
+          <li><b>Offline mode</b> for every account. Technicians work without signal and changes sync when the phone reconnects.</li>
+          <li><b>Route suggestions</b> as a beta, off by default <span class="cite src-syna">{{icon:memory}}<b>Fact</b><span>Route suggestions ship in 3.0 as a beta</span></span>.</li>
+        </ul>
+        <p class="sheet__h">Customer rollout</p>
+        <p>Harbourline first, office buildings before hospital sites, as agreed on the call <span class="cite src-syna is-hover">{{icon:page}}<b>Note</b><span>Call with Harbourline ops: rollout order</span></span>. Pricing for existing customers is in <span class="cite cite--restricted">{{icon:lock}}<span>Restricted</span></span>.</p>
+      </div>
+      <div class="cite-pop glass window__pop">
+        <span class="cite-pop__head">{{icon:page icon--sm}}Note written by Daniel Okafor</span>
+        <span class="cite-pop__title">Call with Harbourline ops: rollout order</span>
+        <span class="cite-pop__text">Rachel and two of her planners. They want 3.0 on the hospital contract last, after the office buildings, because night shift devices are managed by the hospital's IT and updates take a week to approve.</span>
+        <span class="cite-pop__foot"><span class="level level--internal">{{icon:lvl-1}}Internal</span><span>Dispatch 3.0 launch</span></span>
+      </div>
+    </div>
+    {{/screen}}
+    <figcaption>A page cites memory by reference. Priya can open the call note behind the rollout order. The pricing page is above her clearance, so the link to it shows no title.</figcaption>
+  </figure>
+</section>
+
+<section class="kit" aria-labelledby="kit-title">
+  <h2 id="kit-title">What is in it</h2>
+  <dl class="kit__list">
+    <div><dt>Pages and databases</dt><dd>Collaborative pages with revisions, databases with table, board, list, calendar, gallery and timeline views, and whiteboards.</dd></div>
+    <div><dt>Memory</dt><dd>Issues, documents, messages, mail and meeting transcripts from connectors, uploaded files, Notion and Obsidian imports, notes and facts.</dd></div>
+    <div><dt>Search</dt><dd>Exact words, English and Italian stems as soon as something is saved, and meaning once a model is configured. One project, one workspace or all of yours.</dd></div>
+    <div><dt>Ask Syna</dt><dd>Questions in plain language, answered from the memory you can read, with numbered sources.</dd></div>
+    <div><dt>Rules and living blocks</dt><dd>Summaries, fact extraction, classification and digests that run by themselves, and page sections that keep themselves current.</dd></div>
+    <div><dt>Agent server</dt><dd>An MCP server where agents search, read and ask, and with a read-write token save notes and pages.</dd></div>
+  </dl>
+</section>
+
+<section class="point" id="answers" aria-labelledby="answers-title">
+  <div class="point__text">
+    <h2 id="answers-title">Answers cite their sources, or say they cannot answer.</h2>
+    <p>Ask Syna writes only from passages retrieved under your access, and numbers every source it used. An answer without a valid citation counts as not covered. There is no fallback to general knowledge.</p>
+    <p>Questions that end up not covered are collected for the people who write, so they can see what is missing. Nobody is recorded as the asker.</p>
+    <a class="more" href="/docs/use/ask/">How asking works{{icon:chev-r icon--sm}}</a>
+  </div>
+  <figure class="point__figure">
+    {{screen:ask-answer "Ask Syna answering a question with two numbered sources, and a question the workspace does not cover"}}
+    <div class="ask glass glass--chrome" aria-hidden="true">
+      <p class="ask__head"><b>Ask Syna</b><span>in Larchwood</span></p>
+      <p class="ask-q">When is Dispatch 3.0 generally available?</p>
+      <div class="ask-a paper">
+        <p>General availability is planned for the Tuesday after the go/no-go meeting <span class="cite-n">1</span>. The meeting is next Thursday, and a new duplicate report on rc2 or a planner board still above 3 seconds for Harbourline would make it a no-go <span class="cite-n">2</span>.</p>
+        <ol class="sources">
+          <li><span class="cite-n">1</span><span><b>General availability of Dispatch 3.0 is planned for the Tuesday after the go/no-go meeting.</b><span class="sources__meta">Fact <span class="level level--internal">{{icon:lvl-1}}Internal</span></span></span></li>
+          <li><span class="cite-n">2</span><span><b>#launch-dispatch-3: go/no-go date</b><span class="sources__meta">Message <span class="level level--internal">{{icon:lvl-1}}Internal</span></span></span></li>
+        </ol>
+      </div>
+      <p class="ask-q">What is our parental leave policy?</p>
+      <div class="ask-a ask-a--empty paper">
+        <p>The workspace's knowledge does not cover this question.</p>
+      </div>
+    </div>
+    {{/screen}}
+    <figcaption>Two questions in the sample workspace. The first answer stands on a fact and a chat message. The second question has nothing to stand on, and the answer says so.</figcaption>
+  </figure>
+</section>
+
+<section class="point" id="access" aria-labelledby="access-title">
+  <div class="point__text">
+    <h2 id="access-title">Permissions hold in search, in answers and for agents.</h2>
+    <p>One access check sits under every query: the person's role in the project, and their clearance against the level of each item. Search, citations, backlinks, answers and agent tools all go through it.</p>
+    <p>What you cannot open is not counted, not titled and not hinted at. A link to it looks exactly like a link to something that does not exist.</p>
+    <a class="more" href="/docs/concepts/trust-rules/">The trust rules{{icon:chev-r icon--sm}}</a>
+  </div>
+  <figure class="point__figure">
+    {{screen:search-access "The same search run by an editor with Restricted clearance and by a viewer with Internal clearance"}}
+    <div class="compare" aria-hidden="true">
+      <div class="results paper">
+        <p class="results__who"><span class="avatar avatar--sm id-1">DO</span><b>Daniel Okafor</b><span>Editor, clearance Restricted</span></p>
+        <p class="results__query">{{icon:search icon--sm}}harbourline renewal</p>
+        <ul>
+          <li><b>Re: Renewal and the 3.0 rollout</b><span>Email <span class="level level--restricted">{{icon:lvl-2}}Restricted</span></span></li>
+          <li><b>Contract summary: Harbourline Facilities</b><span>Page, Customer support <span class="level level--restricted">{{icon:lvl-2}}Restricted</span></span></li>
+          <li><b>Call with Harbourline ops: rollout order</b><span>Note, Dispatch 3.0 launch <span class="level level--internal">{{icon:lvl-1}}Internal</span></span></li>
+          <li><b>Harbourline pilot review</b><span>Transcript <span class="level level--internal">{{icon:lvl-1}}Internal</span></span></li>
+        </ul>
+      </div>
+      <div class="results paper">
+        <p class="results__who"><span class="avatar avatar--sm id-4">PR</span><b>Priya Raman</b><span>Viewer, clearance Internal</span></p>
+        <p class="results__query">{{icon:search icon--sm}}harbourline renewal</p>
+        <ul>
+          <li><b>Call with Harbourline ops: rollout order</b><span>Note, Dispatch 3.0 launch <span class="level level--internal">{{icon:lvl-1}}Internal</span></span></li>
+          <li><b>Harbourline pilot review</b><span>Transcript <span class="level level--internal">{{icon:lvl-1}}Internal</span></span></li>
+        </ul>
+        <p class="results__note">{{icon:lvl-0 icon--sm}}Results depend on your access.</p>
+      </div>
+    </div>
+    {{/screen}}
+    <figcaption>The same search by two people of the sample company. Priya's list is shorter, and nothing tells her by how much.</figcaption>
+  </figure>
+</section>
+
+<section class="point" id="levels" aria-labelledby="levels-title">
+  <div class="point__text">
+    <h2 id="levels-title">Four levels and one rule.</h2>
+    <p>A workspace orders its confidentiality levels by rank: Public, Internal, Restricted and Confidential to begin with. Names and colours can change and levels can be added.</p>
+    <p>Each person has a clearance and each item a level. An item is visible when its level is at or below the clearance and its project is open to the person. Nobody assigns a level above their own clearance, and a model never lowers one.</p>
+    <a class="more" href="/docs/concepts/access/">Roles, levels and projects{{icon:chev-r icon--sm}}</a>
+  </div>
+  <figure class="point__figure">
+    {{screen:levels "The levels of a workspace and who can read each one"}}
+    <div class="ladder paper">
+      <table>
+        <caption class="sr-only">Which level each person and the demo agent token can read</caption>
+        <thead>
+          <tr>
+            <th scope="col">Level</th>
+            <th scope="col"><span class="avatar avatar--sm id-2" aria-hidden="true">ML</span><span>Maya<small>Owner</small></span></th>
+            <th scope="col"><span class="avatar avatar--sm id-1" aria-hidden="true">DO</span><span>Daniel<small>Editor</small></span></th>
+            <th scope="col"><span class="avatar avatar--sm id-4" aria-hidden="true">PR</span><span>Priya<small>Viewer</small></span></th>
+            <th scope="col"><span class="ladder__agent" aria-hidden="true">{{icon:code icon--sm}}</span><span>Agent token<small>Read-only</small></span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row"><span class="level level--confidential">{{icon:lvl-3}}Confidential</span><small>30 · Salary bands</small></th>
+            <td class="yes"><span class="sr-only">Reads</span></td><td class="no"><span class="sr-only">Does not read</span></td><td class="no"><span class="sr-only">Does not read</span></td><td class="no"><span class="sr-only">Does not read</span></td>
+          </tr>
+          <tr>
+            <th scope="row"><span class="level level--restricted">{{icon:lvl-2}}Restricted</span><small>20 · Contract summary</small></th>
+            <td class="yes"><span class="sr-only">Reads</span></td><td class="yes"><span class="sr-only">Reads</span></td><td class="no"><span class="sr-only">Does not read</span></td><td class="no"><span class="sr-only">Does not read</span></td>
+          </tr>
+          <tr>
+            <th scope="row"><span class="level level--internal">{{icon:lvl-1}}Internal</span><small>10 · Launch plan</small></th>
+            <td class="yes"><span class="sr-only">Reads</span></td><td class="yes"><span class="sr-only">Reads</span></td><td class="yes"><span class="sr-only">Reads</span></td><td class="yes"><span class="sr-only">Reads</span></td>
+          </tr>
+          <tr>
+            <th scope="row"><span class="level level--public">{{icon:lvl-0}}Public</span><small>0 · Start here</small></th>
+            <td class="yes"><span class="sr-only">Reads</span></td><td class="yes"><span class="sr-only">Reads</span></td><td class="yes"><span class="sr-only">Reads</span></td><td class="yes"><span class="sr-only">Reads</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="ladder__rule">Visible when <code>level ≤ clearance</code> and the project is open to the person. Owners have no upper limit. A token can only narrow what its owner reads.</p>
+    </div>
+    {{/screen}}
+    <figcaption>The sample company's levels, with one page at each. The agent token of the sample is read-only and stops at Internal.</figcaption>
+  </figure>
+</section>
+
+<section class="point" id="boundary" aria-labelledby="boundary-title">
+  <div class="point__text">
+    <h2 id="boundary-title">Your server, your model provider, and a ceiling on what leaves.</h2>
+    <p>Syna runs on your machine, with PostgreSQL and a local file store. Each workspace uses Anthropic or any OpenAI-compatible endpoint, including a model server on your own network.</p>
+    <p>A workspace can set the highest level that may be sent to the provider. Content above it is never embedded and never put in a prompt; it stays searchable by its words. Without any model key, pages and full-text search keep working.</p>
+    <a class="more" href="/docs/concepts/what-leaves/">What leaves the instance{{icon:chev-r icon--sm}}</a>
+  </div>
+  <figure class="point__figure">
+    {{screen:ceiling "The model settings of a workspace with the external processing ceiling"}}
+    <div class="boundary" aria-hidden="true">
+      <div class="boundary__inside paper">
+        <p class="boundary__label">Your instance</p>
+        <ul class="boundary__levels">
+          <li><span class="level level--confidential">{{icon:lvl-3}}Confidential</span><span>Stays inside. Searchable by its words.</span></li>
+          <li><span class="level level--restricted">{{icon:lvl-2}}Restricted</span><span>Stays inside. Searchable by its words.</span></li>
+          <li class="boundary__ceiling"><span>Ceiling of this workspace</span></li>
+          <li><span class="level level--internal">{{icon:lvl-1}}Internal</span><span>May be embedded and quoted in prompts.</span></li>
+          <li><span class="level level--public">{{icon:lvl-0}}Public</span><span>May be embedded and quoted in prompts.</span></li>
+        </ul>
+      </div>
+      <div class="boundary__wire"><span></span></div>
+      <div class="boundary__outside glass">
+        <p class="boundary__label">Model provider</p>
+        <p>Anthropic, or an OpenAI-compatible endpoint: a hosted API, a proxy, or a server on your network.</p>
+        <p class="boundary__ledger">Every call is written to a usage ledger: workspace, feature, model, tokens.</p>
+      </div>
+    </div>
+    {{/screen}}
+    <figcaption>One gateway makes every model call. It applies the ceiling before anything leaves and records what each call cost.</figcaption>
+  </figure>
+</section>
+
+<section class="point point--wide" id="sources" aria-labelledby="sources-title">
+  <div class="point__text">
+    <h2 id="sources-title">Next to the tools you already use.</h2>
+    <p>A connection imports into one project at one level, keeps up with changes and follows deletions. Content the source shows to fewer people, such as a private channel or an issue with a security level, is skipped by default, or imported at the workspace's highest level if you ask for it.</p>
+    <a class="more" href="/docs/connectors/">All connectors{{icon:chev-r icon--sm}}</a>
+  </div>
+  <figure class="point__figure">
+    {{screen:connection-health "The sources of a workspace with the health of each connection"}}
+    <div class="health paper" aria-hidden="true">
+      <div class="health__row">
+        <span class="health__icon src-webhook">{{icon:webhook}}</span>
+        <span class="health__name"><b>Helpdesk tickets</b><span>Webhook · Customer support <span class="level level--internal">{{icon:lvl-1}}Internal</span></span></span>
+        <span class="health__state is-ok">{{icon:check-circle icon--sm}}Ready: changes arrive as the source sends them.</span>
+      </div>
+      <div class="health__row">
+        <span class="health__icon src-github">{{icon:github}}</span>
+        <span class="health__name"><b>Dispatch repository</b><span>GitHub · Engineering <span class="level level--internal">{{icon:lvl-1}}Internal</span></span></span>
+        <span class="health__state">Sample connection: it imported example data once and stays paused, so it never contacts a real service.</span>
+      </div>
+      <div class="health__row">
+        <span class="health__icon src-github">{{icon:github}}</span>
+        <span class="health__name"><b>Mobile app repository</b><span>GitHub · Engineering <span class="level level--internal">{{icon:lvl-1}}Internal</span></span></span>
+        <span class="health__state is-error">{{icon:alert icon--sm}}Stopped: GitHub rejected the access token: it is wrong, expired or revoked. Create a new token on GitHub and save it in the connection secrets.</span>
+      </div>
+    </div>
+    {{/screen}}
+    <figcaption>Connection health as an admin reads it. The sentence comes from the state of the connection and from the connector's own explanation, fix included.</figcaption>
+  </figure>
+  <dl class="connectors">
+    <div><dt><a href="/docs/connectors/github/">GitHub</a></dt><dd>Issues, pull requests, comments, documentation, releases and the source files you choose. Creates issues and comments.</dd></div>
+    <div><dt><a href="/docs/connectors/git/">Git</a></dt><dd>Documentation and chosen source files of one branch, from any host over HTTPS.</dd></div>
+    <div><dt><a href="/docs/connectors/jira/">Jira</a></dt><dd>Issues and comments from Jira Cloud. Creates issues, comments and moves issues through their workflow.</dd></div>
+    <div><dt><a href="/docs/connectors/confluence/">Confluence</a></dt><dd>Pages, blog posts and comments from Confluence Cloud. Creates pages and comments.</dd></div>
+    <div><dt><a href="/docs/connectors/linear/">Linear</a></dt><dd>Issues and comments of the teams you choose. Creates issues and comments.</dd></div>
+    <div><dt><a href="/docs/connectors/slack/">Slack</a></dt><dd>Threads and days of the channels you choose, never direct messages. Posts messages.</dd></div>
+    <div><dt><a href="/docs/connectors/google-drive/">Google Drive</a></dt><dd>Docs, Sheets, Slides and text files from chosen folders and shared drives. Read only.</dd></div>
+    <div><dt><a href="/docs/connectors/gmail/">Gmail</a></dt><dd>The conversations you label, one item each. Saves draft replies and never sends.</dd></div>
+    <div><dt><a href="/docs/connectors/transcripts/">Meeting transcripts</a></dt><dd>Fathom, Fireflies, or any tool that can post a transcript.</dd></div>
+    <div><dt><a href="/docs/connectors/webhook/">Webhook</a></dt><dd>JSON from any system, one item per request.</dd></div>
+    <div><dt><a href="/docs/use/capture-and-import/">Files and imports</a></dt><dd>Uploads with text extraction, Notion exports and Obsidian vaults, and an ingest API.</dd></div>
+    <div><dt><a href="/docs/develop/connectors/">Your own</a></dt><dd>A small Python SDK, a reference connector to copy and test helpers that never touch the network.</dd></div>
+  </dl>
+</section>
+
+<section class="point" id="agents" aria-labelledby="agents-title">
+  <div class="point__text">
+    <h2 id="agents-title">An agent server under the same rules.</h2>
+    <p>Syna serves the Model Context Protocol at <code>/mcp</code>. An agent connects with a personal access token, which carries its owner's role and clearance and can be narrowed to one workspace, some projects, a maximum level, and read-only.</p>
+    <p>What a token cannot read is answered exactly like something that does not exist. Text from imported sources reaches the agent marked as untrusted, and every write is in the audit log.</p>
+    <a class="more" href="/docs/develop/agent-server/">Connect an agent{{icon:chev-r icon--sm}}</a>
+  </div>
+  <figure class="point__figure agent">
+    <div class="code agent__config"><pre><code><span class="hljs-punctuation">{</span>
+  <span class="hljs-attr">"mcpServers"</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+    <span class="hljs-attr">"syna"</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+      <span class="hljs-attr">"type"</span><span class="hljs-punctuation">:</span> <span class="hljs-string">"http"</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">"url"</span><span class="hljs-punctuation">:</span> <span class="hljs-string">"https://syna.example.com/mcp"</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">"headers"</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+        <span class="hljs-attr">"Authorization"</span><span class="hljs-punctuation">:</span> <span class="hljs-string">"Bearer &lt;personal access token&gt;"</span>
+      <span class="hljs-punctuation">}</span>
+    <span class="hljs-punctuation">}</span>
+  <span class="hljs-punctuation">}</span>
+<span class="hljs-punctuation">}</span></code></pre></div>
+    <div class="tools paper">
+      <div>
+        <p class="tools__title">Read and ask</p>
+        <ul><li><code>list_workspaces</code></li><li><code>list_projects</code></li><li><code>search</code></li><li><code>get_memory_item</code></li><li><code>list_pages</code></li><li><code>get_page</code></li><li><code>find_related</code></li><li><code>recent_changes</code></li><li><code>ask</code></li></ul>
+      </div>
+      <div>
+        <p class="tools__title">Write <small>read-write token, editor role</small></p>
+        <ul><li><code>create_note</code></li><li><code>add_fact</code></li><li><code>create_page</code></li><li><code>update_page</code></li></ul>
+      </div>
+    </div>
+    <figcaption>The client configuration Syna returns, and the thirteen tools. External systems are never changed through the agent server.</figcaption>
+  </figure>
+</section>
+
+<section class="install" id="install" aria-labelledby="install-title">
+  <div class="install__head">
+    <h2 id="install-title">Running in three steps.</h2>
+    <p>A Linux or macOS server with Docker Compose v2, <code>git</code> and <code>make</code>. For HTTPS, a domain that points to the server, with ports 80 and 443 open.</p>
+  </div>
+  <ol class="steps">
+    <li>
+      <h3>Get the code and set two secrets</h3>
+      <div class="code"><pre><code>git clone &lt;repository-url&gt; syna &amp;&amp; cd syna
+cp .env.production.example .env.production</code></pre></div>
+      <p>In <code>.env.production</code>, set the secret key to the output of <code>openssl rand -hex 32</code>, the database password to that of <code>openssl rand -hex 24</code>, and your domain, or leave the domain empty for plain HTTP.</p>
+    </li>
+    <li>
+      <h3>Start the stack</h3>
+      <div class="code"><pre><code>make up</code></pre></div>
+      <p>Builds the images, applies the migrations and starts the database, the API, the worker and the web server. With a domain, the certificate is obtained automatically.</p>
+    </li>
+    <li>
+      <h3>Create the first account</h3>
+      <div class="code"><pre><code>make setup-token</code></pre></div>
+      <p>Open your domain, or <code>http://localhost</code>, and create the first account with the token. It becomes the instance admin.</p>
+    </li>
+  </ol>
+  <a class="more" href="/docs/operate/install/">Installation, upgrades and backups{{icon:chev-r icon--sm}}</a>
+</section>
+
+<section class="editions" id="editions" aria-labelledby="editions-title">
+  <h2 id="editions-title">Editions</h2>
+  <p>Everything on this site is the community core. It is complete on its own and never checks a licence. The licence of the project is not chosen yet, and nothing about other editions is decided. <a href="/docs/editions/">What is settled so far</a>.</p>
+</section>
+
+<section class="try" id="try" aria-labelledby="try-title">
+  <div class="try__text">
+    <h2 id="try-title">See it with the sample workspace.</h2>
+    <p>On a fresh instance, the first sign-in offers a sample workspace: Larchwood, a small fictional company that makes Dispatch, a scheduling app for maintenance teams. It comes with projects, levels, connected sources, facts, cited pages, a feedback database and saved answers, and it is removed in one click.</p>
+    <p>On a development instance, <code>make demo</code> creates the same company with an account for each kind of person. The passwords are printed once, and the command refuses an instance configured for production.</p>
+    <div class="hero__actions">
+      <a class="btn btn--primary" href="/docs/quick-start/">Follow the quick start</a>
+    </div>
+  </div>
+  <div class="personas paper">
+    <table>
+      <caption class="sr-only">Demo accounts created by make demo</caption>
+      <thead><tr><th scope="col">Account</th><th scope="col">What to try</th></tr></thead>
+      <tbody>
+        <tr><th scope="row"><div class="persona"><span class="avatar avatar--sm id-2" aria-hidden="true">ML</span><span><b>Maya Lindqvist</b><small>Owner of the sample company</small></span></div></th><td>Everything, Confidential pay data included: People and Sources screens, the review queue, access overview, removing the sample.</td></tr>
+        <tr><th scope="row"><div class="persona"><span class="avatar avatar--sm id-1" aria-hidden="true">DO</span><span><b>Daniel Okafor</b><small>Editor, clearance Restricted</small></span></div></th><td>Write pages with citations; open the Restricted contract summary and incident review; read the private conversation with the support lead.</td></tr>
+        <tr><th scope="row"><div class="persona"><span class="avatar avatar--sm id-4" aria-hidden="true">PR</span><span><b>Priya Raman</b><small>Viewer, clearance Internal</small></span></div></th><td>Search and read; Restricted and Confidential items stay out of reach, the private People project is not even listed.</td></tr>
+        <tr><th scope="row"><div class="persona"><span class="avatar avatar--sm id-3" aria-hidden="true">TF</span><span><b>Tomás Ferreira</b><small>Viewer, editor in Customer support only</small></span></div></th><td>Edit the support handbook while everything else is read-only; review the facts waiting in the support queue.</td></tr>
+        <tr><th scope="row"><div class="persona"><span class="avatar avatar--sm id-5" aria-hidden="true">SW</span><span><b>Sam Whitaker</b><small>Personal workspace only</small></span></div></th><td>A personal second brain: notes and pages nobody else sees.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</main>
