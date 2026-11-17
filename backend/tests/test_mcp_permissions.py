@@ -289,6 +289,18 @@ INTERNAL_TOOLS = {
     "update_view",
     "delete_view",
     "import_csv",
+    # Syna's own whiteboards.
+    "list_whiteboards",
+    "get_whiteboard",
+    "create_whiteboard",
+    "rename_whiteboard",
+    "move_whiteboard",
+    "trash_whiteboard",
+    "restore_whiteboard",
+    "add_whiteboard_elements",
+    "update_whiteboard_elements",
+    "delete_whiteboard_elements",
+    "add_whiteboard_diagram",
     # Syna's own team conversations, with the conversations option.
     "list_conversations",
     "read_conversation",

@@ -50,6 +50,15 @@ WRITE_TOOLS = {
     "update_view",
     "delete_view",
     "import_csv",
+    "create_whiteboard",
+    "rename_whiteboard",
+    "move_whiteboard",
+    "trash_whiteboard",
+    "restore_whiteboard",
+    "add_whiteboard_elements",
+    "update_whiteboard_elements",
+    "delete_whiteboard_elements",
+    "add_whiteboard_diagram",
 }
 READ_TOOLS = {
     "ask",
@@ -66,6 +75,8 @@ READ_TOOLS = {
     "query_database",
     "get_row",
     "calculate_database",
+    "list_whiteboards",
+    "get_whiteboard",
 }
 INITIALIZE = {
     "jsonrpc": "2.0",
@@ -270,6 +281,10 @@ async def test_no_tool_reaches_a_privilege_path(
 
     monkeypatch.setattr(permissions, "ensure_browser_session", recording)
     item = await note(db, world.owner, world.general, "Pump maintenance", "Replace the seals")
+    board = await world.owner.client.post(
+        f"/projects/{world.general}/whiteboards", json={"title": "Pumps"}
+    )
+    board_id = board.json()["id"]
     since = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     async with connect(await token(api, world.owner)) as client:
         listed = {tool.name for tool in (await client.list_tools()).tools}
@@ -312,6 +327,20 @@ async def test_no_tool_reaches_a_privilege_path(
             "update_view": {"database_id": database_id, "view_id": view_id, "name": "All"},
             "delete_view": {"database_id": database_id, "view_id": view_id},
             "import_csv": {"database_id": database_id, "csv": "Name\nPump C\n", "dry_run": False},
+            "list_whiteboards": {"project_id": world.general},
+            "get_whiteboard": {"id": board_id},
+            "create_whiteboard": {"project_id": world.general, "title": "Seals"},
+            "rename_whiteboard": {"id": board_id, "title": "Seals"},
+            "move_whiteboard": {"id": board_id, "project_id": world.secret},
+            "trash_whiteboard": {"id": board_id},
+            "restore_whiteboard": {"id": board_id},
+            "add_whiteboard_elements": {
+                "id": board_id,
+                "elements": [{"kind": "rectangle", "ref": "r", "x": 0, "y": 0}],
+            },
+            "update_whiteboard_elements": {"id": board_id, "changes": [{"id": "x", "x": 1}]},
+            "delete_whiteboard_elements": {"id": board_id, "element_ids": ["x"]},
+            "add_whiteboard_diagram": {"id": board_id, "nodes": [{"id": "a", "label": "A"}]},
         }
         assert listed == set(calls) | {"create_page"}
         for name, arguments in calls.items():

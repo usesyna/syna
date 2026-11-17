@@ -70,6 +70,7 @@ from syna.mcp import content, tools
 
 # Registers the conversation tools.
 from syna.mcp import conversations as _conversations  # noqa: F401
+from syna.mcp import whiteboards as _whiteboards  # noqa: F401
 
 # Registers the database tools.
 from syna.mcp import databases as _databases  # noqa: F401
