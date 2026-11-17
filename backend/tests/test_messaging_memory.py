@@ -12,10 +12,11 @@ from syna.audiences import service as audiences
 from syna.memory.models import MemoryItem
 from syna.messaging import mirror, tasks
 from syna.messaging.models import Conversation, Message
+from syna.search.models import EmbeddingState, IndexedItem
 
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, join, mention, open_direct, post
-from .search_support import run_jobs, search
+from .search_support import install_embeddings, run_jobs, search
 
 
 @pytest.fixture
@@ -260,6 +261,45 @@ async def test_a_workspace_can_keep_direct_conversations_out_of_the_memory(
     await run_jobs()
     assert await found(peer.client) == ["#Launch", "#Reorg", "Direct conversation"]
     assert "another falcon" in (await items(db, spaces["direct"]))["day"].body
+
+
+async def test_direct_conversations_are_kept_at_the_default_level_of_their_project(
+    world: World, peer: Actor, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    embedder = install_embeddings(monkeypatch)
+    project = f"/projects/{world.general}"
+    settings = f"/workspaces/{world.acme}/settings"
+    assert (await world.owner.client.patch(project, json={"default_level_rank": 0})).is_success
+    direct = await open_direct(world.editor, world.acme, peer)
+    await post(peer, direct, "the falcon between the two of us")
+    await mirror_now(direct)
+    assert (await items(db, direct))["day"].level_rank == 0
+
+    # What was stored at another level is written again at the level of now.
+    assert (await world.owner.client.patch(project, json={"default_level_rank": 10})).is_success
+    await mirror.request_rebuild(db, [uuid.UUID(direct["id"])])
+    await db.commit()
+    await run_jobs()
+    item = (await items(db, direct))["day"]
+    assert (item.project_id, item.level_rank) == (uuid.UUID(world.general), 10)
+    assert embedder.sent("the falcon between the two of us")
+
+    # Like any internal content: a ceiling below its level keeps it from the provider.
+    ceiling = await world.owner.client.patch(settings, json={"external_processing_max_rank": 0})
+    assert ceiling.status_code == 200, ceiling.text
+    await post(peer, direct, "the osprey stays here")
+    await mirror_now(direct)
+    await run_jobs()
+    assert not embedder.sent("osprey")
+    indexed = await db.scalar(
+        select(IndexedItem)
+        .where(IndexedItem.item_id == item.id)
+        .execution_options(populate_existing=True)
+    )
+    assert indexed.embedding_state is EmbeddingState.ABOVE_CEILING
+    # Its participants still find it by its words.
+    assert await found(peer.client, "osprey") == ["Direct conversation"]
+    assert await found(world.admin.client, "osprey") == []
 
 
 async def test_raising_the_level_or_making_it_private_hides_at_once(

@@ -16,9 +16,12 @@ Who reads an item is who reads the conversation:
 * a private channel: the same, restricted to the audience of the conversation
   (``syna.audiences``), which ``syna.messaging.conversations`` keeps equal to
   its members in the transaction of every membership change;
-* a direct or group conversation: the default project of the workspace at its
-  lowest level, restricted to the audience. The workspace setting
-  ``index_direct_messages`` switches these off.
+* a direct or group conversation: the default project of the workspace at the
+  default level of that project (the level new content gets there, so the
+  external processing ceiling of the workspace treats it like any other
+  internal content), restricted to the audience. Like everything in the
+  memory it is found only by participants cleared for that level. The
+  workspace setting ``index_direct_messages`` switches these off.
 
 Nothing of a conversation with ``exclude_from_memory`` is in the memory.
 
@@ -54,7 +57,7 @@ from syna.memory.errors import RuleViolation
 from syna.memory.models import MemoryItem
 from syna.messaging.models import Conversation, ConversationKind, Message
 from syna.messaging.references import mentioned_users, parse_mentions, with_names
-from syna.workspaces.models import ConfidentialityLevel, Project, Workspace
+from syna.workspaces.models import Project, Workspace
 from syna.workspaces.settings import get_settings
 
 __all__ = ["MIRROR_DELAY", "SOURCE_TYPE", "SYNC_TASK", "enqueue", "sync_step"]
@@ -195,17 +198,12 @@ async def _placement(session: AsyncSession, conversation: Conversation) -> _Plac
     workspace = await session.get_one(Workspace, conversation.workspace_id)
     if not get_settings(workspace).index_direct_messages:
         return None
-    project_id = await session.scalar(
-        select(Project.id).where(Project.workspace_id == workspace.id, Project.is_default)
+    project = await session.scalar(
+        select(Project).where(Project.workspace_id == workspace.id, Project.is_default)
     )
-    level_rank = await session.scalar(
-        select(func.min(ConfidentialityLevel.rank)).where(
-            ConfidentialityLevel.workspace_id == workspace.id
-        )
-    )
-    if project_id is None or level_rank is None:
+    if project is None:
         return None
-    return _Placement(project_id, level_rank, audience_id, "Direct conversation")
+    return _Placement(project.id, project.default_level_rank, audience_id, "Direct conversation")
 
 
 # --- Writing the items ------------------------------------------------------
