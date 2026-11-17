@@ -68,12 +68,11 @@ from syna.db import SessionLocal
 from syna.instance import settings as instance_settings
 from syna.mcp import content, tools
 
-# Registers the conversation tools.
+# One module of tools per area, registered when imported: after the knowledge tools of
+# ``syna.mcp.tools``, conversations, databases and whiteboards.
 from syna.mcp import conversations as _conversations  # noqa: F401
-from syna.mcp import whiteboards as _whiteboards  # noqa: F401
-
-# Registers the database tools.
 from syna.mcp import databases as _databases  # noqa: F401
+from syna.mcp import whiteboards as _whiteboards  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
