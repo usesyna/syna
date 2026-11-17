@@ -72,10 +72,12 @@ async def list_events(
     stmt = select(AuditEvent, User.name, User.email).outerjoin(
         User, User.id == AuditEvent.actor_user_id
     )
-    if workspace_id is None:
-        stmt = stmt.where(AuditEvent.workspace_id.is_(None))
-    else:
-        stmt = stmt.where(AuditEvent.workspace_id == workspace_id)
+    in_log = (
+        AuditEvent.workspace_id.is_(None)
+        if workspace_id is None
+        else AuditEvent.workspace_id == workspace_id
+    )
+    stmt = stmt.where(in_log)
     if filters.action is not None:
         stmt = stmt.where(AuditEvent.action == filters.action)
     if filters.actor is not None:
@@ -86,7 +88,10 @@ async def list_events(
         stmt = stmt.where(AuditEvent.created_at < filters.until)
     if filters.cursor is not None:
         cursor_time = (
-            select(AuditEvent.created_at).where(AuditEvent.id == filters.cursor).scalar_subquery()
+            # A cursor from another log matches nothing, so it reveals nothing about that log.
+            select(AuditEvent.created_at)
+            .where(AuditEvent.id == filters.cursor, in_log)
+            .scalar_subquery()
         )
         stmt = stmt.where(order < tuple_(cursor_time, filters.cursor))
     rows = (

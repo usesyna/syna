@@ -417,3 +417,17 @@ async def test_audit_log_is_paginated_newest_first(world: World) -> None:
     times = [item["occurred_at"] for item in seen]
     assert times == sorted(times, reverse=True)
     assert (await world.owner.client.get(url, params={"limit": 0})).status_code == 422
+
+
+async def test_audit_cursor_from_another_log_matches_nothing(api: Api, world: World) -> None:
+    """An event id of another workspace, or of the instance log, reveals nothing as a cursor."""
+    [newest_other, *_] = await api.audit(world.owner, world.other)
+    [newest_instance, *_] = await api.audit(world.owner)
+    acme = f"/workspaces/{world.acme}/audit"
+
+    for cursor in (newest_other["id"], newest_instance["id"]):
+        page = (await world.admin.client.get(acme, params={"cursor": cursor})).json()
+        assert page == {"items": [], "next_cursor": None}
+    [newest_acme, *_] = await api.audit(world.owner, world.acme)
+    instance = await world.owner.client.get("/instance/audit", params={"cursor": newest_acme["id"]})
+    assert instance.json() == {"items": [], "next_cursor": None}
