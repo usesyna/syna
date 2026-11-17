@@ -6,6 +6,7 @@ the English sample company. The tables are emptied once, after the last test.
 
 import uuid
 from collections.abc import AsyncIterator
+from urllib.parse import urlsplit
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -17,6 +18,7 @@ from syna.auth.models import PersonalAccessToken, User
 from syna.automations.models import AutomationRun
 from syna.comments import targets as comment_targets
 from syna.comments.models import Comment, CommentThread
+from syna.config import get_settings
 from syna.connections.models import (
     Connection,
     ConnectionRun,
@@ -245,6 +247,10 @@ async def test_the_sample_company_is_complete(seeded: demo.DemoResult, db: Async
         DATA["sources"]["helpdesk"]["tickets"]
     )
     assert connections["github"].state is ConnectionState.PAUSED
+    # Seeded with the default settings (no host allowed beyond public ones), against a
+    # reserved name that no network resolves, should anyone resume it.
+    assert get_settings().connector_allowed_hosts == []
+    assert urlsplit(connections["github"].config["api_url"]).hostname.endswith(".example")
     run = await db.scalar(
         select(ConnectionRun).where(ConnectionRun.connection_id == connections["github"].id)
     )
