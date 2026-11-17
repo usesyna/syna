@@ -19,7 +19,10 @@ from syna.capture.models import Capture, CaptureToken, FetchState
 from syna.memory.models import MemoryItem
 from syna.pages.models import Page
 
+from .bot_support import bot_token, install_bot
 from .conftest import Api, World
+from .messaging import create_channel
+from .test_guests import invite_guest
 from .test_two_step import enrol
 from .test_two_step_domains import require_two_step
 
@@ -144,6 +147,20 @@ async def test_capture_tokens_only_add_to_the_inbox(
     assert (await pat_client.get("/capture/inbox")).status_code == 403
     assert (await pat_client.post("/capture/tokens", json={"name": "x"})).status_code == 403
     await capture(anonymous, 401, text="Nobody")
+
+
+async def test_bots_and_guests_capture_nothing(api: Api, db: AsyncSession, world: World) -> None:
+    channel = await create_channel(world.editor, world.general, "project-x")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    bot = await install_bot(world.admin, world.acme)
+    as_bot, _ = await bot_token(api, world.admin, bot)
+
+    by_guest = await guest.client.post("/capture", json={"text": "kept by a guest"})
+    by_bot = await as_bot.post("/capture", json={"text": "kept by a bot"})
+
+    assert (by_guest.status_code, by_guest.json()["code"]) == (403, "permission.guest_not_allowed")
+    assert (by_bot.status_code, by_bot.json()["code"]) == (401, "bot.not_allowed")
+    assert await db.scalar(select(func.count()).select_from(Capture)) == 0
 
 
 async def test_the_bookmarklet_opens_the_capture_page_of_this_instance(world: World) -> None:

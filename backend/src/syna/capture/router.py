@@ -165,9 +165,10 @@ async def capture_owner(
             )
         events.set_actor(user_id, None)
         return user_id
-    principal = await auth.optional_principal(request, session, bearer, cookie)
-    if principal is None:
-        raise ApiError(status.HTTP_401_UNAUTHORIZED, "auth.required", "Not authenticated")
+    # As on every route: no bot, and no account that is only a guest.
+    principal = await auth.current_principal(
+        request, session, await auth.optional_principal(request, session, bearer, cookie)
+    )
     return principal.user_id
 
 
