@@ -1,5 +1,6 @@
 import { exportToBlob, exportToSvg, getNonDeletedElements } from '@excalidraw/excalidraw'
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
+import { PAPER } from './canvasColor'
 
 // The server keeps previews up to 512 KiB.
 const PREVIEW_MAX_BYTES = 500 * 1024
@@ -11,7 +12,7 @@ function sceneOf(excalidraw: ExcalidrawImperativeAPI) {
   return {
     elements: getNonDeletedElements(excalidraw.getSceneElements()),
     files: excalidraw.getFiles(),
-    background: excalidraw.getAppState().viewBackgroundColor,
+    background: PAPER,
   }
 }
 

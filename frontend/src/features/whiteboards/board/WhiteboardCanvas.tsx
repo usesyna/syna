@@ -1,4 +1,4 @@
-import { Excalidraw, MainMenu, WelcomeScreen } from '@excalidraw/excalidraw'
+import { CaptureUpdateAction, Excalidraw, MainMenu, WelcomeScreen } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import type {
@@ -18,6 +18,7 @@ import { useTheme } from '@/lib/theme'
 import { uploadImage, uploadPreview } from '../api'
 import { bindBoard } from './bindBoard'
 import type { BoardBinding } from './bindBoard'
+import { canvasBackground } from './canvasColor'
 import { exportImage, previewOf } from './images'
 import type { WhiteboardCanvasProps } from './types'
 import './whiteboard.css'
@@ -186,6 +187,20 @@ function BoundCanvas({
       binding.current = null
     }
   }, [excalidraw, doc, provider, user.id, canEdit, upload, onPeople, onPreviewSaved, whiteboardId])
+
+  // The canvas is the app's surface, in both themes.
+  useEffect(() => {
+    if (!excalidraw) return
+    // After the theme reached the document, to read its surface.
+    const frame = requestAnimationFrame(() => {
+      const surface = getComputedStyle(document.documentElement).getPropertyValue('--color-surface')
+      excalidraw.updateScene({
+        appState: { viewBackgroundColor: canvasBackground(surface, resolvedTheme) },
+        captureUpdate: CaptureUpdateAction.NEVER,
+      })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [excalidraw, resolvedTheme])
 
   const onChange = useCallback(
     (elements: readonly OrderedExcalidrawElement[], appState: AppState) =>
