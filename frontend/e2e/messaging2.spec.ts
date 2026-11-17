@@ -466,7 +466,8 @@ test('who may invite guests follows the workspace setting, chosen under People',
     await adaPage.goto(`/w/${slug}/people`)
     const who = adaPage.getByRole('group', { name: 'Who may invite guests' })
     await who.getByRole('radio', { name }).click()
-    await expect(adaPage.getByText(saved)).toBeVisible()
+    // Exact: the live region also announces it, after the word for the toasts.
+    await expect(adaPage.getByText(saved, { exact: true })).toBeVisible()
   }
 
   // By default only admins: Ida manages #launch but is not offered the invitation.
