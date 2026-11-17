@@ -12,7 +12,7 @@ from syna import cli
 from syna.llm import providers
 from syna.llm.models import LlmUsage
 from syna.memory import service as memory
-from syna.memory.models import MemoryItem
+from syna.memory.models import FactOrigin, MemoryItem
 from syna.search import indexing
 from syna.search import service as search_service
 from syna.search.models import EmbeddingState, IndexedItem, MemoryChunk
@@ -442,6 +442,71 @@ async def test_nothing_more_of_an_item_is_sent_once_it_may_no_longer_be(
     assert not embedder.sent("charlie")
     assert embedder.sent("alpha") is (in_flight == "its_first_part")
     assert all(chunk.embedding is None for chunk in await chunks_of(db, item.id))
+
+
+async def test_a_raise_holding_a_source_wins_over_a_request_holding_its_fact(
+    db: AsyncSession,
+    world: World,
+    embedder: FakeEmbeddings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The raise never fails on the job's locks; the request comes back and sends none of it."""
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert response.status_code == 200
+    await note(db, world.owner, world.general, "Kestrel", "kestrel sighting", level_rank=10)
+    source = await note(db, world.owner, world.general, "Merger", "zanzibar talks", level_rank=10)
+    # Rows are locked in id order: the cycle needs a fact that comes before its source.
+    facts = []
+    while not facts or facts[-1].id > source.id:
+        assert len(facts) < 40
+        facts.append(
+            await memory.create_fact(
+                db,
+                None,
+                body="Zanzibar is the target",
+                evidence_ids=[source.id],
+                origin=FactOrigin.AUTO,
+            )
+        )
+        await db.commit()
+    derived_facts = memory._derived_facts
+    paused, resume = asyncio.Event(), asyncio.Event()
+
+    async def wait_before_locking_the_facts(session: AsyncSession, source_ids) -> list:
+        if source.id in source_ids and not paused.is_set():
+            paused.set()
+            await resume.wait()
+        return await derived_facts(session, source_ids)
+
+    monkeypatch.setattr(memory, "_derived_facts", wait_before_locking_the_facts)
+
+    async def raise_source() -> None:
+        await memory.raise_level(db, world.owner.principal, source.id, 20)
+        await db.commit()
+
+    # The raise holds the source; the job's request locks the fact, then needs the source.
+    raising = asyncio.create_task(raise_source())
+    await paused.wait()
+    job = asyncio.create_task(indexing._embed_batch(uuid.UUID(world.acme)))
+    await wait_until_blocked(job)
+    # The raise now locks the facts.
+    resume.set()
+    await raising
+    assert await job is True
+
+    levels = await db.scalars(
+        select(MemoryItem.level_rank)
+        .where(MemoryItem.id.in_([source.id, *(fact.id for fact in facts)]))
+        .execution_options(populate_existing=True)
+    )
+    assert set(levels) == {20}
+    await indexing.embed_pending(uuid.UUID(world.acme))
+    assert embedder.sent("kestrel sighting")
+    assert not embedder.sent("anzibar")
+    for item_id in [source.id, *(fact.id for fact in facts)]:
+        assert (await entry_of(db, item_id)).embedding_state is EmbeddingState.ABOVE_CEILING
 
 
 async def test_a_new_model_re_embeds_while_search_keeps_working(
