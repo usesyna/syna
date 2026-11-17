@@ -113,6 +113,8 @@ function PageView({
   const actions = usePageActions(workspace, project)
   const restore = useRestorePage()
   const controlsRef = useRef<EditorControls | null>(null)
+  // Enter in the title before the editor has loaded still lands in the text.
+  const focusWhenReady = useRef(false)
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const [people, setPeople] = useState<PagePerson[]>([])
   const [titlePending, setTitlePending] = useState(false)
@@ -141,6 +143,15 @@ function PageView({
 
   const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
   const onPeople = useCallback((next: PagePerson[]) => setPeople(next), [])
+  const onReady = useCallback(() => {
+    if (!focusWhenReady.current) return
+    focusWhenReady.current = false
+    controlsRef.current?.focusStart()
+  }, [])
+  const focusText = () => {
+    if (controlsRef.current) controlsRef.current.focusStart()
+    else focusWhenReady.current = true
+  }
 
   const nameOf = (id: string | null) => {
     if (!id) return null
@@ -217,7 +228,7 @@ function PageView({
           page={page}
           editable={canEdit && !closed}
           autoFocus={created}
-          onEnter={() => controlsRef.current?.focusStart()}
+          onEnter={focusText}
           onPendingChange={setTitlePending}
         />
         <p className="mt-3 text-sm leading-normal text-fg-subtle [&_b]:font-medium [&_b]:text-fg-muted">
@@ -286,6 +297,7 @@ function PageView({
               onStatus={onStatus}
               onPeople={onPeople}
               controlsRef={controlsRef}
+              onReady={onReady}
             />
           </Suspense>
         </div>

@@ -52,6 +52,7 @@ function BoundEditor({
   onStatus,
   onPeople,
   controlsRef,
+  onReady,
 }: CollaborativeEditorProps & { session: RealtimeSession }) {
   const { t, i18n } = useTranslation('pages')
   const language = i18n.resolvedLanguage === 'it' ? 'it' : 'en'
@@ -149,11 +150,18 @@ function BoundEditor({
         provider.connect()
       },
       focusStart: () => {
-        const first = editor.document[0]
-        if (first) editor.setTextCursorPosition(first, 'start')
-        editor.focus()
+        // Focus moved before the first sync is lost while the document loads.
+        const focus = () =>
+          requestAnimationFrame(() => {
+            const first = editor.document[0]
+            if (first) editor.setTextCursorPosition(first, 'start')
+            editor.focus()
+          })
+        if (provider.synced) focus()
+        else provider.once('sync', focus)
       },
     }
+    onReady?.()
 
     return () => {
       if (timer) clearTimeout(timer)
@@ -164,7 +172,7 @@ function BoundEditor({
       provider.awareness.off('change', onAwareness)
       controlsRef.current = null
     }
-  }, [doc, provider, editor, user.id, onStatus, onPeople, controlsRef])
+  }, [doc, provider, editor, user.id, onStatus, onPeople, controlsRef, onReady])
 
   return (
     <BlockNoteView

@@ -26,4 +26,6 @@ export interface CollaborativeEditorProps {
   onStatus: (status: SyncStatus) => void
   onPeople: (people: PagePerson[]) => void
   controlsRef: RefObject<EditorControls | null>
+  /** Called once the controls are in place. */
+  onReady?: () => void
 }
