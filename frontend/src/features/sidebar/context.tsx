@@ -80,6 +80,13 @@ export function useSidebarArrangement(): SidebarArrangementValue | null {
   return useContext(SidebarArrangementContext)
 }
 
+/** Renders its children as if nothing were arranged (a guest's conversations-only sidebar). */
+export function WithoutArrangement({ children }: { children: ReactNode }) {
+  return (
+    <SidebarArrangementContext.Provider value={null}>{children}</SidebarArrangementContext.Provider>
+  )
+}
+
 /**
  * Arranges the sidebar of the current person in a workspace: the saved layout
  * applied to what exists, and the changes they make to it.

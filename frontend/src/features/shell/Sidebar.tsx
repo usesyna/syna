@@ -47,7 +47,7 @@ import {
   useRowMenu,
   yieldsToActions,
 } from '@/features/sidebar/ArrangeMenu'
-import { useSidebarArrangement } from '@/features/sidebar/context'
+import { useSidebarArrangement, WithoutArrangement } from '@/features/sidebar/context'
 import { SECTION_KEYS } from '@/features/sidebar/layout'
 import type { SectionKey } from '@/features/sidebar/layout'
 import { ArrangeSlot } from '@/features/sidebar/slot'
@@ -282,7 +282,11 @@ export function Sidebar({
                 ))}
               </nav>
             ) : key === 'conversations' ? (
-              conversations
+              conversationsOnly ? (
+                <WithoutArrangement>{conversations}</WithoutArrangement>
+              ) : (
+                conversations
+              )
             ) : key === 'projects' ? (
               <div className="grid gap-px">
                 {projectsLoading ? (

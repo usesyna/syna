@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { House } from 'lucide-react'
+import type { ComponentProps } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
@@ -8,7 +9,7 @@ import i18n from '@/i18n'
 import { ThemeProvider } from '@/lib/theme'
 import { Sidebar } from './Sidebar'
 
-function renderSidebar() {
+function renderSidebar(extra: Partial<ComponentProps<typeof Sidebar>> = {}) {
   const router = createMemoryRouter([
     {
       path: '/',
@@ -44,6 +45,7 @@ function renderSidebar() {
                 },
               ]}
               user={{ name: 'Gabriele', role: 'Admin' }}
+              {...extra}
             />
           </TooltipProvider>
         </ThemeProvider>
@@ -94,5 +96,35 @@ describe('Sidebar', () => {
     await user.click(project)
     expect(project).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('link', { name: 'Roadmap' })).not.toBeInTheDocument()
+  })
+
+  it('shows only the conversations to a guest, with nothing to arrange', () => {
+    renderSidebar({
+      conversationsOnly: true,
+      conversations: <h2>Conversations</h2>,
+      more: <p>More</p>,
+    })
+    expect(screen.getByRole('heading', { name: 'Conversations' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Projects' })).not.toBeInTheDocument()
+    expect(screen.queryByText('More')).not.toBeInTheDocument()
+  })
+
+  it('separates the groups of tools with a quiet line in the default order', () => {
+    renderSidebar({
+      nav: [
+        { id: 'home', label: 'Home', icon: <House aria-hidden />, href: '/', group: 'daily' },
+        { id: 'search', label: 'Search', icon: <House aria-hidden />, href: '/s', group: 'daily' },
+        {
+          id: 'memories',
+          label: 'Memories',
+          icon: <House aria-hidden />,
+          href: '/m',
+          group: 'knowledge',
+        },
+      ],
+    })
+    const nav = screen.getByRole('navigation', { name: 'Main' })
+    expect(nav.querySelectorAll('[aria-hidden].h-px')).toHaveLength(1)
   })
 })
