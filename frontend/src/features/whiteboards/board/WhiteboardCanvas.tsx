@@ -9,7 +9,14 @@ import type {
   UIOptions,
 } from '@excalidraw/excalidraw/types'
 import { Download, FileImage, Plus } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { TargetPicker } from '@/features/embeds/TargetPicker'
 import { realtimeSessions } from '@/features/pages/editor/realtimeSession'
@@ -245,10 +252,21 @@ function BoundCanvas({
     [whiteboardId, reportUploads, onUploadFailed],
   )
 
+  // A preview still waiting when the canvas goes away is drawn before the canvas unmounts: by the
+  // time effects are cleaned up, the board has already emptied its scene.
+  const flushPreview = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => () => flushPreview.current?.(), [])
+
   // The binding lives as long as the canvas and the session.
   useEffect(() => {
     if (!excalidraw) return
     let previewTimer: ReturnType<typeof setTimeout> | null = null
+    const flush = () => {
+      if (!previewTimer) return
+      clearTimeout(previewTimer)
+      savePreview()
+    }
+    flushPreview.current = flush
     const savePreview = () => {
       previewTimer = null
       void previewOf(excalidraw, kindName)
@@ -288,10 +306,8 @@ function BoundCanvas({
     return () => {
       window.removeEventListener('pagehide', leave)
       provider.off('sync', fit)
-      if (previewTimer) {
-        clearTimeout(previewTimer)
-        savePreview()
-      }
+      flush()
+      flushPreview.current = null
       bound.destroy()
       binding.current = null
     }

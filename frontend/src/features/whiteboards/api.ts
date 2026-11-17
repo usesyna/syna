@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSyncExternalStore } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, ApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
@@ -304,9 +305,35 @@ export function fetchScene(whiteboardId: string) {
   )
 }
 
+/*
+ * When this tab last stored a preview of each board. A preview is drawn after the scene was
+ * stored, so the board's version alone can name an image the page already holds from before.
+ */
+const previewsSaved = new Map<string, number>()
+const previewListeners = new Set<() => void>()
+
+function previewSaved(whiteboardId: string) {
+  previewsSaved.set(whiteboardId, Date.now())
+  for (const listener of previewListeners) listener()
+}
+
+function subscribePreviews(listener: () => void) {
+  previewListeners.add(listener)
+  return () => {
+    previewListeners.delete(listener)
+  }
+}
+
 /** Where the preview image of a whiteboard is read; `version` refreshes it after edits. */
-export function previewUrl(board: Pick<Whiteboard, 'id' | 'version'>): string {
-  return `/api/v1/whiteboards/${encodeURIComponent(board.id)}/preview?v=${board.version}`
+export function previewUrl(board: Pick<Whiteboard, 'id' | 'version'>, saved?: number): string {
+  const url = `/api/v1/whiteboards/${encodeURIComponent(board.id)}/preview?v=${board.version}`
+  return saved ? `${url}&s=${saved}` : url
+}
+
+/** The preview's address, which changes as soon as this tab stores a new preview of the board. */
+export function usePreviewUrl(board: Pick<Whiteboard, 'id' | 'version'>): string {
+  const saved = useSyncExternalStore(subscribePreviews, () => previewsSaved.get(board.id))
+  return previewUrl(board, saved)
 }
 
 /**
@@ -354,4 +381,5 @@ export async function uploadPreview(whiteboardId: string, image: Blob): Promise<
     body: image,
   })
   if (!response.ok) throw new ApiError(response.status)
+  previewSaved(whiteboardId)
 }

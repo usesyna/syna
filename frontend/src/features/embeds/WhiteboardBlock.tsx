@@ -17,7 +17,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
 import {
   fetchWhiteboard,
-  previewUrl,
+  usePreviewUrl,
   useRestoreWhiteboard,
   whiteboardKeys,
 } from '@/features/whiteboards/api'
@@ -343,7 +343,7 @@ export function Caption({
 function Preview({ board, title }: { board: Whiteboard; title: string }) {
   const { t } = useTranslation('embeds')
   const [loaded, setLoaded] = useState<string | null>(null)
-  const src = previewUrl(board)
+  const src = usePreviewUrl(board)
   return (
     <>
       {loaded === src ? null : <Skeleton className="absolute inset-0 h-auto rounded-none" />}

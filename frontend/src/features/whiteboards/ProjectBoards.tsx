@@ -13,7 +13,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { canEditIn } from '@/features/pages/roles'
 import { timeAgo } from '@/features/pages/time'
 import { cn } from '@/lib/cn'
-import { previewUrl, useWhiteboards } from './api'
+import { usePreviewUrl, useWhiteboards } from './api'
 import type { Whiteboard } from './api'
 import { BoardIcon } from './BoardIcon'
 import { whiteboardPaths } from './paths'
@@ -134,22 +134,23 @@ function BoardCard({ href, board, level }: { href: string; board: Whiteboard; le
 /** The picture an editor's client drew of the board, with a skeleton until it arrives. */
 function Preview({ board, title }: { board: Whiteboard; title: string }) {
   const { t } = useTranslation('whiteboards')
-  const [loaded, setLoaded] = useState(false)
+  const src = usePreviewUrl(board)
+  const [loaded, setLoaded] = useState<string | null>(null)
   return (
     <>
-      {loaded ? null : <Skeleton className="absolute inset-0 h-auto rounded-none" />}
+      {loaded === src ? null : <Skeleton className="absolute inset-0 h-auto rounded-none" />}
       <img
-        src={previewUrl(board)}
+        src={src}
         alt={t('project.previewAlt', { title })}
         loading="lazy"
-        onLoad={() => setLoaded(true)}
-        onError={() => setLoaded(true)}
+        onLoad={() => setLoaded(src)}
+        onError={() => setLoaded(src)}
         className={cn(
           'h-full w-full object-contain p-3 transition-opacity duration-(--duration-base) ease-out motion-reduce:transition-none',
           // Drawn on white; shown the way the canvas shows it in the dark theme. The
           // blend drops the image's own background into the tile in both themes.
           'mix-blend-darken [[data-theme=dark]_&]:mix-blend-lighten [[data-theme=dark]_&]:hue-rotate-180 [[data-theme=dark]_&]:invert-[93%]',
-          loaded ? 'opacity-100' : 'opacity-0',
+          loaded === src ? 'opacity-100' : 'opacity-0',
         )}
       />
     </>
