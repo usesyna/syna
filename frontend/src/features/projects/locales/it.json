@@ -53,6 +53,6 @@
     "toReview_other": "{{count}} da revisionare",
     "emptyTitle": "Ancora nessun progetto da aprire",
     "emptyBody": "Un progetto raccoglie le pagine e le fonti di un argomento, un team o un cliente. Crea il primo per cominciare.",
-    "emptyBodyMember": "Non sei ancora stato aggiunto a nessun progetto. Può aggiungerti un proprietario o un amministratore dello spazio di lavoro."
+    "emptyBodyMember": "Non fai ancora parte di nessun progetto. Può aggiungerti un proprietario o un amministratore dello spazio di lavoro."
   }
 }

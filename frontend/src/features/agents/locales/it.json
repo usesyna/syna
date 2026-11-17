@@ -1,17 +1,17 @@
 {
   "title": "Collega un agente",
-  "lead": "Fai cercare e lavorare il tuo assistente di programmazione nei tuoi spazi di lavoro, con solo l'accesso che scegli tu. Servono circa due minuti.",
+  "lead": "Lascia che il tuo assistente di programmazione cerchi e lavori nei tuoi spazi di lavoro, con l'accesso che scegli tu. Ci vogliono circa due minuti.",
   "off": {
     "title": "Il server per gli agenti è spento",
     "body": "Nessun assistente può collegarsi a questa istanza finché non viene acceso.",
     "switchOn": "Accendilo",
-    "failed": "Non sono riuscito ad accenderlo",
+    "failed": "Non è stato possibile accenderlo",
     "ask": "Chiedi a chi gestisce questa istanza di accenderlo."
   },
-  "loadFailed": "Non sono riuscito a caricare come gli agenti si collegano a questa istanza.",
+  "loadFailed": "Non è stato possibile caricare le istruzioni per collegare un agente a questa istanza.",
   "token": {
     "title": "Scegli cosa può raggiungere",
-    "lead": "Un agente si collega con un token di accesso personale. Non arriva mai oltre ciò che puoi raggiungere tu, e sei tu a decidere di quanto meno.",
+    "lead": "Un agente si collega con un token di accesso personale. Non va mai oltre ciò che raggiungi tu, e sei tu a decidere quanto limitarlo.",
     "mode": "Quale token",
     "new": "Crea un nuovo token per questo agente",
     "newHelp": "Consigliato. Subito dopo ottieni la configurazione esatta, token compreso.",
@@ -38,7 +38,7 @@
       "claude-code": "Esegui questo comando in un terminale: aggiunge Syna a Claude Code per te.",
       "claude-desktop": "Aggiungi questo a claude_desktop_config.json (Impostazioni, Sviluppatore, Modifica configurazione), poi riavvia Claude Desktop. Serve Node.js: Claude Desktop raggiunge un server remoto tramite mcp-remote.",
       "cursor": "Aggiungi questo a ~/.cursor/mcp.json, oppure a .cursor/mcp.json dentro un singolo progetto.",
-      "other": "Qualsiasi client che parla MCP su HTTP in streaming può collegarsi. Usa questa configurazione, oppure l'indirizzo e l'intestazione qui sotto."
+      "other": "Può collegarsi qualsiasi client che supporta MCP su HTTP in streaming. Usa questa configurazione, oppure l'indirizzo e l'intestazione qui sotto."
     },
     "file": {
       "claude-code": "Terminale",
@@ -52,19 +52,19 @@
     "placeholder": "Sostituisci {{placeholder}} con il tuo token prima di usarlo.",
     "copy": "Copia",
     "copied": "Copiato",
-    "copyFailed": "Non sono riuscito a copiare. Seleziona il testo e copialo a mano."
+    "copyFailed": "Copia non riuscita. Seleziona il testo e copialo a mano."
   },
   "try": {
     "title": "Provalo",
     "leadLive": "Chiedi al server per gli agenti cosa può usare questo token. Non viene letto né modificato nulla.",
-    "leadClient": "Verifica dal tuo assistente, che ha il token.",
+    "leadClient": "Fai la verifica dal tuo assistente, che ha il token.",
     "run": "Verifica il collegamento",
     "running": "Verifica in corso",
     "ok_one": "Collegato. Questo token ha {{count}} strumento.",
     "ok_other": "Collegato. Questo token ha {{count}} strumenti.",
     "unauthorized": "Il server per gli agenti ha rifiutato questo token. Controlla che non sia scaduto o revocato.",
     "disabled": "Il server per gli agenti è spento su questa istanza.",
-    "unreachable": "Questo browser non ha potuto raggiungere il server per gli agenti. È normale dietro alcuni proxy. Verifica dal tuo assistente.",
+    "unreachable": "Questo browser non riesce a raggiungere il server per gli agenti: succede dietro alcuni proxy. Fai la verifica dal tuo assistente.",
     "rate_limited": "Troppe richieste in un minuto. Aspetta un attimo e riprova.",
     "invalid": "Il server per gli agenti ha risposto, ma in un modo che questa pagina non capisce. Verifica dal tuo assistente.",
     "waiting": "In attesa della prima chiamata del tuo agente.",
@@ -105,7 +105,7 @@
   "limits": {
     "title": "Cosa non può mai fare un agente",
     "beyond": "Andare oltre il tuo accesso: agisce a nome tuo, e il suo token può solo restringerlo.",
-    "audience": "Cambiare chi può leggere qualcosa. Livelli, membri, ospiti, bot, webhook, link pubblici e inviti restano a una persona dal browser.",
+    "audience": "Cambiare chi può leggere qualcosa. Livelli, membri, ospiti, bot, webhook, link pubblici e inviti li gestisce solo una persona, dal browser.",
     "tokens": "Creare altri token o cambiare cosa raggiunge questo.",
     "scheduled": "Un messaggio che programma parte solo se il suo token funziona ancora.",
     "audit": "Tutto ciò che scrive finisce nel registro attività, con il token e il client.",
