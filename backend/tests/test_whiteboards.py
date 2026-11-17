@@ -1,5 +1,6 @@
 """Whiteboards over REST: lifecycle, permissions, scene, images, previews and the memory mirror."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -15,7 +16,7 @@ from syna.storage.models import Attachment
 from syna.whiteboards import document, service, tasks
 from syna.whiteboards.models import Whiteboard, WhiteboardImage
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 
 
 @pytest.fixture(autouse=True)
@@ -276,6 +277,143 @@ async def test_expired_trash_is_purged_by_the_scheduler_function(
     assert await mirror_of(db, old) is None
     assert await mirror_of(db, kept) is not None
     await tasks.purge_trash.func()
+
+
+async def hold_raised(db: AsyncSession, board: dict, level: int) -> None:
+    """Raise a whiteboard in a transaction the test keeps open: it holds the lock of the row."""
+    board_id = uuid.UUID(board["id"])
+    await db.execute(select(Whiteboard.id).where(Whiteboard.id == board_id).with_for_update())
+    await db.execute(update(Whiteboard).where(Whiteboard.id == board_id).values(level_rank=level))
+
+
+async def level_of(db: AsyncSession, board: dict) -> int:
+    await db.rollback()
+    return await db.scalar(
+        select(Whiteboard.level_rank).where(Whiteboard.id == uuid.UUID(board["id"]))
+    )
+
+
+async def test_a_level_change_waiting_for_the_whiteboard_is_checked_again_against_it_as_it_is_now(
+    world: World, db: AsyncSession
+) -> None:
+    board = await create(world.editor, world.general, "Plan", level_rank=0)
+    found = await service.get_whiteboard(db, world.owner.principal, uuid.UUID(board["id"]))
+    await service.change_level(
+        db, world.owner.principal, found, 30, confirm_lowering=False, dry_run=False
+    )
+
+    lowering = asyncio.create_task(
+        world.editor.client.put(
+            f"/whiteboards/{board['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+        )
+    )
+    await wait_until_blocked(lowering)
+    await db.commit()
+
+    assert (await lowering).status_code == 404
+    assert await level_of(db, board) == 30
+
+
+@pytest.mark.parametrize(
+    ("trashed", "who", "method", "path", "body"),
+    [
+        (False, "editor", "PATCH", "", {"json": {"title": "Renamed"}}),
+        (False, "editor", "DELETE", "", {}),
+        (False, "editor", "POST", "/move", {}),
+        (False, "editor", "PUT", "/scene", {"json": {"base_version": 0, "elements": []}}),
+        (False, "editor", "PUT", "/preview", {"content": PNG}),
+        (False, "editor", "POST", "/images", {"files": {"file": ("a.png", PNG, "image/png")}}),
+        (True, "editor", "POST", "/restore", {}),
+        (True, "admin", "POST", "/purge", {}),
+    ],
+)
+async def test_a_change_waiting_for_the_whiteboard_is_refused_when_access_is_gone_meanwhile(
+    world: World,
+    api: Api,
+    db: AsyncSession,
+    trashed: bool,
+    who: str,
+    method: str,
+    path: str,
+    body: dict,
+) -> None:
+    board = await create(world.editor, world.general, "Plan", level_rank=0)
+    url = f"/whiteboards/{board['id']}"
+    if trashed:
+        assert (await world.editor.client.delete(url)).status_code == 204
+    if path == "/move":
+        body = {
+            "json": {"project_id": (await api.create_project(world.owner, world.acme, "D"))["id"]}
+        }
+    if path == "/preview":
+        body = {**body, "headers": {"Content-Type": "image/png"}}
+    await hold_raised(db, board, 30)
+
+    actor: Actor = getattr(world, who)
+    changing = asyncio.create_task(actor.client.request(method, url + path, **body))
+    await wait_until_blocked(changing)
+    await db.commit()
+
+    assert (await changing).status_code == 404
+    await db.rollback()
+    row = await db.get(Whiteboard, uuid.UUID(board["id"]), populate_existing=True)
+    assert row is not None
+    assert (row.title, row.project_id, row.preview_type) == ("Plan", uuid.UUID(world.general), None)
+    assert (row.trashed_at is not None) is trashed
+    assert await db.scalar(select(func.count()).select_from(WhiteboardImage)) == 0
+
+
+async def test_an_image_uploaded_while_the_whiteboard_changes_takes_its_current_project_and_level(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    other = (await api.create_project(world.owner, world.acme, "Docs"))["id"]
+    board = await create(world.editor, world.general, "Pictures", level_rank=0)
+    found = await service.get_whiteboard(db, world.owner.principal, uuid.UUID(board["id"]))
+    await service.move_whiteboard(db, world.owner.principal, found, uuid.UUID(other))
+    found = await service.get_whiteboard(db, world.owner.principal, uuid.UUID(board["id"]))
+    await service.change_level(
+        db, world.owner.principal, found, 10, confirm_lowering=False, dry_run=False
+    )
+
+    uploading = asyncio.create_task(
+        world.editor.client.post(
+            f"/whiteboards/{board['id']}/images", files={"file": ("a.png", PNG, "image/png")}
+        )
+    )
+    await wait_until_blocked(uploading)
+    await db.commit()
+
+    uploaded = await uploading
+    assert uploaded.status_code == 201, uploaded.text
+    attachment = await db.get(
+        Attachment, uuid.UUID(uploaded.json()["attachment_id"]), populate_existing=True
+    )
+    assert attachment is not None
+    assert (str(attachment.project_id), attachment.level_rank) == (other, 10)
+    # Whoever could read the old project at the old level, and not the new one, cannot read it.
+    assert (await world.viewer.client.get(f"/attachments/{attachment.id}")).status_code == 404
+
+
+async def test_trashing_an_image_waiting_for_the_whiteboard_is_checked_again(
+    world: World, db: AsyncSession
+) -> None:
+    board = await create(world.editor, world.general, "Pictures", level_rank=0)
+    image = await upload_image(world.editor, board)
+    found = await service.get_whiteboard(db, world.owner.principal, uuid.UUID(board["id"]))
+    await service.change_level(
+        db, world.owner.principal, found, 30, confirm_lowering=False, dry_run=False
+    )
+
+    trashing = asyncio.create_task(
+        world.editor.client.delete(f"/attachments/{image['attachment_id']}")
+    )
+    await wait_until_blocked(trashing)
+    await db.commit()
+
+    assert (await trashing).status_code == 404
+    attachment = await db.get(Attachment, uuid.UUID(image["attachment_id"]), populate_existing=True)
+    assert attachment is not None
+    assert (attachment.level_rank, attachment.trashed_at) == (30, None)
 
 
 async def test_move_to_another_project(world: World, api: Api, db: AsyncSession) -> None:

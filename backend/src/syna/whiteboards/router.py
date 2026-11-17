@@ -229,6 +229,7 @@ async def replace_whiteboard_scene(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Element ids must be unique")
     if not all(isinstance(element.get("type"), str) for element in payload.elements):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Every element needs a type")
+    found = await service.lock_for_content(session, found)
     try:
         await rooms.replace_scene(
             found.whiteboard.id,
@@ -286,7 +287,7 @@ async def upload_whiteboard_image(
         content_type=content_type,
         level_rank=found.whiteboard.level_rank,
     )
-    await service.add_image(session, found.whiteboard.id, attachment.id)
+    await service.add_image(session, found, attachment)
     await session.commit()
     return WhiteboardImage(
         attachment_id=attachment.id,
