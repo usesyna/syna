@@ -1,4 +1,4 @@
-import { FileText, Lightbulb, Lock, TriangleAlert, Flag } from 'lucide-react'
+import { FileText, Flag, Lightbulb, Lock, Paperclip, TriangleAlert } from 'lucide-react'
 import { Fragment } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -199,27 +199,51 @@ function Block({ container, context }: { container: DocNode; context: RenderCont
     case 'table':
       element = <Table node={block} context={context} />
       break
-    case 'image': {
+    case 'image':
+    case 'video':
+    case 'audio':
+    case 'file': {
       const url = str(attrs?.url)
       const caption = str(attrs?.caption)
       const width = Number(attrs?.previewWidth) || undefined
-      element = url ? (
-        <figure style={style}>
-          <img
-            src={url}
-            alt={caption || str(attrs?.name)}
-            loading="lazy"
-            decoding="async"
-            style={width ? { width, maxWidth: '100%' } : undefined}
+      if (!url) {
+        // A file the link does not serve: the same room, and nothing about what it was.
+        element = (
+          <div
+            aria-hidden
+            className={cn('media-placeholder', block.type !== 'image' && 'is-file')}
+            style={width && block.type === 'image' ? { width, maxWidth: '100%' } : undefined}
           />
-          {caption ? <figcaption>{caption}</figcaption> : null}
-        </figure>
-      ) : (
-        <p className="unavailable">
-          <Lock aria-hidden className={iconSm} />
-          {t('public.imageUnavailable')}
-        </p>
-      )
+        )
+        break
+      }
+      if (block.type === 'image') {
+        element = (
+          <figure style={style}>
+            <img
+              src={url}
+              alt={caption || str(attrs?.name)}
+              loading="lazy"
+              decoding="async"
+              style={width ? { width, maxWidth: '100%' } : undefined}
+            />
+            {caption ? <figcaption>{caption}</figcaption> : null}
+          </figure>
+        )
+      } else if (block.type === 'video') {
+        element = <video src={url} controls preload="metadata" className="media" />
+      } else if (block.type === 'audio') {
+        element = <audio src={url} controls preload="metadata" />
+      } else {
+        element = (
+          <p>
+            <a href={url} target="_blank" rel="noopener noreferrer nofollow" className="file">
+              <Paperclip aria-hidden className={iconSm} />
+              {str(attrs?.name) || caption || t('public.file')}
+            </a>
+          </p>
+        )
+      }
       break
     }
     case 'callout': {

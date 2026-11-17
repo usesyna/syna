@@ -258,3 +258,27 @@
 .syna-public-doc details > .nested {
   padding-left: var(--space-6);
 }
+
+/* A file the link does not serve keeps its room, quietly. */
+.syna-public-doc .media-placeholder {
+  margin-top: var(--space-3);
+  aspect-ratio: 16 / 9;
+  max-height: 20rem;
+  border-radius: var(--radius-md);
+  background: var(--color-subtle);
+}
+.syna-public-doc .media-placeholder.is-file {
+  aspect-ratio: auto;
+  height: calc(1em * var(--leading-relaxed) + var(--space-2));
+  max-width: 16rem;
+}
+.syna-public-doc .media {
+  margin-top: var(--space-3);
+  max-width: 100%;
+  border-radius: var(--radius-md);
+}
+.syna-public-doc a.file {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}

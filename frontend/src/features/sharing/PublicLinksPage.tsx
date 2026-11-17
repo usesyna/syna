@@ -138,9 +138,12 @@ function LinkList() {
 
   return (
     <section aria-labelledby="sharing-links" className="grid gap-3">
-      <h2 id="sharing-links" className="font-display text-xl font-semibold tracking-heading">
-        {t('admin.links')}
-      </h2>
+      <div>
+        <h2 id="sharing-links" className="font-display text-xl font-semibold tracking-heading">
+          {t('admin.links')}
+        </h2>
+        <p className="mt-1 text-sm text-fg-subtle">{t('admin.scopeNote')}</p>
+      </div>
       {links.isPending ? (
         <ListLoading rows={3} />
       ) : links.isError ? (

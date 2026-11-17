@@ -44,10 +44,13 @@
     "workspaceHidden": "Il nome dello spazio di lavoro non compare.",
     "expires": "Il link smette di funzionare il {{date}}.",
     "noExpiry": "Il link funziona finché non smetti di condividere.",
-    "comments": "I commenti restano sempre privati."
+    "comments": "I commenti restano sempre privati.",
+    "headingTakeOver": "Prendendo in carico il link pubblichi questo, com’è adesso, a tuo nome:",
+    "headingPending": "Pubblicandoli diventa pubblico questo:",
+    "newOnes": "Nuovi nel link: {{what}}."
   },
   "create": {
-    "lead": "Pubblica sul web una copia in sola lettura di questa pagina. Segue le tue modifiche e puoi smettere di condividerla quando vuoi.",
+    "lead": "Pubblica sul web una copia in sola lettura di questa pagina. Segue le tue modifiche; le sottopagine e i file aggiunti dopo restano privati finché non li controlli e li pubblichi. Puoi smettere di condividerla quando vuoi.",
     "submit": "Pubblica",
     "done": "La pagina è pubblica",
     "doneBody": "Il link è stato copiato negli appunti."
@@ -66,7 +69,10 @@
     "resumed": "La pagina è di nuovo pubblica",
     "stop": "Smetti di condividere",
     "stopped": "Condivisione interrotta",
-    "stoppedBody": "Il link non funziona più."
+    "stoppedBody": "Il link non funziona più.",
+    "takeOver": "Prendi in carico il link",
+    "takenOver": "Ora pubblichi tu questa pagina",
+    "published": "Pubblicato"
   },
   "stop": {
     "title": "Smettere di condividere questa pagina?",
@@ -90,7 +96,8 @@
       "cannot_publish": "{{name}} ha confermato questo link e non può più pubblicare questa pagina, quindi il link non è raggiungibile. Chi può pubblicarla può prenderlo in carico."
     },
     "expired": "Il link è scaduto il {{date}}. Scegli una nuova data di fine per condividerla di nuovo.",
-    "unavailable": "Il link esiste ma al momento non è raggiungibile: i link pubblici sono disattivati su questo server, oppure chi ha condiviso la pagina non può più pubblicarla."
+    "unavailable": "Il link esiste ma al momento non è raggiungibile: i link pubblici sono disattivati su questo server Syna.",
+    "someone": "Qualcuno"
   },
   "above": {
     "body": "È pubblicata tramite il link di <a>{{title}}</a>, che include le sue sottopagine. Puoi cambiare o interrompere la condivisione da lì.",
@@ -126,10 +133,10 @@
     "subpages": "Pagine contenute",
     "checked": "Fatto",
     "unchecked": "Da fare",
-    "imageUnavailable": "Immagine non condivisa",
     "privatePage": "Pagina privata",
     "source": "Fonte",
-    "someone": "Qualcuno"
+    "someone": "Qualcuno",
+    "file": "File"
   },
   "levelWarning": {
     "raise": "Questa pagina è pubblica. Alzarne il livello la toglie dal link pubblico finché qualcuno non la condivide di nuovo.",
@@ -178,6 +185,21 @@
       "suspended": "In pausa",
       "expired": "Scaduto",
       "unavailable": "Non raggiungibile"
-    }
+    },
+    "scopeNote": "Compaiono solo i link delle pagine che puoi aprire: quelli delle pagine sopra il tuo livello non sono elencati."
+  },
+  "pending": {
+    "review": "Controlla e pubblica",
+    "publish": "Pubblicali",
+    "and": " e ",
+    "both": "{{pages}} e {{files}} non sono ancora pubblici.",
+    "pages_one": "{{count}} nuova sottopagina",
+    "pages_other": "{{count}} nuove sottopagine",
+    "files_one": "{{count}} nuovo file",
+    "files_other": "{{count}} nuovi file",
+    "onlyPages_one": "{{count}} nuova sottopagina non è ancora pubblica.",
+    "onlyPages_other": "{{count}} nuove sottopagine non sono ancora pubbliche.",
+    "onlyFiles_one": "{{count}} nuovo file non è ancora pubblico.",
+    "onlyFiles_other": "{{count}} nuovi file non sono ancora pubblici."
   }
 }

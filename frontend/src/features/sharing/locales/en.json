@@ -44,10 +44,13 @@
     "workspaceHidden": "The workspace name is not shown.",
     "expires": "The link stops working on {{date}}.",
     "noExpiry": "The link works until you stop sharing.",
-    "comments": "Comments always stay private."
+    "comments": "Comments always stay private.",
+    "headingTakeOver": "Taking over publishes this, as the page is now, under your name:",
+    "headingPending": "Publishing them makes this public:",
+    "newOnes": "New to the link: {{what}}."
   },
   "create": {
-    "lead": "Publish a read-only copy of this page on the web. It follows your edits, and you can stop sharing at any time.",
+    "lead": "Publish a read-only copy of this page on the web. It follows your edits; sub-pages and files added later stay private until you review and publish them. You can stop sharing at any time.",
     "submit": "Publish",
     "done": "The page is public",
     "doneBody": "The link is copied to the clipboard."
@@ -66,7 +69,10 @@
     "resumed": "The page is public again",
     "stop": "Stop sharing",
     "stopped": "Sharing stopped",
-    "stoppedBody": "The link no longer works."
+    "stoppedBody": "The link no longer works.",
+    "takeOver": "Take over this link",
+    "takenOver": "You now publish this page",
+    "published": "Published"
   },
   "stop": {
     "title": "Stop sharing this page?",
@@ -90,7 +96,8 @@
       "cannot_publish": "{{name}} confirmed this link and can no longer publish this page, so it is not being served. Someone who can publish it can take it over."
     },
     "expired": "The link expired on {{date}}. Choose a new end date to share it again.",
-    "unavailable": "The link exists but is not served right now: public links are off on this server, or the person who shared the page can no longer publish it."
+    "unavailable": "The link exists but is not served right now: public links are turned off on this Syna server.",
+    "someone": "Someone"
   },
   "above": {
     "body": "It is published through the link of <a>{{title}}</a>, which includes its sub-pages. Change or stop sharing there.",
@@ -126,10 +133,10 @@
     "subpages": "Pages inside",
     "checked": "Done",
     "unchecked": "Not done",
-    "imageUnavailable": "Image not shared",
     "privatePage": "Private page",
     "source": "Source",
-    "someone": "Someone"
+    "someone": "Someone",
+    "file": "File"
   },
   "levelWarning": {
     "raise": "This page is public. Raising its level takes it off its public link until someone shares it again.",
@@ -178,6 +185,21 @@
       "suspended": "Paused",
       "expired": "Expired",
       "unavailable": "Not served"
-    }
+    },
+    "scopeNote": "Only links of pages you can open are listed: links of pages above your level are not."
+  },
+  "pending": {
+    "review": "Review and publish them",
+    "publish": "Publish them",
+    "and": " and ",
+    "both": "{{pages}} and {{files}} are not public yet.",
+    "pages_one": "{{count}} new sub-page",
+    "pages_other": "{{count}} new sub-pages",
+    "files_one": "{{count}} new file",
+    "files_other": "{{count}} new files",
+    "onlyPages_one": "{{count}} new sub-page is not public yet.",
+    "onlyPages_other": "{{count}} new sub-pages are not public yet.",
+    "onlyFiles_one": "{{count}} new file is not public yet.",
+    "onlyFiles_other": "{{count}} new files are not public yet."
   }
 }

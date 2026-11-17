@@ -1,6 +1,7 @@
 import {
   AtSign,
   CircleSlash,
+  Clock,
   ExternalLink,
   FileText,
   Files,
@@ -9,6 +10,7 @@ import {
   Link2,
   Paperclip,
 } from 'lucide-react'
+import type { TFunction } from 'i18next'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -71,7 +73,11 @@ export function ShareControl({ workspace, page }: { workspace: Workspace; page: 
         size="sm"
         variant={published ? 'ghost' : 'secondary'}
         aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setOpen(true)
+          // What waits for a review, or a pause, may have changed since the page opened.
+          void state.refetch()
+        }}
         className={cn(published && 'text-secondary-text')}
       >
         {published ? <Globe aria-hidden className={iconSm} /> : null}
@@ -148,8 +154,15 @@ function CreateLink({
   const dateMissing = expiry === 'date' && !expiresAt
 
   function publish() {
+    if (!preview.data) return
     create.mutate(
-      { include_subpages: includeSubpages, expires_at: expiresAt ?? null },
+      {
+        include_subpages: includeSubpages,
+        expires_at: expiresAt ?? null,
+        // Exactly what the preview showed: nothing added since is published.
+        page_ids: preview.data.page_ids,
+        attachment_ids: preview.data.attachment_ids,
+      },
       {
         onSuccess: (state) => {
           if (state.link?.url) void navigator.clipboard?.writeText(state.link.url).catch(() => {})
@@ -351,6 +364,20 @@ function Exposure({
               ))}
             </li>
           ) : null}
+          {preview.new_subpages || preview.new_attachments ? (
+            <li className="font-medium text-fg">
+              {t('preview.newOnes', {
+                what: [
+                  preview.new_subpages ? t('pending.pages', { count: preview.new_subpages }) : null,
+                  preview.new_attachments
+                    ? t('pending.files', { count: preview.new_attachments })
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(t('pending.and')),
+              })}
+            </li>
+          ) : null}
           <li className="mt-1 text-xs text-fg-subtle">
             {[
               preview.workspace_name_shown
@@ -394,17 +421,22 @@ function ManageLink({
   const [expiry, setExpiry] = useState<ExpiryChoice>(expiryChoiceOf(link.expires_at))
   const [date, setDate] = useState(link.expires_at ? toDateInput(link.expires_at) : '')
   const suspended = link.status === 'suspended'
+  const takeOver = suspended && link.suspended_reason === 'cannot_publish'
+  const pending = (link.pending_subpages ?? 0) + (link.pending_attachments ?? 0)
+  // Pages or files added after publishing wait until someone reviews them.
+  const [reviewing, setReviewing] = useState(false)
   const expiresAt = expiryFrom(expiry, date)
   const subpagesChanged = includeSubpages !== link.include_subpages
   const expiryChanged =
     expiry === 'date'
       ? date !== toDateInput(link.expires_at)
       : expiry !== expiryChoiceOf(link.expires_at)
-  // Showing more needs the preview first: sub-pages added, or resuming.
-  const widening = suspended || (subpagesChanged && includeSubpages)
+  const resuming = suspended || reviewing
+  // Showing more needs the preview first: sub-pages added, resuming, or what waits.
+  const widening = resuming || (subpagesChanged && includeSubpages)
   const preview = usePublicLinkPreview(page.id, {
     includeSubpages,
-    resume: suspended,
+    resume: resuming,
     enabled: widening,
   })
 
@@ -412,9 +444,24 @@ function ManageLink({
     const change: LinkChange = {}
     if (subpagesChanged) change.include_subpages = includeSubpages
     if (expiryChanged && expiresAt !== undefined) change.expires_at = expiresAt
-    if (suspended) change.resume = true
+    if (resuming) change.resume = true
+    if (widening && preview.data) {
+      change.page_ids = preview.data.page_ids
+      change.attachment_ids = preview.data.attachment_ids
+    }
     update.mutate(change, {
-      onSuccess: () => notify({ title: suspended ? t('manage.resumed') : t('manage.saved') }),
+      onSuccess: () => {
+        setReviewing(false)
+        notify({
+          title: takeOver
+            ? t('manage.takenOver')
+            : suspended
+              ? t('manage.resumed')
+              : reviewing
+                ? t('manage.published')
+                : t('manage.saved'),
+        })
+      },
     })
   }
 
@@ -428,12 +475,23 @@ function ManageLink({
     })
   }
 
-  const dirty = subpagesChanged || expiryChanged || suspended
+  const dirty = subpagesChanged || expiryChanged || resuming
 
   return (
     <>
       <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
         <LinkStatus link={link} />
+        {link.status === 'active' && pending > 0 && !reviewing ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-subtle px-3 py-2.5 text-sm">
+            <Clock aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
+            <span className="min-w-0 flex-1 text-fg">
+              {pendingSentence(t, link.pending_subpages ?? 0, link.pending_attachments ?? 0)}
+            </span>
+            <Button size="sm" onClick={() => setReviewing(true)}>
+              {t('pending.review')}
+            </Button>
+          </div>
+        ) : null}
         {link.url ? (
           <div className="grid gap-1.5">
             <CopyField value={link.url} label={t('manage.address')} />
@@ -484,7 +542,15 @@ function ManageLink({
             loading={preview.isPending || preview.isPlaceholderData}
             error={preview.error}
             expiresAt={expiresAt}
-            heading={suspended ? t('preview.headingResume') : t('preview.headingChange')}
+            heading={
+              takeOver
+                ? t('preview.headingTakeOver')
+                : suspended
+                  ? t('preview.headingResume')
+                  : reviewing
+                    ? t('preview.headingPending')
+                    : t('preview.headingChange')
+            }
           />
         ) : null}
         {update.isError ? <FormAlert>{errorMessage(update.error)}</FormAlert> : null}
@@ -508,7 +574,13 @@ function ManageLink({
               }
               onClick={save}
             >
-              {suspended ? t('manage.resume') : t('manage.save')}
+              {takeOver
+                ? t('manage.takeOver')
+                : suspended
+                  ? t('manage.resume')
+                  : reviewing
+                    ? t('pending.publish')
+                    : t('manage.save')}
             </Button>
           ) : null}
         </div>
@@ -528,6 +600,19 @@ function ManageLink({
       </ConfirmDialog>
     </>
   )
+}
+
+/** "3 new sub-pages and 2 new files are not public yet". */
+export function pendingSentence(t: TFunction<'sharing'>, subpages: number, files: number): string {
+  if (subpages && files) {
+    return t('pending.both', {
+      pages: t('pending.pages', { count: subpages }),
+      files: t('pending.files', { count: files }),
+    })
+  }
+  return subpages
+    ? t('pending.onlyPages', { count: subpages })
+    : t('pending.onlyFiles', { count: files })
 }
 
 function toDateInput(iso: string | null): string {
@@ -556,7 +641,11 @@ function LinkStatus({ link }: { link: PublicLinkInfo }) {
   }
   const body =
     link.status === 'suspended'
-      ? t(`status.suspended.${link.suspended_reason ?? 'other'}`)
+      ? link.suspended_reason === 'cannot_publish'
+        ? t('status.suspended.cannot_publish', {
+            name: link.confirmed_by?.name ?? t('status.someone'),
+          })
+        : t(`status.suspended.${link.suspended_reason ?? 'other'}`)
       : link.status === 'expired'
         ? t('status.expired', {
             date: link.expires_at ? fullDate(link.expires_at, i18n.language) : '',

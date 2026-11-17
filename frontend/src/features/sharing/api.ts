@@ -61,7 +61,12 @@ export function usePublicLinkPreview(
 export function useCreatePublicLink(pageId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (options: { include_subpages: boolean; expires_at: string | null }) =>
+    mutationFn: (options: {
+      include_subpages: boolean
+      expires_at: string | null
+      page_ids: string[]
+      attachment_ids: string[]
+    }) =>
       unwrap(
         api.POST('/api/v1/pages/{page_id}/public-link', {
           params: { path: { page_id: pageId } },
@@ -76,7 +81,11 @@ export function useCreatePublicLink(pageId: string) {
 export interface LinkChange {
   include_subpages?: boolean
   expires_at?: string | null
+  /** Confirms the link again as previewed: serves a paused one, publishes what waits. */
   resume?: boolean
+  /** Exactly the pages and files of the preview that was confirmed. */
+  page_ids?: string[]
+  attachment_ids?: string[]
 }
 
 export function useUpdatePublicLink(pageId: string) {
