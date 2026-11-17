@@ -70,6 +70,23 @@ def get_settings(workspace: Workspace) -> WorkspaceSettings:
     return WorkspaceSettings.model_validate({**defaults, **workspace.settings})
 
 
+_PUBLIC_LINKS_ORDER = ("off", "admins", "editors")
+
+
+def widens(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:
+    """Whether ``patch`` lets more people publish or sends more content to model providers."""
+    fields = patch.model_fields_set
+    if "public_links" in fields and _PUBLIC_LINKS_ORDER.index(
+        patch.public_links
+    ) > _PUBLIC_LINKS_ORDER.index(current.public_links):
+        return True
+    if "external_processing_max_rank" in fields:
+        before, after = current.external_processing_max_rank, patch.external_processing_max_rank
+        if before is not None and (after is None or after > before):
+            return True
+    return False
+
+
 async def update_settings(
     session: AsyncSession, actor: WorkspaceAccess, workspace: Workspace, patch: WorkspaceSettings
 ) -> WorkspaceSettings:

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.auth.models import User
+from syna.auth.principal import Principal, PrincipalDep
 from syna.config import get_settings
 from syna.db import SessionDep
 from syna.errors import ApiError, raise_on_unique, responses
@@ -336,11 +337,20 @@ async def list_invites(access: AsAdmin, session: SessionDep) -> list[InviteOut]:
     return await list_pending_invites(session, access.workspace_id)
 
 
+def _ensure_session_for(principal: Principal, role: Role, clearance_rank: int) -> None:
+    if role in (Role.ADMIN, Role.OWNER) or clearance_rank > 0:
+        permissions.ensure_browser_session(principal)
+
+
 @router.post("", status_code=status.HTTP_201_CREATED, responses=responses(409))
 async def create_invite(
-    payload: InviteCreate, access: AsAdmin, session: SessionDep
+    payload: InviteCreate, access: AsAdmin, principal: PrincipalDep, session: SessionDep
 ) -> InviteCreated:
-    """Invite an email to the workspace. The response carries the invitation link, shown once."""
+    """Invite an email to the workspace. The response carries the invitation link, shown once.
+
+    Inviting an admin or owner, or above the lowest clearance, needs a browser session.
+    """
+    _ensure_session_for(principal, payload.role, payload.clearance_rank)
     result = await create_invites(
         session,
         access,
@@ -359,9 +369,10 @@ async def create_invite(
 
 @router.post("/bulk", status_code=status.HTTP_201_CREATED, responses=responses(409))
 async def create_invites_in_bulk(
-    payload: InviteBulkCreate, access: AsAdmin, session: SessionDep
+    payload: InviteBulkCreate, access: AsAdmin, principal: PrincipalDep, session: SessionDep
 ) -> InviteBulkResult:
     """Invite several emails at once with the same role, clearance and projects."""
+    _ensure_session_for(principal, payload.role, payload.clearance_rank)
     result = await create_invites(
         session,
         access,

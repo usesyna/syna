@@ -87,7 +87,8 @@ async def update_workspace_settings(
 
     Turning ``require_two_step`` off needs a browser session and, with two-step
     verification on for the caller, a second step confirmed recently
-    (``POST /auth/two-step/confirm``).
+    (``POST /auth/two-step/confirm``). Widening ``public_links`` or raising
+    ``external_processing_max_rank`` needs a browser session too.
     """
     if payload.require_two_step and not principal.two_step_verified:
         # The caller would lose access to the workspace with the next request.
@@ -106,6 +107,8 @@ async def update_workspace_settings(
                 "This endpoint requires a browser session",
             )
         await two_step.ensure_recently_confirmed(session, principal)
+    if settings.widens(settings.get_settings(workspace), payload):
+        permissions.ensure_browser_session(principal)
     updated = await settings.update_settings(session, access, workspace, payload)
     await session.commit()
     return updated
@@ -121,9 +124,16 @@ async def list_members(access: AsMember, session: SessionDep) -> list[MemberOut]
 
 @workspaces_router.patch("/{workspace_id}/members/{user_id}", responses=responses(409))
 async def update_member(
-    user_id: uuid.UUID, payload: MemberUpdate, access: AsAdmin, session: SessionDep
+    user_id: uuid.UUID,
+    payload: MemberUpdate,
+    access: AsAdmin,
+    principal: PrincipalDep,
+    session: SessionDep,
 ) -> MemberOut:
-    """Change the role, the clearance or the status (active or suspended) of a member."""
+    """Change the role, the clearance or the status (active or suspended) of a member.
+
+    Making someone an admin or owner, or raising their clearance, needs a browser session.
+    """
     member = await service.update_member(
         session,
         access,
@@ -131,6 +141,7 @@ async def update_member(
         role=payload.role,
         clearance_rank=payload.clearance_rank,
         status=payload.status,
+        principal=principal,
     )
     await session.commit()
     return member

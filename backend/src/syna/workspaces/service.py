@@ -475,10 +475,17 @@ async def update_member(
     role: Role | None,
     clearance_rank: int | None,
     status: MembershipStatus | None,
+    principal: Principal | None = None,
 ) -> MemberOut:
+    """``principal``: the caller, who needs a browser session to make someone an admin or
+    owner or to raise their clearance (None from the command line)."""
     member, is_last_owner = await _lock_member(session, actor.workspace_id, user_id)
     permissions.ensure_can_modify_member(actor, member.role)
     permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
+    promoting = role in (Role.ADMIN, Role.OWNER) and role is not member.role
+    raising = clearance_rank is not None and clearance_rank > member.clearance_rank
+    if principal is not None and (promoting or raising):
+        permissions.ensure_browser_session(principal)
     user = await session.get_one(User, user_id)
 
     async def record(action: str, old: object, new: object, **extra: object) -> None:
@@ -688,6 +695,7 @@ async def update_project(
     fact_review_mode: FactReviewMode | None,
     confirm_widening: bool = False,
     dry_run: bool = False,
+    principal: Principal | None = None,
 ) -> tuple[Project, ProjectVisibilityChange | None, bool]:
     """Change a project; returns it, the visibility change and whether anything was applied.
 
@@ -723,6 +731,8 @@ async def update_project(
             "then confirm",
             visibility_change=change.model_dump(mode="json"),
         )
+    if widening and principal is not None:
+        permissions.ensure_browser_session(principal)
 
     async def record(action: str, old: object, new: object, **extra: object) -> None:
         await events.emit(
