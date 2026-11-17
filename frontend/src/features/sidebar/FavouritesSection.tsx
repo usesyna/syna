@@ -45,7 +45,7 @@ import { useSidebarArrangement } from './context'
 import { useFavouriteControls } from './FavouriteControls'
 import { canStep } from './layout'
 import type { Step } from './layout'
-import { favouriteKey, placed, stepped } from './favourites'
+import { channelPlace, favouriteKey, placed, stepped } from './favourites'
 import type { Favourite } from './favourites'
 import { isProjectCurrent } from './places'
 import { useArrangeSlot } from './slot'
@@ -203,7 +203,7 @@ function useDrawn(item: Favourite, workspace: Workspace): Drawn {
       href,
       current,
       kind: t(isPrivate ? 'favourites.kinds.privateChannel' : 'favourites.kinds.channel'),
-      where: project ? `${project.name} / #${name}` : `#${name}`,
+      where: channelPlace(project, name),
       unread,
       muted: conversation?.membership?.muted,
       count,

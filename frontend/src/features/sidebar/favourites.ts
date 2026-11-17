@@ -18,6 +18,14 @@ export interface FavouriteRef {
 }
 
 /** One string per favourite, for lists, drag and drop and React keys. */
+/**
+ * Where a favourite channel lives, as its row's tooltip says it. Its project may be missing:
+ * someone can read a channel without opening its project, and the channel is then named alone.
+ */
+export function channelPlace(project: Favourite['project'], name: string): string {
+  return project ? `${project.name} / #${name}` : `#${name}`
+}
+
 export function favouriteKey(ref: FavouriteRef): string {
   return `${ref.kind}:${ref.target_id}`
 }

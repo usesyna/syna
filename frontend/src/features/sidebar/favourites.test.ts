@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  channelPlace,
   favouriteKey,
   favouriteOnScreen,
   inOrder,
@@ -156,5 +157,13 @@ describe('the current row of Projects', () => {
     expect(isProjectCurrent(`${href}/pages/abc`, href)).toBe(false)
     expect(isProjectCurrent(`${href}/whiteboards/b1`, href)).toBe(false)
     expect(isProjectCurrent('/w/acme/p/atlas-two', href)).toBe(false)
+  })
+})
+
+describe('channelPlace', () => {
+  it('names the project of a channel, or the channel alone when its project is out of reach', () => {
+    const project = { name: 'Launch' } as NonNullable<Parameters<typeof channelPlace>[0]>
+    expect(channelPlace(project, 'go-no-go')).toBe('Launch / #go-no-go')
+    expect(channelPlace(null, 'go-no-go')).toBe('#go-no-go')
   })
 })
