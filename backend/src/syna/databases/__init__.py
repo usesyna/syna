@@ -39,3 +39,6 @@ travel in the payload, never in the audit metadata.
 """
 
 CAPABILITIES = ("databases",)
+
+# The mirror of rows and databases in the memory is kept in step on import.
+from syna.databases import mirror as _mirror  # noqa: E402, F401
