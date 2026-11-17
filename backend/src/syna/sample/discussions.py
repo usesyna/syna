@@ -65,9 +65,14 @@ def _mark(doc: Doc, quote: str, thread_id: uuid.UUID) -> None:
 
 
 async def _anchor(
-    context: SampleContext, page_id: uuid.UUID, quote: str, thread_id: uuid.UUID, persona: str
+    context: SampleContext, page_id: uuid.UUID, quote: str, thread_id: uuid.UUID
 ) -> None:
-    state = await context.session.scalar(select(Page.state).where(Page.id == page_id))
+    """Mark the quoted passage. Not an edit of the commenter: the page keeps its last editor."""
+    state, editor_id = (
+        await context.session.execute(
+            select(Page.state, Page.updated_by_id).where(Page.id == page_id)
+        )
+    ).one()
     doc = document.load(state)
     _mark(doc, quote, thread_id)
     text, snapshot = document.derive(doc)
@@ -77,7 +82,7 @@ async def _anchor(
         state=doc.get_update(),
         text=text,
         snapshot=snapshot,
-        editor_id=context.user(persona),
+        editor_id=editor_id,
     )
 
 
@@ -89,7 +94,7 @@ async def add_comments(context: SampleContext) -> None:
         thread_id = uuid.uuid4()
         quote = spec.get("quote")
         if quote:
-            await _anchor(context, page_id, quote, thread_id, persona)
+            await _anchor(context, page_id, quote, thread_id)
         target = await comments.get_target(session, context.principal(persona), "page", page_id)
         thread, _ = await comments.create_thread(
             session,
