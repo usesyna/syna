@@ -389,7 +389,7 @@ test('a living block fills itself, live for everyone, and becomes text when deta
   const editor = page.locator('.syna-editor [contenteditable="true"]')
   await editor.click()
   await page.keyboard.type('/living')
-  await expect(page.getByText('Answers a question from memory')).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Living block' })).toBeVisible()
   await page.keyboard.press('Enter')
 
   const dialog = page.getByRole('dialog', { name: 'Add a living block' })
