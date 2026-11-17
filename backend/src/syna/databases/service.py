@@ -5,12 +5,14 @@ Functions add and flush; the caller commits. Access is decided by
 database page, changing the schema the editor role in its project.
 
 A schema change applies to every row, including rows the caller cannot read.
-Nothing the caller cannot read becomes visible through it: a type change
-counts and previews only the readable rows, and it is refused when rows the
-caller cannot read would lose their value. Options are visible to every reader
-of the database, so a type change only makes them from the rows at the level
-of the database: it is refused when a more confidential row would need one,
-even for a caller who reads that row (who can then name the options).
+Nothing the caller cannot read becomes visible through it. A type change reads
+and rewrites the value of every row, so only a caller who reads every row of
+the database (in the trash too) makes or previews one: that is decided from
+access before any value is read, and anyone else gets the same refusal whatever
+the hidden rows hold. Options are visible to every reader of the database, so a
+type change only makes them from the rows at the level of the database: it is
+refused when a more confidential row would need one, even for a caller who
+reads that row (who can then name the options).
 """
 
 import uuid
@@ -52,10 +54,11 @@ from syna.databases.properties import (
     new_id,
     render,
 )
+from syna.errors import ApiError
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, ProjectAccess
-from syna.workspaces.models import Role, WorkspaceMember
+from syna.workspaces.models import Project, Role, WorkspaceMember
 
 T = PropertyType
 # How long a deleted property can be restored; after that its values are removed.
@@ -563,10 +566,10 @@ class Conversion:
     applied: bool
     from_type: PropertyType
     to_type: PropertyType
-    # Readable rows whose value carries over, and readable rows whose value is lost.
+    # Rows whose value carries over, and rows whose value is lost.
     converted: int
     lost: int
-    # Rows the caller cannot read would lose a value: the change is refused.
+    # Rows more confidential than the database need options: the change is refused.
     blocked: bool
     property: Property
 
@@ -588,6 +591,29 @@ async def member_lookup(
     return names, lookup
 
 
+async def _ensure_reads_every_row(
+    session: AsyncSession, principal: Principal, found: DatabaseAccess
+) -> None:
+    """Refuse a change that reads every row to a caller who cannot read them all.
+
+    Decided from access alone, before any value is read: the answer is the same
+    whatever the rows the caller cannot read hold.
+    """
+    reader = Reader(principal)
+    hidden = await session.scalar(
+        select(Page.id)
+        .where(Page.id.in_(_row_ids(found.id)), ~reader.can_read(Page.project_id, Page.level_rank))
+        .limit(1)
+    )
+    if hidden is not None:
+        raise ApiError(
+            403,
+            "database.conversion_needs_full_access",
+            "Changing the type of a property rewrites the value of every row, and you cannot "
+            "read every row of this database: ask someone who can read every row to change it",
+        )
+
+
 async def convert_property(
     session: AsyncSession,
     principal: Principal,
@@ -603,25 +629,29 @@ async def convert_property(
     Lossless where the types allow it (see ``properties.convert``); converting
     plain values to options creates the options from the rows every reader of
     the database can read (its project, at its level). ``dry_run`` reports how
-    many readable rows keep or lose their value without changing anything.
-    The change is refused (``blocked``) when rows the caller cannot read would
-    lose their value, or when a more confidential row needs an option made
-    from its text.
+    many rows keep or lose their value without changing anything. Only a
+    caller who reads every row may convert or preview (403
+    ``database.conversion_needs_full_access``); the change is refused
+    (``blocked``) when a more confidential row needs an option made from its text.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
+    # Level changes and moves of the rows wait until the end: the check below holds.
+    await session.execute(
+        select(Project.id).where(Project.id == found.page.project_id).with_for_update(read=True)
+    )
     database, schema = await _locked(session, found)
     old = schema.require(property_id)
     if old.type is T.TITLE or type is T.TITLE:
         raise invalid("The title property keeps its type")
     if type is old.type:
         raise invalid("The property already has this type")
+    await _ensure_reads_every_row(session, principal, found)
     config = dict(config or {})
     config.pop("related_property_name", None)
     carried = converted_options(old, type)
     if carried is not None and "options" not in config:
         config["options"] = carried
 
-    reader = Reader(principal)
     # Everyone who opens the database: option names are shown to all of them.
     audience = Reader(project_id=found.page.project_id, level_rank=found.page.level_rank)
     rows = (
@@ -629,7 +659,6 @@ async def convert_property(
             select(
                 DatabaseRow.id,
                 DatabaseRow.values,
-                reader.can_read(Page.project_id, Page.level_rank).label("readable"),
                 audience.can_read(Page.project_id, Page.level_rank).label("shared"),
             )
             .join(Page, Page.id == DatabaseRow.id)
@@ -661,7 +690,7 @@ async def convert_property(
             for part in (" ".join(p.split()) for p in parts):
                 if not part or "," in part or len(part) > 100:
                     continue
-                if not (row.readable and row.shared):
+                if not row.shared:
                     hidden_texts.add(part.casefold())
                 elif part.casefold() not in seen and len(options) < 200:
                     seen.add(part.casefold())
@@ -675,11 +704,8 @@ async def convert_property(
     updates = []
     for row in rows:
         value, was_lost = convert(old, new, current(row), names_for_render, lookup)
-        if row.readable:
-            lost += was_lost
-            converted += not was_lost
-        elif was_lost:
-            blocked = True
+        lost += was_lost
+        converted += not was_lost
         values = dict(row.values)
         if value is None or value == []:
             values.pop(old.id, None)
@@ -691,10 +717,9 @@ async def convert_property(
     if applied:
         if blocked:
             raise conflict(
-                "Some rows you cannot read would lose their value, or rows more confidential "
-                "than this database hold values that are not options yet: name the options "
-                "yourself, knowing that every reader of the database sees them, or ask someone "
-                "who can read every row to change the type"
+                "Rows more confidential than this database hold values that are not options "
+                "yet: name the options yourself, knowing that every reader of the database "
+                "sees them"
             )
         await _write_values(session, updates)
         if old.type is T.RELATION and old.config.get("two_way"):

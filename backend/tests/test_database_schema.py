@@ -430,17 +430,15 @@ async def test_a_conversion_that_would_hurt_rows_the_caller_cannot_read_is_refus
     raised = await world.owner.client.put(f"/pages/{secret['id']}/level", json={"level_rank": 30})
     assert raised.status_code == 200
 
-    # The editor (clearance 10) only sees one row: counts never reveal the hidden one.
-    preview = await convert(world, database, prop, "number", dry_run=True)
-    assert (preview["converted"], preview["lost"], preview["blocked"]) == (1, 0, True)
-    refused = await world.editor.client.post(
-        f"/databases/{database['id']}/properties/{prop['id']}/convert", json={"type": "number"}
+    # The editor (clearance 10) does not read every row: previews and changes are refused.
+    url = f"/databases/{database['id']}/properties/{prop['id']}/convert"
+    for body in ({"type": "number", "dry_run": True}, {"type": "number"}, {"type": "select"}):
+        refused = await world.editor.client.post(url, json=body)
+        assert refused.status_code == 403
+        assert refused.json()["code"] == "database.conversion_needs_full_access"
+    assert "Project Falcon" not in str(
+        (await world.editor.client.get(f"/databases/{database['id']}")).json()
     )
-    assert refused.status_code == 409
-    # Options made from text would expose it to every reader: refused too.
-    to_select = await convert(world, database, prop, "select", dry_run=True)
-    assert to_select["blocked"] is True
-    assert [o["name"] for o in to_select["property"]["config"]["options"]] == ["42"]
     # The owner reads every row and can do it by naming the options.
     done = await world.owner.client.post(
         f"/databases/{database['id']}/properties/{prop['id']}/convert",
@@ -451,6 +449,57 @@ async def test_a_conversion_that_would_hurt_rows_the_caller_cannot_read_is_refus
     )
     assert done.status_code == 200
     assert done.json()["blocked"] is False
+
+
+async def test_conversions_tell_nothing_about_the_values_of_hidden_rows(world: World) -> None:
+    database = await create_database(world.owner, world.general, "Deals", level_rank=10)
+    prop = await add_property(world.owner, database, "Plan", "text")
+    await create_row(world.owner, database, "Open", values={prop["id"]: "Lemonade"})
+    secret = await create_row(
+        world.owner, database, "Hidden", values={prop["id"]: "Acquire Globex"}
+    )
+    raised = await world.owner.client.put(f"/pages/{secret['id']}/level", json={"level_rank": 30})
+    assert raised.status_code == 200
+    url = f"/databases/{database['id']}/properties/{prop['id']}/convert"
+
+    answers = []
+    for guess in ("Acquire Globex", "Acquire Initech"):
+        options = [{"name": "Lemonade"}, {"name": guess}]
+        for dry_run in (True, False):
+            response = await world.editor.client.post(
+                url, json={"type": "select", "config": {"options": options}, "dry_run": dry_run}
+            )
+            answers.append((response.status_code, response.json()))
+    # The same answer whether the guess is right or wrong, previewed or applied.
+    assert all(answer == answers[0] for answer in answers)
+    assert answers[0][0] == 403
+    assert answers[0][1]["code"] == "database.conversion_needs_full_access"
+    assert (await get_row(world.owner, secret))["values"][prop["id"]] == "Acquire Globex"
+
+
+async def test_a_hidden_row_in_the_trash_also_needs_full_access(world: World) -> None:
+    database = await create_database(world.owner, world.general, "Deals", level_rank=10)
+    prop = await add_property(world.owner, database, "Plan", "text")
+    secret = await create_row(world.owner, database, "Hidden", values={prop["id"]: "x"})
+    await world.owner.client.put(f"/pages/{secret['id']}/level", json={"level_rank": 30})
+    trashed = await world.owner.client.delete(f"/database-rows/{secret['id']}")
+    assert trashed.status_code in (200, 204), trashed.text
+
+    refused = await world.editor.client.post(
+        f"/databases/{database['id']}/properties/{prop['id']}/convert",
+        json={"type": "number", "dry_run": True},
+    )
+    assert refused.status_code == 403
+    admin = await world.admin.client.post(
+        f"/databases/{database['id']}/properties/{prop['id']}/convert",
+        json={"type": "number", "dry_run": True},
+    )
+    assert admin.status_code == 403  # clearance 20 does not read a row at 30 either
+    owner = await world.owner.client.post(
+        f"/databases/{database['id']}/properties/{prop['id']}/convert",
+        json={"type": "number", "dry_run": True},
+    )
+    assert owner.status_code == 200
 
 
 @pytest.mark.parametrize("target", ["select", "multi_select", "status"])
