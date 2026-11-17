@@ -237,9 +237,34 @@ async def list_connections(
 # --- Settings ---------------------------------------------------------------
 
 
+def _single_choice(connector: Connector, config: dict[str, Any]) -> dict[str, Any]:
+    """A wizard writes the chosen resources as a list; a field that takes one keeps a string."""
+    field = connector.manifest.discovery_field
+    value = config.get(field) if field else None
+    if not isinstance(value, list) or len(value) != 1:
+        return config
+    if (
+        connector.manifest.config_model.model_json_schema()["properties"][field].get("type")
+        == "string"
+    ):
+        return {**config, field: value[0]}
+    return config
+
+
+def chosen_resources(connector: Connector | None, config: Mapping[str, Any]) -> set[str]:
+    """The ids saved in the discovery field: a list of them, or one id as a string."""
+    field = connector.manifest.discovery_field if connector else None
+    value = config.get(field) if field else None
+    if not value:
+        return set()
+    return {value} if isinstance(value, str) else set(value)
+
+
 def _validate_config(connector: Connector, config: Mapping[str, Any] | None) -> dict[str, Any]:
     try:
-        model = connector.manifest.config_model.model_validate(dict(config or {}))
+        model = connector.manifest.config_model.model_validate(
+            _single_choice(connector, dict(config or {}))
+        )
     except ValidationError as exc:
         raise _invalid(describe_validation(exc)) from None
     return model.model_dump(mode="json")
