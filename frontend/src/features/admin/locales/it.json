@@ -3,6 +3,7 @@
   "nav": {
     "label": "Amministrazione dell'istanza",
     "users": "Utenti",
+    "signIn": "Accesso unico",
     "status": "Stato",
     "usage": "Consumi",
     "activity": "Attività"
@@ -32,7 +33,8 @@
       "deactivate": "Disattiva l'account",
       "reactivate": "Riattiva l'account",
       "grant": "Rendi amministratore dell'istanza",
-      "revoke": "Togli il ruolo di amministratore"
+      "revoke": "Togli il ruolo di amministratore",
+      "resetTwoStep": "Reimposta la verifica in due passaggi"
     },
     "deactivate": {
       "title": "Disattivare l'account di {{name}}?",
@@ -57,6 +59,14 @@
       "body": "{{name}} non potrà più aprire l'amministrazione dell'istanza. I suoi spazi di lavoro, ruoli e contenuti non cambiano.",
       "confirm": "Togli il ruolo",
       "done": "{{name}} non è più amministratore dell'istanza"
+    },
+    "twoStep": "Doppio passaggio attivo",
+    "resetTwoStep": {
+      "title": "Reimpostare la verifica in due passaggi di {{name}}?",
+      "body": "{{name}} potrà accedere con la sola password: la sua app di autenticazione e i suoi codici di recupero smettono di funzionare. Usalo solo quando è rimasto chiuso fuori, e solo dopo aver verificato che sia davvero la persona interessata.",
+      "after": "Potrà riattivare la verifica in due passaggi dal proprio account. Gli spazi di lavoro che la richiedono restano chiusi per {{name}} finché non lo fa. La reimpostazione viene registrata nel registro delle attività.",
+      "confirm": "Reimposta la verifica",
+      "done": "La verifica in due passaggi di {{name}} è stata reimpostata"
     }
   },
   "status": {
@@ -148,5 +158,81 @@
   "activity": {
     "title": "Attività",
     "lead": "Accessi, account, amministratori e impostazioni del server, dal più recente. Gli eventi degli spazi di lavoro sono nel registro attività di ciascuno spazio."
+  },
+  "providers": {
+    "title": "Accesso unico",
+    "lead": "Fai accedere le persone con il provider di identità che la tua azienda usa già, come Okta, Microsoft Entra, Google Workspace o Keycloak, tramite OpenID Connect. La pagina di accesso offrirà “Continua con” per ogni provider che aggiungi qui.",
+    "add": "Aggiungi provider",
+    "cancel": "Annulla",
+    "name": "Provider",
+    "issuer": "Issuer",
+    "who": "Chi può accedere",
+    "status": "Stato",
+    "actionsColumn": "Azioni",
+    "enabled": "Attivo",
+    "disabled": "Disattivato",
+    "whoInvited": "Le persone invitate",
+    "test": "Prova l'accesso",
+    "testLabel": "Prova l'accesso con {{name}} in una nuova scheda",
+    "edit": "Modifica",
+    "editLabel": "Modifica {{name}}",
+    "remove": "Rimuovi",
+    "removeLabel": "Rimuovi {{name}}",
+    "emptyTitle": "Ancora nessun provider",
+    "emptyBody": "Finché non ne aggiungi uno, le persone accedono solo con email e password. Aggiungerlo richiede pochi minuti e non cambia gli account esistenti.",
+    "added": "{{name}} aggiunto",
+    "saved": "{{name}} salvato",
+    "removed": "{{name}} rimosso",
+    "removeTitle": "Rimuovere {{name}}?",
+    "removeBody": "Il pulsante “Continua con {{name}}” sparisce dalla pagina di accesso e nessuno può più accedere da lì.",
+    "removeKeep": "Gli account e le loro sessioni restano come sono. Chi ha sempre acceduto solo tramite questo provider e non ha una password avrà bisogno di un altro modo per entrare, per esempio un nuovo provider o una password impostata da un amministratore.",
+    "removeConfirm": "Rimuovi provider",
+    "guide": {
+      "title": "Come collegare un provider",
+      "create": "Nel tuo provider di identità crea un'applicazione di tipo “web” che usa OpenID Connect con il flusso authorization code.",
+      "redirect": "Registra l'indirizzo di reindirizzamento qui sotto tra gli indirizzi di redirect o di callback consentiti.",
+      "copy": "Copia indirizzo issuer, client ID e client secret nel modulo che si apre con “Aggiungi provider”.",
+      "who": "Scegli chi può accedere: solo le persone che hai invitato, oppure chiunque abbia un'email con i domini della tua azienda. Il provider deve confermare il loro indirizzo email.",
+      "test": "Usa “Prova l'accesso” sulla riga del provider per provarlo in una nuova scheda prima di avvisare il tuo team.",
+      "redirectLabel": "Indirizzo di reindirizzamento",
+      "redirectHelp": "È lo stesso per tutti i provider. Alcuni lo chiamano callback URL o redirect URI."
+    },
+    "form": {
+      "addTitle": "Aggiungi un provider",
+      "editTitle": "Modifica il provider",
+      "name": "Nome",
+      "nameHelp": "Mostrato nella pagina di accesso come “Continua con …”.",
+      "namePlaceholder": "Okta Acme",
+      "nameRequired": "Dai un nome al provider.",
+      "issuer": "Indirizzo issuer",
+      "issuerHelp": "L'indirizzo del servizio OpenID Connect del provider. Syna aggiunge /.well-known/openid-configuration per trovare il resto.",
+      "issuerRequired": "Inserisci l'indirizzo issuer del provider.",
+      "issuerInvalid": "Usa un indirizzo https senza nulla dopo il percorso, come https://login.example.com. Http semplice funziona solo per questa macchina.",
+      "clientId": "Client ID",
+      "clientIdRequired": "Inserisci il client ID che ti ha dato il provider.",
+      "secret": "Client secret",
+      "secretHelp": "Viene conservato cifrato. Una volta salvato non si può rileggere, solo sostituire.",
+      "secretReplaceHelp": "Scrivi il nuovo secret. Quello attuale viene sostituito quando salvi.",
+      "secretRequired": "Inserisci il client secret che ti ha dato il provider.",
+      "secretSet": "Impostato",
+      "secretChange": "Sostituisci",
+      "secretKept": "Il secret è conservato cifrato e non si può mostrare. Lascialo così per continuare a usarlo.",
+      "who": "Chi può accedere con questo provider",
+      "whoInvited": "Solo le persone che ho invitato",
+      "whoInvitedHelp": "Chi ha già un account o un invito può accedere con il provider. Nessun altro entra.",
+      "whoDomains": "Chiunque abbia un'email con questi domini",
+      "whoDomainsHelp": "Ottengono un account al primo accesso, e anche gli account esistenti di questi domini possono usare il provider.",
+      "domains": "Domini email",
+      "domainsHelp": "Separali con virgole o spazi, per esempio example.com, example.org.",
+      "domainsRequired": "Inserisci almeno un dominio, oppure scegli “Solo le persone che ho invitato”.",
+      "domainInvalid": "“{{domain}}” non sembra un nome di dominio. Usa qualcosa come example.com.",
+      "scopes": "Scope",
+      "scopesHelp": "Lascialo così a meno che il provider chieda altro. Servono openid ed email.",
+      "scopesInvalid": "Gli scope devono includere openid ed email.",
+      "enabled": "Attivo",
+      "enabledHelp": "Un provider disattivato conserva le sue impostazioni ma non compare nella pagina di accesso.",
+      "add": "Aggiungi provider",
+      "save": "Salva le modifiche"
+    }
   }
 }

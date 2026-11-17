@@ -58,6 +58,9 @@ export function AdminPage({ title, lead, actions, children }: AdminPageProps) {
           <NavLink to={paths.admin()} end className={tabClasses}>
             {t('nav.users')}
           </NavLink>
+          <NavLink to={paths.admin('sign-in')} className={tabClasses}>
+            {t('nav.signIn')}
+          </NavLink>
           <NavLink to={paths.admin('status')} className={tabClasses}>
             {t('nav.status')}
           </NavLink>

@@ -29,7 +29,7 @@ export const paths = {
 }
 
 export type SettingsSection = 'projects' | 'access' | 'levels' | 'models' | 'activity'
-export type AdminSection = 'status' | 'usage' | 'activity'
+export type AdminSection = 'sign-in' | 'status' | 'usage' | 'activity'
 
 /**
  * The page to return to after signing in. Only paths of this app are accepted,
