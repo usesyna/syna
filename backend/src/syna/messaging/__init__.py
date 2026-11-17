@@ -29,7 +29,8 @@ Modules
   messages.
 * :mod:`~syna.messaging.guests`: guests, people who only take part in the
   channels they were added to; invitations, contacts, becoming a member.
-* :mod:`~syna.messaging.presence`: custom status and typing indicators.
+* :mod:`~syna.messaging.presence`: custom status, away by hand, paused notifications
+  as others see them, and typing indicators.
 * :mod:`~syna.messaging.search`: full-text search of messages.
 * :mod:`~syna.messaging.mirror`: conversations in the memory (``syna.memory``),
   where search and answers find them: who reads an item is who reads the
@@ -107,8 +108,9 @@ To one person, on all their devices:
 * ``notification.created`` and ``notification.read``: see ``syna.notifications``.
 
 To a workspace: ``access.changed`` ``{"workspace_id"}`` when the level or the
-visibility of a channel changed, and ``status.changed`` (ephemeral)
-``{"user_id", "status"}``.
+visibility of a channel changed. To the people who see a person (its members,
+and the guests who share a conversation with them): ``status.changed``
+(ephemeral) ``{"user_id", "status", "notifications_paused_until"}``.
 
 What happens to a conversation (someone joins, leaves, is added or removed; a rename,
 a change of level or visibility) is a message of the ``system`` kind in its history,

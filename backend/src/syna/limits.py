@@ -51,6 +51,9 @@ ASSISTANT_ANSWERS_PER_DAY = 500
 AUTOMATION_PREVIEWS_PER_WORKSPACE_PER_MINUTE = 30
 AUTOMATION_PREVIEWS_PER_RULE_PER_HOUR = 60
 AUTOMATION_PREVIEWS_PER_CALLER_PER_HOUR = 60
+# Changes of status, away and pause of notifications one person makes per minute, together
+# (``syna.messaging.presence``): each one is announced to everyone who sees the person.
+STATUS_CHANGES_PER_MINUTE = 20
 # Rows a live event about new rows of a database names (``database_rows.created``); a
 # larger batch is announced as ``database_rows.changed``, to load the view again.
 DATABASE_ROWS_EVENT_MAX = 500

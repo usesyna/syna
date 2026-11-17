@@ -466,9 +466,26 @@ class StatusOut(BaseModel):
 
 class StatusUpdate(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = ""
-    emoji: Annotated[str, StringConstraints(max_length=64, pattern=r"^\S*$")] = ""
+    emoji: Annotated[str, StringConstraints(max_length=16, pattern=r"^[^\sA-Za-z:]*$")] = Field(
+        default="",
+        description="One standard emoji; the custom emoji of a workspace cannot be used.",
+    )
     expires_at: AwareDatetime | None = Field(
         default=None, description="When the status clears itself. Null: until cleared."
+    )
+
+
+class AwayUpdate(BaseModel):
+    away: bool = Field(description="Shown as away while connected, until set back to false.")
+
+
+class MyStatus(BaseModel):
+    """What the caller shows the people who see them."""
+
+    status: StatusOut | None
+    away: bool = Field(description="Set as away by hand.")
+    notifications_paused_until: datetime | None = Field(
+        description="Notifications paused until then (``PATCH /notifications/settings``)."
     )
 
 
@@ -476,6 +493,9 @@ class PresenceOut(BaseModel):
     user_id: uuid.UUID
     presence: Presence
     status: StatusOut | None
+    notifications_paused_until: datetime | None = Field(
+        description="While set, the person receives no push and no e-mail right away."
+    )
 
 
 class TypingIn(BaseModel):

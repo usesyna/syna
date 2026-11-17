@@ -148,6 +148,7 @@ allow_guests(
     presence.get_my_status,
     presence.set_my_status,
     presence.clear_my_status,
+    presence.set_my_away,
     presence.send_typing,
     scheduled.schedule_message,
     scheduled.list_conversation_scheduled_messages,

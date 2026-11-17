@@ -19,6 +19,7 @@ in an audience of the memory (``syna.audiences``).
 """
 
 import uuid
+from datetime import datetime
 from typing import Literal
 
 from fastapi import status
@@ -31,13 +32,12 @@ from syna.audiences import service as audiences
 from syna.auth.models import User
 from syna.auth.principal import principal_of_user
 from syna.errors import ApiError
-from syna.messaging import conversations
+from syna.messaging import conversations, presence
 from syna.messaging.access import ConversationAccess, require_access
 from syna.messaging.models import (
     Conversation,
     ConversationKind,
     ConversationMember,
-    UserStatus,
 )
 from syna.messaging.schemas import StatusOut
 from syna.pages.models import Page
@@ -106,6 +106,7 @@ class Contact(BaseModel):
     is_guest: bool
     presence: Presence
     status: StatusOut | None
+    notifications_paused_until: datetime | None
 
 
 def _forbidden(code: str, detail: str, **params: object) -> ApiError:
@@ -337,23 +338,15 @@ async def contacts(
             .order_by(User.name, User.id)
         )
     ).all()
-    presence = await realtime.presence_of(session, [row.id for row in rows])
-    statuses = {
-        row.user_id: StatusOut(text=row.text, emoji=row.emoji, expires_at=row.expires_at)
-        for row in await session.scalars(
-            select(UserStatus).where(
-                UserStatus.user_id.in_(people),
-                (UserStatus.expires_at.is_(None)) | (UserStatus.expires_at > func.now()),
-            )
-        )
-    }
+    shown = await presence.availability(session, [row.id for row in rows])
     return [
         Contact(
             user_id=row.id,
             name=row.name,
             is_guest=row.role is Role.GUEST,
-            presence=presence[row.id],
-            status=statuses.get(row.id),
+            presence=shown[row.id].presence,
+            status=shown[row.id].status,
+            notifications_paused_until=shown[row.id].notifications_paused_until,
         )
         for row in rows
     ]
