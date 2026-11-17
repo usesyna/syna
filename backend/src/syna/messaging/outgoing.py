@@ -311,7 +311,6 @@ async def _forward(
     type: str,
     data: Any,
     recipients: Recipients,
-    seq: int,
     subject: str | None,
 ) -> None:
     """Record a delivery for every bot with an address that receives this event."""

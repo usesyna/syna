@@ -7,7 +7,7 @@ alone: it is not stored and cannot be replayed.
 
 A domain that forwards durable events elsewhere (the signed requests sent to
 bots) registers a hook with :func:`on_publish`: it is called with every durable
-event, in the transaction of the change, once the event has its sequence. It
+event, in the transaction of the change, once the event is stored. It
 registers one with :func:`on_forget` too, to drop what it still holds of a
 subject whose content was replaced or deleted, as the stored events are.
 """
@@ -34,8 +34,9 @@ _PUBLISH_LOCK = 0x73796E615F7274
 # PostgreSQL refuses a notification payload of 8000 bytes or more.
 _MAX_NOTIFY_BYTES = 7900
 
-# (session, type, payload as JSON values, recipients, seq, subject).
-PublishHook = Callable[[AsyncSession, str, Any, Recipients, int, str | None], Awaitable[None]]
+# (session, type, payload as JSON values, recipients, subject). The global sequence of
+# the event stays inside the process: clients only ever see opaque cursors.
+PublishHook = Callable[[AsyncSession, str, Any, Recipients, str | None], Awaitable[None]]
 _publish_hooks: list[PublishHook] = []
 
 
@@ -125,7 +126,7 @@ async def publish(
     )
     await notify(session, {"k": "event", "seq": seq})
     for hook in _publish_hooks:
-        await hook(session, type, payload, recipients, seq, subject)
+        await hook(session, type, payload, recipients, subject)
     return seq
 
 
