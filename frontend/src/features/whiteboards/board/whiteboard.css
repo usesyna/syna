@@ -139,10 +139,9 @@ header:has([data-board-title]) nav a {
   border-color: transparent !important;
 }
 
-/* The hint under the toolbar and the welcome lines: the app's quiet text. */
-.syna-board .excalidraw .HintViewer,
-.syna-board .excalidraw .welcome-screen-decor {
-  color: var(--color-fg-subtle);
+/* No running commentary over the drawing: the toolbar is enough. */
+.syna-board .excalidraw .HintViewer {
+  display: none;
 }
 
 /* Only the app's own chrome speaks of people and files here. */
