@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib.util
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1022,3 +1023,37 @@ async def test_the_workspace_time_zone_must_be_known(world: World) -> None:
     assert unknown.status_code == 422
     changed = await world.owner.client.patch(url, json={"time_zone": "Europe/Rome"})
     assert changed.json()["time_zone"] == "Europe/Rome"
+
+
+async def test_a_dry_run_of_a_page_rule_shows_only_what_the_caller_can_read(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme, "weekly_digest")
+    rule = await default_rule(world.owner, world.acme, "weekly_digest")
+    board = await api.create_project(world.owner, world.acme, "Board", default_level_rank=30)
+    layoffs = await note(db, world.owner, board["id"], "Layoffs", "Plan.")
+    hiring = await note(db, world.owner, board["id"], "Hiring", "Two hires.", level_rank=10)
+    url = f"/automation-rules/{rule['id']}/dry-run"
+
+    # The admin (clearance 20) sees what they can read, never what only the owner can.
+    tried = await world.admin.client.post(url, json={})
+    assert tried.status_code == 200, tried.text
+    shown = json.dumps(tried.json())
+    assert "Hiring" in shown
+    assert str(hiring.id) in shown
+    assert "Layoffs" not in shown
+    assert str(layoffs.id) not in shown
+
+    # Once the digest of Board is a page above the admin's clearance, its preview is not theirs.
+    await world.owner.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    page = await db.scalar(
+        select(Page).where(Page.project_id == uuid.UUID(board["id"]), Page.title == "Weekly digest")
+    )
+    assert page is not None
+    assert (await world.admin.client.get(f"/pages/{page.id}")).status_code == 404
+    await note(db, world.owner, board["id"], "Offsite", "In May.", level_rank=10)
+    assert "Offsite" in json.dumps((await world.owner.client.post(url, json={})).json())
+    tried = await world.admin.client.post(url, json={})
+    assert tried.status_code == 200, tried.text
+    assert "Offsite" not in json.dumps(tried.json())

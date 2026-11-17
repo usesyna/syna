@@ -89,6 +89,8 @@ class RunContext:
     model_ready: bool
     budget_left: int
     dry_run: bool = False
+    # Who asked for a dry run: they see its preview, so it holds only what they can read too.
+    caller: Principal | None = None
     read: int = 0
     written: int = 0
     skipped: Counter[str] = field(default_factory=Counter)
@@ -574,6 +576,25 @@ async def _usable_page(ctx: RunContext, page_id: uuid.UUID) -> Page | None:
     return page
 
 
+async def _caller_reads_page(ctx: RunContext, page_id: uuid.UUID) -> bool:
+    return ctx.caller is None or await pages.find_page(ctx.session, ctx.caller, page_id) is not None
+
+
+async def _caller_reads(ctx: RunContext, items: list[MemoryItem]) -> list[MemoryItem]:
+    """The items the caller of a dry run can read too; the others leave no trace, not a count."""
+    if ctx.caller is None or not items:
+        return items
+    readable = {
+        item.id
+        for item in await ctx.session.scalars(
+            readable_items(ctx.caller, workspace_id=ctx.workspace.id).where(
+                MemoryItem.id.in_([item.id for item in items])
+            )
+        )
+    }
+    return [item for item in items if item.id in readable]
+
+
 async def _editable_page(ctx: RunContext, page_id: uuid.UUID, *, lock: bool = False) -> Page | None:
     """The page when the rule's owner may edit it now (project, level, trash), else None.
 
@@ -649,6 +670,8 @@ async def living_block(ctx: RunContext) -> None:
     )
     if ctx.dry_run:
         page = await _usable_page(ctx, action.page_id)
+        if page is not None and not await _caller_reads_page(ctx, page.id):
+            page = None
     else:
         page = await _editable_page(ctx, action.page_id)
     if page is None or (binding is None and not ctx.dry_run):
@@ -677,12 +700,12 @@ async def living_block(ctx: RunContext) -> None:
         within_ceiling=True,
         match="any",
     )
-    items = {
-        item.id: item
-        for item in await ctx.session.scalars(
-            select(MemoryItem).where(MemoryItem.id.in_({passage.item_id for passage in passages}))
-        )
-    }
+    found = await ctx.session.scalars(
+        select(MemoryItem).where(MemoryItem.id.in_({passage.item_id for passage in passages}))
+    )
+    items = {item.id: item for item in await _caller_reads(ctx, list(found))}
+    if ctx.caller is not None:
+        passages = [passage for passage in passages if passage.item_id in items]
     texts: dict[uuid.UUID, list[str]] = {}
     for passage in passages:
         item = items.get(passage.item_id)
@@ -820,13 +843,19 @@ async def digest(ctx: RunContext) -> None:
             # Nothing is created: the page that exists, or one at the project's default level.
             page_id = existing.page_id if existing else action.page_id
             if page_id is not None:
+                if not await _caller_reads_page(ctx, page_id):
+                    continue
                 page = await _usable_page(ctx, page_id)
                 if page is None:
                     ctx.skip("page_unavailable")
                     continue
             else:
                 target = await ctx.session.get(Project, project_id) if project_id else None
-                if target is None:
+                if target is None or (
+                    ctx.caller is not None
+                    and await permissions.get_project_access(ctx.session, ctx.caller, target.id)
+                    is None
+                ):
                     continue
                 level = target.default_level_rank
                 scope = await page_scope(
@@ -862,6 +891,7 @@ async def digest(ctx: RunContext) -> None:
                 .limit(action.max_items)
             )
         )
+        changed = await _caller_reads(ctx, changed)
         ctx.read += len(changed)
         statements: list[tuple[str, list[uuid.UUID]]] = []
         sendable = [item for item in changed if ctx.within_ceiling(item.level_rank)]

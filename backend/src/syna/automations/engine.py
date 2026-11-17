@@ -597,6 +597,7 @@ async def dry_run(
             "This rule needs a model and none is configured for automations",
         )
     ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=True)
+    ctx.caller = caller
     if action in ITEM_ACTIONS:
         if item_id is None:
             raise ApiError(
