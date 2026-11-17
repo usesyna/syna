@@ -8,6 +8,10 @@
                                          run background jobs until stopped
     syna search reindex [--workspace ID] [--embeddings]
                                          rebuild the search index in the worker
+    syna demo seed [--language en|it] [--password P] [--reset-passwords]
+                   [--json PATH] [--force]
+                                         demo accounts and the sample company, to try Syna
+    syna demo remove [--force]           deactivate the demo accounts, remove their workspace
 
 Commands talk to the database of ``SYNA_DATABASE_URL`` and record what they do
 in the audit log with ``"via": "cli"``.
@@ -16,8 +20,11 @@ in the audit log with ``"via": "cli"``.
 import argparse
 import asyncio
 import getpass
+import json
 import logging
+import os
 import sys
+import textwrap
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 
@@ -33,6 +40,7 @@ from syna.extensions import load_extensions
 from syna.instance import setup, users
 from syna.jobs import worker
 from syna.pages import mirror
+from syna.sample import demo
 from syna.search import indexing
 from syna.workspaces.models import Workspace
 
@@ -109,6 +117,101 @@ async def reindex(
     return f"The search index of {scope} will be rebuilt by the worker."
 
 
+# --- Demo -------------------------------------------------------------------
+
+_DEMO_COLUMNS = (("Name", 20), ("Email", 21), ("Role", 26), ("What to try", 44), ("Password", 0))
+
+
+def _demo_table(result: demo.DemoResult) -> str:
+    rows = [
+        (a.name, a.email, a.role, a.try_this, a.password or "(unchanged)") for a in result.accounts
+    ]
+    lines = [
+        "These are DEMO accounts with known passwords, for trying Syna locally.",
+        "Do not use them for real work: `syna demo remove` deactivates them.",
+        "",
+        f"Sample workspace: {result.workspace_name} ({result.workspace_id})",
+        "",
+        "  ".join(title.ljust(width) for title, width in _DEMO_COLUMNS).rstrip(),
+        "  ".join("-" * (width or 20) for _, width in _DEMO_COLUMNS),
+    ]
+    for row in rows:
+        cells = [
+            textwrap.wrap(value, width) if width else [value]
+            for value, (_, width) in zip(row, _DEMO_COLUMNS, strict=True)
+        ]
+        for line in range(max(len(cell) for cell in cells)):
+            parts = [
+                (cell[line] if line < len(cell) else "").ljust(width)
+                for cell, (_, width) in zip(cells, _DEMO_COLUMNS, strict=True)
+            ]
+            lines.append("  ".join(parts).rstrip())
+    lines.append("")
+    if result.token:
+        lines.append(
+            f"Agent token (read-only, up to the Internal level, {result.workspace_name} only):"
+        )
+        lines.append(f"  {result.token}")
+    else:
+        lines.append(
+            "Agent token: created earlier and not shown again (--reset-passwords replaces it)."
+        )
+    if any(account.password is None for account in result.accounts):
+        lines.append("")
+        lines.append(
+            "Passwords marked (unchanged) were shown when the accounts were created; "
+            "--reset-passwords sets new ones."
+        )
+    return "\n".join(lines)
+
+
+def _write_private(path: str, data: dict) -> None:
+    """Write a file only its owner can read, whatever existed at that path."""
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(descriptor, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, indent=2, ensure_ascii=False)
+        handle.write("\n")
+
+
+def _refuse_production(force: bool) -> None:
+    if demo.is_production() and not force:
+        raise CommandError(
+            "This instance is configured for production (its own SYNA_SECRET_KEY, or an https "
+            "address). Demo accounts have passwords printed in a terminal: run with --force "
+            "only if you really want them here."
+        )
+
+
+async def demo_seed(
+    session: AsyncSession,
+    *,
+    language: str = "en",
+    password: str | None = None,
+    reset_passwords: bool = False,
+    json_path: str | None = None,
+    force: bool = False,
+) -> str:
+    _refuse_production(force)
+    if password is not None and len(password) < MIN_PASSWORD_LENGTH:
+        raise CommandError(f"The password must have at least {MIN_PASSWORD_LENGTH} characters")
+    try:
+        result = await demo.seed(
+            session, language=language, password=password, reset_passwords=reset_passwords
+        )
+    except demo.DemoError as error:
+        raise CommandError(str(error)) from None
+    if json_path:
+        _write_private(json_path, result.as_json())
+    table = _demo_table(result)
+    return f"{table}\n\nAlso written to {json_path} (readable by you only)." if json_path else table
+
+
+async def demo_remove(session: AsyncSession, *, force: bool = False) -> str:
+    _refuse_production(force)
+    return "\n".join(await demo.remove(session))
+
+
 def _read_password() -> str:
     if not sys.stdin.isatty():
         return sys.stdin.readline().rstrip("\n")
@@ -151,6 +254,35 @@ def _parser() -> argparse.ArgumentParser:
         "--embeddings", action="store_true", help="also compute every embedding again"
     )
 
+    demo_parser = groups.add_parser("demo", help="demo accounts and sample data, to try Syna")
+    demo_commands = demo_parser.add_subparsers(dest="command", required=True)
+    seed_parser = demo_commands.add_parser(
+        "seed", help="create the demo accounts and the sample company (idempotent)"
+    )
+    seed_parser.add_argument(
+        "--language", choices=("en", "it"), default="en", help="language of the sample content"
+    )
+    seed_parser.add_argument(
+        "--password", help="one password for every new demo account instead of random ones"
+    )
+    seed_parser.add_argument(
+        "--reset-passwords",
+        action="store_true",
+        help="set new passwords for existing demo accounts and replace the agent token",
+    )
+    seed_parser.add_argument(
+        "--json", dest="json_path", help="also write the accounts to this file (mode 600)"
+    )
+    seed_parser.add_argument(
+        "--force", action="store_true", help="run even on an instance configured for production"
+    )
+    remove_parser = demo_commands.add_parser(
+        "remove", help="deactivate the demo accounts and remove the sample company they use"
+    )
+    remove_parser.add_argument(
+        "--force", action="store_true", help="run even on an instance configured for production"
+    )
+
     worker_parser = groups.add_parser("worker", help="run background jobs until stopped")
     worker_parser.add_argument(
         "--concurrency", type=int, default=4, help="jobs run at the same time (default 4)"
@@ -162,6 +294,17 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _command(args: argparse.Namespace) -> Callable[[AsyncSession], Awaitable[str]]:
+    if args.group == "demo" and args.command == "seed":
+        return lambda session: demo_seed(
+            session,
+            language=args.language,
+            password=args.password,
+            reset_passwords=args.reset_passwords,
+            json_path=args.json_path,
+            force=args.force,
+        )
+    if args.group == "demo":
+        return lambda session: demo_remove(session, force=args.force)
     if args.group == "pages":
         return backfill_page_memory
     if args.command == "reindex":
