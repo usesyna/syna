@@ -9867,7 +9867,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where it lives; None for a project and a direct conversation."
+            "description": "Where it lives (a project: itself); None for a direct conversation."
           },
           "target_id": {
             "format": "uuid",
