@@ -7,7 +7,7 @@ same objects, so both paths go through these functions and produce the same exte
 from dataclasses import dataclass
 from typing import Any
 
-from syna_connector_sdk import Author, Item, ItemType
+from syna_connector_sdk import Author, Item, ItemDelete, ItemType
 
 from .config import GitHubConfig
 
@@ -32,6 +32,23 @@ class Repository:
             default_branch=data.get("default_branch") or "main",
             private=bool(data.get("private")) or data.get("visibility") in ("private", "internal"),
         )
+
+
+def repository_scope(repository_id: int) -> str:
+    """Parent of every issue and pull request of a repository, like ``files_scope``.
+
+    Comments stay children of their issue, so they go with it.
+    """
+    return f"{repository_id}:repository"
+
+
+def revoke(repository_id: int) -> list[ItemDelete]:
+    """Delete everything a repository left in Syna, without asking GitHub for anything."""
+    return [
+        ItemDelete(repository_scope(repository_id)),
+        ItemDelete(files_scope(repository_id)),
+        ItemDelete(releases_scope(repository_id)),
+    ]
 
 
 def files_scope(repository_id: int) -> str:
@@ -105,6 +122,7 @@ def issue_item(
         created_at=data["created_at"],
         updated_at=data["updated_at"],
         labels=[label["name"] for label in data.get("labels") or []],
+        parent_external_id=repository_scope(repository.id),
         restricted=restricted,
         metadata=metadata,
     )

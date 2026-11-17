@@ -3,10 +3,11 @@
 import base64
 import hashlib
 import time
+from collections.abc import Iterable
 from typing import Any
 
 from syna_connector_github import GitHubConnector
-from syna_connector_sdk import WebhookRequest
+from syna_connector_sdk import Item, ItemDelete, ItemUpsert, WebhookRequest
 from syna_connector_sdk.testing import ConnectorTester, MockSource, webhook_request
 
 API = "https://api.github.com"
@@ -296,3 +297,38 @@ def repository_with_files(
     add_files(source, commit, files, truncated=truncated)
     add_releases(source, releases or [])
     return source
+
+
+class Memory:
+    """What Syna keeps of the events, deleting the way the engine does.
+
+    A delete removes the item with that identifier, the items naming it as parent when no
+    such item is stored, and everything below them through stored parents.
+    """
+
+    def __init__(self) -> None:
+        self.items: dict[str, Item] = {}
+
+    def apply(self, events: Iterable[Any]) -> "Memory":
+        for event in events:
+            if isinstance(event, ItemUpsert):
+                self.items[event.item.external_id] = event.item
+            elif isinstance(event, ItemDelete):
+                self._delete(event.external_id)
+        return self
+
+    def _delete(self, external_id: str) -> None:
+        gone = {
+            key
+            for key, item in self.items.items()
+            if key == external_id
+            or (item.parent_external_id == external_id and external_id not in self.items)
+        }
+        while below := {
+            key
+            for key, item in self.items.items()
+            if key not in gone and item.parent_external_id in gone
+        }:
+            gone |= below
+        for key in gone:
+            del self.items[key]

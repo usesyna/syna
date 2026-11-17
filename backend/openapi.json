@@ -1798,7 +1798,7 @@
             "type": "integer"
           },
           "item_count": {
-            "description": "Items imported, trash excluded.",
+            "description": "Items imported that the caller can read, trash excluded.",
             "title": "Item Count",
             "type": "integer"
           },

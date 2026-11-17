@@ -5,6 +5,7 @@ import json
 import logging
 import time
 import uuid
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import func, select, text, update
@@ -933,6 +934,33 @@ async def test_a_bad_signature_is_refused_and_recorded(
     assert (delivery.status, delivery.events) == (DeliveryStatus.REJECTED, None)
     assert await items_of(db, connection["id"]) == {}
     assert await jobs_named(db, "connections.apply_delivery") == []
+
+
+async def test_rejected_requests_are_recorded_a_few_times_an_hour_per_connection(
+    world: World, scenario: Scenario, anonymous, db: AsyncSession
+) -> None:
+    connection = await activate(world.admin, await create(world.admin, world.acme))
+    hook = f"/hooks/{connection['webhook_url'].rsplit('/', 1)[1]}"
+    body = webhook_body(item("w1"))
+    forged = signed(body, secret="another-secret-value")
+
+    for _ in range(engine.REJECTED_DELIVERIES_PER_HOUR + 5):
+        assert (await anonymous.post(hook, content=body, headers=forged)).status_code == 401
+
+    rejected = await db.scalar(
+        select(func.count())
+        .select_from(WebhookDelivery)
+        .where(WebhookDelivery.status == DeliveryStatus.REJECTED)
+    )
+    assert rejected == engine.REJECTED_DELIVERIES_PER_HOUR
+    # An hour later, rejections are recorded again.
+    await db.execute(
+        update(WebhookDelivery).values(created_at=func.now() - timedelta(hours=1, minutes=1))
+    )
+    await db.commit()
+    assert (await anonymous.post(hook, content=body, headers=forged)).status_code == 401
+    total = await db.scalar(select(func.count()).select_from(WebhookDelivery))
+    assert total == engine.REJECTED_DELIVERIES_PER_HOUR + 1
 
 
 async def test_unknown_hooks_and_oversized_bodies_reveal_nothing(

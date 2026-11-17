@@ -48,6 +48,9 @@ from syna_connector_sdk import (
 from .files import TreeEntry
 
 CACHE_VARIABLE = "SYNA_CONNECTOR_CACHE_DIR"
+#: The one proxy git may use. A proxy resolves server names itself, outside the pinned
+#: addresses, so it must enforce the same destination policy.
+PROXY_VARIABLE = "SYNA_CONNECTOR_GIT_PROXY"
 HEAD_REF = "refs/syna/head"
 SYNCED_REF = "refs/syna/synced"
 BASELINE_FILE = "syna-baseline.json"
@@ -59,12 +62,9 @@ POLL_INTERVAL = 0.2
 MAX_LISTING_BYTES = 64 * 1024 * 1024
 MAX_ERROR_BYTES = 64 * 1024
 
-#: Environment variables of the operator that git may see: proxies and certificates.
+#: Environment variables of the operator that git may see: certificates. Proxy variables are
+#: left out: a proxy would reach whatever its own lookup returns, past the pinned addresses.
 PASSED_THROUGH = (
-    "HTTPS_PROXY",
-    "https_proxy",
-    "NO_PROXY",
-    "no_proxy",
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
     "GIT_SSL_CAINFO",
@@ -363,6 +363,8 @@ class Git:
             "transfer.unpackLimit=1",
             *(f"http.curloptResolve={pin}" for pin in self._pins),
         ]
+        if not os.environ.get(PROXY_VARIABLE):
+            options.append("http.proxy=")  # no proxy, whatever the environment says
         return [argument for option in options for argument in ("-c", option)]
 
     def _environment(self, repo: Path | None) -> dict[str, str]:
@@ -386,6 +388,8 @@ class Git:
             GIT_LFS_SKIP_SMUDGE="1",
             GIT_CEILING_DIRECTORIES=str(scratch.parent),
         )
+        if proxy := os.environ.get(PROXY_VARIABLE):
+            env["HTTPS_PROXY"] = proxy
         if repo is not None:
             env["GIT_DIR"] = str(repo)
         if self._credentials is not None:

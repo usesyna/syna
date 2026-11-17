@@ -1,8 +1,12 @@
 """Background jobs: transactional enqueue, idempotency, the worker, retries and failures."""
 
+import asyncio
+import contextlib
 import uuid
+from types import SimpleNamespace
 
 import pytest
+from procrastinate.worker import Worker
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -136,7 +140,20 @@ async def test_workers_of_tests_defer_periodic_tasks_only_when_asked(db: AsyncSe
 
 
 async def test_a_test_can_ask_for_the_periodic_tasks(db: AsyncSession, periodic_tasks) -> None:
-    await worker.run(wait=False)
+    # The deferrer of a worker, run on its own: a short worker run can end before its turn.
+    jobs.load_tasks()
+    async with jobs.app.open_async():
+        deferrer = asyncio.create_task(Worker._periodic_deferrer(SimpleNamespace(app=jobs.app)))
+        try:
+            for _ in range(500):
+                if await _periodic_defers(db):
+                    break
+                await db.rollback()
+                await asyncio.sleep(0.01)
+        finally:
+            deferrer.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await deferrer
 
     assert await _periodic_defers(db) > 0
 
