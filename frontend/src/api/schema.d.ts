@@ -5209,10 +5209,12 @@ export interface components {
      *     ``multi_select``: option ids; ``date``: ``{start, end}`` or null;
      *     ``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,
      *     content_type, size_bytes}]``; ``relation``: ``[{id, title, icon}]``;
-     *     ``formula``: ``{type, value}`` or ``{error}``; ``rollup``: ``{type, value,
-     *     partial}`` or ``{error}``; ``created_time``, ``last_edited_time``: ISO
-     *     instant; ``created_by``, ``last_edited_by``: user id; ``unique_id``: number.
-     *     Relation and files cells only list what the caller can read.
+     *     ``formula``, ``rollup``: ``{type, value}`` or ``{error}``, the error with
+     *     ``code: "too_large"`` when computing it would take too much; ``created_time``,
+     *     ``last_edited_time``: ISO instant; ``created_by``, ``last_edited_by``: user
+     *     id; ``unique_id``: number. Relation and files cells only list what the
+     *     caller can read, and rollups only use it: a related row the caller cannot
+     *     read counts as absent.
      */
     DatabaseRowOut: {
       /**
