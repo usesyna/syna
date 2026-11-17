@@ -6,6 +6,10 @@ description: Let Syna summarise, extract facts, label, write digests and keep se
 
 A rule tells Syna to do something on its own when something happens: summarise every long imported item, extract facts from new tickets, label incoming content, write a weekly digest, or keep a section of a page answering a question. Each rule has a trigger, optional conditions and one action.
 
+## Where rules live
+
+Rules are on the **Automations** tab: of a project for its own rules (the tab also lists the workspace-wide rules that run there), or of **All projects** for every rule you can see. A rule started from a project's tab belongs to that project.
+
 ## Who can manage rules
 
 - Editors of a project create and change the rules of that project.
@@ -44,12 +48,16 @@ Conditions narrow which items a rule acts on. Empty conditions match everything.
 | `summarise` | Writes a short summary on items longer than a given length (by default, items over 1,500 characters, in up to 60 words). | Yes |
 | `extract_facts` | Proposes facts with the item as evidence (up to 8 by default). The project's review mode applies. | Yes |
 | `classify` | Adds labels from a closed list of up to 30. The model may answer that none applies. | Yes |
-| `digest` | Writes what changed since the last run into a page, with citations. | Uses one when available |
-| `notify` | Emits a notification event for chosen people who can read the item. | No |
+| `digest` | Writes what changed since the last run into a page, or posts it in a channel, with citations. | Uses one when available |
+| `notify` | Notifies chosen people who can read the item, or posts a message about it in a channel. | No |
 | `connection_action` | Calls a write-back action of a connection, such as creating an issue, with inputs filled from the item. | No |
 | `living_block` | Keeps a block of a page answering an instruction. See [Living blocks](#living-blocks). | Yes |
 
-`notify` only records the event: Syna does not deliver notifications yet, so nobody is alerted. `notify` and `connection_action` work only with a memory item or page trigger. For connections, see [Connections](../admin/connections.md).
+`notify` and `connection_action` work only with a memory item or page trigger. A connection action may only send content from the connection's own project or from a project open to the whole workspace. For connections, see [Connections](../admin/connections.md).
+
+### Posting in a channel
+
+A digest or a notification can go to a channel you can read. The rule editor does not offer this yet: it is set through the API (`target: "channel"` with a `conversation_id` on a digest, a `conversation_id` on a notification). Only items every reader of the channel can read are posted: from the channel's project or a project open to the whole workspace, at or below the channel's level, never content of another private audience. A channel with a guest in it receives nothing. A channel that can never receive what the rule produces is refused when you save the rule. What a rule posts is labelled as an integration, never goes into the memory, notifies nobody, and starts no rule.
 
 ### What rules write, and who can read it
 
@@ -103,17 +111,20 @@ Limits keep a rule from running away:
 
 - each rule runs at most 120 times per hour;
 - each workspace runs rules at most 120 times per minute;
-- each workspace has a budget of 1,000 model calls for rules over the last 24 hours. Once it is spent, runs that need a model are skipped until calls fall out of that window.
+- each workspace has a budget of 1,000 model calls a day for rules (the day in UTC), dry runs included. Once it is spent, runs that need a model are skipped until the next day;
+- dry runs are limited too: 30 a minute per workspace, 60 an hour per saved rule and 60 an hour per person trying rules not saved yet. Over that, **Try it** says how many seconds to wait.
 
 Runs that hit a rate limit are put back for later. Provider errors are retried with a delay.
 
 ## Try a rule and check what it did
 
-A **dry run** shows what a rule would write (the summary, the facts, the labels, the recipients, the statements of a living block) without saving anything. For a rule that acts on items, choose the item to try it on. The model is called and its usage counted.
+A **dry run** (**Try it** in the rule editor) shows what a rule would write (the summary, the facts, the labels, the recipients, the statements of a living block) without saving anything, also for a rule you have not saved yet. For a rule that acts on items, choose the item to try it on. The model is called and its usage counted. It says so when nothing would change. While you build the conditions, the editor lists the recent items the rule would match, among those both you and the rule's owner can read.
 
-The **run history** of a rule lists its latest runs: what triggered them, how many items they read and wrote, what they skipped and why, the model calls, the cost, and the error of a failed run. It shows counts only, never content. Every run is recorded in the audit log.
+When what a rule read changes while it runs, nothing is written, and the run says so calmly: "What this rule read changed while it ran, so nothing was written."
 
-The workspace overview lists the rules you can see with their last run and failures in the last 24 hours, and the model calls used against the daily budget.
+The **run history** of a rule lists its latest runs, filtered by outcome (done, skipped, failed): what triggered them, how many items they read and wrote, what they skipped and why, the model calls, the cost, and the error of a failed run. It shows counts only, never content, and only runs whose inputs you can read: it can say "No runs you can see yet". Every run is recorded in the audit log.
+
+The overview lists the rules you can see with their last run and failures in the last 24 hours, and, for admins, the model calls and cost of the runs they can see. Schedules are shown in the workspace's time zone.
 
 ## Living blocks
 
@@ -121,7 +132,7 @@ A living block is a section of a page that Syna keeps up to date from the memory
 
 ### Add a living block
 
-Editors of a doc page can add a living block to it with an instruction of 3 to 500 characters. The block is added at the end of the page and filled at once. Choose when it refreshes:
+Editors of a page can add a living block to it with an instruction of 3 to 500 characters. The block is created where your cursor is (or at the start of the page) and filled at once. Choose when it refreshes:
 
 - on a schedule: daily at 07:00 by default;
 - when the sources change (a memory item trigger);
@@ -149,7 +160,9 @@ Nothing in the sources this block may use answers this yet.
 
 The rule rewrites only its own block, and people editing the page see the change live. If nothing changed, nothing is written. You can edit the statements inside the block, but the next refresh replaces them.
 
-To keep what the block says as ordinary text, **detach** it: its content becomes part of the page and the rule stops writing it. Deleting the rule detaches its blocks too. Removing the block from the page pauses its rule.
+A block shows its state: being prepared, waiting to be refreshed, ready, empty, or failed (the earlier content stays). When one of its sources leaves the page's scope, or the page is lowered or moved to a wider audience, the block is emptied at once and waits for its refresh; editors see **Refresh**. Revisions of the page never show what a block generated.
+
+To keep what the block says as ordinary text, **detach** it: its content becomes part of the page and the rule stops writing it. Only someone who can read every source of the block can detach it. Deleting the rule detaches its blocks too. Removing the block from the page pauses its rule.
 
 A [public link](../admin/public-links.md) leaves living blocks out of the published page.
 
@@ -161,11 +174,12 @@ All routes are under `/api/v1`. See [API](../develop/api.md).
 | --- | --- |
 | `GET /workspaces/{workspace_id}/automation-rules` | Rules you can see, default rules first. |
 | `POST /workspaces/{workspace_id}/automation-rules` | Create a rule: `name`, `project_id` (null: workspace-wide), `trigger`, `conditions`, `action`. |
-| `POST /automation-rules/{rule_id}/dry-run` | Try a rule without saving, optionally on an `item_id`. |
+| `POST /automation-rules/{rule_id}/dry-run` | Try a saved rule, optionally on an `item_id`. |
+| `POST /workspaces/{workspace_id}/automation-rules/dry-run` | Try a rule that is not saved yet, from its definition. |
 | `POST /automation-rules/{rule_id}/run` | Run now. |
 | `GET /automation-rules/{rule_id}/runs` | Run history. |
 | `POST /automation-rules/{rule_id}/take-ownership` | An admin takes over a rule. |
-| `POST /pages/{page_id}/living-blocks` | Add a living block with an `instruction` and an optional `trigger`. |
+| `POST /pages/{page_id}/living-blocks` | Add a living block with an `instruction`, an optional `trigger`, and `after_block_id` or `at_start`. |
 | `POST /pages/{page_id}/living-blocks/{rule_id}/detach` | Detach a living block. |
 
 A schedule trigger looks like this:

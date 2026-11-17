@@ -12,7 +12,7 @@ There are three ways to bring existing material into Syna by hand:
 
 Content that keeps arriving from other tools (tickets, messages, documents) comes in through connections, set up by admins. See [Connections](../admin/connections.md). Developers can also push text through the ingest API: see [API](../develop/api.md).
 
-Syna has no bookmarklet or share target to capture a web page from the browser.
+To keep a web page or a passage while you are doing something else, use [Captures](captures.md): a personal inbox fed by a bookmarklet, the installed app's share target and capture tokens.
 
 ## Upload files
 

@@ -5,7 +5,7 @@ description: Keep structured information in a table of rows with typed propertie
 
 A database is a page that holds rows: customers, incidents, a release plan, the people on a project. Each row has values for the database's properties, and each row is also a page with its own body, so a row about Harbourline can hold the meeting notes about Harbourline.
 
-A database sits in the page tree like any page. It has a confidentiality level, a place in the trash, and a mirror in the memory, so search and Ask Syna find its rows.
+A database sits in the page tree like any page, or inside a page (see [A database inside a page](#a-database-inside-a-page)). It has a confidentiality level, a place in the trash, and a mirror in the memory, so search and Ask Syna find its rows. Create one with **New database** on a project's **Overview** tab, or with **Database – inline** in the `/` menu of a page.
 
 ## Who sees which rows
 
@@ -17,7 +17,7 @@ Every row is a page under its database, with its own level. A row can be more co
 - A formula sees the same values as you, so it cannot reveal more than the cells.
 - A CSV export holds only the rows you can read.
 
-Two people looking at the same view can therefore see different rows and different totals. Viewers read rows and export them; editors add, change and delete rows, properties, views and templates. See [Access](../concepts/access.md).
+Two people looking at the same view can therefore see different rows and different totals. Viewers read rows and export them; editors add, change and delete rows, properties, views, calculations and templates. See [Access](../concepts/access.md).
 
 ## Properties
 
@@ -85,25 +85,46 @@ A database has saved views. Each view has a layout and its own settings:
 | `gallery` | Cards with a cover taken from the row's body or a files property, in small, medium or large. |
 | `timeline` | Rows along a date property. |
 
-Every view can choose its visible properties, filter rows, sort them, and group them (with the order of the groups, hidden groups and empty groups left out).
+Views are the tabs above the rows; **Add a view** starts another view of the same rows. Every view can choose its visible properties (**Properties**), filter rows (**Filter**), sort them (**Sort**), and group them (**Group by** a select, status or person property, with the order of the groups, hidden groups and empty groups left out). A board shows a count in each column, and so does a grouped table in each group.
 
 A filter has up to 50 conditions in groups nested up to 3 levels, and a view has up to 10 sorts. Filtering or sorting on a formula or rollup works on databases with up to 2,000 rows you can read.
+
+## Calculations
+
+**Calculations**, under the columns of a table, computes one value per column over the rows the view shows you; on a board, **Calculate over the cards** does the same in each column. Choose a function per property:
+
+| Property | Functions |
+| --- | --- |
+| Any | Count, With value, Unique, Empty, % empty, % filled |
+| Number, unique id | Sum, Average, Median, Min, Max, Range |
+| Date, created time, last edited time | Earliest, Latest, Range (in days) |
+
+Formulas and rollups take any of them; one that does not fit their values shows no value. A calculation is saved with the view, and in a grouped view it is shown for each group too.
+
+Calculations only count the rows and values you can read, like everything else in a view. When a view matches more than 20,000 rows, or its formulas and rollups would take too much work, a calculation says "Too many rows or values to compute this here" rather than show a partial number: narrow the view with a filter.
 
 ## Rows and templates
 
 Add rows one at a time, duplicate a row, or change or delete up to 500 rows at once. A deleted row goes to the trash like a page and can be restored for 30 days.
 
-A template is a starting point for new rows: a name, a title, an icon, property values and a body. Create a row from a template to fill all of them at once. A template shows you only the linked rows and files you can read.
+A template is a starting point for new rows: a name, a title, an icon, property values and a body. **Manage templates**, in the menu beside **New**, creates and edits them; **New from a template** creates a row with all of them filled in. A template shows you only the linked rows and files you can read.
 
 ## Import and export CSV
 
 **Export** writes the rows you can read as CSV, one column per property, filtered and ordered like a view if you choose one. An export holds at most 20,000 rows: filter the view first if you have more.
 
-**Import** creates rows from a CSV file with a header row, up to 5,000 rows and 100 columns. Each column matches a property by name, or one you choose, or is skipped; columns that match nothing can become new text properties. An import is a dry run by default: it reports how each column maps and how many cells cannot be read as the property's type, and writes nothing. Run it again without the dry run to create the rows.
+**Import CSV** creates rows from a CSV file with a header row, up to 5 MB, 5,000 rows and 100 columns. Each column matches a property by name, or one you choose, or is skipped; columns that match nothing can become new text properties. An import is a dry run by default: it reports how each column maps and how many cells cannot be read as the property's type, and writes nothing. In the app, the dialog shows that mapping, lets you change it, and then imports them with **Import N rows**. Imported rows reach search and Ask Syna a few minutes later, while they are indexed.
 
-A CSV exported from Syna imports back.
+A CSV exported from Syna imports back. To take a copy of a whole workspace or project, with every database as Markdown and CSV, see [Exports](exports.md).
 
-This per-database CSV export is the only export Syna has. There is no export of a whole workspace.
+## A database inside a page
+
+A page can show a database in two ways, both from its `/` menu:
+
+- **Database – inline** creates a new database inside the page, shown as a table. It is a database like any other, nested under the page.
+- **Linked view of a database…** shows a view of a database kept elsewhere: pick the database, then the view, or start a new table view.
+
+Either way the rows stay in the database: the page only holds its id and the view's, so nothing of the rows is copied into the page, its search entry or a public link. Readers see the rows they can read, and a reader who cannot open the database sees "Restricted". A linked view shows the same view as the database's own page, so changing its filters or columns changes it everywhere it appears; **Open as full page** opens the database itself.
 
 ## For integrations
 

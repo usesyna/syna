@@ -10,7 +10,7 @@ You can comment on:
 - pages, database rows included;
 - memory items: imported sources, files, notes and facts.
 
-Whiteboards do not take comments.
+Whiteboards and conversations do not take comments.
 
 ## Who can see and write comments
 
@@ -34,7 +34,7 @@ A comment holds up to 10,000 characters of text with bold, italic, underline, st
 
 Page mentions and citations follow the same rules as in pages: a reader who cannot open the target sees a placeholder with no title. See [Pages](pages.md#cite-a-source-and-link-a-page).
 
-When you mention someone who cannot read the page or item, Syna tells you after posting, so that you can share the content with them another way.
+A person you mention is notified when they can read the page or item. When you mention someone who cannot, Syna tells you after posting, so that you can share the content with them another way.
 
 You can edit your own comments (they are shown as edited) and delete them. Admins of the project can delete any comment. Deleting the first comment of a thread that has replies leaves a placeholder so the replies keep their context.
 
@@ -44,9 +44,9 @@ Anyone who can read a comment can add or remove an emoji reaction.
 
 Resolve a thread when the discussion is over. The person who opened it, or an editor of the page or item, can resolve it and reopen it later. Lists of threads show open threads by default, and resolved ones on request.
 
-You can also list the open threads you opened, replied to or were mentioned in, across the content you can still read.
+You can also list the threads you opened, replied to or were mentioned in, across the content you can still read, with what is new in each.
 
-> Syna does not send notifications yet. Being mentioned or receiving a reply shows up in your list of threads, not as an alert or an email.
+Being mentioned, a reply in a discussion you take part in, a new discussion and a resolved one reach your notifications. See [Notifications](notifications.md).
 
 ## For integrations
 
@@ -56,7 +56,7 @@ All routes are under `/api/v1`. See [API](../develop/api.md).
 | --- | --- |
 | `GET /comment-threads?target_type=page&target_id=...` | Threads of a target (`page` or `memory_item`), open by default; `status` can be `open`, `resolved` or `all`. |
 | `GET /comment-threads/counts` | Open and resolved threads per target. |
-| `GET /comment-threads/mine` | Open threads you opened, replied to or were mentioned in. |
+| `GET /comment-threads/mine` | Threads you opened, replied to or were mentioned in, with unread counts; `status` filters them. |
 | `POST /comment-threads` | Open a thread, with an optional `anchor` quote. |
 | `POST /comment-threads/{thread_id}/comments` | Reply. |
 | `POST /comment-threads/{thread_id}/resolve` | Resolve; `/reopen` reopens. |

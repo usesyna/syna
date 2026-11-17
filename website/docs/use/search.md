@@ -3,7 +3,13 @@ title: Search
 description: Find pages, imported items, files and facts across a project, a workspace or every workspace you belong to.
 ---
 
-Search looks through everything in the memory that you can read: pages and database rows, whiteboards, items imported by connections, uploaded files, notes and approved facts. It returns one result per item, best match first, with the passage that matched.
+Search looks through everything in the memory that you can read: pages and database rows, whiteboards, messages of conversations that keep them as knowledge, items imported by connections, uploaded files, notes and approved facts. It returns one result per item, best match first, with the passage that matched.
+
+## Open search
+
+Select **Search or jump to** at the top of the sidebar, or press ⌘K (Ctrl+K). As you type, the palette suggests pages and memories by title, and the places and actions of the app by name. Choose **Search everywhere for** your words to open the full search page, with its filters and **Ask Syna about** your words at the top. The results say "Results depend on what you can access", and when no embedding model is set up, that they match words only.
+
+To search the messages of conversations only, use the search of a conversation: see [Conversations](conversations.md#find-a-message).
 
 ## What you can find
 
@@ -13,7 +19,7 @@ A page you cannot open does not appear, and neither does its title.
 
 ## Choose where to search
 
-Search one of three scopes:
+At the top of the results, choose **This workspace** or **All my workspaces**; the **Project** filter narrows to one or more projects. Search covers one of three scopes:
 
 - one project;
 - one workspace;
@@ -34,7 +40,7 @@ Queries have up to 500 characters. Accents and case do not matter, and English a
 
 ## Filter results
 
-Narrow a search with filters:
+Narrow a search with the filters above the results (**Kind**, **Source**, **Project**, **Date**, **Verified**), or through the API:
 
 - **Project**: one or more projects.
 - **Kind**: `source`, `fact` or `page`.

@@ -5,19 +5,20 @@ description: Write pages together, cite what you know, choose who can read them,
 
 A page is where people write what a team knows: a decision, a process, the state of a project. Pages live in a tree inside a project, several people can edit the same page at once, and every page is also part of the memory, so search and Ask Syna find it like anything else.
 
-There are three kinds of page in the tree:
+Under a project in the sidebar you find its tree: pages, databases and whiteboards.
 
 | Kind | What it holds |
 | --- | --- |
-| `doc` | Text in blocks: headings, lists, tables, images, files, citations and mentions. |
-| `database` | A table of rows with typed properties and saved views. See [Databases](databases.md). |
-| `row` | One row of a database. It has a body like a doc page. |
+| Page | Text in blocks: headings, lists, tables, callouts, images, files, citations and mentions, laid out in columns if you like. It can show a whiteboard or a view of a database. |
+| Database | Rows with typed properties and saved views. See [Databases](databases.md). |
+| Row | One row of a database. It has a body like a page. |
+| Whiteboard | A canvas, at the top of the project or under a page, as a leaf of the tree. See [Whiteboards](whiteboards.md). |
 
-Whiteboards are not in the page tree: they sit at the level of the project. See [Whiteboards](whiteboards.md).
+The project's **Overview** tab lists its pages and whiteboards too, with **New page**, **New database** and **Trash**.
 
 ## Who can read and edit a page
 
-Every page has a confidentiality level. You can open a page when you are a member of its project with a clearance at or above the page's level. What you can do then depends on your role:
+Every page has a confidentiality level. You can open a page when you can reach its project and your clearance is at or above the page's level. What you can do then depends on your role:
 
 - Viewers read the page. They receive the live document but cannot change it.
 - Editors create, edit, rename, move and delete pages, and change their level within their own clearance.
@@ -35,19 +36,31 @@ You can move a page with everything under it to another place in the same projec
 
 ## Write together
 
-Everyone who opens a doc page joins the same live session and sees the others' changes as they type. A page holds up to 16 MB of content, and a single change is limited to 4 MB. An operator can change both limits (`SYNA_REALTIME_MAX_DOCUMENT_BYTES` and `SYNA_REALTIME_MAX_UPDATE_BYTES`).
+Everyone who opens a page joins the same live session and sees the others' changes as they type, with their cursors. A page holds up to 16 MB of content, and a single change is limited to 4 MB. An operator can change both limits (`SYNA_REALTIME_MAX_DOCUMENT_BYTES` and `SYNA_REALTIME_MAX_UPDATE_BYTES`).
 
 The text of a page reaches the memory a few seconds after an edit. A change of level, project or trash state reaches it at once, so search never shows a page to someone who no longer has access to it.
 
+## Blocks, columns and the "/" menu
+
+Type `/` on an empty line for the blocks you can add: headings, lists, quotes, code, tables, images, files, callouts (a note, a decision or a warning), and the blocks that show something kept elsewhere:
+
+- **Whiteboard** creates a new whiteboard nested under this page and shows it here; **Existing whiteboard…** shows one you can open.
+- **Database – inline** creates a new database inside this page, as a table; **Linked view of a database…** shows a view of a database kept elsewhere. See [Databases](databases.md#a-database-inside-a-page).
+
+Such a block holds only the id of what it shows: nothing of the target is copied into the page. Each reader sees it with their own access, and a reader who cannot open it sees "Restricted".
+
+**Columns**: drag a block by its handle and drop it at the left or right edge of another block to put them side by side, or choose **2 columns** or **3 columns** in the `/` menu. Drag the edge between columns to resize them. Columns are layout only: search, exports, agents and public links read their blocks in order, and on a phone they stack.
+
+The handle of a block also opens **Turn into**, **Duplicate** and **Delete**. **Full width**, in the page's menu, widens a page beyond its reading width.
+
 ## Cite a source and link a page
 
-Inside the text you can insert three kinds of reference:
+Inside the text you can insert two kinds of reference:
 
 - A **citation** of a memory item: an imported ticket, a file, a fact, a note, or another page as it appears in the memory.
-- A **page mention**: a link to another page.
-- A **person mention**: a person you want to point to. Mentions do not send notifications: Syna has no notifications yet.
+- A **page link**: a link to another page.
 
-To insert a citation or a page mention, pick the target by its title. The picker only offers what you can read.
+Type `@`, choose **Cite a memory** or **Link a page**, and pick the target by its title. The menu only offers what you can read. To point a person to a page, mention them in a comment on it: see [Comments](comments.md).
 
 A reference stores only the id of its target, never its title or an excerpt. What each reader sees is decided when they open the page:
 
