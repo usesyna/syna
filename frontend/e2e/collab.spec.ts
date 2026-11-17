@@ -312,7 +312,10 @@ test('a thread follows edits around its text, and is kept when the text goes', a
 
   // A second thread on the next line, then its text deleted: it is kept, marked as orphaned.
   await selectText(page, 'regression suite')
+  // The selection toolbar shows once the editor has taken the selection.
+  await expect(page.getByRole('button', { name: 'Comment on the selection' })).toBeVisible()
   await page.keyboard.press('ControlOrMeta+Shift+m')
+  await expect(page.getByRole('textbox', { name: 'New comment' })).toBeFocused()
   await page.keyboard.type('Include the slow tests too.')
   await page.keyboard.press('Enter')
   await expect(rail(page)).toContainText('Include the slow tests too.')
