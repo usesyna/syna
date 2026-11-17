@@ -135,6 +135,7 @@
     "restoreHelp": "Restoring makes the page look like this version again. It is saved as a new version: what the page says now stays in the list, so nothing is lost.",
     "restoreThis": "Restore this version",
     "restored": "The page is back to the version of {{when}}",
+    "tooLarge": "This version is too large to restore",
     "closePreview": "Close"
   },
   "trash": {

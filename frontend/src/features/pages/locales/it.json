@@ -135,6 +135,7 @@
     "restoreHelp": "Ripristinare riporta la pagina a questa versione. Il ripristino viene salvato come nuova versione: quello che la pagina contiene ora resta nell'elenco, quindi non si perde nulla.",
     "restoreThis": "Ripristina questa versione",
     "restored": "La pagina è tornata alla versione del {{when}}",
+    "tooLarge": "Questa versione è troppo grande per essere ripristinata",
     "closePreview": "Chiudi"
   },
   "trash": {
