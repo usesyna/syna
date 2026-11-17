@@ -1,6 +1,7 @@
 """Databases under access control: nothing a caller cannot read leaks through rows,
 counts, groups, relations, rollups, formulas, exports or plain text."""
 
+import asyncio
 import uuid
 from pathlib import Path
 
@@ -10,8 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
 from syna.databases import rows as rows_service
+from syna.pages import service as pages_service
 
-from .conftest import Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 from .database_support import (
     add_property,
     create_database,
@@ -131,6 +133,58 @@ async def test_raising_a_row_is_individual(world: World, mixed: dict) -> None:
     # A row cannot be less confidential than its database.
     lower = await world.owner.client.put(f"/pages/{row['id']}/level", json={"level_rank": 0})
     assert lower.status_code == 409
+
+
+async def raise_without_committing(db: AsyncSession, owner: Actor, row: dict, level: int) -> None:
+    """Raise a row in a transaction the test keeps open: it holds the lock of the tree."""
+    found = await pages_service.get_page(db, owner.principal, uuid.UUID(row["id"]))
+    await pages_service.change_level(
+        db, owner.principal, found, level, confirm_lowering=False, dry_run=False
+    )
+
+
+async def test_a_value_update_waiting_for_a_level_change_is_checked_again(
+    world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    amount = await add_property(world.owner, database, "Amount", "number")
+    row = await create_row(world.owner, database, "Acquire Globex")
+    await raise_without_committing(db, world.owner, row, 30)
+
+    writing = asyncio.create_task(
+        world.editor.client.patch(
+            f"/database-rows/{row['id']}", json={"base_version": 0, "values": {amount["id"]: 5}}
+        )
+    )
+    await wait_until_blocked(writing)
+    await db.commit()
+
+    assert (await writing).status_code == 404
+    stored = await get_row(world.owner, row)
+    assert (stored["version"], stored["values"][amount["id"]]) == (0, None)
+
+
+async def test_a_bulk_update_waiting_for_a_level_change_is_checked_again(
+    world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    amount = await add_property(world.owner, database, "Amount", "number")
+    public = await create_row(world.owner, database, "Lemonade stand")
+    secret = await create_row(world.owner, database, "Acquire Globex")
+    await raise_without_committing(db, world.owner, secret, 30)
+
+    writing = asyncio.create_task(
+        world.editor.client.post(
+            f"/databases/{database['id']}/rows/bulk-update",
+            json={"row_ids": [public["id"], secret["id"]], "values": {amount["id"]: 5}},
+        )
+    )
+    await wait_until_blocked(writing)
+    await db.commit()
+
+    assert (await writing).status_code == 404
+    for row in (public, secret):
+        assert (await get_row(world.owner, row))["values"][amount["id"]] is None
 
 
 # --- Other projects, workspaces, tokens -------------------------------------
@@ -269,16 +323,16 @@ async def test_relations_and_rollups_only_use_readable_rows(world: World, linked
     assert mine[linked["relation"]["id"]] == [
         {"id": linked["alpha"]["id"], "title": "Alpha", "icon": None}
     ]
-    assert mine[rollups["Count"]["id"]] == {"type": "number", "value": 1, "partial": True}
-    assert mine[rollups["Sum"]["id"]] == {"type": "number", "value": 10, "partial": True}
-    assert mine[rollups["Names"]["id"]] == {"type": "list", "value": ["Alpha"], "partial": True}
-    assert mine[rollups["Checked"]["id"]] == {"type": "number", "value": 0, "partial": True}
+    assert mine[rollups["Count"]["id"]] == {"type": "number", "value": 1}
+    assert mine[rollups["Sum"]["id"]] == {"type": "number", "value": 10}
+    assert mine[rollups["Names"]["id"]] == {"type": "list", "value": ["Alpha"]}
+    assert mine[rollups["Checked"]["id"]] == {"type": "number", "value": 0}
     assert mine[linked["names"]["id"]] == {"type": "text", "value": "Alpha"}
     assert mine[linked["size"]["id"]] == {"type": "number", "value": 1}
     assert "Falcon" not in str(mine)
 
     owner = (await get_row(world.owner, linked["task"]))["values"]
-    assert owner[rollups["Count"]["id"]] == {"type": "number", "value": 2, "partial": False}
+    assert owner[rollups["Count"]["id"]] == {"type": "number", "value": 2}
     assert owner[rollups["Sum"]["id"]]["value"] == 1010
 
     # A cell pointing only at hidden rows looks empty, and filters agree with what is shown.
@@ -304,6 +358,23 @@ async def test_relations_and_rollups_only_use_readable_rows(world: World, linked
     assert "Falcon" not in export.text
 
 
+async def test_a_relation_to_hidden_rows_reads_exactly_like_an_empty_one(
+    world: World, linked: dict
+) -> None:
+    empty = await create_row(world.owner, linked["tasks"], "Nothing linked")
+    computed = [
+        prop["id"] for prop in (*linked["rollups"].values(), linked["names"], linked["size"])
+    ]
+
+    def cells(row: dict) -> dict:
+        return {key: row["values"][key] for key in [linked["relation"]["id"], *computed]}
+
+    lonely = await get_row(world.editor, linked["lonely"])
+    assert cells(lonely) == cells(await get_row(world.editor, empty))
+    queried = {row["id"]: row for row in (await run_query(world.editor, linked["tasks"]))["rows"]}
+    assert cells(queried[linked["lonely"]["id"]]) == cells(queried[empty["id"]])
+
+
 async def test_relations_into_a_private_project_stay_hidden(world: World) -> None:
     vault = await create_database(world.owner, world.secret, "Vault", level_rank=0)
     gold = await create_row(world.owner, vault, "Gold bars")
@@ -322,7 +393,7 @@ async def test_relations_into_a_private_project_stay_hidden(world: World) -> Non
 
     values = (await get_row(world.editor, task))["values"]
     assert values[relation["id"]] == []
-    assert values[count["id"]] == {"type": "number", "value": 0, "partial": True}
+    assert values[count["id"]] == {"type": "number", "value": 0}
     # The editor cannot add a relation to the vault either.
     refused = await world.editor.client.patch(
         f"/database-rows/{task['id']}",
@@ -363,11 +434,10 @@ async def test_duplicates_only_copy_what_the_caller_sees(world: World, linked: d
 async def test_plain_text_for_indexing_stays_within_the_row_audience(
     world: World, linked: dict, db: AsyncSession
 ) -> None:
-    # Without a principal the text only uses content its own readers can read.
+    # Without a principal the text only holds the row's own values: nothing it reads
+    # from related rows, which could be raised or moved without the text following.
     text = await rows_service.row_text(db, uuid.UUID(linked["task"]["id"]))
-    assert "Alpha" in text
-    assert "Falcon" not in text
-    assert "Count: 1" in text
+    assert text == "Plan"
     owner_text = (
         await world.owner.client.get(f"/database-rows/{linked['task']['id']}/text")
     ).json()
