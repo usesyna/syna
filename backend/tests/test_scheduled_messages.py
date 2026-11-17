@@ -165,9 +165,10 @@ async def test_tokens_reach_scheduled_messages_as_they_reach_their_conversations
     )
     full, _ = await api.token(world.editor, include_conversations=True)
     assert (await seen(full))[0] == ["scheduled_message_failed"]
-    # Without the option, no conversation notification, and no direct conversation.
+    # Without the option, nothing of a conversation: not what waits to be said in a channel.
     plain, _ = await api.token(world.editor)
-    assert await seen(plain) == ([], [item["id"]], 0)
+    assert await seen(plain) == ([], [], 0)
+    assert (await plain.get(f"/scheduled-messages/{item['id']}")).status_code == 404
     [failure] = (await world.editor.client.get("/notifications")).json()["items"]
     touched = await plain.patch(f"/notifications/{failure['id']}", json={"read": True})
     assert touched.status_code == 404

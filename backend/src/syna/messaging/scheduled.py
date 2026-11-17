@@ -20,10 +20,10 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import status
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import ColumnElement, Select, false, func, select
+from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import jobs, permissions, weblinks
+from syna import jobs, weblinks
 from syna.auth.principal import principal_of_user
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -385,10 +385,8 @@ class ScheduledSource:
     name = "scheduled_message"
 
     def readable(self, principal: Principal, workspace_id: uuid.UUID | None) -> Select:
-        # Notifications about conversations: none for a token without the option.
+        # Of the conversations the caller reads: none for a token without the option.
         stmt = select(ScheduledMessage.id).where(*_mine(principal))
-        if not permissions.reaches_conversations(principal):
-            stmt = stmt.where(false())
         if workspace_id is not None:
             stmt = stmt.where(ScheduledMessage.workspace_id == workspace_id)
         return stmt
