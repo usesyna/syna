@@ -54,7 +54,9 @@ export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
       return { commands, loading: false }
     }
     const commands: PaletteCommand[] = []
-    for (const item of typed ? (items ?? []) : []) {
+    // Pages first, then memories, each in the order of the suggestions.
+    const sorted = [...(items ?? [])].sort((a, b) => Number(!a.page_id) - Number(!b.page_id))
+    for (const item of sorted) {
       const href = linkTo(item)
       if (!href) continue
       const page = Boolean(item.page_id)

@@ -103,9 +103,12 @@ export function CommandPalette({
   const typed = query.trim() !== ''
   const foundIds = new Set(found.commands.map((command) => command.id))
   const local = matching(commands, query).filter((command) => !foundIds.has(command.id))
-  const rows = typed
-    ? [...found.commands, ...local, ...(found.footer ? [found.footer] : [])]
-    : [...local, ...found.commands]
+  // Rows in the order they are drawn: grouped, then the footer.
+  const body = grouped(typed ? [...found.commands, ...local] : [...local, ...found.commands])
+  const rows = [
+    ...body.flatMap(([, items]) => items),
+    ...(typed && found.footer ? [found.footer] : []),
+  ]
   const active = rows.some((command) => command.id === selected) ? selected : (rows[0]?.id ?? '')
 
   const run = (command: PaletteCommand) => {
@@ -141,7 +144,6 @@ export function CommandPalette({
 
   const groupClasses =
     '[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-fg-subtle'
-  const body = typed ? [...found.commands, ...local] : rows
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={changeOpen}>
@@ -185,7 +187,7 @@ export function CommandPalette({
                   {t('palette.empty')}
                 </Command.Empty>
               ) : null}
-              {grouped(body).map(([group, items]) => (
+              {body.map(([group, items]) => (
                 <Command.Group key={group} heading={group} className={groupClasses}>
                   {items.map(renderItem)}
                 </Command.Group>
