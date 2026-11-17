@@ -39,10 +39,13 @@ from syna.messaging.models import (
     Notification,
     ScheduledMessage,
 )
+from syna.pages.models import Page
 from syna.realtime.models import RealtimeEvent
-from syna.sample import service
+from syna.sample import contributions, service, topup
+from syna.sample.models import SampleWorkspace
 from syna.sharing.models import PublicLink
 from syna.storage.models import Attachment
+from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Workspace
 
 from .bot_support import add_bot, bot_post, bot_token, install_bot
@@ -399,3 +402,62 @@ async def test_removing_a_sample_survives_a_deadlock_with_a_running_job(
 
     assert await count(db, Workspace, Workspace.id == workspace_id) == 0
     assert await count(db, AutomationRule, AutomationRule.workspace_id == workspace_id) == 0
+
+
+@pytest.mark.parametrize("how", ["created", "topped_up"])
+async def test_removing_a_sample_leaves_nothing_of_the_newer_content(
+    api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    """Conversations, bots with their accounts, scheduled messages, databases with their rows
+    and views, whiteboards, pages that embed them and the fictional people: whether the sample
+    was created with them or topped up afterwards."""
+    owner = await api.setup()
+    user = await db.get_one(User, owner.id)
+    if how == "created":
+        workspace = await service.create_sample_workspace(db, user, language="it")
+    else:
+        monkeypatch.setattr(
+            service,
+            "CONTRIBUTIONS",
+            contributions.CONTRIBUTIONS[: -len(contributions.TOPUP)],
+        )
+        workspace = await service.create_sample_workspace(db, user, language="it", members={})
+        await topup.top_up(db, workspace.id)
+    workspace_id = workspace.id
+    conversation_ids = select(Conversation.id).where(Conversation.workspace_id == workspace_id)
+    bot_accounts = select(Bot.user_id).where(Bot.workspace_id == workspace_id)
+    page_ids = select(Page.id).where(Page.workspace_id == workspace_id)
+    before = {
+        Conversation: Conversation.workspace_id == workspace_id,
+        ConversationMember: ConversationMember.workspace_id == workspace_id,
+        Message: Message.conversation_id.in_(conversation_ids),
+        MessageReaction: MessageReaction.message_id.in_(
+            select(Message.id).where(Message.conversation_id.in_(conversation_ids))
+        ),
+        Bot: Bot.workspace_id == workspace_id,
+        ConversationBot: ConversationBot.workspace_id == workspace_id,
+        User: User.id.in_(bot_accounts),
+        ScheduledMessage: ScheduledMessage.workspace_id == workspace_id,
+        Notification: Notification.workspace_id == workspace_id,
+        Audience: Audience.workspace_id == workspace_id,
+        Database: Database.id.in_(page_ids),
+        DatabaseRow: DatabaseRow.id.in_(page_ids),
+        DatabaseView: DatabaseView.database_id.in_(page_ids),
+        Whiteboard: Whiteboard.workspace_id == workspace_id,
+        Page: Page.workspace_id == workspace_id,
+        RealtimeEvent: RealtimeEvent.workspace_id == workspace_id,
+    }
+    for model, condition in before.items():
+        assert await count(db, model, condition) > 0, model
+    people = User.email.like("%@sample.example")
+    assert await count(db, User, people) == 3
+    assert await count(db, SampleWorkspace, SampleWorkspace.workspace_id == workspace_id) == 1
+
+    removed = await owner.client.delete(f"/workspaces/{workspace_id}/sample")
+    assert removed.status_code == 204, removed.text
+
+    for model, condition in before.items():
+        assert await count(db, model, condition) == 0, model
+    assert await count(db, User, people) == 0
+    assert await count(db, SampleWorkspace, SampleWorkspace.workspace_id == workspace_id) == 0
+    assert await db.get(User, owner.id) is not None
