@@ -11,7 +11,6 @@ from mcp.shared.exceptions import MCPError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.audit.models import AuditEvent
 from syna.auth.models import PersonalAccessToken
 from syna.config import get_settings
 from syna.mcp import content
@@ -20,7 +19,6 @@ from syna.memory.models import MemoryItem
 from syna.pages.models import PageRevision
 
 from .conftest import Api, World
-from .connection_fakes import TOKEN, Scenario, install
 from .mcp_support import MCP_URL, call, connect, http_client, ok
 from .search_support import imported, note
 
@@ -29,8 +27,6 @@ WRITE_TOOLS = {
     "add_fact",
     "create_page",
     "update_page",
-    "list_connection_actions",
-    "run_connection_action",
 }
 READ_TOOLS = {
     "list_workspaces",
@@ -470,63 +466,3 @@ async def test_pages_round_trip(api: Api, world: World, db: AsyncSession) -> Non
         ("update_page", "page"),
         ("update_page", "page"),
     ]
-
-
-async def test_connection_actions(
-    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    scenario = install(monkeypatch, Scenario())
-    created = await world.admin.client.post(
-        f"/workspaces/{world.acme}/connections",
-        json={
-            "connector": "fake",
-            "name": "Tracker",
-            "scope": "shared",
-            "secrets": {"token": TOKEN},
-        },
-    )
-    assert created.status_code == 201, created.text
-    connection = created.json()
-    activated = await world.admin.client.post(f"/connections/{connection['id']}/activate")
-    assert activated.status_code == 200, activated.text
-
-    async with connect(await token(api, world.viewer)) as client:
-        listed = await ok(client, "list_connection_actions")
-        assert listed.data["connections"] == []
-        refused = await call(
-            client,
-            "run_connection_action",
-            connection_id=connection["id"],
-            action="create_note",
-            input={"title": "x"},
-        )
-        assert refused.error["code"] == "connection.not_found"
-    async with connect(await token(api, world.editor)) as client:
-        listed = await ok(client, "list_connection_actions")
-        [entry] = listed.data["connections"]
-        assert [a["name"] for a in entry["actions"]] == ["create_note"]
-        done = await ok(
-            client,
-            "run_connection_action",
-            connection_id=connection["id"],
-            action="create_note",
-            input={"title": "Follow up"},
-        )
-        assert done.data["output"] == {"id": "note-1"}
-        assert done.data["untrusted_content"] is True
-        invalid = await call(
-            client,
-            "run_connection_action",
-            connection_id=connection["id"],
-            action="create_note",
-            input={"title": ""},
-        )
-        assert invalid.error["code"] == "request.invalid"
-    assert scenario.actions_run == ["Follow up"]
-    events = list(
-        await db.scalars(
-            select(AuditEvent).where(AuditEvent.action.in_(["mcp.write", "connection.run_action"]))
-        )
-    )
-    assert sorted(e.action for e in events) == ["connection.run_action", "mcp.write"]
-    assert all(e.actor_user_id == world.editor.id and e.actor_token_id for e in events)

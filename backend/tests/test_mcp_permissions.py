@@ -250,3 +250,41 @@ async def test_resources_out_of_reach_are_not_found(api: Api, world: World, corp
             errors.append(str(raised.value))
         assert len(set(errors)) == 1, errors
         assert "delta" not in errors[0]
+
+
+# Every tool the server may list, by what it touches. None reaches an external
+# system: the README rules that external systems are never modified through MCP.
+INTERNAL_TOOLS = {
+    "list_workspaces",
+    "list_projects",
+    "search",
+    "get_memory_item",
+    "list_pages",
+    "get_page",
+    "find_related",
+    "recent_changes",
+    "create_note",
+    "add_fact",
+    "create_page",
+    "update_page",
+}
+
+
+@pytest.mark.parametrize("kind", list(TOKENS))
+async def test_no_tool_modifies_an_external_system(api: Api, world: World, kind: str) -> None:
+    fields, _ = TOKENS[kind]
+    resolve = {"acme": world.acme, "general": world.general}
+    fields = {
+        key: [resolve[v] for v in value] if isinstance(value, list) else resolve.get(value, value)
+        for key, value in fields.items()
+    }
+    # The owner's token reaches every project and connection; the editor's is the usual case.
+    for actor in (world.owner, world.editor):
+        _, created = await api.token(actor, **fields)
+        async with connect(created["token"]) as client:
+            listed = {tool.name for tool in (await client.list_tools()).tools}
+            refused = await call(
+                client, "run_connection_action", connection_id=str(uuid.uuid4()), action="x"
+            )
+        assert listed <= INTERNAL_TOOLS
+        assert refused.error["code"] == "tool.not_found"

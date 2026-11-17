@@ -63,7 +63,6 @@ from syna import events
 from syna.auth.models import PersonalAccessToken
 from syna.auth.principal import Principal, principal_from_access_token
 from syna.config import get_settings
-from syna.connections.errors import ConnectionFailure
 from syna.db import SessionLocal
 from syna.instance import settings as instance_settings
 from syna.mcp import content, tools
@@ -156,10 +155,6 @@ _GENERIC_CODES = {
 
 def _from_http_error(exc: HTTPException, spec: tools.ToolSpec) -> CallToolResult:
     """A refusal of a service as a tool error: its code when it has one, one by status otherwise."""
-    if isinstance(exc, ConnectionFailure):
-        problem = exc.problem
-        params = {"fix": problem.fix, "retry_after": problem.retry_after}
-        return _error(f"connection.{problem.code}", problem.sentence, params)
     code = getattr(exc, "code", None)
     if code is None:
         if exc.status_code == status.HTTP_404_NOT_FOUND:
@@ -197,10 +192,6 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
         except tools.ToolError as exc:
             await session.rollback()
             result = _error(exc.code, exc.message, exc.params)
-        except ConnectionFailure as exc:
-            # The failed attempt is audited by the connections service: keep it.
-            await session.commit()
-            result = _from_http_error(exc, spec)
         except HTTPException as exc:
             await session.rollback()
             result = _from_http_error(exc, spec)
