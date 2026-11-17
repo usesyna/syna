@@ -683,6 +683,108 @@ async def test_a_revoked_member_is_cut_off_at_once_not_at_the_next_check(
     await admin.leave()
 
 
+async def test_access_revoked_while_a_connection_joins_is_checked_before_anything_flows(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without the periodic check: only the check after joining can catch it.
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.editor, world.general, "Shared")
+    admin = await Collaborator.join(server, world.admin, page)
+    await admin.type("Written before the removal")
+    identify = rooms.identify
+
+    async def removed_meanwhile(user_id: uuid.UUID) -> dict[str, Any] | None:
+        # The first check passed; the removal commits before the connection is in the room.
+        if user_id == world.editor.id:
+            removed = await world.owner.client.delete(
+                f"/workspaces/{world.acme}/members/{world.editor.id}"
+            )
+            assert removed.status_code == 204
+        return await identify(user_id)
+
+    monkeypatch.setattr(rooms, "identify", removed_meanwhile)
+    editor = await Collaborator.join(server, world.editor, page)
+    await send_line(editor, "Written after the removal")
+
+    assert await editor.closed() == 4403
+    assert "before the removal" not in editor.text
+    assert not editor.synced.is_set()
+    await admin.delivered()
+    assert admin.text == "Written before the removal"
+    assert "after the removal" not in await stored_text(world.owner, page)
+    await admin.leave()
+
+
+@pytest.mark.parametrize("access", ["kept", "removed"])
+async def test_a_server_write_while_a_connection_joins_waits_for_its_access_check(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch, access: str
+) -> None:
+    """A rule or an agent writes while a connection is in its room and not checked again yet."""
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.editor, world.general, "Shared")
+    admin = await Collaborator.join(server, world.admin, page)
+    await admin.type("Typed live")
+    text = "Typed live\nWritten by the server"
+    authorize = realtime._authorize
+    joining: str | None = None
+    written = False
+
+    async def write_before_the_check_after_joining(
+        token: str | None, page_id: uuid.UUID
+    ) -> tuple[uuid.UUID, bool]:
+        nonlocal joining, written
+        if token == joining and not written:
+            written = True
+            if access == "removed":
+                removed = await world.owner.client.delete(
+                    f"/workspaces/{world.acme}/members/{world.editor.id}"
+                )
+                assert removed.status_code == 204
+            await write(world.admin, page, text)
+        user_id, can_write = await authorize(token, page_id)
+        if user_id == world.editor.id:
+            joining = token
+        return user_id, can_write
+
+    monkeypatch.setattr(realtime, "_authorize", write_before_the_check_after_joining)
+    editor = await Collaborator.join(server, world.editor, page)
+
+    await eventually(lambda: admin.text == text)
+    if access == "kept":
+        await eventually(lambda: editor.text == text)
+        await editor.leave()
+    else:
+        assert await editor.closed() == 4403
+        assert editor.text == ""
+        assert not editor.synced.is_set()
+    assert written
+    assert await stored_text(world.owner, page) == text
+    await admin.leave()
+
+
+async def test_the_recheck_after_a_change_waits_for_its_outer_commit_not_a_savepoint(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rechecks: list[None] = []
+    monkeypatch.setattr(realtime, "recheck_all_rooms", lambda: rechecks.append(None))
+
+    await events.emit(db, "member.remove", audit=False)
+    # Another subscriber of the same change works in a savepoint, as indexing does.
+    async with db.begin_nested():
+        await db.execute(select(1))
+    assert rechecks == []
+    await db.commit()
+    assert len(rechecks) == 1
+
+    # A change that is rolled back checks nothing, and the next change gets its own check.
+    await events.emit(db, "member.remove", audit=False)
+    await db.rollback()
+    assert len(rechecks) == 1
+    await events.emit(db, "member.remove", audit=False)
+    await db.commit()
+    assert len(rechecks) == 2
+
+
 async def test_a_demotion_to_viewer_makes_the_connection_read_only_at_once(
     world: World, server: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:

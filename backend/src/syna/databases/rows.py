@@ -179,6 +179,22 @@ def _ids(value: Any) -> list[str]:
     return [str(item) for item in _uuids(value)]
 
 
+async def visible_values(
+    session: AsyncSession, reader: Reader, schema: Schema, values: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Stored values as a reader may see them: rows and files they cannot read are absent."""
+    readable = await readable_references(session, reader, schema, [values])
+    shown: dict[str, Any] = {}
+    for key, value in values.items():
+        prop = schema.get(key, deleted=True)
+        if prop is not None and prop.type in REFERENCE_TYPES:
+            value = [item for item in _ids(value) if item in readable]
+            if not value:
+                continue
+        shown[key] = value
+    return shown
+
+
 def merge(
     schema: Schema, current: Mapping[str, Any], cleaned: Mapping[str, Any], readable: set[str]
 ) -> dict[str, Any]:
@@ -442,15 +458,17 @@ async def create_row(
         icon = icon or template.icon
         body = body if body is not None else template.body
 
-    def new_values(schema: Schema) -> tuple[dict[str, Any], str | None]:
+    async def new_values(schema: Schema) -> tuple[dict[str, Any], str | None]:
         raw: dict[str, Any] = {}
         if template is not None:
-            raw.update(clean_input(schema, template.values, skip_unknown=True)[0])
+            # A link of the template the caller cannot read is left out of the new row.
+            shown = await visible_values(session, Reader(principal), schema, template.values)
+            raw.update(clean_input(schema, shown, skip_unknown=True)[0])
         cleaned, value_title = clean_input(schema, values or {})
         return {**raw, **cleaned}, value_title
 
     # The title is known before the page exists; the values are checked again below.
-    _, value_title = new_values(Schema(found.database.properties))
+    _, value_title = await new_values(Schema(found.database.properties))
     title = clean_value(Property(TITLE_ID, "Title", T.TITLE), title or value_title or "")
 
     # Placed before the page exists: placing fills in the positions of the other rows.
@@ -470,7 +488,7 @@ async def create_row(
     # After the page (the lock of the tree), before the row: see the module notes.
     database = await load_database(session, found.id, for_update=True)
     schema = Schema(database.properties)
-    raw, _ = new_values(schema)
+    raw, _ = await new_values(schema)
     await check_references(session, principal, found.page.workspace_id, schema, raw)
     _status_defaults(schema, raw)
     number = database.next_number
@@ -827,6 +845,17 @@ async def row_text(
     or files (see :func:`reads_other_content`) is left out, because the mirror
     is not rewritten when that content is raised, moved or trashed.
     """
+    title, values = await row_values(session, row_id, principal=principal)
+    return "\n".join([title, *(f"{name}: {value}" for name, value in values)])
+
+
+async def row_values(
+    session: AsyncSession, row_id: uuid.UUID, *, principal: Principal | None = None
+) -> tuple[str, list[tuple[str, str]]]:
+    """The title of the row and its non-empty values as ``(property name, text)``.
+
+    Read for a principal or for the row's own audience, as :func:`row_text`.
+    """
     if principal is not None:
         found = await get_row(session, principal, row_id, in_trash=None)
         reader = Reader(principal)
@@ -844,7 +873,7 @@ async def row_text(
     computer.use_schema(row.database_id, schema)
     computer.remember([row])
     await computer.prepare([row], schema)
-    lines = [row.title or "Untitled"]
+    values = []
     for prop in schema.active:
         if prop.type is T.TITLE:
             continue
@@ -853,8 +882,8 @@ async def row_text(
         value = await computer.text(row, schema, prop)
         # An unchecked box is the empty value of a checkbox.
         if value and not (prop.type is T.CHECKBOX and not fitting_value(row, prop)):
-            lines.append(f"{prop.name}: {value}")
-    return "\n".join(lines)
+            values.append((prop.name, value))
+    return row.title or "Untitled", values
 
 
 # --- Templates --------------------------------------------------------------
@@ -927,7 +956,19 @@ async def save_template(
     if changes.get("body") is not None:
         template.body = changes["body"]
     if changes.get("values") is not None:
-        template.values = await _template_values(session, principal, database, changes["values"])
+        values = await _template_values(session, principal, database, changes["values"])
+        # The editor replaces what they see: links they cannot read stay as they were.
+        schema = Schema(database.database.properties)
+        stored = template.values or {}
+        shown = await visible_values(session, Reader(principal), schema, stored)
+        for key, value in stored.items():
+            prop = schema.get(key, deleted=True)
+            if prop is None or prop.type not in REFERENCE_TYPES:
+                continue
+            hidden = [item for item in _ids(value) if item not in shown.get(key, [])]
+            if hidden:
+                values[key] = list(dict.fromkeys([*values.get(key, []), *hidden]))
+        template.values = values
     await session.flush()
     await events.emit(
         session,

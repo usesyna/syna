@@ -77,7 +77,7 @@ These rules hold for every feature, including background jobs, chat and MCP.
 - **Revocation is immediate.** Access is computed on every request. Removing or suspending a member cuts their access to that workspace at once and revokes the tokens tied to it. Deactivating an account ends its sessions, revokes all its tokens and pauses its personal connections. Saved chats re-check access before showing sources.
 - **Connections declare their audience.** A connection can only target a project its creator can edit and a level within their clearance; personal connections default to the owner's personal workspace. Content cannot be moved or copied across workspaces.
 - **Answers are grounded.** Chat answers only from memory the user can access, and says so when nothing relevant is found.
-- **Private audiences stay private.** Some content is restricted to an explicit set of people on top of project and level: private channels and direct conversations. That content, and anything derived from it, is visible only to that audience everywhere, including search, chat and MCP. Workspace owners and admins get no access to conversations they are not part of. A token reaches such content only when it was created with the conversations option.
+- **Private audiences stay private.** Some content is restricted to an explicit set of people on top of project and level: private channels and direct conversations. That content, and anything derived from it, is visible only to that audience everywhere, including search, chat and MCP. Workspace owners and admins get no access to conversations they are not part of. A token reaches such content only when it was created with the conversations option. Direct conversations belong to no project and have no level, so a token limited to some projects or capped at a level never reaches them, with or without that option.
 
 ### Authentication
 
@@ -149,9 +149,10 @@ Team conversations live next to the knowledge they are about.
 
 - A question targets one project, one workspace or every workspace of the asker. The answer is built only from passages retrieved under the asker's access and within the external processing ceiling, cites them by number, and is plain text: the only links are its sources. When nothing relevant is found, or the model finds the sources insufficient, the answer says that the workspace's knowledge does not cover the question; there is no general-knowledge fallback. An answer without a valid citation counts as not covered.
 - When readable sources were left out because of the ceiling, the answer says so without telling which. Without a chat model, Ask returns the best passages instead; a "sources only" mode does the same on request.
+- Retrieval reads the question as a question: a passage matches by words when it contains any meaningful word of it (stop words and question words are dropped; codes, numbers and quoted phrases are kept), and the passages covering more of the question, and its rarer words, come first. The search box keeps matching every word.
 - Follow-up questions are rewritten into a standalone question by the `fast` model, then retrieved again with the asker's current access.
 - Answers stream as server-sent events (`POST /api/v1/ask/stream`: `start`, `token`..., `result`) or come as one JSON response (`POST /api/v1/ask`).
-- Conversations are saved for the asker only. Reopening one checks every source again: what the asker can no longer read becomes a placeholder, and an answer that relied on it is withheld while the question stays.
+- Conversations are saved for the asker only, who can filter them by workspace and search them by title. An answer the asker stops while it streams is kept with the text written until then, marked as stopped. Reopening one checks every source again: what the asker can no longer read becomes a placeholder, and an answer that relied on it is withheld while the question stays.
 - Questions that ended as not covered, and answers voted down, feed the knowledge health of the workspace, without who asked: visible to workspace admins and the editors of the project, never logged for questions asked of every workspace, and each person can switch it off.
 - Other domains call `syna.ask.service.answer(...)`, or `answer_shared(...)` for an answer several people read, which uses only what all of them can access.
 
@@ -178,9 +179,22 @@ First-party connectors are members of the uv workspace and dependencies of the b
 
 A rule is a trigger (event type plus filter) and an action (an LLM prompt whose output is saved as a memory item or a page). Built-in behaviours ship as default rules that can be edited or disabled: summaries of long items, fact extraction, classification of incoming content (project, tags, level) and periodic digests.
 
+- **Rules** (`syna.automations`): a rule belongs to a workspace or a project and has a trigger (a memory item created or changed, a page changed, both debounced; a daily, weekly or interval schedule in the workspace's time zone; or only "run now"), typed conditions (project, kind, source type, connection, level range, labels, text) and one action: `summarise`, `extract_facts` (following the project's review mode), `classify` (labels from a closed set), `digest` (what changed, written into a page), `notify` (a notification event with ids only), `connection_action` (a write-back action with inputs templated from whitelisted fields) or `living_block`.
+- **Defaults:** every workspace gets "Summarise long items", "Extract facts from imported items", "Classify by type" and "Weekly digest per project" (disabled: it writes pages). They can be edited, disabled and restored, not deleted, and the API says when one differs from its default.
+- **Whose access:** a rule runs with the access of its owner (who created it or last changed what it does), checked on every run. An owner who lost access pauses the rule with the reason; an admin can take it over. Rules that need a model wait while none is configured; digests, notifications and connection actions work without one.
+- **Safety:** source text is data in every prompt, model output is parsed against a strict shape and never picks an action, a recipient or a target, content above the external processing ceiling is skipped, content written by rules triggers no rule, and per-rule and per-workspace rate limits, a daily budget of model calls, idempotent runs, retries with backoff and a pause after repeated failures keep rules from running away.
+- **Observability:** each run records its trigger, what it read and wrote as counts, what it skipped and why, and its cost; a dry run shows what a rule would write without saving; the workspace overview lists rules, last runs and failures. Configuration changes and runs are audited, one event per run.
+- **Living blocks:** a page region bound to a rule that answers an instruction ("open risks in project X") on a schedule, when sources change or on request. It cites its sources and uses only content every reader of the page can read: at or below the page's level, in the page's project or projects open to the whole workspace, never content of a private audience. The rule rewrites only its block, live for people editing the page, skips unchanged results, and can be detached into ordinary content (layout in `syna.pages.document`).
+
 ### MCP
 
 A streamable HTTP MCP server is mounted at `/mcp` and authenticated with personal access tokens. Tools cover search, reading memory items and pages, listing projects, and (with a read-write token) saving memories and creating or updating pages. External systems are never modified through MCP. Memories saved through MCP record which token and client wrote them, take the default level of the project and follow its fact review mode.
+
+- **Connecting.** Every request carries `Authorization: Bearer <personal access token>`; session cookies are not accepted, and a missing or invalid token gets a 401 with a `Bearer` challenge. The server keeps no session (JSON responses, protocol 2026-07-28 and the stateless mode of earlier versions), so any API process answers any request. `GET /api/v1/mcp/client-config` returns what a client needs, for example `{"mcpServers": {"syna": {"type": "http", "url": "https://<domain>/mcp", "headers": {"Authorization": "Bearer <personal access token>"}}}}`. Requests must come to the host of `SYNA_PUBLIC_BASE_URL` (any port) and, from a browser, from that origin. The instance setting `mcp_enabled` switches the server off; a token sends at most `SYNA_MCP_RATE_LIMIT_PER_MINUTE` requests a minute.
+- **Reading:** `list_workspaces`, `list_projects`, `search`, `get_memory_item`, `list_pages`, `get_page`, `find_related`, `recent_changes`. Pages travel as Markdown: a citation reads `[title](syna://memory/<id>)`, a link to a page `[title](syna://page/<id>)`, and a target the token cannot read shows `restricted`. The same addresses are resources an agent can attach.
+- **Asking:** `ask` answers a question like Ask Syna, from what the token can read, with numbered sources (id, title, kind, link) and the outcome. Read-only tokens may ask, since asking writes no knowledge. The question is not saved as a conversation and never reaches the unanswered questions feed; it counts against the person's question rate limit.
+- **Writing** (read-write token, editor role): `create_note`, `add_fact`, `create_page`, `update_page`. `update_page` either replaces the content, which needs the `base_version` read with `get_page` and fails with `page.version_conflict` when the page changed since, or appends to it; people editing the page meanwhile receive the change. Notes and facts get the source `mcp`, pages a revision labelled as written by an agent, and every write is recorded in the audit log as `mcp.write`. Each token counts its calls.
+- **Results** have structured content and a short text. Text from imported sources is prefaced as untrusted and flagged `untrusted_content`. A refusal is a tool error with a stable `code` (`page.version_conflict`, `permission.level_above_clearance`, ...); something out of reach is answered exactly like something that does not exist.
 
 ### Realtime
 
@@ -249,7 +263,7 @@ cp .env.production.example .env.production
 make up
 ```
 
-`make up` builds the images, applies the database migrations and starts the database, API, worker and web server. Open `https://<your domain>` (or `http://localhost`), and create the first account with the setup token printed by `make setup-token`. The model provider keys can be added to `.env.production` later; run `make up` again after any change.
+`make up` builds the images, applies the database migrations and starts the database, API, worker and web server. Open `https://<your domain>` (or `http://localhost`), and create the first account with the setup token printed by `make setup-token`. On first sign-in Syna offers a sample workspace, a small fictional company that can be removed in one click. The model provider keys can be added to `.env.production` later; run `make up` again after any change.
 
 - `make logs` follows the logs, `make down` stops everything (data is kept).
 - `make upgrade` fetches the latest version, rebuilds, migrates and restarts.
@@ -280,6 +294,8 @@ The `syna` command line covers recovery, from the `backend` environment (`uv run
 
 Background work goes through `syna.jobs` (Procrastinate on PostgreSQL): a domain declares its tasks in `tasks.py` and enqueues them in the transaction of the change. Work that must eventually happen keeps a state column on its rows and a sweeper that enqueues stale rows again; the module docstring describes the pattern. Model calls go through `syna.llm`, files through `syna.storage`, secrets through `syna.crypto`.
 
+What connected clients must see live goes through `syna.realtime`: a domain publishes an event to its recipients (people, a workspace, a project at a level, or a kind the domain registers) in the transaction of the change, and every API process delivers it over the WebSocket stream at `/api/v1/realtime` to the connected people who may receive it at that moment. The protocol (envelope, cursor, resume, close codes) is in the module docstring; the events of messaging are listed in `syna.messaging`.
+
 Other targets:
 
 - `make test` runs the backend tests against a separate database on the same PostgreSQL service. The database is created on the first run and rebuilt from the migrations on every run. Its name is `syna_test` unless `SYNA_TEST_DATABASE` says otherwise, so two suites can run at the same time: `SYNA_TEST_DATABASE=syna_test_pages make test`.
@@ -287,6 +303,10 @@ Other targets:
 - `make openapi` regenerates `backend/openapi.json`, the schema the frontend generates its API types from. Run it after changing an endpoint or a schema and commit the result.
 
 A schema change is a new revision: `uv run --directory backend alembic revision --autogenerate -m "<change>"`. Let Alembic choose the revision id. When two branches each added a revision, the history has two heads and a test fails: after merging the branches, run `uv run --directory backend alembic merge heads -m "merge <a> and <b>"` and commit the merge revision.
+
+### Try it with sample data
+
+`make demo` (`syna demo seed`) turns a fresh database into an instance to explore: the instance admin if there is none yet, demo accounts at `demo.example` for every persona (workspace owner, writer, reader, a writer of one project, a solo user), a sample company they belong to, with projects, levels, connected sources, facts and cited pages, a feedback database, comment threads, automation rules with a living block that waits for a model, two saved answers, and a read-only agent token. The passwords and the token are printed once; `--password` sets one password for every new account, `--json <path>` also writes them to a file readable only by you, `--language it` writes the company in Italian. Running it again changes nothing unless `--reset-passwords` is given. `syna demo remove` deactivates the demo accounts and removes their workspace. Both refuse an instance configured for production unless `--force` is given.
 
 ## Conventions
 

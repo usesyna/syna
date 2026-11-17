@@ -1,0 +1,301 @@
+"""Request and response bodies of the messaging API.
+
+The ``*Out`` models that also travel in realtime events are the same for every
+recipient: what depends on who is looking (the membership of the caller, their
+saved messages) lives in separate fields that events leave empty.
+"""
+
+import uuid
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+
+from syna.messaging.models import ConversationKind, NotificationKind, NotifyLevel
+from syna.realtime import Presence
+
+ChannelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Topic = Annotated[str, StringConstraints(strip_whitespace=True, max_length=250)]
+Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
+
+# --- Conversations ----------------------------------------------------------
+
+
+class MembershipOut(BaseModel):
+    """What the caller is and keeps in a conversation they are a member of."""
+
+    is_manager: bool
+    last_read_seq: int = Field(description="`seq` of the last message the caller has read.")
+    unread_count: int = Field(
+        description="Messages of the main timeline after the read position, written by "
+        "others. Counted up to 1000."
+    )
+    mention_count: int = Field(description="Unread notifications that mention the caller.")
+    notify: NotifyLevel
+    muted: bool
+    joined_at: datetime
+
+
+class ConversationOut(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    kind: ConversationKind
+    is_private: bool = Field(
+        description="A private channel is readable only by its members. Direct and group "
+        "conversations are always private."
+    )
+    project_id: uuid.UUID | None = Field(description="The project of a channel.")
+    level_rank: int | None = Field(description="The confidentiality level of a channel.")
+    name: str | None = Field(description="Channels only.")
+    topic: str
+    description: str
+    exclude_from_memory: bool = Field(
+        description="True when the messages of the conversation are kept out of memory."
+    )
+    participant_ids: list[uuid.UUID] | None = Field(
+        description="Direct and group conversations: the people it is between."
+    )
+    created_by_id: uuid.UUID | None
+    created_at: datetime
+    archived_at: datetime | None
+    last_seq: int = Field(description="`seq` of the newest message.")
+    last_message_at: datetime | None
+    membership: MembershipOut | None = Field(
+        default=None,
+        description="Null when the caller is not a member, and in realtime events.",
+    )
+    can_manage: bool | None = Field(
+        default=None, description="Whether the caller can manage the channel. Null in events."
+    )
+
+
+class ChannelCreate(BaseModel):
+    name: ChannelName
+    is_private: bool = False
+    level_rank: int | None = Field(
+        default=None, ge=0, description="Defaults to the default level of the project."
+    )
+    topic: Topic = ""
+    description: Description = ""
+    exclude_from_memory: bool = False
+
+
+class DirectOpen(BaseModel):
+    user_ids: list[uuid.UUID] = Field(
+        max_length=8,
+        description="The other people. One opens the direct conversation with that person, "
+        "several a group conversation, none the caller's own notes.",
+    )
+
+
+class ConversationUpdate(BaseModel):
+    name: ChannelName | None = None
+    topic: Topic | None = None
+    description: Description | None = None
+    exclude_from_memory: bool | None = None
+    level_rank: int | None = Field(default=None, ge=0)
+    is_private: bool | None = None
+    confirm_widening: bool = Field(
+        default=False,
+        description="Required to lower the level or to make a private channel public: "
+        "both let more people read the history (see the audience preview).",
+    )
+
+
+class ConversationAudiencePreview(BaseModel):
+    """Who could read a channel with another level or visibility, before changing it."""
+
+    current_readers: int
+    new_readers: int
+    gained_readers: int = Field(description="People who would start reading the channel.")
+    lost_readers: int = Field(description="People who would stop reading the channel.")
+    messages: int = Field(description="Messages of the history they would gain or lose.")
+    widening: bool = Field(description="True when the change needs `confirm_widening`.")
+
+
+class ConversationMemberOut(BaseModel):
+    user_id: uuid.UUID
+    is_manager: bool
+    joined_at: datetime
+
+
+class MemberAdd(BaseModel):
+    is_manager: bool = False
+
+
+class PreferencesUpdate(BaseModel):
+    notify: NotifyLevel | None = None
+    muted: bool | None = None
+
+
+# --- Messages ---------------------------------------------------------------
+
+MessageBody = Annotated[str, StringConstraints(max_length=40_000)]
+Emoji = Annotated[str, StringConstraints(min_length=1, max_length=64, pattern=r"^\S+$")]
+
+
+class MentionOut(BaseModel):
+    """Something the body refers to. Ids only: names and titles are resolved by whoever
+    renders the message, with their own access."""
+
+    type: Literal["user", "everyone", "here", "channel", "page", "memory"]
+    id: uuid.UUID | None = None
+
+
+class ReactionOut(BaseModel):
+    emoji: str
+    count: int
+    user_ids: list[uuid.UUID]
+
+
+class MessageAttachmentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    file_name: str
+    content_type: str
+    size_bytes: int
+
+
+class MessageOut(BaseModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    seq: int = Field(description="Position in the conversation: the cursor of the history.")
+    author_id: uuid.UUID | None
+    body: str | None = Field(
+        description="Markdown. References are written `[[user:<id>]]`, `[[everyone]]`, "
+        "`[[here]]`, `[[channel:<id>]]`, `[[page:<id>]]` and `[[memory:<id>]]`. Null once "
+        "the message is deleted."
+    )
+    mentions: list[MentionOut]
+    thread_root_id: uuid.UUID | None = Field(description="Set on a reply.")
+    broadcast: bool = Field(description="A reply also sent to the conversation.")
+    reply_count: int
+    reply_user_ids: list[uuid.UUID] = Field(description="Who replied in the thread.")
+    last_reply_at: datetime | None
+    reactions: list[ReactionOut]
+    attachments: list[MessageAttachmentOut]
+    created_at: datetime
+    edited_at: datetime | None
+    deleted_at: datetime | None = Field(
+        description="A deleted message is a placeholder kept where a thread hangs from it."
+    )
+    pinned_at: datetime | None
+    pinned_by_id: uuid.UUID | None
+
+
+class MessageCreate(BaseModel):
+    body: MessageBody = ""
+    thread_root_id: uuid.UUID | None = Field(
+        default=None, description="Reply in the thread of this message."
+    )
+    broadcast: bool = Field(default=False, description="Also send the reply to the conversation.")
+    attachment_ids: list[uuid.UUID] = Field(
+        default_factory=list,
+        max_length=10,
+        description="Files the caller uploaded to this conversation and has not posted yet.",
+    )
+
+
+class MessageUpdate(BaseModel):
+    body: MessageBody
+
+
+class MessagePage(BaseModel):
+    items: list[MessageOut] = Field(description="Oldest first.")
+    has_older: bool
+    has_newer: bool
+
+
+class ThreadOut(BaseModel):
+    root: MessageOut
+    replies: list[MessageOut] = Field(description="Oldest first.")
+    has_older: bool
+    has_newer: bool
+    following: bool = Field(description="Whether the caller is notified of new replies.")
+
+
+class RevisionOut(BaseModel):
+    body: str
+    written_at: datetime
+
+
+class SavedMessageOut(BaseModel):
+    message: MessageOut
+    saved_at: datetime
+
+
+# --- Read state and notifications -------------------------------------------
+
+
+class ReadPosition(BaseModel):
+    message_id: uuid.UUID | None = Field(
+        default=None,
+        description="Mark as read up to this message; the newest one when omitted.",
+    )
+
+
+class UnreadFrom(BaseModel):
+    message_id: uuid.UUID = Field(description="This message and the later ones become unread.")
+
+
+class ReadStateOut(BaseModel):
+    conversation_id: uuid.UUID
+    last_read_seq: int
+    unread_count: int
+    mention_count: int
+
+
+class NotificationOut(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    kind: NotificationKind
+    conversation_id: uuid.UUID
+    message_id: uuid.UUID
+    actor_id: uuid.UUID | None
+    created_at: datetime
+    read_at: datetime | None
+    message: MessageOut | None = Field(
+        default=None, description="The message it is about. Left out of realtime events."
+    )
+
+
+class NotificationPage(BaseModel):
+    items: list[NotificationOut] = Field(description="Newest first.")
+    has_more: bool
+    unread_count: int = Field(description="Unread notifications the caller can still open.")
+
+
+# --- Presence ---------------------------------------------------------------
+
+
+class StatusOut(BaseModel):
+    text: str
+    emoji: str
+    expires_at: datetime | None
+
+
+class StatusUpdate(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = ""
+    emoji: Annotated[str, StringConstraints(max_length=64, pattern=r"^\S*$")] = ""
+    expires_at: AwareDatetime | None = Field(
+        default=None, description="When the status clears itself. Null: until cleared."
+    )
+
+
+class PresenceOut(BaseModel):
+    user_id: uuid.UUID
+    presence: Presence
+    status: StatusOut | None
+
+
+class TypingIn(BaseModel):
+    thread_root_id: uuid.UUID | None = None
+
+
+# --- Search -----------------------------------------------------------------
+
+
+class MessageSearchPage(BaseModel):
+    items: list[MessageOut] = Field(description="Newest first.")
+    has_more: bool

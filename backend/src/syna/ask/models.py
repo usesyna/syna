@@ -63,6 +63,11 @@ class AskTurn(Base):
         CheckConstraint("mode IN ('answer', 'sources_only')", name="mode"),
         CheckConstraint("feedback IN ('up', 'down')", name="feedback"),
         Index(None, "conversation_id", "created_at"),
+        # The turns that depend on an item, found when the item is purged.
+        Index(None, "item_ids", postgresql_using="gin"),
+        Index(
+            None, "sources", postgresql_using="gin", postgresql_ops={"sources": "jsonb_path_ops"}
+        ),
     )
 
     conversation_id: Mapped[uuid.UUID] = mapped_column(
@@ -87,6 +92,12 @@ class AskTurn(Base):
     model: Mapped[str | None] = mapped_column(String(128))
     feedback: Mapped[str | None] = mapped_column(String(8))
     feedback_reason: Mapped[str | None] = mapped_column(Text)
+    # What was searched: the question, or a follow-up made standalone.
+    query: Mapped[str | None] = mapped_column(Text)
+    # Whether the question was counted in the knowledge health feed (nothing points to the entry).
+    logged_unanswered: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # The asker stopped the answer: ``answer`` is what had been written so far.
+    stopped: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
 class AskUnanswered(Base):

@@ -15,17 +15,25 @@ access (``syna.memory.access.resolve_references``):
   on) is readable. Otherwise it is withheld: the question stays, with a notice.
 
 So a raised level, a trash, a project or workspace membership that ends, all
-apply at once to what was saved.
+apply at once to what was saved. A conversation asked in a workspace that
+requires two-step verification is out of reach of a credential that does not
+satisfy it (``syna.permissions``): left out of the list, 403
+``workspace.two_step_required`` when opened.
+
+When an item is purged for good, the excerpts saved from it and the answers
+that depended on it are blanked in storage (:func:`forget_item`).
 """
 
+import itertools
 import uuid
 from collections.abc import Sequence
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import ColumnElement, delete, func, select
+from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import events, permissions
 from syna.ask.models import AskConversation, AskTurn
 from syna.ask.schemas import AskSourceOut, AskTurnOut
 from syna.ask.service import MAX_HISTORY_TURNS, AskResult, HistoryTurn, Mode
@@ -34,6 +42,7 @@ from syna.memory import access
 from syna.memory.access import ReferenceState
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.permissions import Principal
+from syna.search.text import fold
 
 TITLE_LENGTH = 120
 
@@ -44,7 +53,7 @@ def conversation_not_found() -> ApiError:
     )
 
 
-def _visible(principal: Principal) -> list[ColumnElement[bool]]:
+def _own(principal: Principal) -> list[ColumnElement[bool]]:
     conditions = [AskConversation.user_id == principal.user_id]
     if principal.workspace_id is not None:
         conditions.append(AskConversation.workspace_id == principal.workspace_id)
@@ -53,24 +62,57 @@ def _visible(principal: Principal) -> list[ColumnElement[bool]]:
     return conditions
 
 
+async def _visible(session: AsyncSession, principal: Principal) -> list[ColumnElement[bool]]:
+    conditions = _own(principal)
+    held = await permissions.workspaces_requiring_two_step(session, principal)
+    if held:
+        conditions.append(
+            or_(AskConversation.workspace_id.is_(None), AskConversation.workspace_id.not_in(held))
+        )
+    return conditions
+
+
 async def get_conversation(
     session: AsyncSession, principal: Principal, conversation_id: uuid.UUID, *, lock: bool = False
 ) -> AskConversation:
     stmt = select(AskConversation).where(
-        AskConversation.id == conversation_id, *_visible(principal)
+        AskConversation.id == conversation_id, *await _visible(session, principal)
     )
     if lock:
         stmt = stmt.with_for_update()
     conversation = await session.scalar(stmt)
     if conversation is None:
+        held = await session.scalar(
+            select(AskConversation.workspace_id).where(
+                AskConversation.id == conversation_id, *_own(principal)
+            )
+        )
+        if held is not None:
+            # Raises 403 workspace.two_step_required for a workspace held by two-step.
+            await permissions.require_workspace_access(session, principal, held)
         raise conversation_not_found()
     return conversation
 
 
 async def list_conversations(
-    session: AsyncSession, principal: Principal, *, limit: int, offset: int
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    limit: int,
+    offset: int,
+    workspace_id: uuid.UUID | None = None,
+    q: str | None = None,
 ) -> tuple[list[AskConversation], int]:
-    conditions = _visible(principal)
+    """The caller's conversations, of one workspace and with a title containing ``q`` if given.
+
+    ``q`` is compared without case or accents.
+    """
+    conditions = await _visible(session, principal)
+    if workspace_id is not None:
+        conditions.append(AskConversation.workspace_id == workspace_id)
+    if q and q.strip():
+        title = func.lower(func.unaccent(AskConversation.title))
+        conditions.append(title.contains(fold(" ".join(q.split())), autoescape=True))
     total = await session.scalar(
         select(func.count()).select_from(AskConversation).where(*conditions)
     )
@@ -146,6 +188,8 @@ async def record(
         workspaces_left_out=result.workspaces_left_out,
         retryable=result.retryable,
         model=result.model,
+        query=result.query,
+        stopped=result.stopped,
     )
     session.add(turn)
     await session.flush()
@@ -231,6 +275,9 @@ async def turns_out(
                 model=turn.model,
                 feedback=turn.feedback,
                 created_at=turn.created_at,
+                query=turn.query,
+                logged_unanswered=turn.logged_unanswered,
+                stopped=turn.stopped,
             )
         )
     return shown
@@ -270,3 +317,57 @@ async def get_turn(
     if turn is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "ask.turn_not_found", "Answer not found")
     return conversation, turn
+
+
+# --- Purged items -------------------------------------------------------------------
+
+
+async def forget_item(session: AsyncSession, item_id: uuid.UUID) -> None:
+    """Blank what saved turns kept of a purged item: its excerpts and the answers built on it.
+
+    The turn stays, with the question; showing it gives a "restricted" placeholder.
+    """
+    await forget_items(session, [item_id])
+
+
+async def forget_items(session: AsyncSession, item_ids: Sequence[uuid.UUID]) -> None:
+    """:func:`forget_item` for several items at once."""
+    gone = {str(item_id) for item_id in item_ids}
+    for batch in itertools.batched(sorted(gone), 200):
+        turns = await session.scalars(
+            select(AskTurn)
+            .where(
+                or_(
+                    AskTurn.item_ids.overlap([uuid.UUID(item_id) for item_id in batch]),
+                    *(AskTurn.sources.contains([{"item_id": item_id}]) for item_id in batch),
+                )
+            )
+            .with_for_update()
+        )
+        for turn in turns:
+            if any(str(item_id) in gone for item_id in turn.item_ids):
+                turn.answer = None
+            turn.sources = [
+                {**source, "excerpt": ""} if source["item_id"] in gone else source
+                for source in turn.sources
+            ]
+    await session.flush()
+
+
+async def forget_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> None:
+    """Before a workspace is deleted with its items, which emits no purge for each of them."""
+    await forget_items(
+        session,
+        list(
+            await session.scalars(
+                select(MemoryItem.id).where(MemoryItem.workspace_id == workspace_id)
+            )
+        ),
+    )
+
+
+async def _on_memory_item_purge(session: AsyncSession, event: events.Event) -> None:
+    await forget_item(session, uuid.UUID(str(event.target_id)))
+
+
+events.subscribe(_on_memory_item_purge, actions=["memory_item.purge"])

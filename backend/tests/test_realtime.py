@@ -1,0 +1,482 @@
+"""The realtime stream: recipients, ordering, resume, revocation, presence and fan-out."""
+
+import asyncio
+import json
+import uuid
+from datetime import timedelta
+
+import pytest
+from fastapi import FastAPI, WebSocket
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+
+from syna import realtime
+from syna.auth.models import UserSession
+from syna.auth.principal import SESSION_COOKIE, Principal
+from syna.db import SessionLocal
+from syna.errors import ApiError
+from syna.realtime import presence, tasks
+from syna.realtime.hub import CLOSE_SLOW_CONSUMER, CLOSE_UNAUTHENTICATED, QUEUE_SIZE, Connection
+from syna.realtime.hub import serve as serve_stream
+from syna.realtime.models import RealtimeConnection, RealtimeEvent
+from syna.realtime.recipients import Recipients
+
+from .conftest import Actor, Streams, World, serve_app
+
+
+@realtime.client_message("test.echo")
+async def echo(session: AsyncSession, principal: Principal, message: dict) -> None:
+    if message["text"] == "forbidden":
+        raise ApiError(403, "test.forbidden", "Not for you", params={"reason": "text"})
+    await realtime.publish_ephemeral(
+        session, "test.echoed", {"text": message["text"]}, realtime.to_users([principal.user_id])
+    )
+
+
+def error(request: str | None, code: str, detail: str, **params: object) -> dict:
+    """The data of an ``error`` frame."""
+    return {"request": request, "detail": detail, "code": code, "params": params}
+
+
+async def publish(db: AsyncSession, type: str, recipients: Recipients, **data: object) -> int:
+    seq = await realtime.publish(db, type, data, recipients)
+    await db.commit()
+    return seq
+
+
+def everyone(world: World) -> Recipients:
+    people = (world.owner, world.admin, world.editor, world.viewer, world.outsider)
+    return realtime.to_users([actor.id for actor in people])
+
+
+async def types_until_end(stream) -> list[str]:
+    """The test events a stream received before the closing ``test.end`` event."""
+    frames = await stream.until("test.end")
+    return [frame["type"] for frame in frames[:-1] if frame["type"].startswith("test.")]
+
+
+# --- Connecting -------------------------------------------------------------
+
+
+async def test_the_stream_needs_a_session_and_a_trusted_origin(
+    streams: Streams, world: World
+) -> None:
+    cookie = {"Cookie": f"{SESSION_COOKIE}={world.editor.client.cookies.get(SESSION_COOKIE)}"}
+
+    for headers in ({}, {"Cookie": f"{SESSION_COOKIE}=not-a-session"}):
+        async with connect(streams.url, additional_headers=headers) as socket:
+            with pytest.raises(ConnectionClosed) as closed:
+                await socket.recv()
+        assert closed.value.rcvd.code == CLOSE_UNAUTHENTICATED
+    with pytest.raises(InvalidStatus) as refused:
+        await connect(streams.url, additional_headers=cookie, origin="https://evil.example")
+    assert refused.value.response.status_code == 403
+
+    trusted = await streams.connect(world.editor, origin="http://localhost:5180")
+
+    assert trusted.hello["type"] == "hello"
+    assert trusted.hello["data"] == {
+        "user_id": str(world.editor.id),
+        "resumed": False,
+        "heartbeat_interval": presence.HEARTBEAT_INTERVAL,
+    }
+
+
+async def test_clients_can_ping_and_send_registered_messages(
+    streams: Streams, world: World
+) -> None:
+    stream = await streams.connect(world.editor)
+
+    await stream.send(type="ping")
+    await stream.send(type="test.echo", text="hello")
+    await stream.send(type="test.echo", text="forbidden")
+    await stream.send(type="test.echo")
+    await stream.send(type="unknown")
+    await stream.socket.send("not json")
+
+    # The echo travels through the database: the refusals may arrive before it.
+    frames: list[dict] = []
+    while len(frames) < 6:
+        frame = await stream.next()
+        if frame["type"] != "presence.changed":
+            frames.append(frame)
+    assert [frame["type"] for frame in frames].count("pong") == 1
+    [echoed] = [frame for frame in frames if frame["type"] == "test.echoed"]
+    assert (echoed["data"], echoed["seq"]) == ({"text": "hello"}, None)
+    assert [frame["data"] for frame in frames if frame["type"] == "error"] == [
+        error("test.echo", "test.forbidden", "Not for you", reason="text"),
+        error("test.echo", "realtime.invalid_message", "Invalid message"),
+        error(None, "realtime.unknown_message", "Unknown message type"),
+        error(None, "realtime.unknown_message", "Unknown message type"),
+    ]
+
+
+# --- Recipients and ordering ------------------------------------------------
+
+
+async def test_events_reach_only_their_recipients(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    people = {
+        name: await streams.connect(getattr(world, name))
+        for name in ("owner", "admin", "editor", "viewer", "outsider")
+    }
+    acme, general, secret = (
+        uuid.UUID(value) for value in (world.acme, world.general, world.secret)
+    )
+
+    await publish(db, "test.editor", realtime.to_users([world.editor.id]))
+    await publish(db, "test.acme", realtime.to_workspace(acme))
+    await publish(db, "test.restricted", realtime.to_project(acme, general, 20))
+    await publish(db, "test.internal", realtime.to_project(acme, general, 10))
+    await publish(db, "test.secret_project", realtime.to_project(acme, secret, 0))
+    # Named people receive a workspace event only while they are members of it.
+    await publish(
+        db,
+        "test.acme_people",
+        realtime.to_users([world.viewer.id, world.outsider.id], workspace_id=acme),
+    )
+    await publish(db, "test.unknown_kind", realtime.to_recipients("nothing", acme))
+    await publish(db, "test.end", everyone(world))
+
+    received = {name: await types_until_end(stream) for name, stream in people.items()}
+    assert received == {
+        "owner": ["test.acme", "test.restricted", "test.internal", "test.secret_project"],
+        "admin": ["test.acme", "test.restricted", "test.internal", "test.secret_project"],
+        "editor": ["test.editor", "test.acme", "test.internal"],
+        "viewer": ["test.acme", "test.acme_people"],
+        "outsider": [],
+    }
+
+
+async def test_an_event_is_sent_when_its_transaction_commits(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    stream = await streams.connect(world.editor)
+    me = realtime.to_users([world.editor.id])
+
+    await realtime.publish(db, "test.rolled_back", {}, me)
+    await realtime.publish_ephemeral(db, "test.rolled_back", {}, me)
+    await db.rollback()
+    seq = await publish(db, "test.committed", me, text="hello")
+
+    frame = await stream.expect("test.committed")
+    assert (frame["seq"], frame["data"], frame["workspace_id"]) == (seq, {"text": "hello"}, None)
+    assert frame["at"]
+
+
+async def test_concurrent_publishers_are_delivered_in_sequence_order(
+    streams: Streams, world: World
+) -> None:
+    stream = await streams.connect(world.editor)
+    me = realtime.to_users([world.editor.id])
+
+    async def publisher(name: int) -> list[int]:
+        published = []
+        for _ in range(10):
+            async with SessionLocal() as session:
+                published.append(await realtime.publish(session, "test.event", {"by": name}, me))
+                await session.commit()
+        return published
+
+    published = await asyncio.gather(*(publisher(name) for name in range(5)))
+
+    received = [(await stream.expect("test.event"))["seq"] for _ in range(50)]
+    assert received == sorted(seq for seqs in published for seq in seqs)
+
+
+# --- Resume -----------------------------------------------------------------
+
+
+async def test_a_client_resumes_from_its_cursor_without_losing_events(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    me = realtime.to_users([world.editor.id])
+    first = await streams.connect(world.editor)
+    await publish(db, "test.one", me)
+    cursor = (await first.expect("test.one"))["seq"]
+    await first.close()
+
+    await publish(db, "test.two", me)
+    await publish(db, "test.for_the_admin", realtime.to_users([world.admin.id]))
+    await publish(db, "test.three", realtime.to_workspace(uuid.UUID(world.acme)))
+    resumed = await streams.connect(world.editor, cursor=cursor)
+    await publish(db, "test.live", me)
+    newest = await publish(db, "test.end", me)
+
+    assert (resumed.hello["seq"], resumed.hello["data"]["resumed"]) == (cursor, True)
+    frames = await resumed.until("test.end")
+    assert [frame["type"] for frame in frames if frame["type"].startswith("test.")] == [
+        "test.two",
+        "test.three",
+        "test.live",
+        "test.end",
+    ]
+    seqs = [frame["seq"] for frame in frames if frame["seq"] is not None]
+    assert seqs == sorted(seqs)
+
+    # A cursor from elsewhere, or one whose following events are gone, cannot resume:
+    # hello then carries the newest sequence and the client loads its state again.
+    ahead = await streams.connect(world.editor, cursor=newest + 1000)
+    await db.execute(delete(RealtimeEvent).where(RealtimeEvent.seq <= cursor + 1))
+    await db.commit()
+    pruned = await streams.connect(world.editor, cursor=cursor)
+    adjacent = await streams.connect(world.editor, cursor=cursor + 1)
+    assert (ahead.hello["seq"], ahead.hello["data"]["resumed"]) == (newest, False)
+    assert (pruned.hello["seq"], pruned.hello["data"]["resumed"]) == (newest, False)
+    assert adjacent.hello["data"]["resumed"] is True
+
+
+async def test_replay_applies_the_access_the_person_has_now(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    acme = realtime.to_workspace(uuid.UUID(world.acme))
+    first = await streams.connect(world.viewer)
+    cursor = await publish(db, "test.before", acme)
+    await first.expect("test.before")
+    await first.close()
+
+    await publish(db, "test.missed", acme)
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.viewer.id}", json={"status": "suspended"}
+    )
+    resumed = await streams.connect(world.viewer, cursor=cursor)
+    await publish(db, "test.end", realtime.to_users([world.viewer.id]))
+
+    assert resumed.hello["data"]["resumed"] is True
+    assert await types_until_end(resumed) == []
+
+
+async def test_pruning_keeps_what_a_client_can_still_resume_from(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    me = realtime.to_users([world.editor.id])
+    old = [await publish(db, "test.old", me) for _ in range(3)]
+    recent = await publish(db, "test.recent", me)
+    await db.execute(
+        update(RealtimeEvent)
+        .where(RealtimeEvent.seq.in_(old))
+        .values(created_at=func.now() - realtime.EVENT_RETENTION - timedelta(minutes=1))
+    )
+    db.add(RealtimeConnection(hub_id=uuid.uuid4(), user_id=world.editor.id))
+    db.add(
+        RealtimeConnection(
+            hub_id=uuid.uuid4(),
+            user_id=world.admin.id,
+            last_seen_at=func.now() - presence.PRESENCE_TTL - timedelta(seconds=1),
+        )
+    )
+    await db.commit()
+
+    await tasks.prune.func()
+
+    assert list(await db.scalars(select(RealtimeEvent.seq))) == [recent]
+    assert list(await db.scalars(select(RealtimeConnection.user_id))) == [world.editor.id]
+    assert (await streams.connect(world.editor, cursor=old[-1])).hello["data"]["resumed"] is True
+    assert (await streams.connect(world.editor, cursor=old[0])).hello["data"]["resumed"] is False
+
+    # Even when everything is old, the newest event stays as the reference point.
+    await db.execute(
+        update(RealtimeEvent).values(created_at=func.now() - 2 * realtime.EVENT_RETENTION)
+    )
+    await db.commit()
+    await tasks.prune.func()
+    assert list(await db.scalars(select(RealtimeEvent.seq))) == [recent]
+
+
+# --- Revocation -------------------------------------------------------------
+
+
+async def test_a_suspended_or_removed_member_stops_receiving_workspace_events(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    acme, other = uuid.UUID(world.acme), uuid.UUID(world.other)
+    editor = await streams.connect(world.editor)
+    admin = await streams.connect(world.admin)
+    await publish(db, "test.before", realtime.to_workspace(acme))
+    await editor.expect("test.before")
+
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"status": "suspended"}
+    )
+    await world.owner.client.delete(f"/workspaces/{world.acme}/members/{world.admin.id}")
+
+    # Both are told that what they reach changed, and nothing else of Acme follows.
+    assert (await editor.expect("access.changed"))["data"] == {"workspace_id": world.acme}
+    assert (await admin.expect("access.changed"))["data"] == {"workspace_id": world.acme}
+    await publish(db, "test.acme", realtime.to_workspace(acme))
+    await publish(db, "test.acme_project", realtime.to_project(acme, uuid.UUID(world.general), 0))
+    await publish(
+        db,
+        "test.acme_people",
+        realtime.to_users([world.editor.id, world.admin.id], workspace_id=acme),
+    )
+    await publish(db, "test.other", realtime.to_workspace(other))
+    await publish(db, "test.end", everyone(world))
+
+    # The editor is still a member of the other workspace, on the same stream.
+    assert await types_until_end(editor) == ["test.other"]
+    assert await types_until_end(admin) == []
+
+
+async def test_the_stream_closes_as_soon_as_the_session_ends(
+    streams: Streams, world: World
+) -> None:
+    signed_out = await streams.connect(world.editor)
+    deactivated = await streams.connect(world.viewer)
+    untouched = await streams.connect(world.admin)
+
+    await world.editor.client.post("/auth/logout")
+    response = await world.owner.client.patch(
+        f"/instance/users/{world.viewer.id}", json={"is_active": False}
+    )
+
+    assert response.status_code == 200, response.text
+    assert await signed_out.closed() == CLOSE_UNAUTHENTICATED
+    assert await deactivated.closed() == CLOSE_UNAUTHENTICATED
+    await untouched.send(type="ping")
+    assert (await untouched.expect("pong"))["type"] == "pong"
+
+
+async def test_heartbeats_carry_the_cursor_and_check_the_sessions_again(
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(presence, "HEARTBEAT_INTERVAL", 0.05)
+    stream = await streams.connect(world.editor)
+    seq = await publish(db, "test.for_someone_else", realtime.to_users([world.admin.id]))
+
+    while True:
+        frame = json.loads(await asyncio.wait_for(stream.socket.recv(), 5))
+        if frame["type"] == "heartbeat" and frame["seq"] == seq:
+            break
+
+    # A session that expires, with no event to announce it, ends the stream too.
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == world.editor.id)
+        .values(expires_at=func.now() - timedelta(seconds=1))
+    )
+    await db.commit()
+    assert await stream.closed() == CLOSE_UNAUTHENTICATED
+
+
+def test_a_client_that_reads_too_slowly_is_disconnected() -> None:
+    connection = Connection(Principal(user_id=uuid.uuid4()), "hash")
+
+    for seq in range(QUEUE_SIZE + 1):
+        connection.send("{}", seq)
+
+    assert connection.closing is not None
+    assert connection.closing[0] == CLOSE_SLOW_CONSUMER
+    # Only the close request is left: the client resumes from its cursor.
+    assert connection.queue.get_nowait() is None
+    assert connection.queue.empty()
+
+
+# --- Several processes ------------------------------------------------------
+
+
+async def test_events_fan_out_to_the_connections_of_every_process(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    other_process = realtime.Hub()
+    application = FastAPI()
+
+    @application.websocket("/realtime")
+    async def stream(websocket: WebSocket) -> None:
+        await serve_stream(websocket, other_process)
+
+    async with serve_app(application) as url:
+        here = await streams.connect(world.editor)
+        there = await streams.connect(world.admin, url=f"{url}/realtime")
+        elsewhere = await streams.connect(world.outsider, url=f"{url}/realtime")
+        acme = realtime.to_workspace(uuid.UUID(world.acme))
+
+        first = await publish(db, "test.first", acme)
+        await realtime.publish_ephemeral(db, "test.typing", {"n": 1}, acme)
+        await db.commit()
+        second = await publish(db, "test.second", acme)
+        await publish(db, "test.end", everyone(world))
+
+        for stream_ in (here, there):
+            frames = await stream_.until("test.end")
+            received = [(f["type"], f["seq"]) for f in frames if f["type"].startswith("test.")]
+            assert received[:3] == [
+                ("test.first", first),
+                ("test.typing", None),
+                ("test.second", second),
+            ]
+        assert await types_until_end(elsewhere) == []
+        hubs = set(await db.scalars(select(RealtimeConnection.hub_id)))
+        assert hubs == {realtime.hub.id, other_process.id}
+        for stream_ in (there, elsewhere):
+            await stream_.close()
+
+
+# --- Presence ---------------------------------------------------------------
+
+
+async def test_presence_follows_the_connections_of_a_person(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    async def state(actor: Actor) -> str:
+        return (await realtime.presence_of(db, [actor.id]))[actor.id]
+
+    async def change(stream) -> dict:
+        while True:
+            data = (await stream.expect("presence.changed"))["data"]
+            if data["user_id"] == str(world.editor.id):
+                return data
+
+    colleague = await streams.connect(world.admin)
+    stranger = await streams.connect(world.viewer)
+    await world.owner.client.delete(f"/workspaces/{world.acme}/members/{world.viewer.id}")
+    assert await state(world.editor) == "offline"
+
+    laptop = await streams.connect(world.editor)
+    assert (await change(colleague))["presence"] == "online"
+    assert await state(world.editor) == "online"
+
+    phone = await streams.connect(world.editor)
+    await laptop.send(type="presence", state="away")
+    await phone.send(type="presence", state="away")
+    assert (await change(colleague))["presence"] == "away"
+    assert await state(world.editor) == "away"
+
+    await phone.send(type="presence", state="active")
+    assert (await change(colleague))["presence"] == "online"
+
+    await laptop.close()
+    await phone.close()
+    # The server may see the active connection close first: away for a moment, then offline.
+    while (await change(colleague))["presence"] != "offline":
+        pass
+    assert await state(world.editor) == "offline"
+
+    # Someone who shares no workspace with the person never learns about them.
+    await realtime.publish_ephemeral(db, "test.end", {}, realtime.to_users([world.viewer.id]))
+    await db.commit()
+    frames = await stranger.until("test.end")
+    assert all(frame["data"].get("user_id") != str(world.editor.id) for frame in frames[:-1])
+
+
+async def test_connections_of_a_dead_process_stop_counting(db: AsyncSession, world: World) -> None:
+    db.add(RealtimeConnection(hub_id=uuid.uuid4(), user_id=world.editor.id, active=False))
+    db.add(
+        RealtimeConnection(
+            hub_id=uuid.uuid4(),
+            user_id=world.admin.id,
+            last_seen_at=func.now() - presence.PRESENCE_TTL - timedelta(seconds=1),
+        )
+    )
+    await db.flush()
+
+    states = await realtime.presence_of(db, [world.editor.id, world.admin.id, world.owner.id])
+
+    assert states == {
+        world.editor.id: "away",
+        world.admin.id: "offline",
+        world.owner.id: "offline",
+    }

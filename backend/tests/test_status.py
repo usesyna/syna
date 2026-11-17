@@ -45,8 +45,12 @@ async def test_status_is_for_instance_admins_only(world: World) -> None:
 
 
 async def test_workers_queue_and_failed_jobs_with_retry(
-    api: Api, world: World, db: AsyncSession
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The worker defers the periodic tasks due at the moment it starts (a sweeper
+    # every five minutes): without them, the queue holds only what the test adds.
+    jobs.load_tasks()
+    monkeypatch.setattr(jobs.app.periodic_registry, "periodic_tasks", {})
     job_id = await jobs.enqueue(db, failing)
     await db.commit()
     await worker.run(wait=False)

@@ -1,0 +1,23 @@
+# Automation rules beyond the default ones, and a living block. Without a model they
+# wait quietly ("waiting for a model") and the block stays in its pending state.
+
+rules:
+  - by: support
+    project: support
+    name: Sort support tickets
+    trigger: {type: memory_item, events: [created], debounce_seconds: 60}
+    conditions: {kinds: [source], source_types: [webhook]}
+    action: {type: classify, labels: [bug, question, feature request, billing]}
+  - by: writer
+    project: launch
+    name: Weekly launch digest
+    enabled: false
+    trigger: {type: schedule, every: weekly, weekday: monday, time: "08:30"}
+    action: {type: digest, title: Launch digest}
+
+living_blocks:
+  - by: writer
+    page: launch-plan
+    name: Open risks for the go/no-go
+    instruction: What are the open risks for the go/no-go meeting?
+    trigger: {type: schedule, every: daily, time: "07:00"}

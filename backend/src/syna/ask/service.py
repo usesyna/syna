@@ -13,9 +13,12 @@ How a question is answered
    model can only repeat what was retrieved for this caller.
 3. Relevance floor. A passage is kept when its fused score reaches
    :data:`MIN_SCORE` and :data:`RELATIVE_FLOOR` of the best one. Retrieval
-   already only returns chunks matching every word of the query or close in
-   meaning; the floor drops the tail of weak matches next to strong ones.
-   Nothing left: the answer is "not covered" and no model is called.
+   treats the query as a question: chunks matching its meaningful words,
+   ranked by how much of it they cover (not those matching only common
+   words), or close in meaning; the floor drops the tail of weak matches next
+   to strong ones, and at most :data:`PASSAGES` reach the model, which still
+   says when they do not cover the question. Nothing left: the answer is "not
+   covered" and no model is called.
 4. Model. The workspace of the best passage answers (its ``chat`` slot and its
    usage ledger). Asking across workspaces, passages of another workspace are
    sent only when both use the instance's own model and the passage is within
@@ -74,6 +77,7 @@ __all__ = [
     "answer_shared",
     "clean_answer",
     "last_result",
+    "stopped",
     "stream",
     "stream_shared",
 ]
@@ -154,6 +158,8 @@ class AskStart:
 
     query: str
     sources: list[AskSource]
+    # The items of the earlier answers a follow-up was built on.
+    history_items: tuple[uuid.UUID, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,6 +181,8 @@ class AskResult:
     retryable: bool = False
     dropped_citations: int = 0
     model: str | None = None
+    # The asker stopped the answer: ``answer`` is the text written until then.
+    stopped: bool = False
 
 
 # --- Output filter ------------------------------------------------------------
@@ -561,11 +569,35 @@ async def _run(
         yield AskStart(query, sources)
         yield AskResult("no_model", question, query, None, sources, ceiling_limited=ceiling_limited)
         return
-    yield AskStart(query, _numbered(answerer.passages))
+    yield AskStart(query, _numbered(answerer.passages), history_items)
     async for event in _generate(
         question, query, answerer, ceiling_limited, history_items, user_id
     ):
         yield event
+
+
+def stopped(start: AskStart, question: str, text: str) -> AskResult:
+    """What is kept of an answer the asker stopped: the text streamed so far.
+
+    The text was already cleaned when it was streamed; the sources are those it
+    cites, and it depends on every source given, like a complete answer.
+    """
+    sources = start.sources
+    cleaned = clean_answer(text, len(sources))
+    passages = [source.passage for source in sources]
+    return AskResult(
+        "answered",
+        question.strip()[:MAX_QUESTION_LENGTH],
+        start.query,
+        cleaned.text.strip() or None,
+        [source for source in sources if source.number in cleaned.cited],
+        item_ids=tuple(
+            dict.fromkeys([passage.item_id for passage in passages] + [*start.history_items])
+        ),
+        workspace_id=passages[0].workspace_id if passages else None,
+        level_rank=max((passage.level_rank for passage in passages), default=None),
+        stopped=True,
+    )
 
 
 def _rewrite_workspace(

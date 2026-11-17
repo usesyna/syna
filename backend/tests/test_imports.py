@@ -595,16 +595,51 @@ async def test_earlier_imports_are_reported_only_to_who_may_open_them(
     assert [row["import_id"] for row in own.json()["duplicates"]] == [restricted["id"]]
 
 
-async def test_the_report_lists_only_the_pages_the_reader_can_open(world: World) -> None:
+CONTENT_DERIVED = ("analysis", "report", "root_page_id")
+
+
+async def test_the_report_is_shown_only_to_who_can_read_every_created_page(world: World) -> None:
     result = await run_import(world.editor, world.general, notion_export())
+    assert result["details_hidden"] is False
     wiki_id = (await children(world.editor, result["root_page_id"]))["Team Wiki"]
     onboarding_id = (await children(world.editor, wiki_id))["Onboarding"]
     raised = await world.admin.client.put(f"/pages/{onboarding_id}/level", json={"level_rank": 20})
     assert raised.status_code == 200, raised.text
 
-    report = (await world.editor.client.get(f"/imports/{result['id']}")).json()["report"]
-    titles = {page["title"] for page in report["created"]}
-    assert titles == {"Notion import", "Team Wiki", "Tasks", "Ship"}
+    seen = (await world.editor.client.get(f"/imports/{result['id']}")).json()
+    assert seen["details_hidden"] is True
+    assert {field: seen[field] for field in CONTENT_DERIVED} == dict.fromkeys(CONTENT_DERIVED)
+    assert seen["state"] == "done"
+    assert seen["finished_at"] == result["finished_at"]
+
+
+async def test_an_import_raised_out_of_reach_keeps_only_its_state_and_dates(
+    world: World, api: Api
+) -> None:
+    result = await run_import(world.admin, world.general, notion_export())
+    assert result["target"]["level_rank"] == 10
+    capped, _ = await api.token(world.admin, max_level_rank=10)
+    raised = await world.admin.client.put(
+        f"/pages/{result['root_page_id']}/level", json={"level_rank": 20}
+    )
+    assert raised.status_code == 200, raised.text
+
+    seen = (await capped.get(f"/imports/{result['id']}")).json()
+    assert seen["details_hidden"] is True
+    assert {field: seen[field] for field in CONTENT_DERIVED} == dict.fromkeys(CONTENT_DERIVED)
+    assert (seen["state"], seen["created_at"], seen["finished_at"], seen["undo_until"]) == (
+        result["state"],
+        result["created_at"],
+        result["finished_at"],
+        result["undo_until"],
+    )
+    assert (await capped.get(f"/projects/{world.general}/imports")).json() == [seen]
+    # Cleared for every page, its creator sees it all.
+    full = (await world.admin.client.get(f"/imports/{result['id']}")).json()
+    assert full["details_hidden"] is False
+    assert {field: full[field] for field in CONTENT_DERIVED} == {
+        field: result[field] for field in CONTENT_DERIVED
+    }
 
 
 async def test_who_can_import_and_see_an_import(world: World) -> None:

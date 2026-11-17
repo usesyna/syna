@@ -36,7 +36,8 @@ events without one are instance-level and only visible to instance admins.
 Content travels in ``payload``: it reaches the subscribers and is never stored
 (a title or a text must not end up in the audit log, whose readers may not be
 cleared for it). ``audit=False`` skips the audit sinks altogether, for frequent
-events that are only signals between domains, such as ``page.change_content``.
+events that are only signals between domains, such as ``page.change_content``
+or the messages of a conversation.
 """
 
 import uuid

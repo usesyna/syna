@@ -317,6 +317,7 @@ async def test_the_preview_says_exactly_what_the_public_reads(
         "page_mentions": 2,
         # The viewer's name is not written in the page; the editor's is.
         "people": 1,
+        "living_blocks": 0,
         "workspace_name_shown": False,
         "page_ids": [root["id"], child["id"], grandchild["id"]],
         "attachment_ids": [shown],
@@ -358,6 +359,59 @@ async def test_the_preview_says_exactly_what_the_public_reads(
     # Pages that are not part of the link are not reachable through it.
     for hidden in (above, under_above, trashed, outside):
         await assert_gone(anonymous, token, f"/pages/{hidden['id']}")
+
+
+async def test_a_living_block_is_never_public(world: World, anonymous: AsyncClient) -> None:
+    """Derived from memory the page's signed-in readers open: never for anonymous readers."""
+    await allow(world)
+    root = await page(world.owner, world.general, "Status", level_rank=10)
+    other = await page(world.owner, world.general, "Roadmap", level_rank=10)
+    item = (
+        await world.owner.client.post(
+            "/memory/items",
+            json={"project_id": world.general, "title": "Note", "body": "x", "level_rank": 0},
+        )
+    ).json()
+    living = {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [
+            {
+                "type": "livingBlock",
+                "attrs": {
+                    "ruleId": str(uuid.uuid4()),
+                    "updatedAt": "2026-11-17T10:00:00+00:00",
+                    "sources": json.dumps([item["id"]]),
+                    "status": "ready",
+                    "contentHash": "abc",
+                },
+            },
+            {
+                "type": "blockGroup",
+                "content": [
+                    paragraph(t("Derived statement "), cite(item["id"]), link_to(other["id"])),
+                    paragraph(t("Another derived statement"), person(world.editor)),
+                ],
+            },
+        ],
+    }
+    await store(root["id"], paragraph(t("Written by hand")), living)
+
+    shown = await preview(world.editor, root["id"])
+    assert shown["living_blocks"] == 1
+    assert (shown["citations"], shown["page_mentions"], shown["people"]) == (0, 0, 0)
+    token = (await publish(world.editor, root["id"]))["link"]["token"]
+    served = await read(anonymous, token)
+    assert served.status_code == 200, served.text
+    body = json.dumps(served.json()["content"])
+    assert "Written by hand" in body
+    for hidden in ("livingBlock", "Derived statement", "Another derived", item["id"], other["id"]):
+        assert hidden not in body
+    assert placeholders(served.json()["content"]) == {
+        "citationPlaceholder": 0,
+        "mentionPlaceholder": 0,
+        "personPlaceholder": 0,
+    }
 
 
 async def test_every_inline_shape_is_made_safe(world: World, anonymous: AsyncClient) -> None:

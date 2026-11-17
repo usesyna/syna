@@ -1,0 +1,227 @@
+"""Automation rules, their runs, the workspace overview and living blocks."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Query, status
+
+from syna import errors, permissions
+from syna.auth.principal import PrincipalDep
+from syna.automations import defaults, engine, living, service
+from syna.automations.schemas import (
+    AutomationDryRun,
+    AutomationDryRunRequest,
+    AutomationLivingBlockCreate,
+    AutomationLivingBlockOut,
+    AutomationOverview,
+    AutomationRuleCreate,
+    AutomationRuleOut,
+    AutomationRuleUpdate,
+    AutomationRunOut,
+    AutomationRunQueued,
+)
+from syna.db import SessionDep
+from syna.permissions import Principal
+
+router = APIRouter(tags=["automations"])
+
+
+async def _out(session: SessionDep, principal: Principal, rule_id: uuid.UUID) -> AutomationRuleOut:
+    found = await service.get_rule(session, principal, rule_id)
+    return service.rule_out(found, await service.model_configured(session, found.rule.workspace_id))
+
+
+# --- Rules --------------------------------------------------------------------
+
+
+@router.get("/workspaces/{workspace_id}/automation-rules")
+async def list_automation_rules(
+    workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> list[AutomationRuleOut]:
+    """The rules on content the caller can read; default rules first.
+
+    The default rules of a workspace created before automations existed are
+    created on first use.
+    """
+    await permissions.require_workspace_access(session, principal, workspace_id)
+    if await defaults.ensure_defaults(session, workspace_id):
+        await session.commit()
+    ready = await service.model_configured(session, workspace_id)
+    return [
+        service.rule_out(found, ready)
+        for found in await service.list_rules(session, principal, workspace_id)
+    ]
+
+
+@router.post(
+    "/workspaces/{workspace_id}/automation-rules",
+    status_code=status.HTTP_201_CREATED,
+    responses=errors.responses(404, 422),
+)
+async def create_automation_rule(
+    workspace_id: uuid.UUID,
+    payload: AutomationRuleCreate,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> AutomationRuleOut:
+    """Create a rule: editors for a project, admins for the whole workspace.
+
+    The rule runs with the caller's access, checked again on every run.
+    """
+    rule = await service.create_rule(session, principal, workspace_id, payload)
+    await session.commit()
+    return await _out(session, principal, rule.id)
+
+
+@router.get("/workspaces/{workspace_id}/automation-overview")
+async def get_automation_overview(
+    workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> AutomationOverview:
+    """Rules the caller can see with their last run and failures, and the model budget."""
+    return await service.overview(session, principal, workspace_id)
+
+
+@router.get("/automation-rules/{rule_id}", responses=errors.responses(404))
+async def get_automation_rule(
+    rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> AutomationRuleOut:
+    return await _out(session, principal, rule_id)
+
+
+@router.patch("/automation-rules/{rule_id}", responses=errors.responses(404, 422))
+async def update_automation_rule(
+    rule_id: uuid.UUID, payload: AutomationRuleUpdate, principal: PrincipalDep, session: SessionDep
+) -> AutomationRuleOut:
+    """Change a rule. Changing what it does makes it run with the caller's access."""
+    await service.update_rule(session, principal, rule_id, payload)
+    await session.commit()
+    return await _out(session, principal, rule_id)
+
+
+@router.delete(
+    "/automation-rules/{rule_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=errors.responses(404, 409),
+)
+async def delete_automation_rule(
+    rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> None:
+    """Delete a rule (not a default one). The blocks it wrote become ordinary content."""
+    page_ids = await service.delete_rule(session, principal, rule_id)
+    await session.commit()
+    await service.detach_blocks(rule_id, page_ids)
+
+
+@router.post("/automation-rules/{rule_id}/restore-default", responses=errors.responses(404, 409))
+async def restore_automation_rule_default(
+    rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> AutomationRuleOut:
+    await service.restore_default(session, principal, rule_id)
+    await session.commit()
+    return await _out(session, principal, rule_id)
+
+
+@router.post("/automation-rules/{rule_id}/take-ownership", responses=errors.responses(404))
+async def take_automation_rule_ownership(
+    rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> AutomationRuleOut:
+    """An admin makes the rule run with their access; a rule paused because its owner
+    lost access resumes."""
+    await service.take_ownership(session, principal, rule_id)
+    await session.commit()
+    return await _out(session, principal, rule_id)
+
+
+@router.post("/automation-rules/{rule_id}/resume", responses=errors.responses(404, 409))
+async def resume_automation_rule(
+    rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> AutomationRuleOut:
+    await service.resume(session, principal, rule_id)
+    await session.commit()
+    return await _out(session, principal, rule_id)
+
+
+@router.post(
+    "/automation-rules/{rule_id}/run",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=errors.responses(404, 409),
+)
+async def run_automation_rule(
+    rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> AutomationRunQueued:
+    """Run now: item rules process what changed since their last run, page rules refresh."""
+    queued = await service.run_now(session, principal, rule_id)
+    await session.commit()
+    return AutomationRunQueued(rule_id=rule_id, queued=queued)
+
+
+@router.post("/automation-rules/{rule_id}/dry-run", responses=errors.responses(404, 409, 422))
+async def dry_run_automation_rule(
+    rule_id: uuid.UUID,
+    payload: AutomationDryRunRequest,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> AutomationDryRun:
+    """Show what the rule would write, on an item for item rules, without saving anything.
+
+    The model is called (and its usage recorded); nothing else changes.
+    """
+    found = await service.get_rule(session, principal, rule_id, edit=True)
+    return await engine.dry_run(session, found.rule, principal, payload.item_id)
+
+
+@router.get("/automation-rules/{rule_id}/runs", responses=errors.responses(404))
+async def list_automation_runs(
+    rule_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[AutomationRunOut]:
+    """The latest runs of a rule, newest first: counts only, never content."""
+    runs = await service.list_runs(session, principal, rule_id, limit=limit)
+    return [AutomationRunOut.model_validate(run, from_attributes=True) for run in runs]
+
+
+# --- Living blocks ----------------------------------------------------------------
+
+
+@router.get("/pages/{page_id}/living-blocks", responses=errors.responses(404))
+async def list_living_blocks(
+    page_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> list[AutomationLivingBlockOut]:
+    """The blocks of the page kept up to date by rules: when and from what they were made."""
+    return await service.list_living_blocks(session, principal, page_id)
+
+
+@router.post(
+    "/pages/{page_id}/living-blocks",
+    status_code=status.HTTP_201_CREATED,
+    responses=errors.responses(404, 422),
+)
+async def create_living_block(
+    page_id: uuid.UUID,
+    payload: AutomationLivingBlockCreate,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> AutomationRuleOut:
+    """Add a block at the end of the page that a rule keeps answering, and fill it now."""
+    rule = await service.create_living_block(session, principal, page_id, payload)
+    await session.commit()
+    await living.insert_block(page_id, rule.id)
+    await service.first_run(session, rule)
+    await session.commit()
+    return await _out(session, principal, rule.id)
+
+
+@router.post(
+    "/pages/{page_id}/living-blocks/{rule_id}/detach",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=errors.responses(404),
+)
+async def detach_living_block(
+    page_id: uuid.UUID, rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> None:
+    """The block becomes ordinary content of the page and the rule stops writing it."""
+    await service.detach_living_block(session, principal, page_id, rule_id)
+    await session.commit()
+    await living.detach_block(page_id, rule_id)

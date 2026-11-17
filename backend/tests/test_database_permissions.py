@@ -424,6 +424,45 @@ async def test_updates_keep_the_links_the_caller_cannot_see(world: World, linked
     assert linked["task"]["id"] in [item["id"] for item in falcon[tasks_prop]]
 
 
+async def test_templates_only_show_and_apply_the_links_the_caller_can_read(
+    world: World, linked: dict
+) -> None:
+    tasks, relation_id = linked["tasks"], linked["relation"]["id"]
+    alpha, falcon = linked["alpha"]["id"], linked["falcon"]["id"]
+    created = await world.owner.client.post(
+        f"/databases/{tasks['id']}/templates",
+        json={"name": "Linked", "values": {relation_id: [alpha, falcon]}},
+    )
+    assert created.status_code == 201, created.text
+    template = created.json()
+    url = f"/database-templates/{template['id']}"
+
+    async def stored_for(client: AsyncClient) -> dict:
+        detail = (await client.get(f"/databases/{tasks['id']}")).json()
+        listed = (await client.get(f"/databases/{tasks['id']}/templates")).json()
+        assert detail["templates"][0]["values"] == listed[0]["values"]
+        return listed[0]["values"]
+
+    assert await stored_for(world.editor.client) == {relation_id: [alpha]}
+    assert "Falcon" not in str(await stored_for(world.editor.client))
+    assert falcon not in str(await stored_for(world.editor.client))
+    assert await stored_for(world.owner.client) == {relation_id: [alpha, falcon]}
+
+    # Applying it only links what the person applying it can read.
+    row = await create_row(world.editor, tasks, "From template", template_id=template["id"])
+    owner_view = (await get_row(world.owner, row))["values"][relation_id]
+    assert [item["title"] for item in owner_view] == ["Alpha"]
+
+    # Editing it keeps the links the editor cannot see.
+    edited = await world.editor.client.patch(url, json={"values": {relation_id: []}})
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["values"] == {}
+    assert await stored_for(world.owner.client) == {relation_id: [falcon]}
+    full = await create_row(world.owner, tasks, "Owner copy", template_id=template["id"])
+    owner_view = (await get_row(world.owner, full))["values"][relation_id]
+    assert [item["title"] for item in owner_view] == ["Project Falcon"]
+
+
 async def test_duplicates_only_copy_what_the_caller_sees(world: World, linked: dict) -> None:
     response = await world.editor.client.post(f"/database-rows/{linked['task']['id']}/duplicate")
     copy = response.json()

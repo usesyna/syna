@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from syna.connections import registry, service
+from syna.connections import engine, registry, service
 from syna.connections.errors import ProblemCode
 from syna.connections.models import (
     Connection,
@@ -292,25 +292,44 @@ class RunProblem(BaseModel):
     message: str
 
 
+_TOTALS = ("seen", "created", "updated", "deleted", "skipped", "failed")
+#: How the totals and ids of the history are described to who may not read them all.
+_WITHHELD = (
+    "None when the caller cannot read everything the connection may import (its items at the "
+    "top level of the workspace included)."
+)
+
+
 class ConnectionRunOut(BaseModel):
+    """A sync run. Totals, item errors and the summary that counts items are given only to
+    callers who read everything the connection may import; others get its outcome."""
+
     id: uuid.UUID
     trigger: RunTrigger
     full: bool
     status: RunStatus
     started_at: datetime
     finished_at: datetime | None
-    seen: int
-    created: int
-    updated: int
-    deleted: int
-    skipped: int
-    failed: int
-    errors: list[RunProblem] = Field(description="The first items that could not be stored.")
+    seen: int | None = Field(description=_WITHHELD)
+    created: int | None = Field(description=_WITHHELD)
+    updated: int | None = Field(description=_WITHHELD)
+    deleted: int | None = Field(description=_WITHHELD)
+    skipped: int | None = Field(description=_WITHHELD)
+    failed: int | None = Field(description=_WITHHELD)
+    errors: list[RunProblem] = Field(
+        description="The first items that could not be stored; empty for those callers."
+    )
     error_code: str | None
     message: str | None
 
     @classmethod
-    def of(cls, run: ConnectionRun) -> Self:
+    def of(cls, run: ConnectionRun, *, full: bool = True) -> Self:
+        totals = {key: getattr(run, key) for key in _TOTALS}
+        message = run.message
+        if not full:
+            if run.status is RunStatus.SUCCEEDED and message == engine.summary(totals):
+                message = "Finished."
+            totals = dict.fromkeys(_TOTALS)
         return cls(
             id=run.id,
             trigger=run.trigger,
@@ -318,15 +337,10 @@ class ConnectionRunOut(BaseModel):
             status=run.status,
             started_at=run.created_at,
             finished_at=run.finished_at,
-            seen=run.seen,
-            created=run.created,
-            updated=run.updated,
-            deleted=run.deleted,
-            skipped=run.skipped,
-            failed=run.failed,
-            errors=[RunProblem.model_validate(error) for error in run.errors],
+            **totals,
+            errors=[RunProblem.model_validate(error) for error in run.errors] if full else [],
             error_code=run.error_code,
-            message=run.message,
+            message=message,
         )
 
 
@@ -342,20 +356,23 @@ class WebhookDeliveryOut(BaseModel):
     received_at: datetime
     status: DeliveryStatus
     delivery_id: str | None = Field(description="Identifier given by the source.")
-    event_count: int
+    event_count: int | None = Field(description=_WITHHELD)
     processed_at: datetime | None
     message: str | None
 
     @classmethod
-    def of(cls, delivery: WebhookDelivery) -> Self:
+    def of(cls, delivery: WebhookDelivery, *, full: bool = True) -> Self:
+        message = delivery.message
+        if not full and delivery.status is DeliveryStatus.PROCESSED:
+            message = "Processed."
         return cls(
             id=delivery.id,
             received_at=delivery.created_at,
             status=delivery.status,
             delivery_id=delivery.delivery_id,
-            event_count=delivery.event_count,
+            event_count=delivery.event_count if full else None,
             processed_at=delivery.processed_at,
-            message=delivery.message,
+            message=message,
         )
 
 

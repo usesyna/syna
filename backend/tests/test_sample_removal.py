@@ -1,0 +1,246 @@
+"""Removing a sample workspace takes away what every domain attached to it, and nothing else."""
+
+import uuid
+from pathlib import Path
+
+import pytest
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.ask import health
+from syna.ask.models import AskConversation, AskTurn, AskUnanswered
+from syna.audiences.models import Audience, AudienceMember
+from syna.auth.models import PersonalAccessToken, User
+from syna.automations.models import (
+    AutomationPageBlock,
+    AutomationRule,
+    AutomationRun,
+    RunStatus,
+)
+from syna.comments.models import Comment, CommentThread
+from syna.config import get_settings
+from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
+from syna.memory.models import MemoryItem
+from syna.messaging import tasks as messaging_tasks
+from syna.messaging.models import (
+    Conversation,
+    ConversationMember,
+    Message,
+    MessageAttachment,
+    MessageReaction,
+    Notification,
+)
+from syna.realtime.models import RealtimeEvent
+from syna.sample import service
+from syna.sharing.models import PublicLink
+from syna.storage.models import Attachment
+
+from .conftest import Api
+from .database_support import add_property, create_database, create_row
+from .messaging import create_channel, open_direct, post
+from .search_support import note
+from .test_pages import write
+
+
+@pytest.fixture(autouse=True)
+def storage_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "blobs"
+    monkeypatch.setattr(get_settings(), "storage_dir", root)
+    return root
+
+
+def stored_files(root: Path) -> list[Path]:
+    return [path for path in root.rglob("*") if path.is_file()]
+
+
+async def count(db: AsyncSession, model: type, *conditions) -> int:
+    return await db.scalar(select(func.count()).select_from(model).where(*conditions))
+
+
+async def test_removing_a_sample_leaves_nothing_of_the_newer_domains(
+    api: Api, db: AsyncSession
+) -> None:
+    owner = await api.setup()
+    sample = await service.start_sample_workspace(db, await db.get_one(User, owner.id))
+    await db.commit()
+    workspace_id = sample.workspace_id
+    ws = str(workspace_id)
+    project_id = (await api.default_project(owner, ws))["id"]
+    client = owner.client
+    settings = await client.patch(f"/workspaces/{ws}/settings", json={"public_links": "editors"})
+    assert settings.status_code == 200, settings.text
+
+    # A page with a comment thread, a public link and a living block.
+    page = (await client.post(f"/projects/{project_id}/pages", json={"title": "Launch"})).json()
+    await write(owner, page, "We launch in May.")
+    thread = await client.post(
+        "/comment-threads",
+        json={
+            "target_type": "page",
+            "target_id": page["id"],
+            "body": [{"type": "text", "text": "Which day?", "marks": []}],
+        },
+    )
+    assert thread.status_code == 201, thread.text
+    replied = await client.post(
+        f"/comment-threads/{thread.json()['thread']['id']}/comments",
+        json={"body": [{"type": "text", "text": "The 3rd.", "marks": []}]},
+    )
+    assert replied.status_code == 201, replied.text
+    published = await client.post(f"/pages/{page['id']}/public-link", json={"confirm": True})
+    assert published.status_code == 201, published.text
+    token = published.json()["link"]["token"]
+    assert (await api.client().get(f"/public/shares/{token}")).status_code == 200
+    block = await client.post(
+        f"/pages/{page['id']}/living-blocks",
+        json={"instruction": "launch risks", "trigger": {"type": "manual"}},
+    )
+    assert block.status_code == 201, block.text
+    rule_id = uuid.UUID(block.json()["id"])
+    db.add(
+        AutomationRun(
+            rule_id=rule_id,
+            workspace_id=workspace_id,
+            trigger="manual",
+            dedupe_key="manual:1",
+            status=RunStatus.SUCCEEDED,
+        )
+    )
+
+    # A database with a row, its default view and a template.
+    database = await create_database(owner, project_id, "Launch checklist")
+    done = await add_property(owner, database, "Done", "checkbox")
+    row = await create_row(owner, database, "Book the venue", values={done["id"]: True})
+    template = await client.post(f"/databases/{database['id']}/templates", json={"name": "Task"})
+    assert template.status_code == 201, template.text
+
+    # Saved answers here and elsewhere, the unanswered feed, an agent token and its counter.
+    item = await note(db, owner, project_id, "Launch date", "We launch on 3 May.")
+    source = {
+        "number": 1,
+        "item_id": str(item.id),
+        "chunk_id": str(uuid.uuid4()),
+        "excerpt": "We launch on 3 May.",
+    }
+    turns = {}
+    for scope in (workspace_id, None):
+        conversation = AskConversation(user_id=owner.id, title="Launch", workspace_id=scope)
+        db.add(conversation)
+        await db.flush()
+        turns[scope] = AskTurn(
+            conversation_id=conversation.id,
+            question="When do we launch?",
+            mode="answer",
+            outcome="answered",
+            answer="On 3 May [1].",
+            sources=[source],
+            item_ids=[item.id],
+            workspace_id=workspace_id,
+            level_rank=0,
+        )
+        db.add(turns[scope])
+    await health.log(
+        db,
+        owner.id,
+        workspace_id=workspace_id,
+        project_id=uuid.UUID(project_id),
+        kind="not_covered",
+        question="Who caters the party?",
+    )
+    agent, created = await api.token(owner, workspace_id=ws, read_only=True)
+    await db.execute(
+        update(PersonalAccessToken)
+        .where(PersonalAccessToken.id == uuid.UUID(created["id"]))
+        .values(mcp_calls=4)
+    )
+    await db.commit()
+    elsewhere = turns[None].id
+
+    assert (await client.delete(f"/workspaces/{ws}/sample")).status_code == 204
+
+    in_workspace = {
+        CommentThread: CommentThread.workspace_id,
+        PublicLink: PublicLink.workspace_id,
+        AskConversation: AskConversation.workspace_id,
+        AskUnanswered: AskUnanswered.workspace_id,
+        AutomationRule: AutomationRule.workspace_id,
+        AutomationRun: AutomationRun.workspace_id,
+        AutomationPageBlock: AutomationPageBlock.workspace_id,
+        PersonalAccessToken: PersonalAccessToken.workspace_id,
+    }
+    for model, column in in_workspace.items():
+        assert await count(db, model, column == workspace_id) == 0, model
+    assert (
+        await count(db, Comment, Comment.thread_id == uuid.UUID(thread.json()["thread"]["id"])) == 0
+    )
+    database_id = uuid.UUID(database["id"])
+    assert await count(db, Database, Database.id == database_id) == 0
+    for model in (DatabaseView, DatabaseTemplate):
+        assert await count(db, model, model.database_id == database_id) == 0, model
+    assert await count(db, DatabaseRow, DatabaseRow.id == uuid.UUID(row["id"])) == 0
+    # The public link stops at once; the agent token is gone with its counter.
+    gone = await api.client().get(f"/public/shares/{token}")
+    assert (gone.status_code, gone.json()["code"]) == (404, "public_link.not_found")
+    assert (await agent.get("/workspaces")).status_code == 401
+    # An answer asked of every workspace keeps the question, nothing of the removed items.
+    kept = await db.scalar(
+        select(AskTurn).where(AskTurn.id == elsewhere).execution_options(populate_existing=True)
+    )
+    assert (kept.question, kept.answer) == ("When do we launch?", None)
+    assert [entry["excerpt"] for entry in kept.sources] == [""]
+    assert kept.workspace_id is None
+
+
+async def test_removing_a_sample_takes_its_conversations_with_it(
+    api: Api, db: AsyncSession, storage_dir: Path
+) -> None:
+    """Channels, a private one and a direct conversation: messages, members, files, the
+    audiences that restrict them, their mirror in the memory and the replay log."""
+    owner = await api.setup()
+    sample = await service.start_sample_workspace(db, await db.get_one(User, owner.id))
+    await db.commit()
+    workspace_id = sample.workspace_id
+    ws = str(workspace_id)
+    project_id = (await api.default_project(owner, ws))["id"]
+    peer = await api.join(owner, ws, "peer@example.com")
+    public = await create_channel(owner, project_id, "Launch")
+    private = await create_channel(owner, project_id, "Reorg", is_private=True)
+    direct = await open_direct(owner, ws, peer)
+    uploaded = await owner.client.post(
+        f"/conversations/{public['id']}/attachments",
+        files={"file": ("plan.txt", b"the plan", "text/plain")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    said = await post(owner, public, "the plan", attachment_ids=[uploaded.json()["id"]])
+    await post(owner, public, "a reply", thread_root_id=said["id"])
+    await post(owner, private, "between a few")
+    await post(peer, direct, "between the two of us")
+    reacted = await peer.client.put(f"/messages/{said['id']}/reactions/👍")
+    assert reacted.status_code < 300, reacted.text
+    conversation_ids = [uuid.UUID(c["id"]) for c in (public, private, direct)]
+    for conversation_id in conversation_ids:
+        await messaging_tasks.sync_memory.func(conversation_id=str(conversation_id))
+    before = {
+        Conversation: Conversation.workspace_id == workspace_id,
+        ConversationMember: ConversationMember.workspace_id == workspace_id,
+        Message: Message.conversation_id.in_(conversation_ids),
+        MessageAttachment: MessageAttachment.conversation_id.in_(conversation_ids),
+        MessageReaction: MessageReaction.message_id == uuid.UUID(said["id"]),
+        Notification: Notification.workspace_id == workspace_id,
+        Audience: (Audience.workspace_id == workspace_id) & Audience.direct,
+        AudienceMember: AudienceMember.workspace_id == workspace_id,
+        MemoryItem: MemoryItem.connection_id.in_(conversation_ids),
+        RealtimeEvent: RealtimeEvent.workspace_id == workspace_id,
+        Attachment: Attachment.workspace_id == workspace_id,
+    }
+    for model, condition in before.items():
+        if model is not Notification:
+            assert await count(db, model, condition) > 0, model
+    assert stored_files(storage_dir)
+
+    assert (await owner.client.delete(f"/workspaces/{ws}/sample")).status_code == 204
+
+    for model, condition in before.items():
+        assert await count(db, model, condition) == 0, model
+    assert not stored_files(storage_dir)
+    assert (await peer.client.get(f"/conversations/{direct['id']}")).status_code == 404

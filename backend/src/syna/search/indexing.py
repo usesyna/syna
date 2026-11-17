@@ -13,7 +13,7 @@ Nothing is done for trash and purge: queries read ``trashed_at`` from the item,
 and a purge deletes the chunks with the item (``ON DELETE CASCADE``).
 
 The entry of an item (``search_indexed_items``) records the hash of what its
-chunks were built from (the item's content hash and its summary, see
+chunks were built from (the item's content hash, its summary and its labels, see
 :func:`source_hash`) and the ``INDEX_VERSION``. The body is chunked; the
 summary an automation wrote is one more chunk; the labels are part of every
 chunk's text vector. Whatever bypasses the events
@@ -33,7 +33,10 @@ may have had are dropped. The job sends one provider request at a time and
 checks each just before it leaves: it reads the ceiling and the items again
 and keeps those rows locked until the provider answers, so a raise, a trash or
 a lower ceiling waits for the request in flight (at most
-``REQUEST_TIMEOUT_SECONDS``) and stops whatever was not sent yet. Retryable
+``REQUEST_TIMEOUT_SECONDS``) and stops whatever was not sent yet. The request
+and the writing of its vectors never wait for a lock a change holds (the
+request is tried again a moment later, the entry is left for the next batch),
+so a change never ends in a deadlock with them. Retryable
 provider errors are retried with backoff by the job, then by the sweeper; a
 refusal that retrying cannot fix (a rejected key) sets ``failed`` with the
 reason, retried hourly or when the model changes.
@@ -54,18 +57,22 @@ import time
 import uuid
 from datetime import timedelta
 
+from psycopg.errors import LockNotAvailable
 from sqlalchemy import (
     ColumnElement,
     Select,
     and_,
+    case,
     delete,
     exists,
     func,
     insert,
+    literal,
     or_,
     select,
     update,
 )
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, llm
@@ -96,6 +103,8 @@ JOB_BUDGET_SECONDS = 60
 # The items of a request stay locked while it is in flight: a change of their
 # level waits for it, never longer than this.
 REQUEST_TIMEOUT_SECONDS = 30
+# A request that found its items locked by a change is tried again after this long.
+BUSY_RETRY_SECONDS = 0.5
 SWEEP_LIMIT = 200
 # Pending this long means its job was lost or gave up.
 PENDING_GRACE = timedelta(minutes=10)
@@ -131,14 +140,30 @@ def _above(level_rank: int, ceiling: int | None) -> bool:
 # --- Text -------------------------------------------------------------------
 
 
+# Between the summary and the labels in :func:`source_hash`.
+_LABELS_MARK = "\x1f"
+
+
 def source_hash(item: MemoryItem) -> str:
-    """What the chunks are built from: the item's content hash and its summary."""
-    return hashlib.sha256(f"{item.content_hash}{item.summary or ''}".encode()).hexdigest()
+    """What the chunks are built from: the item's content hash, its summary and its labels.
+
+    Labels an automation assigns leave the content hash alone, so they count here
+    for the index to pick them up at once; without labels the hash is as before.
+    """
+    labels = f"{_LABELS_MARK}{' '.join(item.labels)}" if item.labels else ""
+    return hashlib.sha256(f"{item.content_hash}{item.summary or ''}{labels}".encode()).hexdigest()
 
 
 def _source_hash_sql() -> ColumnElement[str]:
     """:func:`source_hash` computed by the database, for the sweeper."""
-    text = MemoryItem.content_hash.concat(func.coalesce(MemoryItem.summary, ""))
+    labels = case(
+        (
+            func.cardinality(MemoryItem.labels) > 0,
+            literal(_LABELS_MARK).concat(func.array_to_string(MemoryItem.labels, " ")),
+        ),
+        else_="",
+    )
+    text = MemoryItem.content_hash.concat(func.coalesce(MemoryItem.summary, "")).concat(labels)
     return func.encode(func.sha256(func.convert_to(text, "UTF8")), "hex")
 
 
@@ -365,6 +390,10 @@ async def request_reindex(
 # --- Embeddings -------------------------------------------------------------
 
 
+class _Busy(Exception):
+    """Rows a request must lock are held by a change in progress."""
+
+
 async def _set_state(
     session: AsyncSession, entry_ids: list[uuid.UUID], state: EmbeddingState, **values: object
 ) -> None:
@@ -387,12 +416,35 @@ def _pending_of(workspace_id: uuid.UUID) -> Select:
     )
 
 
+def _free(entry_ids: Select | list[uuid.UUID]) -> Select:
+    """Those of the given entries that no change is updating, locked in id order.
+
+    The job never waits for an entry: a change of level holds it while taking
+    its other rows in its own order. What is skipped is left to that change,
+    or to the next batch.
+    """
+    return (
+        select(IndexedItem.id, IndexedItem.item_id)
+        .where(IndexedItem.id.in_(entry_ids))
+        .order_by(IndexedItem.id)
+        .with_for_update(skip_locked=True)
+    )
+
+
+async def _free_entries(
+    session: AsyncSession, entry_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """Lock the entries of :func:`_free` and return the item of each."""
+    return {row.id: row.item_id for row in await session.execute(_free(entry_ids))}
+
+
 async def _set_all_pending(
     session: AsyncSession, workspace_id: uuid.UUID, state: EmbeddingState, error: str | None
 ) -> None:
+    free = _free(_pending_of(workspace_id)).with_only_columns(IndexedItem.id)
     await session.execute(
         update(IndexedItem)
-        .where(IndexedItem.id.in_(_pending_of(workspace_id)))
+        .where(IndexedItem.id.in_(free))
         .values(embedding_state=state, embedding_error=error, embedding_requested_at=func.now())
     )
 
@@ -407,27 +459,38 @@ async def _embed_request(
     those rows, so it waits for the request in flight, and the request carries
     only what may be sent at that moment. Chunks of items that may no longer be
     sent, or that are gone, are missing from the result.
+
+    The locks are never waited for: a change in progress holds some of those
+    rows and may be about to wait for others the request would hold. The
+    request raises :class:`_Busy` instead, without sending anything.
     """
     async with SessionLocal() as session:
-        workspace = await session.scalar(
-            select(Workspace).where(Workspace.id == workspace_id).with_for_update(read=True)
-        )
-        if workspace is None:
-            return {}
-        ceiling = ceiling_of(workspace)
-        items = {
-            row.id: row
-            for row in await session.execute(
-                select(MemoryItem.id, MemoryItem.title, MemoryItem.level_rank)
-                .where(
-                    MemoryItem.id.in_(list({chunk.item_id for chunk in chunks})),
-                    MemoryItem.trashed_at.is_(None),
-                )
-                .order_by(MemoryItem.id)
-                .with_for_update(read=True)
+        try:
+            workspace = await session.scalar(
+                select(Workspace)
+                .where(Workspace.id == workspace_id)
+                .with_for_update(read=True, nowait=True)
             )
-            if not _above(row.level_rank, ceiling)
-        }
+            if workspace is None:
+                return {}
+            ceiling = ceiling_of(workspace)
+            items = {
+                row.id: row
+                for row in await session.execute(
+                    select(MemoryItem.id, MemoryItem.title, MemoryItem.level_rank)
+                    .where(
+                        MemoryItem.id.in_(list({chunk.item_id for chunk in chunks})),
+                        MemoryItem.trashed_at.is_(None),
+                    )
+                    .order_by(MemoryItem.id)
+                    .with_for_update(read=True, nowait=True)
+                )
+                if not _above(row.level_rank, ceiling)
+            }
+        except OperationalError as error:
+            if isinstance(error.orig, LockNotAvailable):
+                raise _Busy from None
+            raise
         # Read after the locks: the chunks as they are now.
         rows = await session.execute(
             select(MemoryChunk.id, MemoryChunk.item_id, MemoryChunk.body).where(
@@ -497,14 +560,15 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             await session.commit()
             return False
         model, dimensions = target
-        above = [row for row in rows if _above(row.level_rank, ceiling)]
+        above = [row.id for row in rows if _above(row.level_rank, ceiling)]
+        # Entries a change is updating wait for the next batch, after a pause.
+        busy = False
         if above:
-            await _clear_vectors(session, [row.item_id for row in above])
+            free = await _free_entries(session, above)
+            busy = len(free) < len(above)
+            await _clear_vectors(session, list(free.values()))
             await _set_state(
-                session,
-                [row.id for row in above],
-                EmbeddingState.ABOVE_CEILING,
-                embedding_error=None,
+                session, list(free), EmbeddingState.ABOVE_CEILING, embedding_error=None
             )
         eligible = {row.item_id: row for row in rows if not _above(row.level_rank, ceiling)}
         chunks = (
@@ -543,6 +607,10 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             received |= await _embed_request(
                 workspace_id, pending[start : start + per_request], model, dimensions
             )
+        except _Busy:
+            # A change of these items goes first; what was not sent stays pending.
+            busy = True
+            break
         except llm.NotConfigured:
             async with SessionLocal() as session:
                 await _set_all_pending(session, workspace_id, EmbeddingState.NOT_CONFIGURED, None)
@@ -550,15 +618,17 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             return False
         except llm.CeilingExceeded:
             async with SessionLocal() as session:
-                await _clear_vectors(session, list(batch))
-                await _set_state(session, entry_ids, EmbeddingState.ABOVE_CEILING)
+                free = await _free_entries(session, entry_ids)
+                await _clear_vectors(session, list(free.values()))
+                await _set_state(session, list(free), EmbeddingState.ABOVE_CEILING)
                 await session.commit()
             return True
         except llm.ProviderError as error:
             async with SessionLocal() as session:
+                free = await _free_entries(session, entry_ids)
                 await session.execute(
                     update(IndexedItem)
-                    .where(IndexedItem.id.in_(entry_ids))
+                    .where(IndexedItem.id.in_(list(free)))
                     .values(
                         embedding_attempts=IndexedItem.embedding_attempts + 1,
                         embedding_error=str(error),
@@ -573,10 +643,13 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             return False
 
     async with SessionLocal() as session:
+        # Entries a change is updating are left for the next batch, never waited for.
         current = {
             entry.id: entry
             for entry in await session.scalars(
-                select(IndexedItem).where(IndexedItem.id.in_(entry_ids)).with_for_update()
+                select(IndexedItem)
+                .where(IndexedItem.id.in_(entry_ids))
+                .with_for_update(skip_locked=True)
             )
         }
         written = set()
@@ -607,6 +680,8 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
                     )
                 )
         await session.commit()
+    if busy:
+        await asyncio.sleep(BUSY_RETRY_SECONDS)
     return True
 
 

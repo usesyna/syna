@@ -1,6 +1,6 @@
 BACKEND := uv run --directory backend
 
-.PHONY: db-up migrate api worker test lint format openapi
+.PHONY: db-up migrate api worker demo test lint format openapi
 
 db-up:
 	docker compose up -d --wait db
@@ -13,6 +13,10 @@ api:
 
 worker:
 	$(BACKEND) syna worker
+
+# Demo accounts and the sample company, to try Syna locally (see `syna demo seed --help`).
+demo:
+	$(BACKEND) syna demo seed
 
 test:
 	$(BACKEND) pytest

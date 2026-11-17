@@ -1,0 +1,21 @@
+# Domande fatte a Syna da chi ha creato il workspace, salvate come conversazioni. Le risposte citano
+# elementi dell'azienda per chiave, nell'ordine dei numeri; niente qui viene da un modello.
+
+conversations:
+  - turns:
+      - days_ago: 2
+        at: "10:05"
+        question: Quando esce Squadra 3.0 per tutti?
+        sources: [fact-ga-date, chat-launch-date]
+        answer: Il rilascio generale è previsto per il martedì successivo alla riunione di go/no-go [1]. La riunione è giovedì prossimo, e si direbbe di no con una nuova segnalazione di doppioni sulla rc2 o con la bacheca ancora sopra i 3 secondi per Lagunare [2].
+      - days_ago: 2
+        at: "10:07"
+        question: I percorsi suggeriti escono insieme?
+        sources: [fact-routes-beta, chat-routes-feedback]
+        answer: Sì, in beta e disattivati per default [1]. I pianificatori li spengono quando un intervento richiede una competenza precisa, e l'abbinamento delle competenze non sarà pronto prima della 3.0 [2].
+  - turns:
+      - days_ago: 6
+        at: "15:40"
+        question: Perché i tecnici vedevano lo stesso intervento due volte?
+        sources: [fact-duplicates-cause, fact-old-app]
+        answer: L'app dei tecnici ripeteva l'invio delle modifiche in coda senza una chiave di idempotenza, così il sistema creava l'intervento due volte; la correzione è nella 3.0.0-rc2 [1]. I doppioni segnalati dopo la rc2 venivano da telefoni ancora sulla versione 2.9, e aggiornare l'app risolve [2].

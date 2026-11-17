@@ -18,6 +18,8 @@ from syna.instance.models import InstanceSetting
 class InstanceSettings(BaseModel):
     # Who may create company workspaces.
     workspace_creation: Literal["everyone", "instance_admins"] = "everyone"
+    # Whether external agents may connect to the MCP server at /mcp.
+    mcp_enabled: bool = True
 
 
 async def get_value(session: AsyncSession, key: str) -> Any | None:

@@ -276,24 +276,37 @@ async def duplicates(session: AsyncSession, principal: Principal, row: Import) -
 
 async def visible_report(
     session: AsyncSession, principal: Principal, row: Import
-) -> dict[str, Any] | None:
-    """The report, listing only the created pages the caller can open as they are now."""
-    if not row.report:
-        return None
-    created = row.report.get("created", [])
+) -> tuple[bool, dict[str, Any] | None]:
+    """Whether the caller may see what the import found and created, and the report.
+
+    Only a caller who can read, as they are now, every page the import created
+    (those of the report, and the tree under its root page) sees the analysis,
+    the report and the root page: counts, archive paths and page ids describe
+    that content. The level of the import itself is checked when it is opened.
+    The report lists the created pages that still exist.
+    """
+    created = [uuid.UUID(page["page_id"]) for page in (row.report or {}).get("created", [])]
+    if not created and row.root_page_id is None:
+        return True, row.report or None
+    tree = select(Page.id).where(Page.id == row.root_page_id).cte("imported", recursive=True)
+    tree = tree.union_all(select(Page.id).join(tree, Page.parent_id == tree.c.id))
     scope = permissions.access_scope_cte(principal)
-    visible = {
-        str(page_id)
-        for page_id in await session.scalars(
-            select(Page.id)
-            .join(
-                scope,
-                permissions.content_visible(principal, scope, Page.project_id, Page.level_rank),
-            )
-            .where(Page.id.in_([uuid.UUID(page["page_id"]) for page in created]))
+    pages = await session.execute(
+        select(Page.id, scope.c.project_id.is_not(None).label("readable"))
+        .outerjoin(
+            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
         )
-    }
-    return {**row.report, "created": [page for page in created if page["page_id"] in visible]}
+        .where(or_(Page.id.in_(created), Page.id.in_(select(tree.c.id))))
+    )
+    existing = set()
+    for page_id, readable in pages:
+        if not readable:
+            return False, None
+        existing.add(str(page_id))
+    if not row.report:
+        return True, None
+    listed = [page for page in row.report["created"] if page["page_id"] in existing]
+    return True, {**row.report, "created": listed}
 
 
 def undo_until(row: Import) -> datetime | None:

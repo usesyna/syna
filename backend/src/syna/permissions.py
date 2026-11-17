@@ -38,7 +38,10 @@ A content row can also carry an *audience* (``syna.audiences``): the
 participants of a private channel or of a direct conversation. Such a row is
 visible, on top of the checks above, only to the members of its audience. No
 role gives access to it: not workspace owner or admin, not instance admin. A
-token reaches it only when it was created with ``include_conversations``.
+token reaches it only when it was created with ``include_conversations``, and
+the audience of a direct conversation only when the token is also limited
+neither to some projects nor by a level: :func:`audiences_reached` is the one
+place where this is decided.
 
 Public API
 ----------
@@ -77,6 +80,16 @@ Lookups (return ``None`` or an empty list when there is no access):
 * :func:`is_instance_admin`
 * :func:`workspaces_requiring_two_step`: the workspaces left out of the scope
   only because the credential does not satisfy their two-step requirement.
+
+Reverse lookups (who reaches something, to fan an event out to the people
+connected right now; they answer for people signed in with a browser session):
+
+* :func:`members_with_access`: which of some users have access to a workspace.
+* :func:`readers_of`: which of some users see content of a project at a level,
+  scope policies included.
+* :func:`requires_two_step`: whether a workspace is out of the scope of
+  credentials that do not satisfy two-step verification. The lookups above do
+  not know the credential: whoever delivers to a session checks this as well.
 
 Checks (raise ``HTTPException``, as ``syna.errors.ApiError`` with a code: 404
 when the target is not reachable, so its existence is not revealed, 403 when the
@@ -118,14 +131,14 @@ Extension seam:
 
 import dataclasses
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 
 from fastapi import status
-from sqlalchemy import CTE, ColumnElement, Select, and_, case, func, literal, or_, select
+from sqlalchemy import CTE, ColumnElement, Select, and_, case, false, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.audiences.models import AudienceMember
+from syna.audiences.models import Audience, AudienceMember
 from syna.auth.models import User
 from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
@@ -153,6 +166,7 @@ __all__ = [
     "access_scope",
     "access_scope_cte",
     "audience_visible",
+    "audiences_reached",
     "content_visible",
     "ensure_browser_session",
     "ensure_can_assign_level",
@@ -165,11 +179,14 @@ __all__ = [
     "is_instance_admin",
     "list_project_access",
     "list_workspace_access",
+    "members_with_access",
+    "readers_of",
     "require_instance_admin",
     "require_project_access",
     "require_project_role",
     "require_workspace_access",
     "require_workspace_role",
+    "requires_two_step",
     "workspace_access_overview",
     "workspace_scope",
     "workspaces_requiring_two_step",
@@ -333,22 +350,40 @@ def access_scope_cte(
     )
 
 
+def audiences_reached(principal: Principal) -> Select[tuple[uuid.UUID]]:
+    """``SELECT audience_id`` of the audiences whose content the credential reaches.
+
+    A browser session reaches every audience its user is in. A token only with
+    ``include_conversations``, and then not the audiences of direct
+    conversations when it is limited to some projects or capped at a level:
+    what people write to each other belongs to no project and has no level of
+    its own, so no such limit can be said to include it.
+    """
+    reached = select(AudienceMember.audience_id).where(AudienceMember.user_id == principal.user_id)
+    if principal.token_id is None:
+        return reached
+    if not principal.include_conversations:
+        return reached.where(false())
+    if principal.project_ids is not None or principal.max_level_rank is not None:
+        reached = reached.join(Audience, Audience.id == AudienceMember.audience_id).where(
+            ~Audience.direct
+        )
+    return reached
+
+
 def audience_visible(
     principal: Principal, audience_id: ColumnElement[uuid.UUID | None]
 ) -> ColumnElement[bool]:
-    """Whether a content row is outside any audience, or the principal is in its audience.
+    """Whether a content row is outside any audience, or the principal reaches its audience.
 
     A row without an audience is unaffected. A row with one is visible only to
     the members of that audience, whatever their role, and through a token only
-    when the token has ``include_conversations``. It never replaces the project
-    and level check: AND it with :func:`content_visible`.
+    within :func:`audiences_reached`. It never replaces the project and level
+    check: AND it with :func:`content_visible`.
     """
     if principal.token_id is not None and not principal.include_conversations:
         return audience_id.is_(None)
-    memberships = select(AudienceMember.audience_id).where(
-        AudienceMember.user_id == principal.user_id
-    )
-    return or_(audience_id.is_(None), audience_id.in_(memberships))
+    return or_(audience_id.is_(None), audience_id.in_(audiences_reached(principal)))
 
 
 def content_visible(
@@ -477,6 +512,66 @@ async def is_instance_admin(session: AsyncSession, principal: Principal) -> bool
         select(User.id).where(User.id == principal.user_id, User.is_instance_admin, User.is_active)
     )
     return user_id is not None
+
+
+# --- Reverse lookups --------------------------------------------------------
+
+
+async def members_with_access(
+    session: AsyncSession, workspace_id: uuid.UUID, user_ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The users among ``user_ids`` whose membership of the workspace gives access."""
+    if not user_ids:
+        return set()
+    rows = await session.scalars(
+        select(WorkspaceMember.user_id).where(
+            _HAS_ACCESS,
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.user_id.in_(user_ids),
+        )
+    )
+    return set(rows)
+
+
+async def requires_two_step(session: AsyncSession, workspace_id: uuid.UUID) -> bool:
+    """Whether the workspace requires two-step verification from every credential."""
+    required = await session.scalar(
+        select(Workspace.id)
+        .where(Workspace.id == workspace_id)
+        .where(Workspace.id.in_(_REQUIRING_TWO_STEP))
+    )
+    return required is not None
+
+
+async def readers_of(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID,
+    level_rank: int,
+    user_ids: Collection[uuid.UUID],
+) -> set[uuid.UUID]:
+    """The users among ``user_ids`` who see content of the project at this level."""
+    if not user_ids:
+        return set()
+    if registry.scope_policies:
+        # A policy is written against the scope of one principal: ask for each user.
+        readers = set()
+        for user_id in user_ids:
+            principal = Principal(user_id=user_id)
+            scope = access_scope_cte(principal, project_id=project_id)
+            visible = content_visible(principal, scope, literal(project_id), literal(level_rank))
+            if await session.scalar(select(scope.c.project_id).where(visible)) is not None:
+                readers.add(user_id)
+        return readers
+    overview = workspace_access_overview(workspace_id).subquery()
+    rows = await session.scalars(
+        select(overview.c.user_id).where(
+            overview.c.project_id == project_id,
+            overview.c.clearance_rank >= level_rank,
+            overview.c.user_id.in_(user_ids),
+        )
+    )
+    return set(rows)
 
 
 # --- Checks -----------------------------------------------------------------

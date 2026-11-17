@@ -212,14 +212,18 @@ async def top_level_rank(session: AsyncSession, workspace_id: uuid.UUID) -> int:
 
 
 class NotStored(EngineError):
-    """An item could not be stored: what was not committed is rolled back and tried again."""
+    """An item could not be stored: what was not committed is rolled back and tried again.
+
+    The message names no item: it is shown to whoever sees the connection, who may not be
+    allowed to read it. The server log has its external id.
+    """
 
     def __init__(self, external_id: str | None) -> None:
-        name = f"The source object {external_id}" if external_id else "An item of the source"
+        logger.error("Item %s of the source could not be stored", external_id)
         super().__init__(
             Problem.of(
                 ProblemCode.INTERNAL_ERROR,
-                f"{name} could not be stored.",
+                "An item of the source could not be stored.",
                 "Nothing to do: it is tried again automatically. If it keeps failing, an "
                 "operator finds the details in the server log.",
             )
@@ -231,9 +235,10 @@ class Writer:
 
     Each event runs in a savepoint. An item the source sends invalid is counted
     as failed and the others go on; its stored version, if any, counts as seen so
-    that a sweep keeps it. Any other failure raises :class:`NotStored`, so the
-    caller rolls back what it has not committed and tries it all again later:
-    nothing is skipped for good. The caller owns the transaction.
+    that a sweep keeps it, and goes up to the top level at once when the source
+    now restricts it. Any other failure raises :class:`NotStored`, so the caller
+    rolls back what it has not committed and tries it all again later: nothing
+    is skipped for good. The caller owns the transaction.
     """
 
     def __init__(self, connection: Connection, top_rank: int, seen_at: datetime) -> None:
@@ -253,33 +258,41 @@ class Writer:
         try:
             async with session.begin_nested():
                 if isinstance(event, ItemUpsert):
-                    await self._upsert(session, event.item)
+                    try:
+                        source = storable(event.item)
+                    except ValidationError as exc:
+                        self.counts.fail(external_id, _validation_message(exc))
+                        await self._invalid(session, event.item)
+                    else:
+                        await self._upsert(session, event.item, source)
                 elif isinstance(event, ItemDelete):
                     external_id = event.external_id
                     await self._delete(session, event.external_id)
                 else:
                     raise TypeError(f"not an item event: {type(event).__name__}")
-        except ValidationError as exc:
-            self.counts.fail(external_id, _validation_message(exc))
-            if external_id is not None:
-                await self._seen(session, external_id)
         except Exception as exc:
             logger.exception("Could not store an item of connection %s", self.connection_id)
             raise NotStored(external_id) from exc
 
-    async def _seen(self, session: AsyncSession, external_id: str) -> None:
-        """The source still has the item, although its new version is invalid."""
-        await session.execute(
+    async def _invalid(self, session: AsyncSession, item: Item) -> None:
+        """The source still has the item, although its new version cannot be stored.
+
+        The stored version stays and counts as seen; when the source now restricts the
+        item, it goes up at once, so it is never more readable than the source says.
+        """
+        item_id = await session.scalar(
             update(MemoryItem)
             .where(
                 MemoryItem.connection_id == self.connection_id,
-                MemoryItem.external_id == external_id,
+                MemoryItem.external_id == item.external_id,
             )
             .values(last_seen_at=self.seen_at, updated_at=MemoryItem.updated_at)
+            .returning(MemoryItem.id)
         )
+        if item_id is not None and item.restricted:
+            await self._restrict(session, item_id)
 
-    async def _upsert(self, session: AsyncSession, item: Item) -> None:
-        source = SourceItem.model_validate(item, from_attributes=True)
+    async def _upsert(self, session: AsyncSession, item: Item, source: SourceItem) -> None:
         result = await memory.upsert_source_item(
             session,
             connection_id=self.connection_id,
@@ -344,6 +357,38 @@ class Writer:
             )
             .values(state=RestrictionState.LIFTED, lifted_at=func.now())
         )
+
+
+def _limit(column: Any) -> int:
+    return column.property.columns[0].type.length
+
+
+_URL_LIMIT = _limit(MemoryItem.url)
+_AUTHOR_LIMIT = _limit(MemoryItem.author_name)
+_AUTHOR_ID_LIMIT = _limit(MemoryItem.author_external_id)
+_LABEL_LIMIT = MemoryItem.labels.property.columns[0].type.item_type.length
+
+
+def storable(item: Item) -> SourceItem:
+    """The item as the memory stores it; raises ``ValidationError`` when it cannot be.
+
+    What only describes the item is fitted to what storage keeps instead of failing it:
+    a link too long to keep is dropped, a long author name or label is cut, an author id
+    too long to keep is dropped, and NUL characters leave the title and the body. Its
+    identity, type and parent are never changed: those make the item invalid.
+    """
+    data = item.model_dump()
+    if data["url"] is not None and len(data["url"]) > _URL_LIMIT:
+        data["url"] = None
+    if author := data["author"]:
+        author["name"] = author["name"][:_AUTHOR_LIMIT]
+        if author["external_id"] is not None and len(author["external_id"]) > _AUTHOR_ID_LIMIT:
+            author["external_id"] = None
+    data["labels"] = tuple(label[:_LABEL_LIMIT] for label in data["labels"])
+    for key in ("title", "body"):
+        if data[key]:
+            data[key] = data[key].replace("\x00", "")
+    return SourceItem.model_validate(data)
 
 
 def _validation_message(exc: ValidationError) -> str:
@@ -660,7 +705,7 @@ async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) ->
                     seen_before=connection.full_sync_started_at,
                 )
                 connection.full_sync_started_at = None
-            values.update(status=RunStatus.SUCCEEDED, message=_summary(values))
+            values.update(status=RunStatus.SUCCEEDED, message=summary(values))
             connection.last_success_at = now
             connection.consecutive_failures = 0
             connection.error_code = connection.error_message = connection.error_fix = None
@@ -693,19 +738,16 @@ async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) ->
             target_type="connection",
             target_id=connection.id,
             outcome="failure" if isinstance(outcome, Problem) else "success",
+            # No totals: they count items some readers of the audit log cannot see.
             metadata={
                 "run_id": run.id,
                 "trigger": run.trigger,
                 "full": run.full,
                 "status": record.status,
                 "error_code": record.error_code,
-                **{key: values[key] for key in _TOTALS},
             },
         )
         await session.commit()
-
-
-_TOTALS = ("seen", "created", "updated", "deleted", "skipped", "failed")
 
 
 def _record_failure(connection: Connection, problem: Problem, now: datetime) -> None:
@@ -740,7 +782,7 @@ def _record_failure(connection: Connection, problem: Problem, now: datetime) -> 
         )
 
 
-def _summary(values: Mapping[str, Any]) -> str:
+def summary(values: Mapping[str, Any]) -> str:
     """What a run or a delivery did, in a sentence."""
     parts = [
         f"{values[key]} {word}"
@@ -934,7 +976,7 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
         delivery.processed_at = _now()
         delivery.status = DeliveryStatus.PROCESSED
         delivery.events = None
-        delivery.message = _summary(_run_counts(counts))
+        delivery.message = summary(_run_counts(counts))
         await session.commit()
 
 

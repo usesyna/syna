@@ -153,6 +153,21 @@ class AskTurnOut(BaseModel):
     model: str | None
     feedback: Literal["up", "down"] | None
     created_at: datetime
+    query: str | None = Field(
+        default=None,
+        description="What was searched: the question, or a follow-up made standalone. Null "
+        "for turns saved before it was kept.",
+    )
+    logged_unanswered: bool = Field(
+        default=False,
+        description="The question was counted in the workspace's unanswered questions, "
+        "anonymously.",
+    )
+    stopped: bool = Field(
+        default=False,
+        description="The asker stopped the answer: `answer` is the text written until then, "
+        "`sources` those it cites so far.",
+    )
 
 
 class AskStartEvent(BaseModel):
@@ -244,6 +259,9 @@ class AskUnansweredUpdate(BaseModel):
 
 class AskSuggestionOut(BaseModel):
     title: str
+    question: str = Field(
+        description="A question about the page, built from its title, that finds the page."
+    )
     item_id: uuid.UUID
     page_id: uuid.UUID | None
 

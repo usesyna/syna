@@ -1,6 +1,7 @@
 """Search: indexing, ranking, languages, embeddings, model changes and operations."""
 
 import asyncio
+import contextlib
 import itertools
 import uuid
 
@@ -8,11 +9,12 @@ import pytest
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import cli
+from syna import cli, llm
+from syna.db import SessionLocal
 from syna.llm import providers
 from syna.llm.models import LlmUsage
 from syna.memory import service as memory
-from syna.memory.models import MemoryItem
+from syna.memory.models import FactOrigin, MemoryItem
 from syna.search import indexing
 from syna.search import service as search_service
 from syna.search.models import EmbeddingState, IndexedItem, MemoryChunk
@@ -190,6 +192,23 @@ async def test_the_sweeper_repairs_what_the_events_missed(db: AsyncSession, worl
         select(MemoryItem).where(MemoryItem.id == item.id).execution_options(populate_existing=True)
     )
     assert (await entry_of(db, item.id)).content_hash == indexing.source_hash(stored)
+
+
+async def test_labels_set_by_a_rule_reach_the_index_at_once(db: AsyncSession, world: World) -> None:
+    item = await note(db, world.editor, world.general, "Call with Dana", "About the renewal")
+    assert titles(await search(world.editor.client, "escalation")) == []
+
+    await memory.set_labels(db, item.id, add=["escalation"])
+    await db.commit()
+
+    assert titles(await search(world.editor.client, "escalation")) == ["Call with Dana"]
+    stored = await db.scalar(
+        select(MemoryItem).where(MemoryItem.id == item.id).execution_options(populate_existing=True)
+    )
+    assert (await entry_of(db, item.id)).content_hash == indexing.source_hash(stored)
+    # The sweeper computes the same hash: nothing left to repair.
+    assert await indexing.index_stale(db, workspace_id=item.workspace_id, limit=10) == 0
+    await db.rollback()
 
 
 async def test_a_failing_indexer_never_fails_the_change(
@@ -442,6 +461,124 @@ async def test_nothing_more_of_an_item_is_sent_once_it_may_no_longer_be(
     assert not embedder.sent("charlie")
     assert embedder.sent("alpha") is (in_flight == "its_first_part")
     assert all(chunk.embedding is None for chunk in await chunks_of(db, item.id))
+
+
+async def test_a_raise_holding_a_source_wins_over_a_request_holding_its_fact(
+    db: AsyncSession,
+    world: World,
+    embedder: FakeEmbeddings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The raise never fails on the job's locks; the request comes back and sends none of it."""
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert response.status_code == 200
+    await note(db, world.owner, world.general, "Kestrel", "kestrel sighting", level_rank=10)
+    source = await note(db, world.owner, world.general, "Merger", "zanzibar talks", level_rank=10)
+    # Rows are locked in id order: the cycle needs a fact that comes before its source.
+    facts = []
+    while not facts or facts[-1].id > source.id:
+        assert len(facts) < 40
+        facts.append(
+            await memory.create_fact(
+                db,
+                None,
+                body="Zanzibar is the target",
+                evidence_ids=[source.id],
+                origin=FactOrigin.AUTO,
+            )
+        )
+        await db.commit()
+    derived_facts = memory._derived_facts
+    paused, resume = asyncio.Event(), asyncio.Event()
+
+    async def wait_before_locking_the_facts(session: AsyncSession, source_ids) -> list:
+        if source.id in source_ids and not paused.is_set():
+            paused.set()
+            await resume.wait()
+        return await derived_facts(session, source_ids)
+
+    monkeypatch.setattr(memory, "_derived_facts", wait_before_locking_the_facts)
+
+    async def raise_source() -> None:
+        await memory.raise_level(db, world.owner.principal, source.id, 20)
+        await db.commit()
+
+    # The raise holds the source; the job's request locks the fact, then needs the source.
+    raising = asyncio.create_task(raise_source())
+    await paused.wait()
+    job = asyncio.create_task(indexing._embed_batch(uuid.UUID(world.acme)))
+    await wait_until_blocked(job)
+    # The raise now locks the facts.
+    resume.set()
+    await raising
+    assert await job is True
+
+    levels = await db.scalars(
+        select(MemoryItem.level_rank)
+        .where(MemoryItem.id.in_([source.id, *(fact.id for fact in facts)]))
+        .execution_options(populate_existing=True)
+    )
+    assert set(levels) == {20}
+    await indexing.embed_pending(uuid.UUID(world.acme))
+    assert embedder.sent("kestrel sighting")
+    assert not embedder.sent("anzibar")
+    for item_id in [source.id, *(fact.id for fact in facts)]:
+        assert (await entry_of(db, item_id)).embedding_state is EmbeddingState.ABOVE_CEILING
+
+
+async def _hold_entry(item_id: uuid.UUID) -> AsyncSession:
+    """A session holding the index entry of an item, as a change of that item does."""
+    holder = SessionLocal()
+    await holder.execute(
+        select(IndexedItem.id).where(IndexedItem.item_id == item_id).with_for_update()
+    )
+    return holder
+
+
+async def test_the_clean_up_above_the_ceiling_never_waits_for_an_entry_a_change_holds(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings
+) -> None:
+    held = await note(db, world.owner, world.general, "Merger", "zanzibar talks", level_rank=20)
+    free = await note(db, world.owner, world.general, "Salaries", "the new bands", level_rank=20)
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert response.status_code == 200
+    holder = await _hold_entry(held.id)
+    try:
+        assert await asyncio.wait_for(indexing._embed_batch(uuid.UUID(world.acme)), 5) is True
+        assert (await entry_of(db, free.id)).embedding_state is EmbeddingState.ABOVE_CEILING
+        assert (await entry_of(db, held.id)).embedding_state is EmbeddingState.PENDING
+    finally:
+        await holder.rollback()
+        await holder.close()
+
+    await indexing.embed_pending(uuid.UUID(world.acme))
+    assert (await entry_of(db, held.id)).embedding_state is EmbeddingState.ABOVE_CEILING
+    assert embedder.requests == 0
+
+
+@pytest.mark.parametrize("status", [401, 503])
+async def test_a_provider_failure_never_waits_for_an_entry_a_change_holds(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings, status: int
+) -> None:
+    """A rejected key or an outage: the entry a change holds is left to that change."""
+    held = await note(db, world.owner, world.general, "Merger", "zanzibar talks")
+    free = await note(db, world.owner, world.general, "Salaries", "the new bands")
+    embedder.status = status
+    holder = await _hold_entry(held.id)
+    try:
+        with contextlib.suppress(llm.ProviderError):
+            await asyncio.wait_for(indexing._embed_batch(uuid.UUID(world.acme)), 5)
+        recorded, left = await entry_of(db, free.id), await entry_of(db, held.id)
+        assert recorded.embedding_attempts == 1
+        assert (recorded.embedding_state is EmbeddingState.FAILED) == (status == 401)
+        assert (left.embedding_state, left.embedding_attempts) == (EmbeddingState.PENDING, 0)
+    finally:
+        await holder.rollback()
+        await holder.close()
 
 
 async def test_a_new_model_re_embeds_while_search_keeps_working(
