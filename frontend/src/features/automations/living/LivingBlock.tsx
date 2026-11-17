@@ -127,6 +127,18 @@ function LivingBlockView({
     return () => clearTimeout(timer)
   }, [status, canEdit, generatedAt, healed, ruleId, runRule, setUi])
 
+  // The block knows the titles of what it cites: its chips show them at once.
+  const remember = references?.remember
+  const known = references?.known
+  useEffect(() => {
+    if (!remember || !known) return
+    for (const source of info?.sources ?? []) {
+      if (source.state === 'available' && source.title && !known(source.item_id)) {
+        remember(source.item_id, { title: source.title })
+      }
+    }
+  }, [info, remember, known])
+
   const refused = ui.refused
   useEffect(() => {
     if (!refused) return
