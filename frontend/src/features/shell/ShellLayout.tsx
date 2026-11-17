@@ -1,4 +1,5 @@
 import {
+  Bot,
   FolderClosed,
   GitFork,
   House,
@@ -22,7 +23,14 @@ import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { errorMessage } from '@/api/errors'
-import { isAdminRole, personalWorkspace, useMe, useProjects } from '@/api/hooks'
+import {
+  hasCapability,
+  isAdminRole,
+  personalWorkspace,
+  useInstance,
+  useMe,
+  useProjects,
+} from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
@@ -125,6 +133,7 @@ export function ShellLayout() {
   )
 
   const projects = useProjects(workspace?.id)
+  const agentsOn = hasCapability(useInstance().data, 'mcp')
   const pageCommands = usePageCommands(workspace, pathname)
   const sourceShell = useSourceShell(workspace, pathname)
   const whiteboardCommands = useWhiteboardCommands(workspace, pathname)
@@ -184,6 +193,16 @@ export function ShellLayout() {
           },
         ]),
     ...(automationShell.navItem ? [automationShell.navItem] : []),
+    ...(agentsOn
+      ? [
+          {
+            id: 'agents',
+            label: tShell('agents'),
+            icon: <Bot aria-hidden />,
+            href: paths.connectAgent(),
+          },
+        ]
+      : []),
     ...(isAdminRole(workspace.role)
       ? [
           {
