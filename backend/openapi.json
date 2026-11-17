@@ -1537,7 +1537,8 @@
           "person",
           "bot",
           "integration",
-          "assistant"
+          "assistant",
+          "system"
         ],
         "title": "AuthorKind",
         "type": "string"
@@ -2864,7 +2865,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "Reason to count: confidentiality (above the external processing ceiling), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable, connection_paused.",
+            "description": "Reason to count: confidentiality (above the external processing ceiling, or not readable by every reader of the target channel), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable, channel_unavailable, connection_paused.",
             "title": "Skipped",
             "type": "object"
           },
@@ -3776,6 +3777,26 @@
         "title": "BotUpdate",
         "type": "object"
       },
+      "BotUserName": {
+        "description": "A person of one of the bot's conversations, as the bot may name them.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "BotUserName",
+        "type": "object"
+      },
       "CaptureCreate": {
         "properties": {
           "client": {
@@ -4567,6 +4588,37 @@
           "quote"
         ],
         "title": "CommentAnchor",
+        "type": "object"
+      },
+      "CommentAnchorWrite": {
+        "description": "Where a thread's passage is in the page, for the server to mark it.",
+        "properties": {
+          "block_id": {
+            "description": "The `id` of the `blockContainer` of the passage.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Block Id",
+            "type": "string"
+          },
+          "end": {
+            "description": "Where the passage ends: `end` > `start`.",
+            "exclusiveMinimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "start": {
+            "description": "Position of the passage in the text of the block, in UTF-16 units.",
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "block_id",
+          "start",
+          "end"
+        ],
+        "title": "CommentAnchorWrite",
         "type": "object"
       },
       "CommentCitation": {
@@ -12851,7 +12903,13 @@
       },
       "MemberAdd": {
         "properties": {
+          "confirm_widening": {
+            "description": "Group conversations: confirm that the person reads everything already said in it. Without it the answer is 409 `conversation.confirmation_required` with the number of `messages` they would read.",
+            "title": "Confirm Widening",
+            "type": "boolean"
+          },
           "is_manager": {
+            "description": "Channels only: a group conversation has no managers.",
             "title": "Is Manager",
             "type": "boolean"
           }
@@ -14069,7 +14127,7 @@
           },
           "author_kind": {
             "$ref": "#/components/schemas/AuthorKind",
-            "description": "Who wrote it: a `person`, a `bot` of the workspace (`author_id` is its account), an `integration` (an incoming webhook or a connection, see `integration`) or the built-in `assistant`. Show every kind but `person` with its own label: text from bots and integrations is untrusted input."
+            "description": "Who wrote it: a `person`, a `bot` of the workspace (`author_id` is its account), an `integration` (an incoming webhook or a connection, see `integration`) the built-in `assistant`, or the conversation itself (`system`, see `system`). Show every kind but `person` with its own label: text from bots and integrations is untrusted input."
           },
           "body": {
             "anyOf": [
@@ -14215,6 +14273,17 @@
             "title": "Seq",
             "type": "integer"
           },
+          "system": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SystemEventOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when `author_kind` is `system`: what happened, for the client to translate. Such a message has no text, no author, no thread and no reactions that matter; it never notifies anyone and does not count as unread."
+          },
           "thread_root_id": {
             "anyOf": [
               {
@@ -14236,6 +14305,7 @@
           "author_id",
           "author_kind",
           "integration",
+          "system",
           "body",
           "mentions",
           "thread_root_id",
@@ -14660,8 +14730,16 @@
         "type": "object"
       },
       "MyCommentThread": {
-        "description": "An open thread the caller started, replied to or was mentioned in.",
+        "description": "A thread the caller started, replied to or was mentioned in, on something they can\nread now.",
         "properties": {
+          "anchored": {
+            "title": "Anchored",
+            "type": "boolean"
+          },
+          "comment_count": {
+            "title": "Comment Count",
+            "type": "integer"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -14672,18 +14750,92 @@
             "title": "Last Activity At",
             "type": "string"
           },
+          "last_comment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest comment that was not deleted."
+          },
+          "last_read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Up to when the caller has read the thread; null when never.",
+            "title": "Last Read At"
+          },
           "mentioned": {
+            "description": "Whether a comment of the thread mentions the caller.",
             "title": "Mentioned",
             "type": "boolean"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The passage the thread was opened on, if any.",
+            "title": "Quote"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "resolved"
+            ],
+            "title": "Status",
+            "type": "string"
           },
           "target_id": {
             "format": "uuid",
             "title": "Target Id",
             "type": "string"
           },
+          "target_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The kind of the page (`doc`, `database`, `row`) or of the memory item (`source`, `fact`).",
+            "title": "Target Kind"
+          },
           "target_type": {
             "title": "Target Type",
             "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title of the page or item, as the caller may read it.",
+            "title": "Title"
+          },
+          "unread_count": {
+            "description": "Comments of other people written after `last_read_at`, not deleted.",
+            "title": "Unread Count",
+            "type": "integer"
           },
           "workspace_id": {
             "format": "uuid",
@@ -14696,10 +14848,61 @@
           "target_type",
           "target_id",
           "workspace_id",
+          "title",
+          "target_kind",
+          "status",
+          "anchored",
+          "quote",
           "mentioned",
-          "last_activity_at"
+          "comment_count",
+          "last_comment",
+          "last_activity_at",
+          "last_read_at",
+          "unread_count"
         ],
         "title": "MyCommentThread",
+        "type": "object"
+      },
+      "MyCommentThreadPage": {
+        "properties": {
+          "items": {
+            "description": "Latest activity first.",
+            "items": {
+              "$ref": "#/components/schemas/MyCommentThread"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass it as `cursor` for the next page; null on the last one.",
+            "title": "Next Cursor"
+          },
+          "references": {
+            "$ref": "#/components/schemas/CommentReferences",
+            "description": "What the last comments mention, resolved for the caller."
+          },
+          "unread_count": {
+            "description": "How many threads have unread comments, among the 200 threads of the caller most recently active that match `status` and that they can read.",
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "unread_count",
+          "references"
+        ],
+        "title": "MyCommentThreadPage",
         "type": "object"
       },
       "NodeType": {
@@ -18134,6 +18337,62 @@
         "title": "ReadStateOut",
         "type": "object"
       },
+      "ReaderOut": {
+        "properties": {
+          "can_read": {
+            "title": "Can Read",
+            "type": "boolean"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "can_read"
+        ],
+        "title": "ReaderOut",
+        "type": "object"
+      },
+      "ReadersCheck": {
+        "properties": {
+          "user_ids": {
+            "description": "The people about to be mentioned.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "title": "ReadersCheck",
+        "type": "object"
+      },
+      "ReadersOut": {
+        "properties": {
+          "people": {
+            "description": "Each member of the workspace asked about, once, in the order asked. Anyone else is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ReaderOut"
+            },
+            "title": "People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "people"
+        ],
+        "title": "ReadersOut",
+        "type": "object"
+      },
       "RecoveryCodes": {
         "properties": {
           "recovery_codes": {
@@ -18242,6 +18501,117 @@
         "title": "ReferenceCandidate",
         "type": "object"
       },
+      "ReferenceOut": {
+        "description": "Something a message refers to, as the caller may see it. Only an `available`\nreference has more than its type, id and state.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`channel`, `whiteboard`, the kind of the page (`database` for a database) or of the memory item.",
+            "title": "Kind"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Rank"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a memory item that mirrors a page: the page to open.",
+            "title": "Page Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReferenceState",
+            "description": "`restricted`: out of the caller's reach (or not there at all); `removed`: a page or item in the trash, or a person who left the workspace."
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of a person or channel, the title of a page or item.",
+            "title": "Title"
+          },
+          "type": {
+            "enum": [
+              "user",
+              "channel",
+              "page",
+              "whiteboard",
+              "memory"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "whiteboard_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a memory item that mirrors a whiteboard: the whiteboard to open (`page_id` is then null).",
+            "title": "Whiteboard Id"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "state",
+          "title",
+          "kind",
+          "level_rank",
+          "project_id",
+          "page_id",
+          "whiteboard_id"
+        ],
+        "title": "ReferenceOut",
+        "type": "object"
+      },
       "ReferenceState": {
         "enum": [
           "available",
@@ -18259,6 +18629,43 @@
         ],
         "title": "ReferenceTarget",
         "type": "string"
+      },
+      "ReferencesLookup": {
+        "properties": {
+          "message_ids": {
+            "description": "The messages shown on a page; the ones the caller cannot read are ignored.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Message Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "message_ids"
+        ],
+        "title": "ReferencesLookup",
+        "type": "object"
+      },
+      "ReferencesOut": {
+        "properties": {
+          "references": {
+            "description": "Each reference once, in the order of the messages and of the text.",
+            "items": {
+              "$ref": "#/components/schemas/ReferenceOut"
+            },
+            "title": "References",
+            "type": "array"
+          }
+        },
+        "required": [
+          "references"
+        ],
+        "title": "ReferencesOut",
+        "type": "object"
       },
       "ReindexRequest": {
         "properties": {
@@ -19219,8 +19626,21 @@
       },
       "RuleDigestAction": {
         "additionalProperties": false,
-        "description": "Write what changed in the scope since the last run into a page, with citations.\n\n``target`` is ``page`` for now; posting to a conversation is a later target.\nWith ``per_project`` a workspace-wide rule keeps one page per project.",
+        "description": "Write what changed in the scope since the last run, with citations, into a page\n(``target`` ``page``) or post it in a channel (``target`` ``channel``).\n\nWith ``per_project`` a workspace-wide rule keeps one page per project. In a\nchannel the digest is a message of the rule (``author_kind`` ``integration``)\nbuilt only from what every reader of the channel can read; nothing is posted\nwhen nothing changed.",
         "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The channel of a `channel` digest.",
+            "title": "Conversation Id"
+          },
           "max_items": {
             "maximum": 200.0,
             "minimum": 1.0,
@@ -19245,7 +19665,10 @@
             "type": "boolean"
           },
           "target": {
-            "const": "page",
+            "enum": [
+              "page",
+              "channel"
+            ],
             "title": "Target",
             "type": "string"
           },
@@ -19267,6 +19690,19 @@
       "RuleDigestActionOut": {
         "additionalProperties": false,
         "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The channel of a `channel` digest.",
+            "title": "Conversation Id"
+          },
           "max_items": {
             "default": 40,
             "maximum": 200.0,
@@ -19293,8 +19729,11 @@
             "type": "boolean"
           },
           "target": {
-            "const": "page",
             "default": "page",
+            "enum": [
+              "page",
+              "channel"
+            ],
             "title": "Target",
             "type": "string"
           },
@@ -19316,6 +19755,7 @@
           "type",
           "target",
           "page_id",
+          "conversation_id",
           "per_project",
           "title",
           "max_items"
@@ -19569,8 +20009,21 @@
       },
       "RuleNotifyAction": {
         "additionalProperties": false,
-        "description": "Emit a notification for these people (those who can read the item) when the rule matches.",
+        "description": "When the rule matches, emit a notification for these people (those who can read the\nitem) and, with ``conversation_id``, post a reference to the item in that channel.\n\nThe message is the rule's (``author_kind`` ``integration``) and carries the item's\nid only; it is posted only when every reader of the channel can read the item.",
         "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Also post in this channel.",
+            "title": "Conversation Id"
+          },
           "type": {
             "const": "notify",
             "title": "Type",
@@ -19582,20 +20035,29 @@
               "type": "string"
             },
             "maxItems": 50,
-            "minItems": 1,
             "title": "User Ids",
             "type": "array"
           }
         },
-        "required": [
-          "user_ids"
-        ],
         "title": "RuleNotifyAction",
         "type": "object"
       },
       "RuleNotifyActionOut": {
         "additionalProperties": false,
         "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Also post in this channel.",
+            "title": "Conversation Id"
+          },
           "type": {
             "const": "notify",
             "default": "notify",
@@ -19608,14 +20070,14 @@
               "type": "string"
             },
             "maxItems": 50,
-            "minItems": 1,
             "title": "User Ids",
             "type": "array"
           }
         },
         "required": [
           "type",
-          "user_ids"
+          "user_ids",
+          "conversation_id"
         ],
         "title": "RuleNotifyActionOut",
         "type": "object"
@@ -21243,6 +21705,89 @@
         "title": "SuspendReason",
         "type": "string"
       },
+      "SystemEventOut": {
+        "description": "What happened to the conversation, as data to translate. It carries no text: names\nof channels are never kept in a history.",
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who did it: the person who joined or left, who added or removed someone, who changed the channel.",
+            "title": "Actor Id"
+          },
+          "event": {
+            "enum": [
+              "member.joined",
+              "member.left",
+              "member.added",
+              "member.removed",
+              "conversation.renamed",
+              "conversation.level_changed",
+              "conversation.visibility_changed"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The level rank, or `public` or `private`, before the change.",
+            "title": "From"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The level rank, or `public` or `private`, after it.",
+            "title": "To"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person who joined, left, was added or removed.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "event",
+          "actor_id",
+          "user_id",
+          "from",
+          "to"
+        ],
+        "title": "SystemEventOut",
+        "type": "object"
+      },
       "ThreadOut": {
         "properties": {
           "following": {
@@ -21278,6 +21823,97 @@
           "following"
         ],
         "title": "ThreadOut",
+        "type": "object"
+      },
+      "ThreadSummaryOut": {
+        "properties": {
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "following": {
+            "description": "Whether the caller is notified of new replies: false for a thread they wrote or replied in without following it explicitly (see `PUT /messages/{id}/follow`).",
+            "title": "Following",
+            "type": "boolean"
+          },
+          "last_reply": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest reply that was not deleted."
+          },
+          "last_reply_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reply At"
+          },
+          "reply_count": {
+            "title": "Reply Count",
+            "type": "integer"
+          },
+          "root": {
+            "$ref": "#/components/schemas/MessageOut"
+          },
+          "unread_count": {
+            "description": "The caller's unread notifications about replies in the thread: they stop when it is marked as read (`POST /notifications/read` with `thread_id`).",
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "root",
+          "reply_count",
+          "last_reply_at",
+          "last_reply",
+          "following",
+          "unread_count"
+        ],
+        "title": "ThreadSummaryOut",
+        "type": "object"
+      },
+      "ThreadSummaryPage": {
+        "properties": {
+          "items": {
+            "description": "Latest activity first.",
+            "items": {
+              "$ref": "#/components/schemas/ThreadSummaryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass it as `cursor` for the next page; null on the last one.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ThreadSummaryPage",
         "type": "object"
       },
       "TokenCreate": {
@@ -22974,6 +23610,18 @@
             "title": "Id",
             "type": "string"
           },
+          "index_direct_messages": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether direct and group conversations are mirrored into the memory, which the conversation screens tell everyone about (the other settings are for admins: `/settings`). Null for a guest, who is never in an audience of the memory.",
+            "title": "Index Direct Messages"
+          },
           "is_sample": {
             "description": "Filled with sample content, to try Syna; it can be removed in one action.",
             "title": "Is Sample",
@@ -23008,7 +23656,8 @@
           "role",
           "clearance_rank",
           "is_sample",
-          "time_zone"
+          "time_zone",
+          "index_direct_messages"
         ],
         "title": "WorkspaceOut",
         "type": "object"
@@ -27199,6 +27848,78 @@
         ]
       }
     },
+    "/api/v1/bots/me/users/{user_id}": {
+      "get": {
+        "description": "The display name of a member of one of the calling bot's conversations. Anyone else,\nexisting or not, answers the same 404 `user.not_found`.",
+        "operationId": "get_member_name",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotUserName"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Member Name",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/bots/{bot_id}": {
       "get": {
         "operationId": "get_bot",
@@ -27892,7 +28613,7 @@
         ]
       },
       "put": {
-        "description": "Send the events of the bot's conversations to this address, signed with a secret.\n\nThe first time, the answer carries the secret, shown once. Requests carry\n`X-Syna-Delivery`, `X-Syna-Event`, `X-Syna-Timestamp` and `X-Syna-Signature`\n(`sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>` keyed with the\nsecret); receivers refuse timestamps more than 300 seconds away from their clock.",
+        "description": "Send the events of the bot's conversations to this address, signed with a secret.\n\nThe first time, the answer carries the secret, shown once. Requests carry\n`X-Syna-Delivery`, `X-Syna-Event`, `X-Syna-Timestamp` and `X-Syna-Signature`\n(`sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>` keyed with the\nsecret); receivers refuse timestamps more than 300 seconds away from their clock.\n\nNeeds a browser session and, with two-step verification on, a recent second step\n(`POST /auth/two-step/confirm`). A new address drops the events still waiting.",
         "operationId": "configure_bot_events",
         "parameters": [
           {
@@ -27984,7 +28705,7 @@
     },
     "/api/v1/bots/{bot_id}/events/resume": {
       "post": {
-        "description": "Send events again after an automatic pause. What happened meanwhile is not sent.",
+        "description": "Send events again after an automatic pause. What happened meanwhile is not sent.\nNeeds a browser session.",
         "operationId": "resume_bot_events",
         "parameters": [
           {
@@ -28076,7 +28797,7 @@
     },
     "/api/v1/bots/{bot_id}/events/secret": {
       "post": {
-        "description": "A new signing secret, shown once: requests are signed with it from now on.",
+        "description": "A new signing secret, shown once: requests are signed with it from now on. Needs a\nbrowser session and a recent second step, as setting the address does.",
         "operationId": "rotate_bot_events_secret",
         "parameters": [
           {
@@ -28168,7 +28889,7 @@
     },
     "/api/v1/bots/{bot_id}/events/test": {
       "post": {
-        "description": "Send a `ping` event now (`data`: `{\"bot_id\"}`), also while paused, and tell how it went.",
+        "description": "Send a `ping` event now (`data`: `{\"bot_id\"}`), also while paused, and tell how it went.\nNeeds a browser session.",
         "operationId": "send_bot_test_event",
         "parameters": [
           {
@@ -28260,6 +28981,7 @@
     },
     "/api/v1/bots/{bot_id}/reactivate": {
       "post": {
+        "description": "Bring the bot back with its conversations, private ones included: it takes a browser\nsession (403 ``auth.session_required`` for a token).",
         "operationId": "reactivate_bot",
         "parameters": [
           {
@@ -28713,7 +29435,7 @@
     },
     "/api/v1/capture": {
       "post": {
-        "description": "Drop a link, selected text, a title or a note into your inbox.\n\nA link without selected text is read in the background: follow `fetch.state`.",
+        "description": "Drop a link, selected text, a title or a note into your inbox.\n\nA link without selected text is read in the background: follow `fetch.state`.\nA person adds at most a few hundred captures an hour (429 `capture.rate_limited`)\nand has at most 20 pages being read at a time (429 `capture.too_many_pending`).",
         "operationId": "create_capture",
         "requestBody": {
           "content": {
@@ -28765,6 +29487,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
           }
         },
         "security": [
@@ -29398,6 +30130,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
           }
         },
         "security": [
@@ -29927,7 +30669,7 @@
     },
     "/api/v1/comment-threads/mine": {
       "get": {
-        "description": "Open threads the caller opened, replied to or was mentioned in.",
+        "description": "Threads the caller opened, replied to or was mentioned in, latest activity first, with\nthe title of what they are on, the last comment and what the caller has not read.",
         "operationId": "list_my_comment_threads",
         "parameters": [
           {
@@ -29949,6 +30691,40 @@
           },
           {
             "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "open",
+              "enum": [
+                "open",
+                "resolved",
+                "all"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`next_cursor` of the last page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` of the last page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -29965,11 +30741,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MyCommentThread"
-                  },
-                  "title": "Response List My Comment Threads",
-                  "type": "array"
+                  "$ref": "#/components/schemas/MyCommentThreadPage"
                 }
               }
             },
@@ -29984,6 +30756,16 @@
               }
             },
             "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
           },
           "422": {
             "content": {
@@ -30076,6 +30858,118 @@
           }
         ],
         "summary": "Get Comment Thread",
+        "tags": [
+          "comments"
+        ]
+      }
+    },
+    "/api/v1/comment-threads/{thread_id}/anchor": {
+      "post": {
+        "description": "Mark the passage of a thread in the page, for someone who can only view it.\n\nWhoever opened the thread asks, with the block and the range of the passage they\nquoted (`quote` of the thread must be the text there: 409\n`comment_thread.anchor_mismatch` otherwise, when the page changed meanwhile). The server\nwrites the anchor mark through its own write path and changes nothing else in the page.\nDoing it again changes nothing.",
+        "operationId": "anchor_comment_thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentAnchorWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentThreadDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Anchor Comment Thread",
         "tags": [
           "comments"
         ]
@@ -30269,6 +31163,81 @@
           }
         ],
         "summary": "Reply To Comment Thread",
+        "tags": [
+          "comments"
+        ]
+      }
+    },
+    "/api/v1/comment-threads/{thread_id}/read": {
+      "post": {
+        "description": "The caller has read the thread: its comments written so far are no longer unread.",
+        "operationId": "mark_comment_thread_read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Mark Comment Thread Read",
         "tags": [
           "comments"
         ]
@@ -33095,6 +34064,98 @@
         ]
       }
     },
+    "/api/v1/conversations/{conversation_id}/can-read": {
+      "post": {
+        "description": "Whether these people can read the conversation, to warn \"they will not see this\"\nbefore a mention is sent. Answers yes or no for the members of the workspace only.",
+        "operationId": "check_conversation_readers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadersCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Check Conversation Readers",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/conversations/{conversation_id}/commands": {
       "get": {
         "description": "The slash commands of the bots in the conversation, for the composer's autocomplete.",
@@ -33375,6 +34436,7 @@
     },
     "/api/v1/conversations/{conversation_id}/leave": {
       "post": {
+        "description": "Leave a channel or a group conversation (which keeps at least two people).",
         "operationId": "leave_conversation",
         "parameters": [
           {
@@ -33534,6 +34596,7 @@
     },
     "/api/v1/conversations/{conversation_id}/members/{user_id}": {
       "delete": {
+        "description": "Remove a person from a channel (its managers) or from a group conversation (who\nstarted it).",
         "operationId": "remove_conversation_member",
         "parameters": [
           {
@@ -33626,7 +34689,7 @@
         ]
       },
       "put": {
-        "description": "Add a person to a channel, or change whether they manage it.\n\nAdding someone to a private channel and making someone a manager need a browser session.",
+        "description": "Add a person to a channel or to a group conversation, or change whether they manage a\nchannel.\n\nAdding someone to a private channel, adding a guest anywhere and making someone a\nmanager need a browser session.\nSo does adding someone to a group, where `confirm_widening` states that they read\neverything already said (without it: 409 `conversation.confirmation_required`, with the\nnumber of `messages`); a group has at most 9 people and anyone in it may add.",
         "operationId": "set_conversation_member",
         "parameters": [
           {
@@ -34342,7 +35405,7 @@
         ]
       },
       "post": {
-        "description": "Write a message to be posted later, as the caller, at `send_at`.",
+        "description": "Write a message to be posted later, as the caller, at `send_at`. Scheduled with an\naccess token, it is posted only while that token still works (else it fails with\n`no_access`).",
         "operationId": "schedule_message",
         "parameters": [
           {
@@ -34826,7 +35889,7 @@
         ]
       },
       "post": {
-        "description": "Create an address where an external system posts in the channel. The secret is shown\nonce. Posts appear as the webhook (`author_kind` `integration`), never as a person.",
+        "description": "Create an address where an external system posts in the channel. The secret is shown\nonce. Posts appear as the webhook (`author_kind` `integration`), never as a person. In a\nprivate channel it takes a browser session (403 `auth.session_required` for a token).",
         "operationId": "create_channel_webhook",
         "parameters": [
           {
@@ -37685,6 +38748,7 @@
     },
     "/api/v1/exports/{export_id}": {
       "get": {
+        "description": "One of your exports, while you may still export its workspace or project and,\nonce ready, still reach everything in it; otherwise 404 `export.not_found`.",
         "operationId": "get_export",
         "parameters": [
           {
@@ -37766,7 +38830,7 @@
     },
     "/api/v1/exports/{export_id}/download": {
       "get": {
-        "description": "Download a ready export: only the person who requested it, with a browser session.",
+        "description": "Download a ready export: only the person who requested it, with a browser session,\nwhile they may still export and still reach everything in it (404 otherwise).",
         "operationId": "download_export",
         "parameters": [
           {
@@ -41503,6 +42567,76 @@
         ]
       }
     },
+    "/api/v1/message-references": {
+      "post": {
+        "description": "The people, channels, pages, whiteboards and memory items a page of messages refers\nto, in one call.\n\nEach comes once with its name or title, kind, level and state. What the caller\ncannot open is `restricted` without any detail and what is in the trash (or a person\nwho left the workspace) is `removed`. Messages the caller cannot read are ignored.",
+        "operationId": "resolve_message_references",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferencesLookup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferencesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Resolve Message References",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/messages/{message_id}": {
       "delete": {
         "operationId": "delete_message",
@@ -43545,7 +44679,7 @@
         ]
       },
       "post": {
-        "description": "Register this device (the browser's push subscription) for the caller.",
+        "description": "Register this device (the browser's push subscription) for the caller. A browser\nsession only (403 `auth.session_required`); the device is removed when that session\nends.",
         "operationId": "subscribe_to_push",
         "requestBody": {
           "content": {
@@ -43897,7 +45031,7 @@
         ]
       },
       "patch": {
-        "description": "Change the settings present in the body; the others keep their value.",
+        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices: a\nbrowser session only (403 `auth.session_required` for an access token).",
         "operationId": "update_notification_settings",
         "requestBody": {
           "content": {
@@ -52911,6 +54045,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
           }
         },
         "security": [
@@ -53103,7 +54247,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/exports": {
       "get": {
-        "description": "Your exports of this workspace, newest first.",
+        "description": "Your exports of this workspace, newest first.\n\n`download_path` is null for an export that holds something you no longer\nreach (a lower clearance, a private channel you left): it cannot be\ndownloaded, and `GET /exports/{id}` answers 404 for it.",
         "operationId": "list_exports",
         "parameters": [
           {
@@ -53187,7 +54331,7 @@
         ]
       },
       "post": {
-        "description": "Prepare an export of the workspace (owners and admins) or of one project (its admins).\n\nIt contains what you can read at your clearance when it is built: say so in\nthe interface, whatever the workspace holds. At most two exports are prepared\nfor a person at a time (409 `export.too_many`), one per workspace or project\n(409 `export.in_progress`). Follow it with\n`GET /exports/{id}`; the file is kept for `SYNA_EXPORT_RETENTION_HOURS`.",
+        "description": "Prepare an export of the workspace (owners and admins) or of one project (its admins).\n\nIt contains what you can read at your clearance when it is built: say so in\nthe interface, whatever the workspace holds. At most two exports are prepared\nfor a person at a time (409 `export.too_many`), one per workspace or project\n(409 `export.in_progress`). Exports ready to download or being prepared are\nlimited per person (409 `export.too_many_ready`) and per workspace (409\n`export.workspace_too_many_ready`), `params.limit` saying how many. Follow it with\n`GET /exports/{id}`; the file is kept for `SYNA_EXPORT_RETENTION_HOURS`.",
         "operationId": "request_export",
         "parameters": [
           {
@@ -53517,7 +54661,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/guests": {
       "post": {
-        "description": "Invite people as guests of some channels: admins, or channel managers when the workspace\nsetting `guests` is `managers`. Each invitation link is shown once.",
+        "description": "Invite people as guests of some channels: admins, or channel managers when the workspace\nsetting `guests` is `managers`, from a browser session. Each invitation link is shown\nonce.",
         "operationId": "invite_guests",
         "parameters": [
           {
@@ -53732,7 +54876,7 @@
         ]
       },
       "post": {
-        "description": "Make a guest a member of the workspace. Requires `confirm`, after the preview.",
+        "description": "Make a guest a member of the workspace. Requires `confirm`, after the preview, and a\nbrowser session.",
         "operationId": "convert_guest",
         "parameters": [
           {
@@ -56038,7 +57182,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/sample": {
       "delete": {
-        "description": "Delete a sample workspace with all its content, for good. Owners only.\n\nRefused for any workspace that is not a sample.",
+        "description": "Delete a sample workspace with all its content, for good. Owners only.\n\nRefused for any workspace that is not a sample. While its content is still being\nwritten in the background the removal is tried again; 409 `sample.busy` when it\nkeeps losing: ask again in a moment.",
         "operationId": "remove_sample_workspace",
         "parameters": [
           {
@@ -56941,6 +58085,119 @@
         "summary": "Update Workspace Settings",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/threads": {
+      "get": {
+        "description": "The threads the caller wrote, replied in or follows, latest activity first, with their\nunread counts. A thread of a conversation the caller cannot read now is not listed.",
+        "operationId": "list_my_threads",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`next_cursor` of the last page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` of the last page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadSummaryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List My Threads",
+        "tags": [
+          "messaging"
         ]
       }
     },
