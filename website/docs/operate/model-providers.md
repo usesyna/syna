@@ -15,6 +15,8 @@ The environment variables below set the instance defaults. Each workspace can ov
 
 ## Instance defaults
 
+After changing these variables and restarting, an instance admin can check a slot with `POST /api/v1/instance/models/{slot}/test` (`chat`, `fast` or `embedding`), which sends a tiny request with the instance default. The web app tests only a workspace's effective model, from **Settings**, **Models**.
+
 | Setting | Meaning |
 | --- | --- |
 | `ANTHROPIC_API_KEY` | When set, the chat and fast slots use Anthropic by default. |
