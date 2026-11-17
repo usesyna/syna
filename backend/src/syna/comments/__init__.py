@@ -12,6 +12,11 @@ What other domains may use:
 * ``syna.comments.service``: ``forget(session, target_type, ids)`` when targets
   are purged. Pages and memory items are handled by the subscribers below.
 
+Someone who may only view a page cannot write the anchor mark of their thread (their
+document edits are dropped): ``POST /comment-threads/{id}/anchor`` has the server write it
+with ``rooms.write``, for the person who opened the thread, and nothing else in the page
+(``syna.pages.document.anchor_passage``).
+
 Events: ``comment_thread.create``, ``comment.reply``, ``comment.mention``,
 ``comment_thread.resolve``, ``comment_thread.reopen`` and ``comment.edit``
 (not audited; their payload has ids and ``recipient_ids`` for notifications,

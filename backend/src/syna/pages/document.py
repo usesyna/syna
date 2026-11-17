@@ -70,6 +70,12 @@ nothing to the plain text and so never reaches the memory mirror; public share
 links strip it. When it disappears from the document the thread stays, shown
 as detached with the passage quoted when it was created.
 
+Someone who may only view a page cannot write the mark (the server drops their document
+edits): the server writes it for them, and nothing else (:func:`anchor_passage`). A passage
+is a block, by the ``id`` of its ``blockContainer``, and a range of the text of that block
+in UTF-16 code units, the unit of a browser string, where an inline node counts for the
+text it reads as in the plain text (a line break one unit, a mention none).
+
 Attachments
 -----------
 A media block (``image``, ``file``, ``video``, ``audio``) that shows an
@@ -111,6 +117,7 @@ Other kinds of page (whiteboards, databases) lay out their document on their
 own; the server stores and synchronizes it without interpreting it.
 """
 
+import hashlib
 import math
 import uuid
 from typing import Any
@@ -150,6 +157,105 @@ def is_comment_anchor(mark_type: Any) -> bool:
     return isinstance(mark_type, str) and (
         mark_type == COMMENT_ANCHOR or mark_type.startswith(f"{COMMENT_ANCHOR}--")
     )
+
+
+class AnchorError(ValueError):
+    """The passage is not where it was said to be: the block is gone, or its text is not."""
+
+
+def _is_anchored(node: XmlText, thread_id: str) -> bool:
+    for _, attributes in node.diff():
+        for key, value in (attributes or {}).items():
+            if (
+                is_comment_anchor(key)
+                and isinstance(value, dict)
+                and value.get(ANCHOR_ATTRIBUTE) == thread_id
+            ):
+                return True
+    return False
+
+
+def _find_block(node: XmlElement | XmlFragment, block_id: str) -> XmlElement | None:
+    for child in node.children:
+        if not isinstance(child, XmlElement):
+            continue
+        if child.tag == "blockContainer" and child.attributes.get("id") == block_id:
+            return child
+        found = _find_block(child, block_id)
+        if found is not None:
+            return found
+    return None
+
+
+def _units(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _slice(text: str, start: int, end: int) -> str:
+    """The part of ``text`` between two UTF-16 positions; a position inside a surrogate
+    pair is not a position."""
+    units = text.encode("utf-16-le")
+    try:
+        return units[2 * start : 2 * end].decode("utf-16-le")
+    except UnicodeDecodeError:
+        raise AnchorError("The range starts or ends inside a character") from None
+
+
+def anchor_passage(
+    doc: Doc, thread_id: str, block_id: str, start: int, end: int, quote: str
+) -> bool:
+    """Mark a passage of a doc page with the anchor of a comment thread, changing nothing else.
+
+    ``start`` and ``end`` are positions in the text of the block (see "Comment anchors");
+    the text between them must be ``quote``, the passage as the thread was opened on it.
+    Returns whether the document changed: it does not when the thread is already
+    anchored. Raises :class:`AnchorError` when the passage is not there.
+    """
+    thread_id = thread_id.lower()
+    block = _find_block(_fragment(doc), block_id)
+    content = None
+    if block is not None:
+        content = next(
+            (
+                child
+                for child in block.children
+                if isinstance(child, XmlElement) and child.tag != "blockGroup"
+            ),
+            None,
+        )
+    if content is None or not any(isinstance(child, XmlText) for child in content.children):
+        raise AnchorError("There is no text there")
+    pieces: list[tuple[XmlText | None, str]] = []
+    for child in content.children:
+        if isinstance(child, XmlText):
+            raw = [chunk for chunk, _ in child.diff()]
+            if any(not isinstance(chunk, str) for chunk in raw) or "\x00" in "".join(raw):
+                raise AnchorError("This text cannot be anchored")
+            pieces.append((child, _text(child)))
+        else:
+            pieces.append((None, _inline(child)))
+    if any(node is not None and _is_anchored(node, thread_id) for node, _ in pieces):
+        return False
+    block_text = "".join(text for _, text in pieces)
+    if not 0 <= start < end <= _units(block_text) or _slice(block_text, start, end) != quote:
+        raise AnchorError("The text there is not the passage of the thread")
+    mark = {
+        f"{COMMENT_ANCHOR}--{hashlib.sha256(thread_id.encode()).hexdigest()[:16]}": {
+            ANCHOR_ATTRIBUTE: thread_id
+        }
+    }
+    position = 0
+    with doc.transaction():
+        for node, text in pieces:
+            length = _units(text)
+            first, last = max(start, position), min(end, position + length)
+            if node is not None and first < last:
+                local = first - position, last - position
+                head = len(_slice(text, 0, local[0]).encode())
+                size = len(_slice(text, *local).encode())
+                node.format(head, head + size, mark)
+            position += length
+    return True
 
 
 def load(state: bytes | None) -> Doc:

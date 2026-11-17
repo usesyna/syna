@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import status
+from pycrdt import Doc
 from sqlalchemy import Select, delete, exists, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,9 +47,11 @@ from syna.comments.targets import Target
 from syna.errors import ApiError, raise_on_unique
 from syna.memory import access
 from syna.memory.schemas import RelatedItem
+from syna.pages import document
+from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
 from syna.pages.references import resolve_mentions
 from syna.permissions import Principal, Role
-from syna.workspaces.models import WorkspaceMember
+from syna.workspaces.models import Project, WorkspaceMember
 
 Status = Literal["open", "resolved", "all"]
 
@@ -67,6 +70,10 @@ def _not_found(what: Literal["comment_thread", "comment", "comment_target"]) -> 
 
 def _forbidden(code: str, detail: str) -> ApiError:
     return ApiError(status.HTTP_403_FORBIDDEN, code, detail)
+
+
+def _conflict(code: str, detail: str) -> ApiError:
+    return ApiError(status.HTTP_409_CONFLICT, code, detail)
 
 
 # --- Finding ----------------------------------------------------------------
@@ -669,6 +676,57 @@ async def create_thread(
     )
     await _publish(session, "comment_thread.created", target, thread.id, comment.id)
     return thread, hidden
+
+
+async def anchor_thread(
+    session: AsyncSession,
+    principal: Principal,
+    thread: CommentThread,
+    target: Target,
+    *,
+    block_id: str,
+    start: int,
+    end: int,
+) -> None:
+    """Mark the passage of a thread in its page, for the person who opened it.
+
+    A viewer may comment but their edits of the document are dropped, so the server
+    writes the anchor mark for them through the path of every server-side write
+    (``rooms.write``), and changes nothing else. Asking again changes nothing.
+    """
+    if thread.created_by_id != principal.user_id:
+        raise _forbidden(
+            "comment_thread.not_creator", "Only who opened the thread can anchor it to a passage"
+        )
+    if not thread.anchored or thread.quote is None:
+        raise _conflict("comment_thread.not_anchored", "This thread is on the whole page")
+    if target.type != "page":
+        raise _conflict(
+            "comment_thread.anchor_unsupported", "Only passages of pages are marked in the page"
+        )
+    # No level change, move or trash runs between this check and the write.
+    await session.execute(
+        select(Project.id).where(Project.id == target.project_id).with_for_update(read=True)
+    )
+    if thread.target_id not in await targets.find(session, principal, target.type, [target.id]):
+        raise _not_found("comment_thread")
+    quote = thread.quote
+
+    def mark(doc: Doc) -> bool:
+        return document.anchor_passage(doc, str(thread.id), block_id, start, end, quote)
+
+    try:
+        await rooms.write(target.id, mark)
+    except document.AnchorError as error:
+        raise _conflict("comment_thread.anchor_mismatch", str(error)) from None
+    except DocumentTooLarge as too_large:
+        raise ApiError(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            "page.too_large",
+            f"The page would be too large: {too_large}",
+        ) from too_large
+    except PageGone:
+        raise _not_found("comment_thread") from None
 
 
 async def reply(

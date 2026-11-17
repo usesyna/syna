@@ -8,6 +8,7 @@ from fastapi import APIRouter, Path, Query, status
 from syna.auth.principal import PrincipalDep
 from syna.comments import service
 from syna.comments.schemas import (
+    CommentAnchorWrite,
     CommentCount,
     CommentPage,
     CommentPosted,
@@ -102,6 +103,34 @@ async def create_comment_thread(
     await session.commit()
     out, references = await service.thread_out(session, principal, thread, target)
     return CommentThreadCreated(thread=out, references=references, mentioned_without_access=hidden)
+
+
+@router.post("/comment-threads/{thread_id}/anchor", responses=responses(403, 404, 409, 413))
+async def anchor_comment_thread(
+    thread_id: uuid.UUID, payload: CommentAnchorWrite, principal: PrincipalDep, session: SessionDep
+) -> CommentThreadDetail:
+    """Mark the passage of a thread in the page, for someone who can only view it.
+
+    Whoever opened the thread asks, with the block and the range of the passage they
+    quoted (`quote` of the thread must be the text there: 409
+    `comment_thread.anchor_mismatch` otherwise, when the page changed meanwhile). The server
+    writes the anchor mark through its own write path and changes nothing else in the page.
+    Doing it again changes nothing.
+    """
+    thread, target = await service.get_thread(session, principal, thread_id)
+    await service.anchor_thread(
+        session,
+        principal,
+        thread,
+        target,
+        block_id=payload.block_id,
+        start=payload.start,
+        end=payload.end,
+    )
+    await session.commit()
+    thread, target = await service.get_thread(session, principal, thread_id)
+    out, references = await service.thread_out(session, principal, thread, target)
+    return CommentThreadDetail(thread=out, references=references)
 
 
 @router.get("/comment-threads/{thread_id}", responses=responses(404))

@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 from syna.memory.schemas import RelatedItem
 from syna.pages.schemas import PageMention
@@ -113,6 +113,24 @@ class CommentThreadCreate(BaseModel):
         default=None, description="Null for a thread on the whole target."
     )
     body: CommentBody
+
+
+class CommentAnchorWrite(BaseModel):
+    """Where a thread's passage is in the page, for the server to mark it."""
+
+    block_id: str = Field(
+        min_length=1, max_length=64, description="The `id` of the `blockContainer` of the passage."
+    )
+    start: int = Field(
+        ge=0, description="Position of the passage in the text of the block, in UTF-16 units."
+    )
+    end: int = Field(gt=0, description="Where the passage ends: `end` > `start`.")
+
+    @model_validator(mode="after")
+    def _a_passage(self) -> Self:
+        if self.end <= self.start:
+            raise ValueError("The end of a passage comes after its start")
+        return self
 
 
 class CommentWrite(BaseModel):
