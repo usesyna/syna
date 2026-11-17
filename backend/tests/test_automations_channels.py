@@ -16,7 +16,7 @@ from syna.memory.models import MemoryItem
 from syna.messaging.integration_models import AssistantRequest
 from syna.messaging.models import Message
 
-from .automation_support import create_rule, install_model, run_due, runs_of
+from .automation_support import create_rule, install_model, only_defaults, run_due, runs_of
 from .conftest import Actor, Api, World
 from .messaging import create_channel, open_direct, post
 from .search_support import note
@@ -341,3 +341,75 @@ async def test_a_dry_run_shows_nothing_built_from_what_the_caller_no_longer_read
     assert tried.json()["code"] == "automation_rule.action_failed"
     assert tried.json()["detail"] == CHANGED
     assert "Roadmap" not in tried.text
+
+
+# --- Who may know of the runs ---------------------------------------------------------------
+
+
+async def test_runs_on_a_private_conversation_are_only_for_who_reads_it(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    private = await create_channel(world.editor, world.general, "reorg", is_private=True)
+    rule = await create_rule(
+        world.editor,
+        world.acme,
+        name="Mentions of the reorg",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"source_types": ["messaging"]},
+        action={"type": "notify", "user_ids": [str(world.editor.id)]},
+    )
+    await post(world.editor, private, "the reorg starts in May")
+    await run_due()
+    url = f"/automation-rules/{rule['id']}/runs"
+    [run] = (await world.editor.client.get(url)).json()["items"]
+    assert run["target_type"] == "memory_item"
+    overview = f"/workspaces/{world.acme}/automation-overview"
+
+    async def known_to(client) -> tuple[list, tuple]:
+        listed = await client.get(url)
+        assert listed.status_code == 200, listed.text
+        rules = (await client.get(overview)).json()["rules"]
+        [entry] = [entry for entry in rules if entry["id"] == rule["id"]]
+        return listed.json()["items"], (entry["runs_24h"], entry["last_run_at"])
+
+    # The owner of the workspace is cleared for everything and is not in the conversation.
+    assert await known_to(world.owner.client) == ([], (0, None))
+    # A token of the member who reads it: only with the conversations option.
+    plain, _ = await api.token(world.editor)
+    assert await known_to(plain) == ([], (0, None))
+    opted, _ = await api.token(world.editor, include_conversations=True)
+    assert await known_to(opted) == ([run], (1, run["created_at"]))
+
+
+async def test_runs_that_post_in_a_channel_are_only_for_who_reads_the_channel(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    board = await create_channel(world.admin, world.general, "board", is_private=True)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "digest", "target": "channel", "conversation_id": board["id"]},
+    )
+    await note(db, world.editor, world.general, "Roadmap", "Q3.", level_rank=0)
+    assert (await world.admin.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+    assert len(await rule_messages(db, board)) == 1
+    url = f"/automation-rules/{rule['id']}/runs"
+    overview = f"/workspaces/{world.acme}/automation-overview"
+    assert len((await world.admin.client.get(url)).json()["items"]) == 1
+    missing = await world.owner.client.get(f"/automation-rules/{uuid.uuid4()}/runs")
+
+    plain, _ = await api.token(world.admin)
+    for outside in (world.owner.client, world.editor.client, plain):
+        # Like a rule that does not exist, and absent from the overview with its numbers.
+        hidden = await outside.get(url)
+        assert (hidden.status_code, hidden.json()) == (404, missing.json())
+        listed = (await outside.get(overview)).json()
+        assert rule["id"] not in {entry["id"] for entry in listed["rules"]}
+    opted, _ = await api.token(world.admin, include_conversations=True)
+    assert len((await opted.get(url)).json()["items"]) == 1
