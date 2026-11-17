@@ -15,7 +15,7 @@ import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { errorMessage } from '@/api/errors'
-import { isAdminRole, personalWorkspace, useInstance, useMe, useProjects } from '@/api/hooks'
+import { hasCapability, isAdminRole, useInstance, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
@@ -32,6 +32,7 @@ import { useAutomationShell } from '@/features/automations/useAutomationShell'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
+import { UserMenuSheet } from '@/features/account/status/UserMenu'
 import { useSyncLanguage } from '@/features/account/useSyncLanguage'
 import { WorkspaceUnavailable } from '@/features/account/WorkspaceUnavailable'
 import { PaletteSearch } from '@/features/search/PaletteSearch'
@@ -55,12 +56,13 @@ import { useWhiteboards } from '@/features/whiteboards/api'
 import { WhiteboardRows } from '@/features/whiteboards/tree/WhiteboardRows'
 import { useWhiteboardCreator } from '@/features/whiteboards/useWhiteboardActions'
 import { useWhiteboardCommands } from '@/features/whiteboards/useWhiteboardCommands'
-import { lastWorkspace, paths, rememberWorkspace } from '@/lib/paths'
+import { paths, rememberWorkspace } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { AppShell } from './AppShell'
 import type { PaletteCommand, PaletteSearchProps } from './CommandPalette'
 import { CreateWorkspaceDialog } from './CreateWorkspaceDialog'
+import { landingWorkspace } from './landing'
 import { NotFoundPage } from './NotFoundPage'
 import { Sidebar } from './Sidebar'
 import type { SidebarNavItem, SidebarProject } from './Sidebar'
@@ -113,11 +115,7 @@ export function ShellLayout() {
 
   const { workspaces } = me
   const fromUrl = slug ? workspaces.find((item) => item.slug === slug) : undefined
-  const workspace: Workspace | undefined =
-    fromUrl ??
-    workspaces.find((item) => item.slug === lastWorkspace()) ??
-    personalWorkspace(workspaces) ??
-    workspaces[0]
+  const workspace: Workspace | undefined = fromUrl ?? landingWorkspace(workspaces)
   const unknownWorkspace = Boolean(slug) && !fromUrl
 
   useEffect(() => {
@@ -342,6 +340,25 @@ export function ShellLayout() {
   ]
 
   const sourcesHref = paths.sources(ws)
+  // The account row in the sidebar, and its sheet on a phone.
+  const manager = isAdminRole(workspace.role)
+  const member = !guest && !manager
+  const account = {
+    user: {
+      name: me.user.name,
+      role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
+    },
+    onOpenAccount: () => void navigate(paths.account),
+    // Owners and admins manage the settings; every other member finds the people of the
+    // workspace and connecting an agent, two plain pages, by name.
+    onOpenSettings: manager ? () => void navigate(paths.settings(ws)) : undefined,
+    onOpenPeople: member && !isPersonal ? () => void navigate(paths.people(ws)) : undefined,
+    onOpenAgents:
+      member && hasCapability(instance.data, 'mcp')
+        ? () => void navigate(paths.connectAgent(ws))
+        : undefined,
+    onSignOut: doSignOut,
+  }
 
   return (
     <ShellPageContext.Provider value={pageValue}>
@@ -392,15 +409,7 @@ export function ShellLayout() {
                 sourcesHref={sourcesHref}
                 sourcesCurrent={pathname.startsWith(sourcesHref)}
                 conversationsOnly={guest}
-                user={{
-                  name: me.user.name,
-                  role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
-                }}
-                onOpenAccount={() => void navigate(paths.account)}
-                onOpenSettings={
-                  isAdminRole(workspace.role) ? () => void navigate(paths.settings(ws)) : undefined
-                }
-                onSignOut={doSignOut}
+                {...account}
                 more={<MoreGroup workspaceSlug={ws} />}
               />
             }
@@ -416,6 +425,7 @@ export function ShellLayout() {
             }
           >
             <CloseDrawerOnNavigate pathname={pathname} />
+            <UserMenuSheet {...account} />
             {/* Inside the shell, so it can keep the end of the page clear; it renders in a portal. */}
             <ActivityDock />
             {unknownWorkspace ? (

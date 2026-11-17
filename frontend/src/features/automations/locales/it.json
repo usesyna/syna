@@ -1,7 +1,7 @@
 {
   "title": "Automazioni",
   "lead": "Regole che tengono in ordine la memoria da sole: riassumono, estraggono fatti, etichettano e scrivono riepiloghi, usando solo ciò che il loro proprietario può leggere.",
-  "leadProject": "Regole che tengono in ordine da sole la memoria di {{name}}: le sue e quelle di tutto lo spazio di lavoro che girano anche qui. Ognuna usa solo ciò che il suo proprietario può leggere.",
+  "leadProject": "Regole che curano la memoria di {{name}}.",
   "nav": "Automazioni",
   "sentence": {
     "event": "Quando <t>{{trigger}}</t>, <a>{{action}}</a>.",
@@ -129,12 +129,16 @@
       "batchMany_female": "assegna a ciascuna le etichette adatte tra {{labels}}"
     },
     "notify": "avvisa {{people}}",
+    "notifyAndPost": "avvisa {{people}} e pubblicane il link {{where}}",
+    "post": "pubblicane il link {{where}}",
+    "inChannel": "in #{{channel}}",
     "connection": "esegui «{{action}}» su {{connection}}",
     "digest": {
       "perProject": "scrivi cosa è cambiato in una pagina «{{title}}» in ogni progetto",
       "page": "scrivi cosa è cambiato in «{{page}}»",
       "somePage": "scrivi cosa è cambiato in una pagina che non puoi aprire",
-      "newPage": "scrivi cosa è cambiato in una nuova pagina «{{title}}»"
+      "newPage": "scrivi cosa è cambiato in una nuova pagina «{{title}}»",
+      "channel": "pubblica cosa è cambiato {{where}}"
     },
     "living": {
       "page": "tieni aggiornato un blocco di «{{page}}» che risponde a «{{instruction}}»",
@@ -154,7 +158,8 @@
   "unknown": {
     "project": "un progetto che non puoi aprire",
     "connection": "una connessione che non puoi aprire",
-    "person": "un ex membro"
+    "person": "una persona non più membro",
+    "channel": "in un canale che non puoi aprire"
   },
   "defaults": {
     "summarise_long_items": "Riassumi gli elementi lunghi",
@@ -284,7 +289,8 @@
     "openPage": "Apri la pagina",
     "runsAsYou": "legge solo ciò che puoi leggere tu, verificato a ogni esecuzione.",
     "timeZone": "Fuso orario",
-    "timeZoneHelp": "{{zone}}, il fuso orario del workspace: gli orari sono letti in questo fuso."
+    "timeZoneHelp": "{{zone}}, il fuso orario dello spazio di lavoro: gli orari si intendono in questo fuso.",
+    "channel": "Pubblica in"
   },
   "history": {
     "title": "Storico delle esecuzioni",
@@ -391,8 +397,14 @@
       "labelsRequired": "Aggiungi almeno un'etichetta tra cui scegliere.",
       "labelsDistinct": "Le etichette devono essere tutte diverse.",
       "labelNone": "«none» è il modo in cui il modello dice che nessuna etichetta va bene: scegli un'altra parola.",
-      "peopleRequired": "Scegli chi avvisare.",
-      "connectionRequired": "Scegli una connessione e una delle sue azioni."
+      "peopleRequired": "Scegli chi avvisare, oppure un canale in cui pubblicare.",
+      "connectionRequired": "Scegli una connessione e una delle sue azioni.",
+      "channelRequired": "Scegli il canale in cui pubblicare.",
+      "channelGuest": "In questo canale c'è un ospite, e gli ospiti non leggono nulla della memoria. Scegli un canale senza ospiti.",
+      "channelProject": "Questo canale lo leggono anche persone che non possono leggere il progetto della regola. Scegli un canale dello stesso progetto.",
+      "channelLevel": "Il livello del canale è più basso di tutti gli elementi che la regola legge. Scegli un canale di livello più alto, oppure abbassa il livello minimo della regola.",
+      "channelTarget": "Le regole pubblicano solo nei canali aperti di questo spazio di lavoro: non nei messaggi diretti né nei canali archiviati.",
+      "channelMissing": "Questo canale non c'è più o non è alla tua portata. Scegline un altro."
     },
     "trigger": {
       "label": "Cosa fa partire la regola",
@@ -485,8 +497,8 @@
         "summarise": "Un breve riassunto accanto all'elemento.",
         "extract_facts": "Affermazioni brevi con l'elemento come prova.",
         "classify": "Etichette da una lista che scegli tu.",
-        "digest": "Cosa è cambiato, scritto in una pagina con le fonti.",
-        "notify": "Un avviso alle persone che scegli.",
+        "digest": "Cosa è cambiato, con le fonti, in una pagina o in un canale.",
+        "notify": "Un avviso alle persone che scegli, oppure un messaggio in un canale.",
         "connection_action": "Crea una issue, aggiungi un commento…",
         "living_block": "Un blocco che continua a rispondere a una domanda."
       },
@@ -509,12 +521,17 @@
       "perProjectHelp": "Ogni progetto ha la sua pagina.",
       "title": "Titolo della pagina",
       "maxItems": "Al massimo (cambiamenti per riepilogo)",
-      "noModel": "Senza un modello, il riepilogo elenca cosa è cambiato."
+      "noModel": "Senza un modello, il riepilogo elenca cosa è cambiato.",
+      "channel": "In un canale",
+      "channelHelp": "Pubblicato a nome della regola, solo con ciò che ogni lettore del canale può leggere.",
+      "heading": "Titolo del messaggio"
     },
     "notify": {
       "who": "Chi avvisare",
       "help": "Ricevono l'avviso solo le persone che possono leggere l'elemento.",
-      "filter": "Cerca una persona"
+      "filter": "Cerca una persona",
+      "channel": "Pubblica anche in un canale",
+      "channelHelp": "Un link all'elemento, pubblicato a nome della regola quando ogni lettore del canale può leggerlo."
     },
     "connection": {
       "none": "Nessuna connessione di questo workspace può ancora agire su un altro strumento.",
@@ -591,7 +608,12 @@
     "unavailable": "Una pagina che non puoi aprire",
     "findPage": "Cerca una pagina per titolo",
     "findItem": "Cerca un elemento per titolo",
-    "clear": "Togli"
+    "clear": "Togli",
+    "channel": "Canale",
+    "chooseChannel": "Scegli un canale…",
+    "noChannel": "Nessun canale",
+    "noChannels": "Non c'è nessun canale in cui questa regola possa pubblicare.",
+    "channelUnavailable": "Un canale che non puoi aprire"
   },
   "test": {
     "title": "Provala",

@@ -357,3 +357,35 @@ test('a database made in a new, empty column list keeps the columns', async () =
   await expect(textOf(page, 'Right: the pricing page')).toBeVisible()
   expect(problems).toEqual([])
 })
+
+test('a living block made in a new, empty column list keeps the columns', async () => {
+  await page.goto(pageUrl)
+  await expect(columnsOf(page)).toHaveCount(4)
+  await editor(page).locator(':scope > .bn-block-group > .bn-trailing-block').click()
+  await page.keyboard.type('/2 col')
+  await page.getByRole('option', { name: /^2 columns/ }).click()
+  await expect(columnsOf(page)).toHaveCount(6)
+  await page.keyboard.type('/living')
+  await expect(page.getByRole('option', { name: 'Living block' })).toBeVisible()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Add a living block' })
+  await dialog.getByRole('textbox', { name: 'What should it answer?' }).fill('launch risks')
+  await dialog.getByRole('radio', { name: 'Only when asked' }).click()
+  await dialog.getByRole('button', { name: 'Add block' }).click()
+  // The empty line it was asked from gives way to it, inside its column.
+  await expect(columnsOf(page).nth(4).locator('.syna-living')).toContainText('launch risks')
+  await expect(columnsOf(page)).toHaveCount(6)
+
+  type Node = { type?: string; content?: Node[] }
+  const inside = (node: Node, column: boolean): boolean =>
+    node.type === 'livingBlock'
+      ? column
+      : (node.content ?? []).some((child) => inside(child, column || node.type === 'column'))
+  await expect
+    .poll(async () => inside((await stored(adaContext.request)).content as Node, false))
+    .toBe(true)
+  await page.reload()
+  await expect(columnsOf(page)).toHaveCount(6)
+  await expect(columnsOf(page).nth(4).locator('.syna-living')).toHaveCount(1)
+  expect(problems).toEqual([])
+})

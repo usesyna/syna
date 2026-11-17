@@ -12,8 +12,11 @@ export interface PagePerson {
 export interface EditorControls {
   /** Try the connection again, for example after signing in in another tab. */
   reconnect: () => void
-  /** Put the cursor at the start of the text. */
-  focusStart: () => void
+  /**
+   * Put the cursor at the start of the text. `typed` gives back what was typed
+   * while the text was not ready yet, to write there.
+   */
+  focusStart: (typed?: () => string) => void
 }
 
 export interface CollaborativeEditorProps {

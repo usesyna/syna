@@ -1463,7 +1463,6 @@
           "next_cursor": {
             "anyOf": [
               {
-                "format": "uuid",
                 "type": "string"
               },
               {
@@ -9894,7 +9893,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where it lives (a project: itself); None for a direct conversation."
+            "description": "Where it lives (a project: itself); None for a direct conversation, and for a channel whose project the caller cannot open."
           },
           "target_id": {
             "format": "uuid",
@@ -24345,6 +24344,23 @@
             "title": "Clearance Rank",
             "type": "integer"
           },
+          "guests": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "admins",
+                  "managers"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who may invite guests and add them to channels (the workspace setting `guests`), so that the conversation screens offer it only to them. Null for a guest.",
+            "title": "Guests"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -24397,7 +24413,8 @@
           "clearance_rank",
           "is_sample",
           "time_zone",
-          "index_direct_messages"
+          "index_direct_messages",
+          "guests"
         ],
         "title": "WorkspaceOut",
         "type": "object"
@@ -40823,7 +40840,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "format": "uuid",
+                  "maxLength": 200,
                   "type": "string"
                 },
                 {
@@ -45963,7 +45980,7 @@
         ]
       },
       "patch": {
-        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices: a\nbrowser session only (403 `auth.session_required` for an access token). A change of\n`paused_until` is shown to the people who see the caller (`status.changed`) and counts\ntowards the changes of status (429 `status.rate_limited`).",
+        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices, and\n`paused_until` who is interrupted: a browser session only (403 `auth.session_required`\nfor an access token). A change of `paused_until` is shown to the people who see the\ncaller (`status.changed`) and counts towards the changes of status (429\n`status.rate_limited`).",
         "operationId": "update_notification_settings",
         "requestBody": {
           "content": {
@@ -53353,7 +53370,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/audit": {
       "get": {
-        "description": "The audit log of the workspace, newest first. The events about a conversation are\nlisted only for who can read it.",
+        "description": "The audit log of the workspace, newest first. The events about a conversation, or\nabout or referring to content the reader cannot read, are listed only for who can read\nit.",
         "operationId": "list_workspace_audit_events",
         "parameters": [
           {
@@ -53448,7 +53465,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "format": "uuid",
+                  "maxLength": 200,
                   "type": "string"
                 },
                 {
@@ -55581,7 +55598,7 @@
         ]
       },
       "post": {
-        "description": "Add something the caller can open at the end of their favourites.\n\nAdding what is already a favourite changes nothing and answers 200.",
+        "description": "Add something the caller can open at the end of their favourites.\n\nAdding what is already a favourite changes nothing and answers 200. At the\nlimit, the favourites the caller can no longer open are deleted first to make\nroom. A browser session only (403 `auth.session_required`).",
         "operationId": "add_favourite",
         "parameters": [
           {
@@ -55683,7 +55700,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/favourites/order": {
       "put": {
-        "description": "Put the caller's favourites in a new order.\n\nThe ones named come first, in the order given; the others follow as they\nwere, so a favourite added meanwhile from another tab is never lost. Names\nthat are not favourites of the caller are ignored.",
+        "description": "Put the caller's favourites in a new order.\n\nThe ones named come first, in the order given; the others follow as they\nwere, so a favourite added meanwhile from another tab is never lost. Names\nthat are not favourites of the caller are ignored. A browser session only\n(403 `auth.session_required`).",
         "operationId": "reorder_favourites",
         "parameters": [
           {
@@ -55775,7 +55792,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/favourites/{kind}/{target_id}": {
       "delete": {
-        "description": "Remove a favourite of the caller. Removing what is not one changes nothing.",
+        "description": "Remove a favourite of the caller. Removing what is not one changes nothing.\n\nA browser session only (403 `auth.session_required`).",
         "operationId": "remove_favourite",
         "parameters": [
           {
@@ -56619,7 +56636,7 @@
         ]
       },
       "post": {
-        "description": "Invite an email to the workspace. The response carries the invitation link, shown once.\n\nInviting an admin or owner, above the lowest clearance or into projects needs a\nbrowser session.",
+        "description": "Invite an email to the workspace. The response carries the invitation link, shown once.\n\nAny invitation adds a reader of the workspace, so it needs a browser session.",
         "operationId": "create_invite",
         "parameters": [
           {
@@ -56907,7 +56924,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/invites/{invite_id}/regenerate": {
       "post": {
-        "description": "Replace the link of a pending invite, for example when it was lost.\n\nThe previous link stops working; the new one is shown once and the invite\ngets a new expiry. A new link of an invite beyond the minimum needs a\nbrowser session, like creating it.",
+        "description": "Replace the link of a pending invite, for example when it was lost.\n\nThe previous link stops working; the new one is shown once and the invite\ngets a new expiry. It needs a browser session, like creating it.",
         "operationId": "regenerate_invite_link",
         "parameters": [
           {

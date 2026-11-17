@@ -6,8 +6,8 @@ to its author only, through these functions: it is not a message, so nothing
 mirrors it into the memory, search does not find it and nobody is notified.
 
 At its time a job posts it through the normal path (``messages.post_message``)
-as the author, after checking again that they can still read the conversation
-(and so post in it). A message scheduled with an access token is posted with
+as the author, after checking again, under the lock of the conversation, that they
+can still read it (and so post in it). A message scheduled with an access token is posted with
 that token's access: when the token was revoked or expired since, it fails with
 ``no_access``. When they cannot, or posting is refused, the message stays
 in their list as ``failed`` with the reason, and they get a notification
@@ -23,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import status
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import ColumnElement, Select, func, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs, weblinks
@@ -34,9 +35,11 @@ from syna.messaging import messages
 from syna.messaging.access import (
     ConversationAccess,
     get_access,
+    lock_person,
     may_wake_assistant,
     readable_conversations,
 )
+from syna.messaging.conversations import ROW_LOCK
 from syna.messaging.models import (
     Conversation,
     Message,
@@ -51,6 +54,8 @@ from syna.permissions import Principal, reaches_conversations
 from syna.workspaces.models import Workspace
 
 logger = logging.getLogger("syna.messaging")
+# The state Postgres gives the transaction it ends to settle a deadlock.
+DEADLOCK = "40P01"
 
 SEND_TASK = "messaging.send_scheduled"
 # How far ahead a message may be scheduled.
@@ -302,10 +307,11 @@ async def cancel(session: AsyncSession, row: ScheduledMessage) -> None:
 
 async def _sender(session: AsyncSession, row: ScheduledMessage) -> Principal | None:
     """Who it is posted for: the author, or the token that scheduled it while it still
-    authenticates and reaches conversations."""
+    authenticates and reaches conversations. The token is locked until the commit: it
+    cannot be revoked while its message is posted."""
     if row.token_id is None:
         return await principal_of_user(session, row.author_id)
-    principal = await principal_of_token(session, row.token_id)
+    principal = await principal_of_token(session, row.token_id, lock=True)
     if (
         principal is None
         or principal.user_id != row.author_id
@@ -331,6 +337,15 @@ async def send(session: AsyncSession, row: ScheduledMessage) -> ScheduledMessage
     """Post it now as its author, or record why it cannot be posted. The row is locked."""
     if row.state is not ScheduledState.PENDING:
         return row
+    # The author's membership and account, then the conversation, as posting locks it, then
+    # the token: a member removed or suspended, an account deactivated or a token revoked
+    # while the send waited for them is seen below, when sender and access are resolved.
+    await lock_person(session, row.author_id, row.workspace_id)
+    await session.execute(
+        select(Conversation.id)
+        .where(Conversation.id == row.conversation_id)
+        .with_for_update(**ROW_LOCK)
+    )
     principal = await _sender(session, row)
     access = None
     if principal is not None:
@@ -394,8 +409,17 @@ async def send_due(scheduled_id: uuid.UUID) -> None:
             or row.send_at > datetime.now(UTC) + timedelta(seconds=1)
         ):
             return
-        await send(session, row)
-        await session.commit()
+        try:
+            await send(session, row)
+            await session.commit()
+        except DBAPIError as error:
+            if getattr(error.orig, "sqlstate", None) != DEADLOCK:
+                raise
+            # Whatever the database ends in a deadlock (the send and a removal take the
+            # person's membership first, so they do not cross): nothing is posted, the
+            # message stays pending and the sweep sends it again.
+            await session.rollback()
+            logger.info("Scheduled message %s lost a deadlock: it is sent again", scheduled_id)
 
 
 async def sweep(session: AsyncSession) -> int:

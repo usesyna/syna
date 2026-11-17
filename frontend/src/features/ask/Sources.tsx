@@ -6,9 +6,11 @@ import { useLevels } from '@/api/hooks'
 import { LevelTag } from '@/components/LevelTag'
 import { DotSeparator } from '@/components/ui/Citation'
 import { iconXs } from '@/components/ui/icon'
+import { plainText } from '@/features/memories/describe'
 import { ItemIcon, TrustMark, useSourceName } from '@/features/memories/marks'
 import { cn } from '@/lib/cn'
 import { formatDate } from '@/lib/format'
+import { sourceTitle } from './answer'
 import type { AskSource } from './api'
 import { useLeavingRows } from './leaving'
 import { useSourceTargets } from './sourceLinks'
@@ -116,8 +118,10 @@ function SourceRow({
   const number = source.number!
   const where = place(source)
   const opens = target(source)
-  const title = source.title?.trim() || t('sources.untitled')
-  const excerpt = source.excerpt?.trim() ?? ''
+  const title = sourceTitle(source) || t('sources.untitled')
+  // A fact is titled by its statement: the excerpt says it again only when the title is cut.
+  const repeats = !source.title?.trim() && plainText(source.excerpt ?? '') === title
+  const excerpt = repeats ? '' : (source.excerpt?.trim() ?? '')
   const [excerptRef, clipped] = useClamped(excerpt)
 
   const titleClasses =

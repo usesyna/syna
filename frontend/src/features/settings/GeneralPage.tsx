@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
 import { DirectMessagesSetting } from '@/features/conversations/DirectMessagesSetting'
+import { OutsideSetting } from '@/features/conversations/OutsideSetting'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useToast } from '@/lib/toast'
 import { SettingsPage } from './SettingsPage'
@@ -36,6 +37,7 @@ export function GeneralPage() {
         </section>
       )}
       {isPersonal ? null : <DirectMessagesSetting />}
+      {isPersonal ? null : <OutsideSetting />}
     </SettingsPage>
   )
 }

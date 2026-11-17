@@ -18,6 +18,7 @@ import { Callout } from '@/components/ui/Callout'
 import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { formatList } from '@/lib/format'
 import { useToast } from '@/lib/toast'
 import { settingsKeys, useModels, useWorkspaceSettings } from './api'
 import type { ModelSlot } from './api'
@@ -335,7 +336,7 @@ function CeilingForm({
   current: number | null
   options: { rank: number; name: string }[]
 }) {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
   const workspace = useCurrentWorkspace()
   const queryClient = useQueryClient()
   const notify = useToast()
@@ -388,7 +389,12 @@ function CeilingForm({
           ? t('ceiling.explainNone')
           : above.length === 0
             ? t('ceiling.explainAll')
-            : t('ceiling.explain', { levels: above.map((option) => option.name).join(', ') })}
+            : t('ceiling.explain', {
+                levels: formatList(
+                  above.map((option) => option.name),
+                  i18n.language,
+                ),
+              })}
       </p>
       <div>
         <Button

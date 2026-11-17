@@ -450,15 +450,20 @@ async def test_audit_log_is_paginated_newest_first(world: World) -> None:
     assert (await world.owner.client.get(url, params={"limit": 0})).status_code == 422
 
 
-async def test_audit_cursor_from_another_log_matches_nothing(api: Api, world: World) -> None:
-    """An event id of another workspace, or of the instance log, reveals nothing as a cursor."""
+async def test_audit_cursor_from_another_log_reveals_nothing(api: Api, world: World) -> None:
+    """A cursor is a position in time, never a lookup: an event id of another workspace or
+    of the instance log is refused like any malformed cursor, and a cursor issued for
+    another log only positions the reader in their own."""
     [newest_other, *_] = await api.audit(world.owner, world.other)
     [newest_instance, *_] = await api.audit(world.owner)
     acme = f"/workspaces/{world.acme}/audit"
 
     for cursor in (newest_other["id"], newest_instance["id"]):
-        page = (await world.admin.client.get(acme, params={"cursor": cursor})).json()
-        assert page == {"items": [], "next_cursor": None}
-    [newest_acme, *_] = await api.audit(world.owner, world.acme)
-    instance = await world.owner.client.get("/instance/audit", params={"cursor": newest_acme["id"]})
-    assert instance.json() == {"items": [], "next_cursor": None}
+        refused = await world.admin.client.get(acme, params={"cursor": cursor})
+        assert refused.status_code == 422
+        assert refused.json()["code"] == "audit.invalid_cursor"
+    other = await world.owner.client.get(f"/workspaces/{world.other}/audit", params={"limit": 1})
+    cursor = other.json()["next_cursor"]
+    assert cursor is not None
+    page = (await world.admin.client.get(acme, params={"cursor": cursor})).json()
+    assert all(event["workspace_id"] == world.acme for event in page["items"])

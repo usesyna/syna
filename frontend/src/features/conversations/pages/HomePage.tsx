@@ -125,7 +125,7 @@ export function HomePage() {
   }
 
   return (
-    <Page title={t('nav.title')} lead={t('firstRun.body')} actions={actions}>
+    <Page title={t('nav.title')} actions={actions}>
       <ConversationRows
         conversations={live}
         people={people}

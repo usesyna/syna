@@ -110,7 +110,9 @@ test('a whiteboard made under a page sits in the tree and moves by drag and drop
   const sketch = tree.getByRole('link', { name: 'Sketch' })
   await expect(sketch).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Plans')
-  await expect(page.getByText('Follows its page')).toBeVisible()
+  // The top bar shows the level as its badge alone, like a page.
+  await expect(page.getByRole('button', { name: /^Confidentiality level: / })).toBeVisible()
+  await expect(page.getByText('Follows its page')).toHaveCount(0)
 
   // Dropped on another page, it goes inside it.
   const archiveRow = tree.getByRole('link', { name: 'Archive', exact: true })
@@ -157,6 +159,34 @@ test('a whiteboard block opens over the page and closes back to it', async () =>
   await block.getByRole('link', { name: /as a page/ }).click()
   await expect(page).toHaveURL(/\/whiteboards\/[0-9a-f-]+$/)
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Plans')
+})
+
+test('what is drawn in the block shows in the page at once, and after a reload', async () => {
+  await page.goto(`${projectPath}/pages/${plansId}`)
+  const block = editor(page).locator('[data-content-type=whiteboard]')
+  await block
+    .getByRole('button', { name: /to draw/ })
+    .first()
+    .click()
+  const overlay = page.getByRole('dialog')
+  const canvas = overlay.locator('.excalidraw')
+  await expect(canvas).toBeVisible()
+  const box = (await canvas.boundingBox())!
+  await page.keyboard.press('2')
+  await page.mouse.move(box.x + box.width / 3, box.y + box.height / 3)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 })
+  await page.mouse.up()
+  // Closed right away: the picture waiting to be drawn is drawn on the way out.
+  await overlay.getByRole('button', { name: 'Close the whiteboard' }).click()
+  await expect(overlay).toBeHidden()
+
+  // A real picture of the rectangle, not the blank one of an empty board.
+  const picture = block.getByRole('img', { name: /^Preview of/ })
+  const width = () => picture.evaluate((image) => (image as HTMLImageElement).naturalWidth)
+  await expect.poll(width, { timeout: 15_000 }).toBeGreaterThan(4)
+  await page.reload()
+  await expect.poll(width, { timeout: 15_000 }).toBeGreaterThan(4)
 })
 
 test('an inline database adds a row from the page and switches to a board view', async () => {

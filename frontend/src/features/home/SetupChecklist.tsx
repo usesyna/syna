@@ -21,7 +21,14 @@ import { useChecklistDismissed } from './dismissal'
  * What is left to set up, from what the API reports. For the people who run the workspace; it
  * disappears when everything is done, and stays away once hidden in this browser.
  */
-export function SetupChecklist({ workspace }: { workspace: Workspace }) {
+export function SetupChecklist({
+  workspace,
+  quiet = false,
+}: {
+  workspace: Workspace
+  /** Under the ways to begin: no filled button, and no source step (they offer it). */
+  quiet?: boolean
+}) {
   const { t } = useTranslation('home')
   const me = useMe().data
   const userId = me?.user.id ?? ''
@@ -35,10 +42,8 @@ export function SetupChecklist({ workspace }: { workspace: Workspace }) {
   const agentsAvailable = hasCapability(instance.data, 'mcp')
   const tokens = useTokens()
 
-  if (hidden || !me) return null
-
   const chat = models.data?.find((slot) => slot.slot === 'chat')
-  const steps = buildChecklist({
+  const all = buildChecklist({
     kind: workspace.kind,
     // A workspace may bring its own key; the instance default counts when it cannot be read.
     modelConfigured: chat
@@ -49,8 +54,8 @@ export function SetupChecklist({ workspace }: { workspace: Workspace }) {
     sourceCount: connections.data?.length,
     memberCount: isCompany ? members.data?.length : undefined,
     pendingInvites: isCompany ? invites.data?.length : undefined,
-    hasPassword: me.user.has_password,
-    twoStepEnabled: me.user.two_step_enabled,
+    hasPassword: me?.user.has_password ?? false,
+    twoStepEnabled: me?.user.two_step_enabled ?? false,
     twoStepAvailable: hasCapability(instance.data, 'two_step_verification'),
     agentsAvailable,
     agentCalls: agentsAvailable
@@ -58,12 +63,17 @@ export function SetupChecklist({ workspace }: { workspace: Workspace }) {
       : undefined,
   })
 
-  if (!isSettled(steps)) {
+  // Under the ways to begin, connecting a source is already offered by its own card.
+  const steps = quiet ? all.filter((step) => step.id !== 'source') : all
+  const settled = isSettled(steps)
+  const done = steps.filter((step) => step.done).length
+  const shown = !hidden && Boolean(me) && (!settled || done < steps.length)
+
+  if (!shown) return null
+  if (!settled) {
     return <Skeleton className="h-40 w-full rounded-lg" />
   }
-  const done = steps.filter((step) => step.done).length
-  if (done === steps.length) return null
-  const next = steps.find((step) => !step.done)
+  const next = quiet ? undefined : steps.find((step) => !step.done)
 
   const where: Record<StepId, string> = {
     model: paths.settings(workspace.slug, 'models'),

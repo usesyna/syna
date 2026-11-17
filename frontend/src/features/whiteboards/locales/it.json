@@ -7,10 +7,10 @@
   "project": {
     "title": "Lavagne",
     "new": "Nuova lavagna",
-    "emptyTitle": "Ancora nessuna lavagna",
-    "emptyBody": "Abbozza un'idea, disegna un sistema o fai una retrospettiva insieme. Tutti nel progetto disegnano sulla stessa lavagna, in diretta.",
+    "emptyTitle": "Ancora nessuna lavagna.",
     "previewAlt": "Anteprima di {{title}}",
     "blank": "Ancora niente di disegnato",
+    "noPreview": "Ancora nessuna anteprima",
     "loading": "Caricamento delle lavagne",
     "loadFailed": "Non è stato possibile caricare le lavagne."
   },
@@ -28,19 +28,18 @@
     "failed": "Non è stato possibile salvare il nuovo titolo"
   },
   "move": {
-    "title": "Sposta “{{title}}”",
+    "title": "Sposta «{{title}}»",
     "lead": "Scegli la pagina in cui inserirla, oppure il primo livello di un progetto. Finisce in fondo sotto quella pagina, e le immagini la seguono.",
     "destination": "Destinazione",
     "current": "Qui ora",
     "cancel": "Annulla",
     "submit": "Sposta qui",
-    "moved": "“{{title}}” spostata in {{destination}}",
-    "failed": "Non è stato possibile spostare “{{title}}”",
+    "moved": "«{{title}}» spostata in {{destination}}",
+    "failed": "Non è stato possibile spostare «{{title}}»",
     "raised": "La pagina di destinazione è {{level}}, quindi anche questa lavagna diventa {{level}}. Potrebbero aprirla meno persone."
   },
   "board": {
     "titleLabel": "Titolo",
-    "edited": "Modificata {{time}}",
     "loading": "Caricamento della lavagna",
     "opening": "Apertura della lavagna",
     "viewOnly": "Sola lettura",
@@ -79,8 +78,7 @@
     "confirmNobody": "Ho capito che questa lavagna diventa meno riservata",
     "cancel": "Annulla",
     "submit": "Cambia livello",
-    "changed": "Ora questa lavagna è {{level}}",
-    "followsPage": "Segue la sua pagina"
+    "changed": "Ora questa lavagna è {{level}}"
   },
   "notice": {
     "noAccessTitle": "Non hai più accesso a questa lavagna",
@@ -94,24 +92,24 @@
     "back": "Torna al progetto"
   },
   "trash": {
-    "moved": "“{{title}}” spostata nel cestino",
+    "moved": "«{{title}}» spostata nel cestino",
     "movedHelp": "Ci resta per 30 giorni.",
     "undo": "Annulla",
-    "restored": "“{{title}}” ripristinata",
+    "restored": "«{{title}}» ripristinata",
     "failed": "Non è stato possibile spostare la lavagna nel cestino",
     "restoreFailed": "Non è stato possibile ripristinare la lavagna",
     "open": "Apri"
   },
   "purge": {
-    "title": "Eliminare “{{title}}” definitivamente?",
+    "title": "Eliminare «{{title}}» definitivamente?",
     "body": "La lavagna viene eliminata insieme alle immagini caricate per lei.",
     "final": "Non si può annullare: nessuno, nemmeno un amministratore, potrà recuperarla.",
     "cancel": "Tienila",
     "submit": "Elimina definitivamente",
-    "done": "“{{title}}” eliminata definitivamente"
+    "done": "«{{title}}» eliminata definitivamente"
   },
   "upload": {
-    "failed": "Non è stato possibile caricare “{{name}}”"
+    "failed": "Non è stato possibile caricare «{{name}}»"
   },
   "palette": {
     "group": "Lavagne",

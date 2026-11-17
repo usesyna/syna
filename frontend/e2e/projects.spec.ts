@@ -164,7 +164,7 @@ test('the old settings addresses lead to the new places', async () => {
   // The settings have no Projects section any more.
   const settings = page.getByRole('navigation', { name: 'Workspace settings' })
   await expect(settings.getByRole('link', { name: 'Projects' })).toHaveCount(0)
-  await expect(settings.getByRole('link', { name: 'Connect an agent' })).toHaveAttribute(
+  await expect(settings.getByRole('link', { name: 'Agents' })).toHaveAttribute(
     'aria-current',
     'page',
   )
@@ -207,11 +207,13 @@ test('a member opens People and Connect an agent from the settings', async ({ br
   const memberPage = await own.newPage()
   await memberPage.goto(`/w/${WORKSPACE}/settings`)
   await expect(memberPage).toHaveURL(new RegExp(`/w/${WORKSPACE}/people$`))
-  const settings = memberPage.getByRole('navigation', { name: 'Workspace settings' })
-  await expect(settings.getByRole('link')).toHaveText(['People', 'Connect an agent'])
   await expect(memberPage.getByRole('heading', { name: 'People', level: 1 })).toBeVisible()
-  await settings.getByRole('link', { name: 'Connect an agent' }).click()
-  await expect(memberPage).toHaveURL(new RegExp(`/w/${WORKSPACE}/settings/agents$`))
+  // For a member People is the list of colleagues, not a page of the settings.
+  const settings = memberPage.getByRole('navigation', { name: 'Workspace settings' })
+  await expect(settings).toHaveCount(0)
+  await memberPage.goto(`/w/${WORKSPACE}/settings/agents`)
+  // Nor is connecting an agent: both are plain pages, without the tabs of the settings.
+  await expect(settings).toHaveCount(0)
   await expect(
     memberPage.getByRole('heading', { name: 'Connect an agent', level: 1 }),
   ).toBeVisible()

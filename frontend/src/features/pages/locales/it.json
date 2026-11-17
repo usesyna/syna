@@ -33,7 +33,7 @@
     "failed": "Non è stato possibile salvare il nuovo titolo"
   },
   "move": {
-    "title": "Sposta “{{title}}”",
+    "title": "Sposta «{{title}}»",
     "lead": "Scegli la pagina in cui inserirla, oppure il primo livello di un progetto. Finisce in fondo, e le pagine al suo interno la seguono.",
     "destination": "Destinazione",
     "topLevel": "Primo livello di {{project}}",
@@ -41,8 +41,8 @@
     "raised": "La pagina di destinazione è {{level}}, quindi anche questa pagina e quelle al suo interno diventano {{level}}. Potrebbero aprirle meno persone.",
     "cancel": "Annulla",
     "submit": "Sposta qui",
-    "moved": "“{{title}}” spostata in {{destination}}",
-    "failed": "Non è stato possibile spostare “{{title}}”"
+    "moved": "«{{title}}» spostata in {{destination}}",
+    "failed": "Non è stato possibile spostare «{{title}}»"
   },
   "page": {
     "titleLabel": "Titolo",
@@ -135,6 +135,7 @@
     "restoreHelp": "Ripristinare riporta la pagina a questa versione. Il ripristino viene salvato come nuova versione: quello che la pagina contiene ora resta nell'elenco, quindi non si perde nulla.",
     "restoreThis": "Ripristina questa versione",
     "restored": "La pagina è tornata alla versione del {{when}}",
+    "tooLarge": "Questa versione è troppo grande per essere ripristinata",
     "closePreview": "Chiudi"
   },
   "trash": {
@@ -154,24 +155,25 @@
     "purge": "Elimina definitivamente",
     "purgeLabel": "Elimina definitivamente {{title}}",
     "open": "Apri",
-    "moved": "“{{title}}” spostata nel cestino",
+    "moved": "«{{title}}» spostata nel cestino",
     "movedHelp": "Resta lì per 30 giorni.",
     "undo": "Annulla",
-    "restored": "“{{title}}” ripristinata",
+    "restored": "«{{title}}» ripristinata",
     "failed": "Non è stato possibile spostare la pagina nel cestino",
     "restoreFailed": "Non è stato possibile ripristinare la pagina",
     "movedWithBoards_one": "Con lei è andata anche la lavagna che conteneva. Ripristinando la pagina entro 30 giorni tornano entrambe.",
     "movedWithBoards_other": "Con lei sono andate anche le {{count}} lavagne che conteneva. Ripristinando la pagina entro 30 giorni tornano tutte."
   },
   "purge": {
-    "title": "Eliminare definitivamente “{{title}}”?",
+    "title": "Eliminare definitivamente «{{title}}»?",
     "body": "Vengono eliminate la pagina e tutte le pagine al suo interno, insieme a tutte le loro versioni.",
     "final": "Non si può annullare: nessuno, nemmeno un admin, potrà recuperarle.",
     "cancel": "Tienila",
     "submit": "Elimina definitivamente",
-    "done": "“{{title}}” eliminata definitivamente"
+    "done": "«{{title}}» eliminata definitivamente"
   },
   "editor": {
+    "blocks": "Blocchi",
     "callout": "Riquadro",
     "calloutHelp": "Una nota, una decisione o un avviso da non perdere",
     "calloutTone": "Riquadro: {{tone}}. Cambia il tipo",
@@ -190,7 +192,7 @@
     }
   },
   "upload": {
-    "failed": "Non è stato possibile caricare “{{name}}”"
+    "failed": "Non è stato possibile caricare «{{name}}»"
   },
   "icon": {
     "label": "Icona della pagina",
@@ -217,9 +219,9 @@
     "link": "Collega una pagina",
     "linkHelp": "Un'altra pagina di questo spazio di lavoro",
     "pages": "Pagine",
-    "memories": "Memorie",
+    "memories": "Ricordi",
     "recent": "Pagine recenti",
-    "type": "Scrivi per trovare una pagina o una memoria",
+    "type": "Scrivi per trovare una pagina o un ricordo",
     "typeMemory": "Scrivi il titolo di una issue, di un fatto o di una nota",
     "empty": "Nessun titolo corrisponde. Prova con un'altra parola.",
     "searching": "Cerco",

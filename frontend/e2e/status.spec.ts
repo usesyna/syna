@@ -158,7 +158,8 @@ test('pausing notifications shows a quiet mark and a hint in the direct conversa
   await shot(katePage, 'direct-paused')
 
   await accountMenu(adaPage).click()
-  await expect(adaPage.getByRole('menu')).toContainText(/Paused until \d{2}:\d{2}/)
+  // A time of day, said with the day when the pause runs past midnight.
+  await expect(adaPage.getByRole('menu')).toContainText(/Paused until (tomorrow at )?\d{1,2}:\d{2}/)
   await adaPage.getByRole('menuitem', { name: /^Notifications paused/ }).click()
   await adaPage.getByRole('menuitem', { name: 'Resume notifications' }).click()
   await expect(katePage.getByText('Ada Lovelace has paused notifications.')).toBeHidden()
@@ -174,13 +175,20 @@ test('the menu reaches profile, settings and administration', async () => {
     await adaPage.getByRole('menuitem', { name: item, exact: true }).click()
     await expect(adaPage).toHaveURL(url)
   }
-  // Kate looks after nothing: neither administration nor workspace settings.
+  // Kate looks after nothing: no administration and no settings, but what concerns every
+  // member by name, the people of the workspace and connecting an agent.
+  await katePage.goto(`/w/${slug}`)
   await accountMenu(katePage).click()
   await expect(katePage.getByRole('menuitem', { name: 'Profile' })).toBeVisible()
   await expect(katePage.getByRole('menuitem', { name: 'Administration' })).toHaveCount(0)
   await expect(katePage.getByRole('menuitem', { name: 'Settings', exact: true })).toHaveCount(0)
-  await katePage.keyboard.press('Escape')
-  await expect(katePage.getByRole('menu')).toHaveCount(0)
+  await katePage.getByRole('menuitem', { name: 'People', exact: true }).click()
+  await expect(katePage).toHaveURL(new RegExp(`/w/${slug}/people`))
+  await expect(katePage.getByRole('main').getByRole('navigation')).toHaveCount(0)
+  await accountMenu(katePage).click()
+  await katePage.getByRole('menuitem', { name: 'Connect an agent' }).click()
+  await expect(katePage).toHaveURL(new RegExp(`/w/${slug}/settings/agents`))
+  await expect(katePage.getByRole('heading', { name: 'Connect an agent', level: 1 })).toBeVisible()
 })
 
 test('on a phone the menu opens as a sheet, and signs out', async ({ browser }) => {
@@ -190,12 +198,30 @@ test('on a phone the menu opens as a sheet, and signs out', async ({ browser }) 
   })
   const small = await phone.newPage()
   await small.goto(`/w/${slug}`)
+  const drawer = small.getByRole('dialog', { name: 'Workspace' })
   await small.getByRole('button', { name: 'Open navigation' }).click()
   await accountMenu(small).click()
   const sheet = small.getByRole('dialog', { name: 'Your account' })
   await expect(sheet).toBeVisible()
+  // The sheet takes the screen: the drawer is gone behind it, and closing it returns to the page.
+  await expect(drawer).toBeHidden()
   await expect(sheet.getByRole('button', { name: 'Update your status' })).toBeVisible()
   await shot(small, 'menu-phone')
+  await small.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  await expect(drawer).toBeHidden()
+
+  // Its dialogs open from the sheet too.
+  await small.getByRole('button', { name: 'Open navigation' }).click()
+  await accountMenu(small).click()
+  await sheet.getByRole('button', { name: 'Update your status' }).click()
+  const status = small.getByRole('dialog', { name: 'Set a status' })
+  await expect(status).toBeVisible()
+  await small.keyboard.press('Escape')
+  await expect(status).toBeHidden()
+
+  await small.getByRole('button', { name: 'Open navigation' }).click()
+  await accountMenu(small).click()
   const overflow = await small.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
   )

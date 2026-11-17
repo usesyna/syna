@@ -1,7 +1,7 @@
 {
   "title": "Review inbox",
   "leadShort": "Facts drawn from your sources wait here for a person, and so does anything someone reported. Only approved facts are used in answers.",
-  "leadProject": "Facts drawn from the sources of {{name}} wait here for a person, and so does anything someone reported in it. Only approved facts are used in answers.",
+  "leadProject": "Facts from sources waiting for a person.",
   "left_one": "{{count}} left",
   "left_other": "{{count}} left",
   "leftMore_one": "{{count}}+ left",

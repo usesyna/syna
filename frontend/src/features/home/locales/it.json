@@ -20,7 +20,7 @@
       "open": "Apri l'azienda di esempio",
       "failed": "L'azienda di esempio non ha finito di caricarsi. Ricomincia per cancellarla e riprovare.",
       "retry": "Ricomincia",
-      "error": "Non sono riuscito a caricare l'azienda di esempio"
+      "error": "Non è stato possibile caricare l'azienda di esempio"
     },
     "source": {
       "title": "Collega una prima fonte",
@@ -34,20 +34,9 @@
       "action": "Apri {{project}}"
     }
   },
-  "jump": {
-    "title": "Parti da qui",
-    "ask": {
-      "title": "Fai una domanda",
-      "body": "Ottieni una risposta breve, con le fonti da cui arriva."
-    },
-    "search": {
-      "title": "Cerca",
-      "body": "Trova una pagina, un fatto o un messaggio in tutto lo spazio."
-    },
-    "project": {
-      "title": "Apri {{project}}",
-      "body": "Riparti da dove sono le pagine."
-    }
+  "recent": {
+    "title": "Aggiornate di recente",
+    "untitled": "Senza titolo"
   },
   "checklist": {
     "title": "Configura Syna",
@@ -89,7 +78,7 @@
     "who": "Chi c'è",
     "whoTitle": "Le persone di questo esempio",
     "whoLead": "Gli account che appartengono a questo spazio di esempio. Le altre persone citate nelle sue pagine sono inventate e non hanno un account.",
-    "whoFailed": "Non sono riuscito a caricare le persone di questo spazio.",
+    "whoFailed": "Non è stato possibile caricare le persone di questo spazio.",
     "demo": "Account demo",
     "close": "Chiudi",
     "remove": "Rimuovilo",

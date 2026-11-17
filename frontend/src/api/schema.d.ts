@@ -4336,10 +4336,11 @@ export interface paths {
      * Update Notification Settings
      * @description Change the settings present in the body; the others keep their value.
      *
-     *     `push_enabled` and `message_text` decide what leaves the server towards devices: a
-     *     browser session only (403 `auth.session_required` for an access token). A change of
-     *     `paused_until` is shown to the people who see the caller (`status.changed`) and counts
-     *     towards the changes of status (429 `status.rate_limited`).
+     *     `push_enabled` and `message_text` decide what leaves the server towards devices, and
+     *     `paused_until` who is interrupted: a browser session only (403 `auth.session_required`
+     *     for an access token). A change of `paused_until` is shown to the people who see the
+     *     caller (`status.changed`) and counts towards the changes of status (429
+     *     `status.rate_limited`).
      */
     patch: operations['update_notification_settings']
     trace?: never
@@ -5736,8 +5737,9 @@ export interface paths {
     }
     /**
      * List Workspace Audit Events
-     * @description The audit log of the workspace, newest first. The events about a conversation are
-     *     listed only for who can read it.
+     * @description The audit log of the workspace, newest first. The events about a conversation, or
+     *     about or referring to content the reader cannot read, are listed only for who can read
+     *     it.
      */
     get: operations['list_workspace_audit_events']
     put?: never
@@ -6132,7 +6134,9 @@ export interface paths {
      * Add Favourite
      * @description Add something the caller can open at the end of their favourites.
      *
-     *     Adding what is already a favourite changes nothing and answers 200.
+     *     Adding what is already a favourite changes nothing and answers 200. At the
+     *     limit, the favourites the caller can no longer open are deleted first to make
+     *     room. A browser session only (403 `auth.session_required`).
      */
     post: operations['add_favourite']
     delete?: never
@@ -6155,7 +6159,8 @@ export interface paths {
      *
      *     The ones named come first, in the order given; the others follow as they
      *     were, so a favourite added meanwhile from another tab is never lost. Names
-     *     that are not favourites of the caller are ignored.
+     *     that are not favourites of the caller are ignored. A browser session only
+     *     (403 `auth.session_required`).
      */
     put: operations['reorder_favourites']
     post?: never
@@ -6178,6 +6183,8 @@ export interface paths {
     /**
      * Remove Favourite
      * @description Remove a favourite of the caller. Removing what is not one changes nothing.
+     *
+     *     A browser session only (403 `auth.session_required`).
      */
     delete: operations['remove_favourite']
     options?: never
@@ -6319,8 +6326,7 @@ export interface paths {
      * Create Invite
      * @description Invite an email to the workspace. The response carries the invitation link, shown once.
      *
-     *     Inviting an admin or owner, above the lowest clearance or into projects needs a
-     *     browser session.
+     *     Any invitation adds a reader of the workspace, so it needs a browser session.
      */
     post: operations['create_invite']
     delete?: never
@@ -6380,8 +6386,7 @@ export interface paths {
      * @description Replace the link of a pending invite, for example when it was lost.
      *
      *     The previous link stops working; the new one is shown once and the invite
-     *     gets a new expiry. A new link of an invite beyond the minimum needs a
-     *     browser session, like creating it.
+     *     gets a new expiry. It needs a browser session, like creating it.
      */
     post: operations['regenerate_invite_link']
     delete?: never
@@ -10916,7 +10921,7 @@ export interface components {
        * @description The titles of the pages above it that the caller can open, from the root.
        */
       path: string[]
-      /** @description Where it lives (a project: itself); None for a direct conversation. */
+      /** @description Where it lives (a project: itself); None for a direct conversation, and for a channel whose project the caller cannot open. */
       project: components['schemas']['FavouriteProject'] | null
       /**
        * Target Id
@@ -17188,6 +17193,11 @@ export interface components {
        * @description 2147483647 for owners, whose clearance is unlimited.
        */
       clearance_rank: number
+      /**
+       * Guests
+       * @description Who may invite guests and add them to channels (the workspace setting `guests`), so that the conversation screens offer it only to them. Null for a guest.
+       */
+      guests: ('off' | 'admins' | 'managers') | null
       /**
        * Id
        * Format: uuid

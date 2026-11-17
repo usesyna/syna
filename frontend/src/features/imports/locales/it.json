@@ -154,13 +154,13 @@
     "until": "Puoi annullarla fino al {{date}}.",
     "expired": "Il tempo per annullare questa importazione è scaduto.",
     "title": "Annullare questa importazione?",
-    "body_one": "“{{title}}” e la {{formatted}} pagina al suo interno vanno nel cestino di {{project}}.",
-    "body_other": "“{{title}}” e le {{formatted}} pagine al suo interno vanno nel cestino di {{project}}.",
-    "bodyAlone": "“{{title}}” va nel cestino di {{project}}.",
+    "body_one": "«{{title}}» e la {{formatted}} pagina al suo interno vanno nel cestino di {{project}}.",
+    "body_other": "«{{title}}» e le {{formatted}} pagine al suo interno vanno nel cestino di {{project}}.",
+    "bodyAlone": "«{{title}}» va nel cestino di {{project}}.",
     "added": "Vanno nel cestino anche le pagine aggiunte al loro interno dopo l'importazione.",
     "restore": "Non viene cancellato niente: puoi ripristinare tutto dal cestino per 30 giorni.",
     "confirm": "Sposta nel cestino",
-    "done": "“{{title}}” è nel cestino"
+    "done": "«{{title}}» è nel cestino"
   },
   "history": {
     "title": "Importazioni precedenti",

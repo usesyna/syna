@@ -142,7 +142,7 @@ export function CommentsProvider({
   const me = useMe().data!.user
   const query = usePageThreads(page.id)
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
-  const railMode = useMediaQuery(RAIL_QUERY)
+  const wideScreen = useMediaQuery(RAIL_QUERY)
 
   const createThread = useCreateThread(page.id)
   const replyMutation = useReply(page.id)
@@ -158,6 +158,8 @@ export function CommentsProvider({
   const [replyRequest, setReplyRequest] = useState<CommentsValue['replyRequest']>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
+  // With the panel open the threads are in it: the text takes its usual measure again.
+  const railMode = wideScreen && !panelOpen
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
   const deleting = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const lastUnknownFetch = useRef(0)

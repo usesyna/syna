@@ -45,9 +45,11 @@ import { useSidebarArrangement } from './context'
 import { useFavouriteControls } from './FavouriteControls'
 import { canStep } from './layout'
 import type { Step } from './layout'
-import { favouriteKey, placed, stepped } from './favourites'
+import { channelPlace, favouriteKey, placed, stepped } from './favourites'
 import type { Favourite } from './favourites'
 import { isProjectCurrent } from './places'
+import { useSectionCollapsed } from './collapsed'
+import { SectionToggle } from './SectionToggle'
 import { useArrangeSlot } from './slot'
 import { useSortable } from './sortable'
 
@@ -57,6 +59,7 @@ import { useSortable } from './sortable'
  */
 export function FavouritesSection({ workspace }: { workspace: Workspace }) {
   const { t } = useTranslation('sidebar')
+  const { t: tConversations } = useTranslation('conversations')
   const favourites = useFavouriteControls()
   const slot = useArrangeSlot()
   const [message, setMessage] = useState('')
@@ -65,8 +68,17 @@ export function FavouritesSection({ workspace }: { workspace: Workspace }) {
     setMessage('')
     setTimeout(() => setMessage(next), 50)
   }, [])
+  const [collapsed, toggleCollapsed] = useSectionCollapsed(workspace.id, 'favourites')
+  const conversations = useConversations(workspace.id).data
   if (!favourites) return null
   const list = favourites.list ?? []
+  // Folded, the header still counts what waits in the favourite conversations.
+  const heard = list.flatMap((item) => {
+    if (item.kind !== 'conversation') return []
+    const found = conversations?.find((entry) => entry.id === item.target_id)
+    return found && unreadOf(found).unread && !found.membership?.muted ? [found] : []
+  })
+  const waiting = heard.reduce((sum, item) => sum + unreadOf(item).count, 0)
 
   return (
     <>
@@ -75,32 +87,54 @@ export function FavouritesSection({ workspace }: { workspace: Workspace }) {
         {...slot?.handle}
         className="group/row flex h-6.5 items-center justify-between gap-1 pr-1 pl-2 text-xs font-semibold text-fg-subtle"
       >
-        <h2 className="min-w-0 flex-1 truncate">{t('favourites.title')}</h2>
+        <h2 className="flex min-w-0 flex-1">
+          <SectionToggle
+            collapsed={collapsed}
+            onToggle={toggleCollapsed}
+            controls="sidebar-section-favourites"
+          >
+            {t('favourites.title')}
+          </SectionToggle>
+        </h2>
+        {collapsed && waiting > 0 ? (
+          <Count
+            value={waiting}
+            tone="accent"
+            aria-label={tConversations('sidebar.unreadCount', { count: waiting })}
+          />
+        ) : collapsed && heard.length > 0 ? (
+          <span className="grid size-4 place-items-center">
+            <span aria-hidden className="size-1.5 rounded-full bg-fg-muted" />
+            <span className="sr-only">{t('favourites.unread')}</span>
+          </span>
+        ) : null}
         {slot?.menu}
       </div>
-      {favourites.failed ? (
-        <div className="flex items-center gap-1 py-0.5 pr-1 pl-2 text-xs text-fg-subtle">
-          <span className="min-w-0 flex-1">{t('favourites.loadFailed')}</span>
-          <IconButton
-            size="xs"
-            label={t('menu.retry')}
-            icon={<RotateCw aria-hidden className={iconSm} />}
-            disabled={favourites.retrying}
-            onClick={favourites.retry}
-          />
-        </div>
-      ) : null}
-      <nav aria-label={t('favourites.title')} className="grid gap-px">
-        {list.map((item) => (
-          <FavouriteRow
-            key={favouriteKey(item)}
-            item={item}
-            list={list}
-            workspace={workspace}
-            announce={announce}
-          />
-        ))}
-      </nav>
+      <div id="sidebar-section-favourites" hidden={collapsed}>
+        {favourites.failed ? (
+          <div className="flex items-center gap-1 py-0.5 pr-1 pl-2 text-xs text-fg-subtle">
+            <span className="min-w-0 flex-1">{t('favourites.loadFailed')}</span>
+            <IconButton
+              size="xs"
+              label={t('menu.retry')}
+              icon={<RotateCw aria-hidden className={iconSm} />}
+              disabled={favourites.retrying}
+              onClick={favourites.retry}
+            />
+          </div>
+        ) : null}
+        <nav aria-label={t('favourites.title')} className="grid gap-px">
+          {list.map((item) => (
+            <FavouriteRow
+              key={favouriteKey(item)}
+              item={item}
+              list={list}
+              workspace={workspace}
+              announce={announce}
+            />
+          ))}
+        </nav>
+      </div>
       <div role="status" aria-live="polite" className="sr-only">
         {message}
       </div>
@@ -203,7 +237,7 @@ function useDrawn(item: Favourite, workspace: Workspace): Drawn {
       href,
       current,
       kind: t(isPrivate ? 'favourites.kinds.privateChannel' : 'favourites.kinds.channel'),
-      where: project ? `${project.name} / #${name}` : `#${name}`,
+      where: channelPlace(project, name),
       unread,
       muted: conversation?.membership?.muted,
       count,

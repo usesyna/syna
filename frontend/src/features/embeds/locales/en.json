@@ -38,6 +38,7 @@
     "previewAlt": "Preview of {{title}}",
     "empty": "Nothing drawn yet",
     "emptyEditor": "Nothing drawn yet. Click to start drawing.",
+    "noPreview": "No preview yet. Click to see the board.",
     "resize": "Height of the whiteboard"
   },
   "database": {

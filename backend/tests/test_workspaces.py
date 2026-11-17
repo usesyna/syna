@@ -3,16 +3,25 @@
 import asyncio
 import uuid
 
+import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.auth.models import User
+from syna.db import SessionLocal
 from syna.permissions import UNLIMITED_CLEARANCE, Role
 from syna.workspaces import invites
 from syna.workspaces import service as workspaces_service
-from syna.workspaces.models import FactReviewMode, Invite, ProjectVisibility, WorkspaceKind
+from syna.workspaces.models import (
+    FactReviewMode,
+    Invite,
+    ProjectVisibility,
+    WorkspaceKind,
+    WorkspaceMember,
+)
 
 from .conftest import Actor, Api, World, wait_until_blocked
 
@@ -1008,3 +1017,72 @@ async def test_creating_the_same_level_twice_at_once_is_a_conflict(
 
     response = await racing
     assert (response.status_code, response.json()["code"]) == (409, "level.rank_taken")
+
+
+# --- A removal or a suspension the database ended in a deadlock --------------------
+
+
+class _Deadlock(Exception):
+    sqlstate = "40P01"
+
+
+def _ended_once(change, before=None):
+    """``change``, ended by the database in a deadlock the first time it runs."""
+    calls = []
+
+    async def ended(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            if before is not None:
+                await before()
+            raise DBAPIError("SELECT", {}, _Deadlock())
+        return await change(*args, **kwargs)
+
+    return ended
+
+
+async def _demote_admin(world: World) -> None:
+    async with SessionLocal() as other:
+        await other.execute(
+            update(WorkspaceMember)
+            .where(
+                WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+                WorkspaceMember.user_id == world.admin.id,
+            )
+            .values(role=Role.EDITOR)
+        )
+        await other.commit()
+
+
+async def test_a_removal_or_a_suspension_ended_in_a_deadlock_is_done_again(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing of it was done: it is done again rather than leaving the person their access."""
+    monkeypatch.setattr(
+        workspaces_service, "update_member", _ended_once(workspaces_service.update_member)
+    )
+    monkeypatch.setattr(
+        workspaces_service, "remove_member", _ended_once(workspaces_service.remove_member)
+    )
+    member = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    suspended = await world.admin.client.patch(member, json={"status": "suspended"})
+    assert suspended.status_code == 200, suspended.text
+    assert suspended.json()["status"] == "suspended"
+    assert (await world.admin.client.delete(member)).status_code == 204
+    members = (await world.owner.client.get(f"/workspaces/{world.acme}/members")).json()
+    assert world.editor.id not in {uuid.UUID(m["user_id"]) for m in members}
+
+
+async def test_a_removal_done_again_checks_the_caller_again(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The admin was demoted while their first attempt ran: the next one refuses."""
+    monkeypatch.setattr(
+        workspaces_service,
+        "remove_member",
+        _ended_once(workspaces_service.remove_member, lambda: _demote_admin(world)),
+    )
+    response = await world.admin.client.delete(
+        f"/workspaces/{world.acme}/members/{world.editor.id}"
+    )
+    assert response.status_code == 403, response.text

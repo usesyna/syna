@@ -2,7 +2,7 @@ import { Fragment } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
-import { blocks } from './answer'
+import { blocks, sourceTitle } from './answer'
 import type { Block, Segment } from './answer'
 import type { AskSource } from './api'
 
@@ -142,9 +142,8 @@ function CitationChip({
   onOpen: (source: AskSource) => void
 }) {
   const { t } = useTranslation('ask')
-  const label = source?.title
-    ? t('cite.label', { number, title: source.title })
-    : t('cite.labelUntitled', { number })
+  const title = source ? sourceTitle(source) : ''
+  const label = title ? t('cite.label', { number, title }) : t('cite.labelUntitled', { number })
   return (
     <button
       type="button"

@@ -59,3 +59,8 @@ export function formatRelative(value: string | Date, language: string, now = Dat
   if (abs < 86400) return format.format(Math.round(seconds / 3600), 'hour')
   return format.format(Math.round(seconds / 86400), 'day')
 }
+
+/** Names listed in a sentence as the language does: "Restricted and Confidential". */
+export function formatList(values: string[], language: string): string {
+  return new Intl.ListFormat(language, { style: 'long', type: 'conjunction' }).format(values)
+}

@@ -71,6 +71,7 @@ export function ArrangeMenu({
   section = false,
   sectionOf,
   placement = 'overlay',
+  touch = true,
   children,
   className,
 }: {
@@ -91,6 +92,8 @@ export function ArrangeMenu({
    * `header`: in a section header, always reachable with Tab, faint until hovered.
    */
   placement?: 'overlay' | 'inline' | 'header'
+  /** Shown on touch screens too; off for fixed entries and headers, rarely arranged on a phone. */
+  touch?: boolean
   /** More items, after the moves and before hiding. */
   children?: ReactNode
   className?: string
@@ -101,7 +104,7 @@ export function ArrangeMenu({
   const visible = list.visible ?? list.order
   const move = (step: 'up' | 'down' | 'top') => arrangement.step(kind, list, id, step, name)
   return (
-    <span className={cn(PLACEMENTS[placement], className)}>
+    <span className={cn(PLACEMENTS[placement], !touch && 'pointer-coarse:hidden!', className)}>
       <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger asChild>
           <IconButton

@@ -15,7 +15,7 @@
     "nameRequired": "Dai un nome allo spazio di lavoro.",
     "create": "Crea spazio di lavoro",
     "cancel": "Annulla",
-    "created": "Spazio di lavoro “{{name}}” creato"
+    "created": "Spazio di lavoro «{{name}}» creato"
   },
   "notFound": {
     "title": "Qui non c'è niente",

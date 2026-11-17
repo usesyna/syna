@@ -1,3 +1,4 @@
+import { isAdminRole } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 
 /** Someone who is a guest of this workspace: they take part in the conversations they were added to, and nothing else. */
@@ -20,4 +21,17 @@ export function guestMay(pathname: string, slug: string): boolean {
 /** The workspace's own home is for members: a guest lands on their conversations instead. */
 export function isWorkspaceHome(pathname: string, slug: string): boolean {
   return pathname === `/w/${slug}` || pathname === `/w/${slug}/`
+}
+
+/**
+ * Whether this person may invite guests into a channel, by the workspace setting `guests`:
+ * nobody, the admins, or the admins and the managers of the channel.
+ */
+export function mayInviteGuests(
+  workspace: Pick<Workspace, 'role' | 'guests'>,
+  managesChannel: boolean,
+): boolean {
+  if (!workspace.guests || workspace.guests === 'off') return false
+  if (isAdminRole(workspace.role)) return true
+  return workspace.guests === 'managers' && managesChannel
 }

@@ -7,10 +7,10 @@
   "project": {
     "title": "Whiteboards",
     "new": "New whiteboard",
-    "emptyTitle": "No whiteboards yet",
-    "emptyBody": "Sketch an idea, map a system or run a retro together. Everyone in the project draws on the same board, live.",
+    "emptyTitle": "No whiteboards yet.",
     "previewAlt": "Preview of {{title}}",
     "blank": "Nothing drawn yet",
+    "noPreview": "No preview yet",
     "loading": "Loading whiteboards",
     "loadFailed": "The whiteboards couldn't be loaded."
   },
@@ -40,7 +40,6 @@
   },
   "board": {
     "titleLabel": "Title",
-    "edited": "Edited {{time}}",
     "loading": "Loading the whiteboard",
     "opening": "Opening the board",
     "viewOnly": "View only",
@@ -79,8 +78,7 @@
     "confirmNobody": "I understand that this whiteboard becomes less confidential",
     "cancel": "Cancel",
     "submit": "Change level",
-    "changed": "This whiteboard is now {{level}}",
-    "followsPage": "Follows its page"
+    "changed": "This whiteboard is now {{level}}"
   },
   "notice": {
     "noAccessTitle": "You no longer have access to this whiteboard",

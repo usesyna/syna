@@ -1,4 +1,4 @@
-import { CaptureUpdateAction, Excalidraw, MainMenu, WelcomeScreen } from '@excalidraw/excalidraw'
+import { CaptureUpdateAction, Excalidraw, FONT_FAMILY, MainMenu } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import type {
@@ -9,7 +9,14 @@ import type {
   UIOptions,
 } from '@excalidraw/excalidraw/types'
 import { Download, FileImage, Plus } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { TargetPicker } from '@/features/embeds/TargetPicker'
 import { realtimeSessions } from '@/features/pages/editor/realtimeSession'
@@ -44,6 +51,16 @@ const sessions = realtimeSessions('whiteboards')
 
 // The preview is drawn once edits settle, not on every stroke.
 const PREVIEW_DELAY_MS = 4000
+
+// New shapes in the product's hand: straight edges, thin strokes, a sans label.
+// What is already drawn keeps its own style.
+const NEW_ELEMENTS = {
+  appState: {
+    currentItemRoughness: 0,
+    currentItemFontFamily: FONT_FAMILY.Nunito,
+    currentItemStrokeWidth: 1,
+  },
+}
 
 const UI: Partial<UIOptions> = {
   canvasActions: {
@@ -245,10 +262,21 @@ function BoundCanvas({
     [whiteboardId, reportUploads, onUploadFailed],
   )
 
+  // A preview still waiting when the canvas goes away is drawn before the canvas unmounts: by the
+  // time effects are cleaned up, the board has already emptied its scene.
+  const flushPreview = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => () => flushPreview.current?.(), [])
+
   // The binding lives as long as the canvas and the session.
   useEffect(() => {
     if (!excalidraw) return
     let previewTimer: ReturnType<typeof setTimeout> | null = null
+    const flush = () => {
+      if (!previewTimer) return
+      clearTimeout(previewTimer)
+      savePreview()
+    }
+    flushPreview.current = flush
     const savePreview = () => {
       previewTimer = null
       void previewOf(excalidraw, kindName)
@@ -288,10 +316,8 @@ function BoundCanvas({
     return () => {
       window.removeEventListener('pagehide', leave)
       provider.off('sync', fit)
-      if (previewTimer) {
-        clearTimeout(previewTimer)
-        savePreview()
-      }
+      flush()
+      flushPreview.current = null
       bound.destroy()
       binding.current = null
     }
@@ -362,6 +388,7 @@ function BoundCanvas({
         <Excalidraw
           excalidrawAPI={setExcalidraw}
           {...cards.excalidrawProps}
+          initialData={NEW_ELEMENTS}
           renderTopRightUI={renderTopRightUI}
           onChange={onChange}
           onPointerUpdate={onPointerUpdate}
@@ -385,12 +412,6 @@ function BoundCanvas({
               {t('board.exportSvg')}
             </MainMenu.Item>
           </MainMenu>
-          {editable ? (
-            <WelcomeScreen>
-              <WelcomeScreen.Hints.ToolbarHint />
-              <WelcomeScreen.Hints.HelpHint />
-            </WelcomeScreen>
-          ) : null}
         </Excalidraw>
         {cards.picking ? (
           <TargetPicker

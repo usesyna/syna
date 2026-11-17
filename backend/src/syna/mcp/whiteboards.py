@@ -56,7 +56,7 @@ from syna.mcp.tools import (
     ToolError,
     _audit_write,
     _lines,
-    still_authorized,
+    _room_write,
     tool,
 )
 from syna.pages.realtime import DocumentTooLarge, PageGone
@@ -524,10 +524,6 @@ async def _draw[T](call: Call, whiteboard_id: uuid.UUID, change: Callable[[Board
         call.session, call.principal, whiteboard_id, Role.EDITOR, in_trash=False
     )
     found = await service.lock_for_content(call.session, found)
-    # The room stores the change in a transaction of its own and sends it to the people who
-    # have the board open, which the rollback of this call does not undo: the token is read
-    # again before it, and its row stays locked until this call ends.
-    await still_authorized(call, writes=True)
     result: dict[str, Any] = {}
 
     def write(doc: Doc) -> bool:
@@ -537,20 +533,31 @@ async def _draw[T](call: Call, whiteboard_id: uuid.UUID, change: Callable[[Board
         return bool(result["written"])
 
     try:
-        version = await rooms.write(found.whiteboard.id, write, editor_id=found.access.user_id)
+        version, changed = await _room_write(
+            call,
+            rooms,
+            found.whiteboard.id,
+            write,
+            workspace_id=found.whiteboard.workspace_id,
+            target_type="whiteboard",
+            editor_id=found.access.user_id,
+            metadata=lambda: {"elements": len(result["written"])},
+        )
     except DocumentTooLarge as too_large:
         raise ToolError(
             "whiteboard.too_large", f"The whiteboard would be too large: {too_large}"
         ) from None
     except PageGone:
         raise ToolError("whiteboard.not_found", "Whiteboard not found") from None
-    await _audit_write(
-        call,
-        workspace_id=found.whiteboard.workspace_id,
-        target_type="whiteboard",
-        target_id=found.whiteboard.id,
-        elements=len(result.get("written") or ()),
-    )
+    if not changed:
+        # Nothing reached the room: the call is audited like any other write.
+        await _audit_write(
+            call,
+            workspace_id=found.whiteboard.workspace_id,
+            target_type="whiteboard",
+            target_id=found.whiteboard.id,
+            elements=0,
+        )
     names = await _names(call, found.whiteboard)
     summary = {**_summary(found.whiteboard, names), "version": version}
     return {"whiteboard": summary, "value": result["value"]}

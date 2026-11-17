@@ -252,9 +252,12 @@ export function ReviewPage() {
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1 basis-80">
           <h2 className="sr-only">{t('title')}</h2>
-          <p className="max-w-(--measure) text-fg-muted">
-            {scope ? t('leadProject', { name: scope.name }) : t('leadShort')}
-          </p>
+          {/* An empty queue says so below: no intro above it. */}
+          {queue.isSuccess && left === 0 && !more ? null : (
+            <p className="max-w-(--measure) text-sm text-fg-muted">
+              {scope ? t('leadProject', { name: scope.name }) : t('leadShort')}
+            </p>
+          )}
         </div>
         {current ? (
           <div className="flex items-center gap-2">
@@ -465,6 +468,11 @@ function EntryView({
     () => keywords(`${item.title ?? ''} ${entry.body}`),
     [item.title, entry.body],
   )
+  // A title that is the statement, or its start cut short, is said once: the statement leads.
+  const label = itemLabel(item)
+  const statement = plainText(entry.body).trim()
+  const start = label.replace(/(…|\.\.\.)$/, '').trim()
+  const statementLeads = Boolean(start) && statement.startsWith(start)
 
   return (
     <div className="grid items-start gap-6 transition-[opacity,translate] duration-(--duration-base) ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -502,17 +510,22 @@ function EntryView({
             <>
               <h2
                 id="review-title"
-                className="mt-2 font-display text-2xl leading-snug font-semibold tracking-heading text-balance"
+                className={cn(
+                  'mt-2 font-display leading-snug font-semibold tracking-heading text-balance',
+                  statementLeads ? 'text-xl' : 'text-2xl',
+                )}
               >
-                {itemLabel(item) || t('untitled')}
+                {statementLeads ? statement : label || t('untitled')}
               </h2>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {isPersonal ? null : <ItemLevel rank={item.level_rank} />}
                 <TrustMark item={item} />
               </div>
-              <div className="mt-4">
-                <Markdown>{entry.body}</Markdown>
-              </div>
+              {statementLeads ? null : (
+                <div className="mt-4">
+                  <Markdown>{entry.body}</Markdown>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -670,7 +683,7 @@ function Evidence({ evidence, words }: { evidence: RelatedItem; words: string[] 
             segment.match ? (
               <mark
                 key={index}
-                className="rounded-xs bg-warning-soft px-px text-fg [box-decoration-break:clone]"
+                className="rounded-xs bg-warning-soft px-0 text-fg [box-decoration-break:clone]"
               >
                 {segment.text}
               </mark>

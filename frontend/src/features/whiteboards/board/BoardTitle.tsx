@@ -68,7 +68,7 @@ export function BoardTitle({
       {/* The field is as wide as its text, so the level follows the title. */}
       <span
         data-board-title
-        className="inline-grid max-w-[min(40ch,45vw)] min-w-0 [&>*]:col-start-1 [&>*]:row-start-1"
+        className="inline-grid max-w-[min(40ch,45vw)] min-w-0 shrink-0 [&>*]:col-start-1 [&>*]:row-start-1"
       >
         <span aria-hidden className={`${titleClasses} invisible truncate px-1.5 whitespace-pre`}>
           {draft || t('untitled')}

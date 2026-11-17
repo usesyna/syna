@@ -22,6 +22,28 @@ function isEmptyParagraph(block: AnyBlock | undefined): boolean {
   )
 }
 
+type Transaction = Parameters<Parameters<PageEditor['transact']>[0]>[0]
+
+/**
+ * Takes the empty line away as a plain node. The editor's own removal tidies the layout around
+ * it, and a column list whose other columns are still empty would dissolve. A line alone in its
+ * column stays: the column needs it.
+ */
+function removeLine(tr: Transaction, id: string) {
+  let at: number | null = null
+  tr.doc.descendants((node, pos) => {
+    if (at !== null) return false
+    if (node.type.name === 'blockContainer' && node.attrs.id === id) {
+      at = pos
+      return false
+    }
+    return true
+  })
+  if (at === null) return
+  const node = tr.doc.nodeAt(at)
+  if (node && tr.doc.resolve(at).parent.childCount > 1) tr.delete(at, at + node.nodeSize)
+}
+
 /** The block itself, or the living block it is inside of: the server places blocks among the page's own. */
 function outsideLivingBlocks(editor: PageEditor, id: string): string {
   let current: AnyBlock | undefined = editor.getBlock(id)
@@ -85,7 +107,7 @@ export function LivingBlockHost() {
       placing.current = null
       const empty = target.emptyId ? editor.getBlock(target.emptyId) : undefined
       if (empty && isEmptyParagraph(empty)) {
-        asOwnChange(() => editor.transact(() => editor.removeBlocks([empty.id])))
+        asOwnChange(() => editor.transact((tr) => removeLine(tr, empty.id)))
       }
       scrollToBlock(found.id)
     }

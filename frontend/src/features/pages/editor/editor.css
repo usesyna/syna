@@ -101,13 +101,14 @@
 
 /* ── Headings ──────────────────────────────────────────────── */
 
-.syna-editor [data-content-type='heading'][data-level='1'] {
+/* BlockNote leaves data-level out for the default level (1). */
+.syna-editor [data-content-type='heading']:is([data-level='1'], :not([data-level])) {
   --level: var(--text-3xl);
 }
 .syna-editor [data-content-type='heading'][data-level='2'] {
   --level: var(--text-2xl);
 }
-.syna-editor [data-content-type='heading'][data-level] {
+.syna-editor [data-content-type='heading'] {
   padding-top: var(--space-10);
   line-height: var(--leading-snug);
 }
@@ -126,7 +127,7 @@
   font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-heading);
 }
-.syna-editor [data-content-type='heading'][data-level='1'] > h1 {
+.syna-editor [data-content-type='heading']:is([data-level='1'], :not([data-level])) > h1 {
   font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-display);
 }
@@ -368,7 +369,7 @@
 /* ── Links, colors, placeholders ───────────────────────────── */
 
 /* Whiteboards and databases shown in the page draw their own links (features/embeds). */
-.syna-editor .bn-editor a:not(.syna-embed a) {
+.syna-editor .bn-editor a:not(.syna-embed a, .syna-reference a) {
   color: var(--color-secondary-text);
   text-decoration: underline;
   text-underline-offset: 2px;

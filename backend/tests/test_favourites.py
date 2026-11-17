@@ -5,13 +5,17 @@ open right now; what they lost access to is left out without a trace and comes b
 with the access. Adding what the person cannot open answers like adding nothing.
 """
 
+import asyncio
+import contextlib
 import uuid
 
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.favourites import router
 from syna.favourites.models import Favourite
+from syna.limits import FAVOURITES_MAX
 
 from .bot_support import bot_token, install_bot
 from .conftest import Actor, Api, World
@@ -195,6 +199,28 @@ async def test_the_list_is_capped(world: World, monkeypatch: pytest.MonkeyPatch)
     assert too_long.status_code == 422
 
 
+async def test_at_the_limit_what_the_person_can_no_longer_open_makes_room(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("syna.favourites.router.FAVOURITES_MAX", 2)
+    hidden, kept, added = [await page(world.owner, world.general, t) for t in ("H", "K", "A")]
+    await add(world.editor, world.acme, "page", hidden["id"])
+    await add(world.editor, world.acme, "page", kept["id"])
+    raised = await world.owner.client.put(f"/pages/{hidden['id']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+    # The hidden favourite does not count against what the person can see.
+    await add(world.editor, world.acme, "page", added["id"])
+    assert await favourites(world.editor, world.acme) == [("page", "K"), ("page", "A")]
+    # It was let go for good: opening the page again does not bring it back.
+    lowered = await world.owner.client.put(
+        f"/pages/{hidden['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+    assert await favourites(world.editor, world.acme) == [("page", "K"), ("page", "A")]
+    # With nothing to let go, the limit holds.
+    await add(world.editor, world.acme, "page", hidden["id"], expected=409)
+
+
 async def test_what_the_person_cannot_open_cannot_be_added_and_says_nothing(
     world: World,
 ) -> None:
@@ -348,12 +374,21 @@ async def test_favourites_go_with_the_membership(api: Api, db: AsyncSession, wor
     assert await favourites(world.editor, world.acme) == []
 
 
-async def test_tokens_read_and_write_within_their_mode(api: Api, world: World) -> None:
-    writer, _ = await api.token(world.editor)
-    created = await writer.post(
-        url(world.acme), json={"kind": "project", "target_id": world.general}
-    )
-    assert created.status_code == 201, created.text
+async def test_tokens_read_but_only_a_browser_session_arranges_them(api: Api, world: World) -> None:
+    writer, _ = await api.token(world.editor, include_conversations=True)
+    await add(world.editor, world.acme, "project", world.general)
+    roadmap = await page(world.editor, world.general, "Roadmap")
+    for method, path, body in [
+        ("POST", "", {"kind": "page", "target_id": roadmap["id"]}),
+        ("POST", "", {"kind": "project", "target_id": world.general}),
+        ("POST", "", {"kind": "page", "target_id": str(uuid.uuid4())}),
+        ("DELETE", f"/project/{world.general}", None),
+        ("PUT", "/order", {"items": []}),
+    ]:
+        kwargs = {"json": body} if body is not None else {}
+        refused = await writer.request(method, url(world.acme) + path, **kwargs)
+        assert (refused.status_code, refused.json()["code"]) == (403, "auth.session_required")
+    assert await favourites(world.editor, world.acme) == [("project", "General")]
     reader, _ = await api.token(world.editor, read_only=True)
     read = await reader.get(url(world.acme))
     assert [item["title"] for item in read.json()["items"]] == ["General"]
@@ -382,3 +417,60 @@ async def test_a_guest_keeps_only_their_conversations(api: Api, world: World) ->
     await add(guest, world.acme, "conversation", channel["id"])
     await add(guest, world.acme, "project", world.general, expected=404)
     assert await favourites(guest, world.acme) == [("conversation", "project-x")]
+
+
+async def test_a_channel_says_its_project_only_to_who_can_open_the_project(
+    api: Api, world: World
+) -> None:
+    hidden = await world.owner.client.post(
+        f"/workspaces/{world.acme}/projects",
+        json={"name": "Skunkworks", "visibility": "private", "default_level_rank": 0},
+    )
+    assert hidden.status_code == 201, hidden.text
+    channel = await create_channel(world.owner, hidden.json()["id"], "skunk")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    added = await add(guest, world.acme, "conversation", channel["id"])
+    listed = (await guest.client.get(url(world.acme))).json()["items"]
+    for item in (added, *listed):
+        assert (item["title"], item["project"]) == ("skunk", None)
+    assert "Skunkworks" not in str(listed)
+    assert hidden.json()["id"] not in str(listed)
+    # The owner, who opens the project, still sees where the channel lives.
+    owned = await add(world.owner, world.acme, "conversation", channel["id"])
+    assert owned["project"]["name"] == "Skunkworks"
+
+
+async def test_two_additions_at_once_never_pass_the_limit(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pages = [await page(world.editor, world.general, f"P{n}") for n in range(FAVOURITES_MAX + 1)]
+    for item in pages[: FAVOURITES_MAX - 1]:
+        await add(world.editor, world.acme, "page", item["id"])
+    # Each addition waits after counting until the other has counted too, or a moment
+    # has passed: without a lock both count 99.
+    counted = 0
+    both = asyncio.Event()
+    count = router._count_and_last
+
+    async def counting(*args):
+        nonlocal counted
+        found = await count(*args)
+        counted += 1
+        if counted >= 2:
+            both.set()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(both.wait(), 1.0)
+        return found
+
+    monkeypatch.setattr(router, "_count_and_last", counting)
+    answers = await asyncio.gather(
+        *(
+            world.editor.client.post(
+                url(world.acme), json={"kind": "page", "target_id": item["id"]}
+            )
+            for item in pages[-2:]
+        )
+    )
+    assert sorted(answer.status_code for answer in answers) == [201, 409]
+    mine = select(func.count()).where(Favourite.user_id == world.editor.id)
+    assert await db.scalar(mine) == FAVOURITES_MAX

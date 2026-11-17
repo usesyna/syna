@@ -73,7 +73,7 @@ export function AutomationsPage() {
     <div className="pb-16">
       <header className={cn(gutter, 'pt-6')}>
         <h2 className="sr-only">{t('title')}</h2>
-        <p className="max-w-[62ch] text-fg-muted">
+        <p className="max-w-[62ch] text-sm text-fg-muted">
           {scope ? t('leadProject', { name: scope.name }) : t('lead')}
         </p>
       </header>
@@ -99,6 +99,12 @@ export function AutomationsPage() {
         ) : (
           <div className="grid gap-10">
             {admin && overview.data ? <OverviewStrip overview={overview.data} /> : null}
+            {!admin && overview.data && !overview.data.model_configured ? (
+              // The rules' amber states, said once for the whole page.
+              <p className={cn(gutter, 'text-sm text-fg-muted')}>
+                {t('overview.noModel')} {t('fix.askAdminModel')}
+              </p>
+            ) : null}
             {!canCreate ? (
               <p className={cn(gutter, 'text-sm text-fg-subtle')}>
                 {scope ? t('home.readOnlyProject') : t('home.readOnly')}
@@ -463,7 +469,8 @@ function RuleRow({
             </span>
           ) : null}
         </div>
-        {rule.state === 'paused' || rule.state === 'waiting_for_model' ? (
+        {/* Waiting for a model is said once for the page, above the list: the status says the rest. */}
+        {rule.state === 'paused' ? (
           <StateNote rule={rule} compact className="relative mt-1.5" />
         ) : null}
         {rule.is_default && rule.edited && rule.can_edit ? (

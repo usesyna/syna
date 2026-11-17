@@ -137,6 +137,49 @@ def test_a_card_is_an_embeddable_with_a_kind_an_id_and_the_apps_own_path() -> No
     assert document.text_of([card("page", target), text("Plan")]) == "Plan"
 
 
+def malformed_cards(target: str) -> list[dict]:
+    """Elements that look like cards but whose metadata a client wrote wrong."""
+    return [
+        {**card("page", target), "customData": {"syna": {"kind": [], "id": target}}},
+        {**card("page", target), "customData": {"syna": {"kind": {"a": 1}, "id": target}}},
+        {**card("page", target), "customData": {"syna": {"kind": 5, "id": target}}},
+        {**card("page", target), "customData": {"syna": {"kind": "note", "id": target}}},
+        {**card("page", target), "customData": {"syna": {"kind": "page", "id": [target]}}},
+        {**card("page", target), "customData": {"syna": {"kind": "page", "id": "not-an-id"}}},
+        {**card("page", target), "customData": {"syna": {"kind": "page"}}},
+        {**card("page", target), "customData": {"syna": [target]}},
+    ]
+
+
+def test_card_metadata_of_any_shape_is_read_without_failing() -> None:
+    # What a realtime client wrote is stored as it is: reading it never fails.
+    target = str(uuid.uuid4())
+    garbage = [{**element, "type": [], "isDeleted": {}} for element in malformed_cards(target)]
+    assert document.cards([*malformed_cards(target), *garbage, card("page", target)]) == [
+        document.Card("page", uuid.UUID(target))
+    ]
+
+
+async def test_a_scene_with_malformed_card_metadata_is_refused(world: World) -> None:
+    roadmap = await page(world.editor, world.general, "Roadmap")
+    target = await board(world.editor, world.general, "Plan")
+    url = f"/whiteboards/{target['id']}/scene"
+    for element in malformed_cards(roadmap["id"]):
+        response = await world.editor.client.put(
+            url, json={"base_version": 0, "elements": [element], "files": {}}
+        )
+        assert response.status_code == 422, element
+        assert (response.json()["code"], response.json()["params"]) == (
+            "whiteboard.invalid_element",
+            {"index": 0, "field": "customData"},
+        )
+    # The board still saves.
+    await draw(world.editor, target, card("page", roadmap["id"]))
+    assert [c["title"] for c in (await cards_of(world.editor.client, target))["cards"]] == [
+        "Roadmap"
+    ]
+
+
 # --- Resolution -------------------------------------------------------------
 
 

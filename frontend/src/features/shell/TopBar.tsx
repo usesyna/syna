@@ -140,7 +140,8 @@ export function TopBar({
         {presence ? <div className="hidden sm:contents">{presence}</div> : null}
         {star || actions ? (
           <div className="flex items-center gap-1">
-            {star}
+            {/* On a phone the star is in the "…" menu of what is open: the title needs the room. */}
+            {star ? <div className="hidden sm:contents">{star}</div> : null}
             {actions}
           </div>
         ) : null}

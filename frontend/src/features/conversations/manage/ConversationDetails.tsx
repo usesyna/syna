@@ -21,6 +21,7 @@ import {
 import { FormField } from '@/components/ui/FormField'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { mayInviteGuests } from '@/features/guests/access'
 import { ConvertDialog } from '@/features/guests/ConvertDialog'
 import { GuestTag } from '@/features/guests/GuestTag'
 import { InviteGuests } from '@/features/guests/InviteGuests'
@@ -416,7 +417,7 @@ function Members({
           <Users aria-hidden className="mr-1.5 inline size-4 align-[-3px] text-fg-subtle" />
           {t('members.count', { count: members.data.length })}
         </h3>
-        {manage && !conversation.archived_at ? (
+        {channel && !conversation.archived_at && mayInviteGuests(workspace, manage) ? (
           <Button size="sm" variant="ghost" onClick={() => setInviting(true)}>
             {tGuests('invite.title')}
           </Button>

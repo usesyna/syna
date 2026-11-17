@@ -20,6 +20,7 @@ interface Transform {
 
 const MIN_ZOOM = 0.15
 const MAX_ZOOM = 3.2
+const FIT_PADDING = 48
 
 export interface ViewApi {
   k: number
@@ -37,6 +38,10 @@ interface ViewportProps {
   onBackgroundClick?: () => void
   className?: string
   /** Something floating over the corner of the canvas, such as a legend. */
+  /** More controls, in the group of the zoom buttons, such as the legend. */
+  controls?: ReactNode
+  /** The least zoom a fit may choose, so that labels stay readable. */
+  minFitZoom?: number
   overlay?: (view: ViewApi) => ReactNode
   /** Takes the keyboard when it appears, as after moving to another scene with a key. */
   autoFocus?: boolean
@@ -56,6 +61,8 @@ export function Viewport({
   onBackgroundClick,
   className,
   overlay,
+  controls,
+  minFitZoom = MIN_ZOOM,
   autoFocus = false,
 }: ViewportProps) {
   const { t } = useTranslation('graph')
@@ -80,19 +87,19 @@ export function Viewport({
   }, [])
 
   const fit = useCallback(() => {
-    // Room is kept for the legend and the controls at the bottom and the notes at the top.
+    // The drawing with 48px around it, never so small that its labels can't be read.
     const k = Math.min(
-      (size.width - 96) / Math.max(bounds.width, 1),
-      (size.height - 150) / Math.max(bounds.height, 1),
+      (size.width - 2 * FIT_PADDING) / Math.max(bounds.width, 1),
+      (size.height - 2 * FIT_PADDING) / Math.max(bounds.height, 1),
       1.25,
     )
-    const scale = Math.max(MIN_ZOOM, k)
+    const scale = Math.max(minFitZoom, k)
     setView({
       k: scale,
       x: size.width / 2 - (bounds.x + bounds.width / 2) * scale,
-      y: size.height / 2 + 12 - (bounds.y + bounds.height / 2) * scale,
+      y: size.height / 2 - (bounds.y + bounds.height / 2) * scale,
     })
-  }, [bounds, size])
+  }, [bounds, size, minFitZoom])
 
   // A new scene is fitted once; resizing the window afterwards keeps the person's own view.
   const fitted = useRef('')
@@ -193,6 +200,7 @@ export function Viewport({
         className="glass absolute right-3 bottom-3 flex flex-col gap-0.5 rounded-lg p-1"
         onPointerDown={(event) => event.stopPropagation()}
       >
+        {controls}
         <IconButton
           label={t('canvas.zoomIn')}
           icon={<Plus aria-hidden />}

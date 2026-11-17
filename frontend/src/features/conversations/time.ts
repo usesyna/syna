@@ -26,15 +26,17 @@ export function dayLabel(
   const days = Math.round((start(now) - start(date)) / 86_400_000)
   if (days === 0) return t('time.today')
   if (days === 1) return t('time.yesterday')
-  if (days > 1 && days < 7) {
-    return new Intl.DateTimeFormat(language, { weekday: 'long' }).format(date)
-  }
-  return new Intl.DateTimeFormat(language, {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
-  }).format(date)
+  // Every separator starts with a capital, as "Today" does: Italian writes weekdays lowercase.
+  const label =
+    days > 1 && days < 7
+      ? new Intl.DateTimeFormat(language, { weekday: 'long' }).format(date)
+      : new Intl.DateTimeFormat(language, {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+          year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+        }).format(date)
+  return label.charAt(0).toLocaleUpperCase(language) + label.slice(1)
 }
 
 /** The full moment, for the title of a time: Tuesday 17 November 2026, 09:12. */

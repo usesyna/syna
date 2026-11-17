@@ -14,19 +14,21 @@ name (names are unique in a database, case aside) and an option by its id or
 name. Results that list rows or groups are bounded and paged.
 """
 
+import contextlib
 import uuid
 from collections.abc import Mapping
 from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
 from pydantic import Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import Text, cast, func, literal_column, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 
 from syna import permissions
 from syna.databases import calculations, csvio, rows, service, views
-from syna.databases.access import DatabaseAccess, get_database, load_database
+from syna.databases.access import DatabaseAccess, Reader, get_database, load_database
 from syna.databases.access import get_row as get_row_access
-from syna.databases.models import DatabaseView, DatabaseViewLayout
+from syna.databases.models import Database, DatabaseView, DatabaseViewLayout
 from syna.databases.properties import OPTION_TYPES, Property, PropertyType, Schema
 from syna.databases.query import MAX_FILTER_DEPTH, MAX_SORTS, QuerySpec, query
 from syna.db import after_outer_commit
@@ -46,9 +48,10 @@ from syna.mcp.tools import (
     tool,
 )
 from syna.pages import service as pages
-from syna.pages.models import Page
+from syna.pages.models import Page, PageKind
 from syna.pages.realtime import rooms
 from syna.permissions import Role
+from syna.storage.models import Attachment
 
 type Json = dict[str, Any]
 
@@ -314,13 +317,79 @@ def _group_label(group: Json) -> str:
     return "(no value)" if group["key"] is None else group["name"] or group["key"]
 
 
+async def _fingerprint_rows(call: Call, database_id: uuid.UUID) -> None:
+    """Before an answer is computed from the rows of a database (a total, a calculation, a
+    relation or a rollup), note which rows the caller reads in it and in every database its
+    relations lead to, one query each; the final check reads them again and answers
+    ``server.busy`` when they differ (a row raised, trashed or added meanwhile): the same
+    call made again computes under the access as it is then."""
+    reader = Reader(call.principal)
+    seen: set[uuid.UUID] = set()
+    pending = [database_id]
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        properties = await call.session.scalar(
+            select(Database.properties).where(Database.id == current)
+        )
+        for prop in Schema(properties or []).active:
+            target = prop.config.get("database_id") if prop.type is T.RELATION else None
+            if target:
+                with contextlib.suppress(ValueError):
+                    pending.append(uuid.UUID(str(target)))
+    for current in sorted(seen):
+        await call.authorization.fingerprint(
+            call.session,
+            select(
+                func.count(),
+                func.md5(
+                    func.string_agg(
+                        cast(Page.id, Text), aggregate_order_by(literal_column("','"), Page.id)
+                    )
+                ),
+            ).where(
+                Page.parent_id == current,
+                Page.kind == PageKind.ROW,
+                Page.trashed_at.is_(None),
+                reader.can_read(Page.project_id, Page.level_rank),
+            ),
+        )
+
+
+def _recheck_files(call: Call, schema: Schema, shown: list[Json]) -> None:
+    """The files the values of these rows name (their names, types and sizes) are
+    attachments with an access of their own: each must still be readable when the final
+    check runs."""
+    file_ids = {
+        uuid.UUID(str(file["id"]))
+        for row in shown
+        for prop in schema.active
+        if prop.type is T.FILES
+        for file in row["values"].get(prop.id) or []
+        if isinstance(file, dict) and file.get("id")
+    }
+    if file_ids:
+        call.authorization.recheck(
+            select(Attachment.id).where(
+                Attachment.id.in_(file_ids),
+                Attachment.trashed_at.is_(None),
+                Reader(call.principal).can_read(Attachment.project_id, Attachment.level_rank),
+            ),
+            [(file_id,) for file_id in file_ids],
+        )
+
+
 async def _read_row(call: Call, row_id: uuid.UUID) -> Json:
     """A row as the API returns it after reading or changing it, for an agent."""
     found = await get_row_access(call.session, call.principal, row_id, in_trash=None)
+    await _fingerprint_rows(call, found.database_id)
     row, users = await rows.read_row(call.session, call.principal, found)
     schema = Schema((await load_database(call.session, found.database_id)).properties)
     workspace_id = found.page.workspace_id
     names = await Names.load(call.session, [workspace_id])
+    _recheck_files(call, schema, [row])
     return _row(row, schema, users, names, workspace_id)
 
 
@@ -509,6 +578,7 @@ class QueryDatabase(Arguments):
 )
 async def query_database(call: Call, args: QueryDatabase) -> Outcome:
     found = await get_database(call.session, call.principal, args.database_id)
+    await _fingerprint_rows(call, found.id)
     schema = Schema(found.database.properties)
     result = await query(
         call.session,
@@ -528,6 +598,12 @@ async def query_database(call: Call, args: QueryDatabase) -> Outcome:
     )
     workspace_id = found.page.workspace_id
     names = await Names.load(call.session, [workspace_id])
+    for row in result.rows:
+        # The rows of a query are not loaded as objects: they are followed as they were read.
+        call.authorization.follow(
+            Page, row["id"], project_id=row["project_id"], level_rank=row["level_rank"]
+        )
+    _recheck_files(call, schema, result.rows)
     found_rows = [
         _row(row, schema, result.users, names, workspace_id, clip=True) for row in result.rows
     ]
@@ -625,6 +701,7 @@ class CalculateDatabase(Arguments):
 )
 async def calculate_database(call: Call, args: CalculateDatabase) -> Outcome:
     found = await get_database(call.session, call.principal, args.database_id)
+    await _fingerprint_rows(call, found.id)
     schema = Schema(found.database.properties)
     chosen = (
         {_property_id(schema, key): function for key, function in args.calculations.items()}

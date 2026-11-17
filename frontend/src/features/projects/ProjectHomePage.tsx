@@ -49,7 +49,7 @@ export function ProjectHomePage() {
               actions={
                 <>
                   {canEditIn(project) ? (
-                    <Button asChild variant="primary">
+                    <Button asChild>
                       <Link to={importPaths.start(workspace.slug, project.slug)}>
                         <FileUp aria-hidden />
                         {tImports('entry.emptyAction')}

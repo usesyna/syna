@@ -4,7 +4,7 @@
   },
   "firstRun": {
     "title": "Parlate accanto al lavoro",
-    "body": "Le conversazioni sono i canali di un progetto e i messaggi diretti tra persone, proprio accanto alle pagine e alle memorie. Quello che scrivete qui diventa conoscenza ricercabile, così le risposte date in un thread non vanno perse.",
+    "body": "Le conversazioni sono i canali di un progetto e i messaggi diretti tra persone, proprio accanto alle pagine e ai ricordi. Quello che scrivete qui diventa conoscenza ricercabile, così le risposte date in un thread non vanno perse.",
     "audience": "I messaggi li trova solo chi può leggere la conversazione."
   },
   "sidebar": {
@@ -103,10 +103,10 @@
     "new": "Nuovi messaggi",
     "newMessages": "Da qui i messaggi nuovi",
     "jumpToLatest": "Vai agli ultimi",
-    "joined_one": "{{names}} si è unito",
-    "joined_other": "{{names}} si sono uniti",
-    "joinedMany_one": "{{names}} e un'altra persona si sono uniti",
-    "joinedMany_other": "{{names}} e altre {{count}} persone si sono uniti",
+    "joined_one": "{{names}} è nel canale",
+    "joined_other": "{{names}} sono nel canale",
+    "joinedMany_one": "{{names}} e un'altra persona sono nel canale",
+    "joinedMany_other": "{{names}} e altre {{count}} persone sono nel canale",
     "targetMissing": "Quel messaggio non c'è più, oppure non puoi leggerlo."
   },
   "live": {
@@ -216,7 +216,7 @@
     "emoji": "Emoji",
     "people": "Persone",
     "pages": "Pagine",
-    "memories": "Memorie",
+    "memories": "Ricordi",
     "untitled": "Senza titolo",
     "you": "{{name}} (tu)",
     "hereHelp": "Chi è online nella conversazione",
@@ -352,7 +352,7 @@
     "apply": "Applica",
     "changed": "Accesso modificato",
     "memory": "Conserva i messaggi come conoscenza ricercabile",
-    "memoryOnHelp": "I messaggi diventano memorie che la ricerca e Chiedi a Syna trovano, per le stesse persone che leggono il canale.",
+    "memoryOnHelp": "I messaggi diventano ricordi che la ricerca e Chiedi a Syna trovano, per le stesse persone che leggono il canale.",
     "memoryOffHelp": "I messaggi restano solo in questo canale: la ricerca e Chiedi a Syna non li vedono mai.",
     "memoryOn": "I messaggi verranno conservati come conoscenza",
     "memoryOffDone": "I messaggi restano fuori dalla memoria"
@@ -451,14 +451,14 @@
     "integration": "Integrazione",
     "assistant": "Assistente",
     "botHelp": "Pubblicato da un bot di questo spazio di lavoro. Il testo non è di una persona.",
-    "integrationHelp": "Pubblicato da un webhook in ingresso o da una connessione. Il testo non è di una persona.",
+    "integrationHelp": "Pubblicato da un webhook in ingresso, da una connessione o da una regola di automazione. Il testo non è di una persona.",
     "assistantHelp": "Scritto dall'assistente di questo spazio di lavoro.",
     "unnamedBot": "Un bot",
     "system": "Syna",
     "systemHelp": "Una nota di Syna su questa conversazione."
   },
   "system": {
-    "joined": "{{name}} ha raggiunto il canale",
+    "joined": "{{name}} è nel canale",
     "left": "{{name}} ha lasciato la conversazione",
     "added": "{{actor}} ha aggiunto {{name}}",
     "removed": "{{actor}} ha rimosso {{name}}",
@@ -599,5 +599,28 @@
       "limit": "Questo spazio di lavoro ha raggiunto il limite di emoji personalizzate. Rimuovine una che non usi più per aggiungerne un'altra.",
       "throttled": "Troppi caricamenti in poco tempo. Riprova tra {{seconds}} secondi."
     }
+  },
+  "outside": {
+    "title": "Notifiche e anteprime dei link",
+    "lead": "Cosa delle conversazioni arriva alle e-mail, ai telefoni e ad altri siti.",
+    "limit": "Cosa possono mostrare le e-mail e le notifiche push",
+    "default": "Cosa mostrano se nessuno sceglie diversamente",
+    "texts": {
+      "summary": "Chi e dove",
+      "full": "Anche il testo"
+    },
+    "limitHelp": {
+      "summary": "Nessun testo di messaggi o commenti esce dallo spazio di lavoro in questo modo, qualunque cosa scelgano le persone.",
+      "full": "Ognuno può scegliere di ricevere il testo di ciò di cui viene avvisato."
+    },
+    "defaultHelp": {
+      "summary": "Chi vuole il testo lo attiva nelle proprie impostazioni delle notifiche.",
+      "full": "Chi preferisce meno lo disattiva nelle proprie impostazioni delle notifiche."
+    },
+    "previews": "Mostra le anteprime dei link",
+    "previewsHelp": "Il server legge titolo e descrizione delle pagine pubbliche citate nei messaggi.",
+    "integrationPreviews": "Anche per i link pubblicati da bot e webhook",
+    "integrationPreviewsHelp": "Se disattivato, un'integrazione non può far leggere al server gli indirizzi che sceglie.",
+    "saved": "Impostazioni salvate"
   }
 }

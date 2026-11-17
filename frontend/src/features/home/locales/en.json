@@ -34,20 +34,9 @@
       "action": "Open {{project}}"
     }
   },
-  "jump": {
-    "title": "Jump in",
-    "ask": {
-      "title": "Ask a question",
-      "body": "Get a short answer, with the sources it comes from."
-    },
-    "search": {
-      "title": "Search",
-      "body": "Find a page, a fact or a message across the workspace."
-    },
-    "project": {
-      "title": "Open {{project}}",
-      "body": "Pick up where the pages are."
-    }
+  "recent": {
+    "title": "Recently updated",
+    "untitled": "Untitled"
   },
   "checklist": {
     "title": "Set up Syna",

@@ -3,6 +3,7 @@ import { Dialog as DialogPrimitive } from 'radix-ui'
 import { lazy, Suspense, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { FormAlert } from '@/components/FormAlert'
 import { LoadError } from '@/components/LoadError'
@@ -225,7 +226,13 @@ function VersionPreview({
               ? t('versions.keptBy', { when, name: revision.created_by_name })
               : t('versions.kept', { when })}
           </p>
-          {restore.isError ? <FormAlert>{errorMessage(restore.error)}</FormAlert> : null}
+          {restore.isError ? (
+            <FormAlert>
+              {restore.error instanceof ApiError && restore.error.status === 413
+                ? t('versions.tooLarge')
+                : errorMessage(restore.error)}
+            </FormAlert>
+          ) : null}
           <div className="paper rounded-lg px-5 py-4 text-fg">
             {revision.title ? (
               <p className="mb-3 font-display text-2xl leading-tight font-bold tracking-display">

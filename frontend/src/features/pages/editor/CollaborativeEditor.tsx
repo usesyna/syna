@@ -24,6 +24,8 @@ import type { RealtimeSession } from './realtimeSession'
 import { ReferenceMenu } from './ReferenceMenu'
 import { ColumnsInEditor, columnsDictionary, pageDropCursor } from './columns'
 import { pageExtensions, pageSchema } from './schema'
+import type { PageEditor } from './schema'
+import { SlashMenu } from './SlashMenu'
 import { slashMenuItems, suggestionMenus } from './suggestionMenus'
 import { editorTheme } from './theme'
 import type { CollaborativeEditorProps, PagePerson } from './types'
@@ -54,10 +56,50 @@ function cursorColor(name: string): string {
   return value || 'currentColor'
 }
 
+/** "Numbered List" as the rest of the app writes it: "Numbered list", "Elenco numerato". */
+function sentenceCase(text: string): string {
+  return text.charAt(0) + text.slice(1).toLowerCase()
+}
+
+/** BlockNote's menu in sentence case, with one Italian name for the basic blocks. */
+function slashMenuInSentenceCase(menu: typeof it.slash_menu): typeof it.slash_menu {
+  return Object.fromEntries(
+    Object.entries(menu).map(([key, item]) => {
+      const group = sentenceCase(item.group)
+      return [
+        key,
+        {
+          ...item,
+          title: sentenceCase(item.title),
+          group: group === 'Blocchi base' ? 'Blocchi di base' : group,
+        },
+      ]
+    }),
+  ) as typeof it.slash_menu
+}
+
 /** The editor's strings in the language of the app, with those of columns. */
 function dictionaryFor(language: 'en' | 'it', t: TFunction<'pages'>) {
-  const base = language === 'it' ? it : en
+  const words = language === 'it' ? it : en
+  const base = { ...words, slash_menu: slashMenuInSentenceCase(words.slash_menu) }
   return { ...base, multi_column: columnsDictionary(t, base.slash_menu.paragraph.group) }
+}
+
+type View = NonNullable<PageEditor['prosemirrorView']>
+
+/**
+ * Writes text as if typed, one character at a time, so the editor's shortcuts apply: "# " starts
+ * a heading, "- " a list, as they would have had the text been ready for the keys.
+ */
+function typeInto(view: View | undefined, text: string) {
+  if (!view) return
+  for (const character of text) {
+    const { from, to } = view.state.selection
+    const handled = view.someProp('handleTextInput', (handle) =>
+      handle(view, from, to, character, () => view.state.tr.insertText(character, from, to)),
+    )
+    if (!handled) view.dispatch(view.state.tr.insertText(character, from, to))
+  }
 }
 
 /** The page editor, bound to the shared document of the page through the realtime endpoint. */
@@ -124,13 +166,15 @@ function BoundEditor({
 
     controlsRef.current = {
       reconnect: sync.reconnect,
-      focusStart: () => {
+      focusStart: (typed) => {
         // Focus moved before the first sync is lost while the document loads.
         const focus = () =>
           requestAnimationFrame(() => {
             const first = editor.document[0]
             if (first) editor.setTextCursorPosition(first, 'start')
             editor.focus()
+            const text = typed?.()
+            if (text) typeInto(editor.prosemirrorView, text)
           })
         if (provider.synced) focus()
         else provider.once('sync', focus)
@@ -166,6 +210,7 @@ function BoundEditor({
           getItems={async (query) =>
             filterSuggestionItems(slashMenuItems(editor, t, pageId), query)
           }
+          suggestionMenuComponent={SlashMenu}
         />
         <ReferenceMenu />
         <LivingBlockHost />

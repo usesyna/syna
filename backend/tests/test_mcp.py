@@ -453,7 +453,8 @@ async def test_errors_are_tool_errors_with_stable_codes(api: Api, world: World) 
     async with connect(await token(api, world.editor)) as client:
         missing = await call(client, "get_memory_item", id=str(uuid.uuid4()))
         assert missing.error["code"] == "memory_item.not_found"
-        assert missing.text.startswith("Error memory_item.not_found:")
+        assert missing.text.startswith(content.UNTRUSTED_PREFACE)
+        assert "\n\nError memory_item.not_found:" in missing.text
         assert "Traceback" not in missing.text
         page = await call(client, "get_page", id=str(uuid.uuid4()))
         assert page.error["code"] == "page.not_found"

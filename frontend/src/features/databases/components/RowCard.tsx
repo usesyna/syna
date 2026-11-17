@@ -8,6 +8,9 @@ import type { Property, Row } from '../model/types'
 import { cellValue, isEmptyValue } from '../model/values'
 import { CellDisplay } from './CellDisplay'
 
+// A bare number says nothing on a card: these values come with the name of their property.
+const NAMED = new Set<Property['type']>(['number', 'rollup', 'formula'])
+
 interface RowCardProps extends HTMLAttributes<HTMLDivElement> {
   row: Row
   /** Properties shown under the title, when the row has a value for them. */
@@ -62,6 +65,9 @@ export const RowCard = memo(
           </p>
           {shown.map((prop) => (
             <div key={prop.id} className="flex min-h-5 min-w-0 items-center" title={prop.name}>
+              {NAMED.has(prop.type) ? (
+                <span className="mr-1.5 shrink-0 text-xs text-fg-subtle">{prop.name}</span>
+              ) : null}
               <CellDisplay
                 prop={prop}
                 value={cellValue(row, prop)}

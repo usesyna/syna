@@ -24,13 +24,33 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import CTE, Select, delete, exists, func, literal, or_, select, update
+from sqlalchemy import (
+    CTE,
+    ColumnElement,
+    Select,
+    Text,
+    and_,
+    cast,
+    delete,
+    exists,
+    func,
+    literal,
+    literal_column,
+    or_,
+    select,
+    union_all,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, undefer
 
 from syna import events, permissions
+from syna.audit import router as audit
+from syna.audit.models import AuditEvent
 from syna.auth.models import User
 from syna.config import get_settings
+from syna.memory import access as memory_access
+from syna.memory.models import MemoryItem, MemoryKind, ReviewStatus
 from syna.pages.models import Page, PageKind, PageRevision, PageRevisionKind
 from syna.pages.schemas import (
     PageAudienceMember,
@@ -43,8 +63,9 @@ from syna.pages.schemas import (
     WhiteboardNode,
 )
 from syna.permissions import Principal, ProjectAccess
+from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
-from syna.workspaces.models import Project, Role
+from syna.workspaces.models import ConfidentialityLevel, Project, Role
 from syna.workspaces.schemas import ContentMoveChange
 from syna.workspaces.service import (
     ensure_level_exists,
@@ -840,6 +861,8 @@ async def move_page(
                     if change is not None
                     else {}
                 ),
+                # What went along, so that the event is listed only to who can read all of it.
+                **({"page_ids": affected, "whiteboard_ids": boards_moved} if affected else {}),
             },
             payload=_with_boards({}, boards_moved),
         )
@@ -947,6 +970,10 @@ async def change_level(
                 "gained_access": len(audience) if lowering else 0,
                 "lost_access": 0 if lowering else len(audience),
                 "raised_descendants": len(changed) - 1,
+                # The sub-pages and boards raised, so that the event is listed only to who
+                # can read every one of them.
+                "page_ids": changed[1:],
+                "whiteboard_ids": boards_raised,
             },
             payload=_with_boards({"page_ids": changed}, boards_raised),
         )
@@ -1227,7 +1254,8 @@ async def store_content(
                 Page.updated_by_id,
             )
             .where(Page.id == page_id)
-            .with_for_update()
+            # Not a key update, as the room's own lock: revisions inserted elsewhere go on.
+            .with_for_update(key_share=True)
         )
     ).one_or_none()
     if page is None:
@@ -1383,3 +1411,131 @@ async def get_revision(
     if row is None:
         raise _not_found("Revision not found")
     return row.PageRevision, row.name, row.restored_from_shown
+
+
+# --- The audit log ----------------------------------------------------------
+
+# What an event targets when it is about content: a database and its rows are pages.
+_AUDITED_CONTENT = ("page", "database", "database_row", "whiteboard", "attachment", "memory_item")
+# The metadata keys under which an event names content by its id (a page, database, row,
+# whiteboard, attachment or memory item, or what a comment is on), alone or in a list, at
+# any depth. Every key an audited event stores is either one of these or one that names
+# no content: ``tests/test_audit_content.py`` walks every audit call to keep it so.
+_AUDITED_REFERENCES = (
+    "database_id",
+    "from_parent_page_id",
+    "item_id",
+    "page_id",
+    "page_ids",
+    "parent_id",
+    "parent_page_id",
+    "row_ids",
+    "source_row_id",
+    "target_id",
+    "whiteboard_ids",
+    "withdrawn_attachment_ids",
+    "withdrawn_page_ids",
+)
+
+
+def _metadata_values(path: str, name: str) -> tuple[Any, ColumnElement[str]]:
+    """The values at ``path`` in the metadata of an event, as a table and as text."""
+    values = (
+        func.jsonb_path_query(AuditEvent.details, literal_column(f"'{path}'::jsonpath"))
+        .table_valued("value", name=name)
+        .render_derived()
+    )
+    return values, values.c.value.op("#>>", return_type=Text)(literal_column("'{}'"))
+
+
+async def _audited_content(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> ColumnElement[bool]:
+    """An event is listed only to who can read now the content it is about or refers to.
+
+    That is its target when it is a page, a database, a row, a whiteboard, an attachment
+    or a memory item, every reference of :data:`_AUDITED_REFERENCES`, and any such content
+    of the workspace whose id is somewhere in its metadata. A memory item is read as the
+    memory reads it (project, level, audience, and a fact under review only by editors).
+    Content that no longer exists is known only to a reader of every level of every
+    project: to anyone else an event about it says nothing.
+    """
+    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
+    readable = union_all(
+        select(cast(Page.id, Text).label("id")).join(
+            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+        ),
+        select(cast(Whiteboard.id, Text)).join(
+            scope,
+            permissions.content_visible(
+                principal, scope, Whiteboard.project_id, Whiteboard.level_rank
+            ),
+        ),
+        select(cast(Attachment.id, Text)).join(
+            scope,
+            permissions.content_visible(
+                principal, scope, Attachment.project_id, Attachment.level_rank
+            ),
+        ),
+        select(cast(MemoryItem.id, Text)).join(
+            scope,
+            and_(
+                memory_access.reachable(principal, scope),
+                or_(
+                    MemoryItem.kind != MemoryKind.FACT,
+                    MemoryItem.review_status == ReviewStatus.APPROVED,
+                    scope.c.role.in_(memory_access.EDITOR_ROLES),
+                ),
+            ),
+        ),
+    ).cte("audit_readable")
+    hidden = union_all(
+        *(
+            select(cast(table.id, Text).label("id")).where(
+                table.workspace_id == workspace_id,
+                cast(table.id, Text).not_in(select(readable.c.id)),
+            )
+            for table in (Page, Whiteboard, Attachment, MemoryItem)
+        )
+    ).cte("audit_hidden")
+    clearance = await session.scalar(
+        select(
+            func.max(
+                permissions.workspace_scope(principal, workspace_id=workspace_id)
+                .subquery()
+                .c.clearance_rank
+            )
+        )
+    )
+    highest = await session.scalar(
+        select(func.max(ConfidentialityLevel.rank)).where(
+            ConfidentialityLevel.workspace_id == workspace_id
+        )
+    )
+    reads_everything = (
+        principal.project_ids is None
+        and clearance is not None
+        and (highest is None or clearance >= highest)
+    )
+
+    def unknown(value: ColumnElement[str]) -> ColumnElement[bool]:
+        if reads_everything:
+            return value.in_(select(hidden.c.id))
+        return value.not_in(select(readable.c.id))
+
+    conditions = [
+        or_(
+            AuditEvent.target_type.is_(None),
+            AuditEvent.target_type.not_in(_AUDITED_CONTENT),
+            ~unknown(AuditEvent.target_id),
+        )
+    ]
+    for index, key in enumerate(_AUDITED_REFERENCES):
+        values, value = _metadata_values(f"lax $.**.{key}[*]", f"audit_reference_{index}")
+        conditions.append(~exists(select(1).select_from(values).where(unknown(value))))
+    values, value = _metadata_values("strict $.**", "audit_value")
+    conditions.append(~exists(select(1).select_from(values).where(value.in_(select(hidden.c.id)))))
+    return and_(*conditions)
+
+
+audit.restrict_to_readers(None, _audited_content)

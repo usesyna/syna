@@ -16,7 +16,9 @@
     "favourites": "Preferiti",
     "projects": "Progetti",
     "conversations": "Conversazioni",
-    "sources": "Fonti"
+    "sources": "Fonti",
+    "collapse": "Chiudi {{name}}",
+    "expand": "Apri {{name}}"
   },
   "allHidden": "Qui è tutto nascosto",
   "allProjects": "Tutti i progetti",
@@ -24,12 +26,12 @@
     "title": "Preferiti",
     "add": "Aggiungi ai preferiti",
     "remove": "Rimuovi dai preferiti",
-    "addThis": "Aggiungi “{{name}}” ai preferiti",
-    "removeThis": "Rimuovi “{{name}}” dai preferiti",
-    "added": "Aggiunto ai preferiti: “{{name}}”",
-    "removed": "Tolto dai preferiti: “{{name}}”",
-    "addFailed": "Non è stato possibile aggiungere “{{name}}” ai preferiti",
-    "removeFailed": "Non è stato possibile togliere “{{name}}” dai preferiti",
+    "addThis": "Aggiungi «{{name}}» ai preferiti",
+    "removeThis": "Rimuovi «{{name}}» dai preferiti",
+    "added": "Aggiunto ai preferiti: «{{name}}»",
+    "removed": "Tolto dai preferiti: «{{name}}»",
+    "addFailed": "Non è stato possibile aggiungere «{{name}}» ai preferiti",
+    "removeFailed": "Non è stato possibile togliere «{{name}}» dai preferiti",
     "moveFailed": "Non è stato possibile riordinare i preferiti. Sono tornati come prima.",
     "loadFailed": "Non è stato possibile caricare i preferiti.",
     "unread": "da leggere",
@@ -62,7 +64,7 @@
     "nothingHidden": "Non c'è niente di nascosto. Puoi comunque tornare all'ordine abituale."
   },
   "toast": {
-    "hidden": "“{{name}}” nascosto",
+    "hidden": "«{{name}}» nascosto",
     "hiddenSection": "Sezione {{name}} nascosta",
     "onlyYours": "Nascosto solo dalla tua barra laterale: gli altri continuano a vederlo. Lo trovi in Altro.",
     "findInMore": "Lo trovi in Altro, in fondo alla barra laterale.",

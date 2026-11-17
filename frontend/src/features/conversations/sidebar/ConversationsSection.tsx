@@ -19,7 +19,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import type { Level, Project, Workspace } from '@/api/hooks'
 import { useLevels, useProjects } from '@/api/hooks'
-import { LevelTag } from '@/components/LevelTag'
+import { defaultLevelKey, levelName } from '@/components/LevelTag'
 import { Avatar } from '@/components/ui/Avatar'
 import { Count } from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/Button'
@@ -45,7 +45,9 @@ import { useSidebarArrangement } from '@/features/sidebar/context'
 import { FavouriteMenuItem } from '@/features/sidebar/FavouriteControls'
 import { useArrangeSlot } from '@/features/sidebar/slot'
 import { useSortable } from '@/features/sidebar/sortable'
-import { useConversations } from '../api'
+import { useSectionCollapsed } from '@/features/sidebar/collapsed'
+import { SectionChevron } from '@/features/sidebar/SectionToggle'
+import { useBrowseChannels, useConversations } from '../api'
 import type { Conversation } from '../api'
 import { draftKey, useDrafts } from '../composer/drafts'
 import { isGuest } from '@/features/guests/access'
@@ -101,6 +103,17 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
   }, [conversations.data, projects, arranging])
   const total = (conversations.data ?? []).filter((item) => !item.archived_at).length
   const allHidden = Boolean(arranging) && total > 0 && groups.length === 0
+  const [collapsed, toggleCollapsed] = useSectionCollapsed(workspace.id, 'conversations')
+  // Folded, the header still counts what waits, as the rows would have.
+  const heard = (conversations.data ?? []).filter(
+    (item) => unreadOf(item).unread && !item.membership?.muted,
+  )
+  const waiting = heard.reduce((sum, item) => sum + unreadOf(item).count, 0)
+  // Someone in no conversation is offered the channels they can join before a new one.
+  const lonely = !conversations.isPending && total === 0 && !guest
+  const joinable = useBrowseChannels(workspace.id, lonely && canCreate)
+  const offerFirst =
+    canCreate && joinable.isSuccess && !joinable.data.some((item) => !item.archived_at)
 
   const currentId = /\/c\/([0-9a-f-]{36})/.exec(pathname)?.[1]
   const prefetch = (id: string) => prefetchTimeline(queryClient, id)
@@ -111,6 +124,8 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
     label: string,
     group: ConversationGroup,
     trailing?: ReactNode,
+    /** Right after the name, where hovering does not cover it (the level dot). */
+    badge?: ReactNode,
   ) => {
     const { unread, count } = unreadOf(conversation)
     const muted = conversation.membership?.muted
@@ -142,7 +157,14 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
             )}
           >
             {icon}
-            <span className="min-w-0 flex-1 truncate">{label}</span>
+            {badge ? (
+              <span className="flex min-w-0 flex-1 items-center gap-1">
+                <span className="min-w-0 truncate">{label}</span>
+                {badge}
+              </span>
+            ) : (
+              <span className="min-w-0 flex-1 truncate">{label}</span>
+            )}
             <span className={cn('inline-flex items-center gap-2', yields)}>
               {trailing}
               {hasDraft && !current ? (
@@ -161,7 +183,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
   const projectTag = (channel: Conversation, project: Project) => {
     if (channel.level_rank === project.default_level_rank) return null
     const level = levels?.find((item: Level) => item.rank === channel.level_rank)
-    return level ? <LevelTag level={level} plain className="shrink-0 text-2xs" /> : null
+    return level ? <LevelDot level={level} /> : null
   }
 
   const directRow = (conversation: Conversation, group: ConversationGroup) => {
@@ -204,11 +226,29 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
         {...slot?.handle}
         className="group/row flex h-6.5 items-center justify-between gap-1 pr-1 pl-2 text-xs font-semibold text-fg-subtle"
       >
-        <h2 className="min-w-0 flex-1 truncate">
-          <Link to={paths.conversations(ws)} draggable={false} className="hover:text-fg">
+        <h2 className="flex min-w-0 flex-1 items-center gap-0.5">
+          <Link to={paths.conversations(ws)} draggable={false} className="truncate hover:text-fg">
             {t('nav.title')}
           </Link>
+          <SectionChevron
+            collapsed={collapsed}
+            onToggle={toggleCollapsed}
+            controls="sidebar-section-conversations"
+            name={t('nav.title')}
+          />
         </h2>
+        {collapsed && waiting > 0 ? (
+          <Count
+            value={waiting}
+            tone="accent"
+            aria-label={t('sidebar.unreadCount', { count: waiting })}
+          />
+        ) : collapsed && heard.length > 0 ? (
+          <span className="grid size-4 place-items-center">
+            <span aria-hidden className="size-1.5 rounded-full bg-fg-muted" />
+            <span className="sr-only">{t('sidebar.unread')}</span>
+          </span>
+        ) : null}
         {slot?.menu}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -245,7 +285,12 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <nav aria-label={t('nav.title')} className="grid gap-px">
+      <nav
+        id="sidebar-section-conversations"
+        hidden={collapsed}
+        aria-label={t('nav.title')}
+        className="grid gap-px"
+      >
         <Link
           to={viewHref('threads')}
           aria-current={pathname === viewHref('threads') ? 'page' : undefined}
@@ -308,6 +353,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
                       ),
                       conversation.name ?? '',
                       group,
+                      undefined,
                       group.project ? projectTag(conversation, group.project) : undefined,
                     )
                   : directRow(conversation, group),
@@ -321,15 +367,15 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
         {!conversations.isPending && total === 0 && guest ? (
           <p className="px-2 py-2 text-sm text-fg-subtle">{tGuests('waiting.body')}</p>
         ) : null}
-        {!conversations.isPending && total === 0 && !guest ? (
+        {lonely && !(canCreate && joinable.isPending) ? (
           <button
             type="button"
-            onClick={() => dialogs.open(canCreate ? 'channel' : 'browse')}
+            onClick={() => dialogs.open(offerFirst ? 'channel' : 'browse')}
             className={cn(rowClasses, 'w-full cursor-pointer text-left')}
           >
             <Plus aria-hidden />
             <span className="min-w-0 flex-1 truncate">
-              {canCreate ? t('sidebar.firstChannel') : t('sidebar.browse')}
+              {offerFirst ? t('sidebar.firstChannel') : t('sidebar.browse')}
             </span>
           </button>
         ) : null}
@@ -395,6 +441,7 @@ function Group({
             list={list}
             id={groupKey}
             name={label}
+            touch={false}
             className="top-[calc(50%+2px)]"
           />
         ) : null}
@@ -455,5 +502,34 @@ function ArrangedRow({
         <FavouriteMenuItem target={{ kind: 'conversation', target_id: id }} name={name} />
       </ArrangeMenu>
     </div>
+  )
+}
+
+const LEVEL_DOT: Record<string, string> = {
+  public: 'border-level-public',
+  internal: 'border-level-internal',
+  restricted: 'border-level-restricted',
+  confidential: 'border-level-confidential',
+}
+
+/**
+ * A channel's level when it differs from its project's: a hollow dot, named in a tooltip. Hollow,
+ * so that a warm level never reads as a second unread badge.
+ */
+function LevelDot({ level }: { level: Level }) {
+  const { t } = useTranslation()
+  const name = levelName(level, t)
+  const key = defaultLevelKey(level)
+  return (
+    <Tooltip content={name}>
+      <span className="inline-grid size-4 shrink-0 place-items-center">
+        <i
+          aria-hidden
+          className={cn('size-1.5 rounded-full border-[1.5px]', key && LEVEL_DOT[key])}
+          style={key ? undefined : { borderColor: level.color }}
+        />
+        <span className="sr-only">{name}</span>
+      </span>
+    </Tooltip>
   )
 }

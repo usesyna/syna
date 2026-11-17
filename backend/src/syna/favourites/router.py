@@ -1,11 +1,15 @@
-"""The caller's own favourites in a workspace: list, add, remove, reorder."""
+"""The caller's own favourites in a workspace: list, add, remove, reorder.
+
+Favourites are a person's shortcuts in the web app: an access token reads them
+(as far as it reaches) but only a browser session adds, removes or reorders them.
+"""
 
 import uuid
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import ColumnElement, delete, func, select, update
+from sqlalchemy import ColumnElement, and_, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +25,7 @@ from syna.pages.models import Page
 from syna.pages.service import breadcrumbs, path_to
 from syna.permissions import WorkspaceAccess, require_workspace_role
 from syna.whiteboards.models import Whiteboard
-from syna.workspaces.models import Project, Role
+from syna.workspaces.models import Project, Role, WorkspaceMember
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/favourites", tags=["favourites"])
 
@@ -70,7 +74,8 @@ class FavouriteOut(BaseModel):
     is_private: bool | None = Field(default=None, description="For a conversation.")
     project: FavouriteProject | None = Field(
         default=None,
-        description="Where it lives (a project: itself); None for a direct conversation.",
+        description="Where it lives (a project: itself); None for a direct conversation, "
+        "and for a channel whose project the caller cannot open.",
     )
     path: list[str] = Field(
         default_factory=list,
@@ -99,6 +104,19 @@ def _target_of(row: Favourite) -> uuid.UUID:
 
 def _mine(access: WorkspaceAccess) -> list[ColumnElement[bool]]:
     return [Favourite.workspace_id == access.workspace_id, Favourite.user_id == access.user_id]
+
+
+async def _lock(session: AsyncSession, access: WorkspaceAccess) -> None:
+    """Take the caller's membership row until the commit: one change of their favourites
+    at a time, so two additions at once cannot both pass the limit."""
+    await session.execute(
+        select(WorkspaceMember.id)
+        .where(
+            WorkspaceMember.workspace_id == access.workspace_id,
+            WorkspaceMember.user_id == access.user_id,
+        )
+        .with_for_update(key_share=True)
+    )
 
 
 async def _rows(session: AsyncSession, access: WorkspaceAccess) -> list[Favourite]:
@@ -193,10 +211,19 @@ async def _resolve(
             .with_only_columns(Conversation.id)
             .where(Conversation.id.in_(ids["conversation"]), Conversation.archived_at.is_(None))
         )
+        # Reading a channel does not open its project (a guest opens none): its project
+        # is named only to who can open it.
+        scope = permissions.access_scope(principal, workspace_id=workspace_id).subquery()
         rows = await session.execute(
             select(Conversation, Project.name, Project.slug)
             .where(Conversation.id.in_(readable))
-            .outerjoin(Project, Project.id == Conversation.project_id)
+            .outerjoin(
+                Project,
+                and_(
+                    Project.id == Conversation.project_id,
+                    Project.id.in_(select(scope.c.project_id)),
+                ),
+            )
         )
         for conversation, name, slug in rows:
             channel = conversation.project_id is not None
@@ -232,7 +259,32 @@ async def list_favourites(
     return await _list(session, principal, access)
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, responses=responses(404, 409))
+async def _let_go_of_stale(
+    session: AsyncSession, principal: Principal, access: WorkspaceAccess
+) -> None:
+    """Delete the caller's favourites they can no longer open (trashed, raised above them,
+    a channel they left): kept otherwise, they would hold places nobody can see or free."""
+    rows = await _rows(session, access)
+    wanted = [(_kind_of(row), _target_of(row)) for row in rows]
+    shown = {
+        (item.kind, item.target_id)
+        for item in await _resolve(session, principal, access.workspace_id, wanted)
+    }
+    stale = [row.id for row, key in zip(rows, wanted, strict=True) if key not in shown]
+    if stale:
+        await session.execute(delete(Favourite).where(Favourite.id.in_(stale)))
+
+
+async def _count_and_last(session: AsyncSession, access: WorkspaceAccess) -> tuple[int, int | None]:
+    count, last = (
+        await session.execute(
+            select(func.count(), func.max(Favourite.position)).where(*_mine(access))
+        )
+    ).one()
+    return count, last
+
+
+@router.post("", status_code=status.HTTP_201_CREATED, responses=responses(403, 404, 409))
 async def add_favourite(
     payload: FavouriteTarget,
     access: AsMember,
@@ -242,8 +294,12 @@ async def add_favourite(
 ) -> FavouriteOut:
     """Add something the caller can open at the end of their favourites.
 
-    Adding what is already a favourite changes nothing and answers 200.
+    Adding what is already a favourite changes nothing and answers 200. At the
+    limit, the favourites the caller can no longer open are deleted first to make
+    room. A browser session only (403 `auth.session_required`).
     """
+    permissions.ensure_browser_session(principal)
+    await _lock(session, access)
     resolved = await _resolve(
         session, principal, access.workspace_id, [(payload.kind, payload.target_id)]
     )
@@ -256,11 +312,10 @@ async def add_favourite(
     if existing is not None:
         response.status_code = status.HTTP_200_OK
         return resolved[0]
-    count, last = (
-        await session.execute(
-            select(func.count(), func.max(Favourite.position)).where(*_mine(access))
-        )
-    ).one()
+    count, last = await _count_and_last(session, access)
+    if count >= FAVOURITES_MAX:
+        await _let_go_of_stale(session, principal, access)
+        count, last = await _count_and_last(session, access)
     if count >= FAVOURITES_MAX:
         raise ApiError(
             status.HTTP_409_CONFLICT,
@@ -282,16 +337,26 @@ async def add_favourite(
     return resolved[0]
 
 
-@router.delete("/{kind}/{target_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{kind}/{target_id}", status_code=status.HTTP_204_NO_CONTENT, responses=responses(403)
+)
 async def remove_favourite(
-    kind: FavouriteKind, target_id: uuid.UUID, access: AsMember, session: SessionDep
+    kind: FavouriteKind,
+    target_id: uuid.UUID,
+    access: AsMember,
+    principal: PrincipalDep,
+    session: SessionDep,
 ) -> None:
-    """Remove a favourite of the caller. Removing what is not one changes nothing."""
+    """Remove a favourite of the caller. Removing what is not one changes nothing.
+
+    A browser session only (403 `auth.session_required`).
+    """
+    permissions.ensure_browser_session(principal)
     await session.execute(delete(Favourite).where(*_mine(access), _COLUMN[kind] == target_id))
     await session.commit()
 
 
-@router.put("/order")
+@router.put("/order", responses=responses(403))
 async def reorder_favourites(
     payload: FavouriteOrder, access: AsMember, principal: PrincipalDep, session: SessionDep
 ) -> FavouritesOut:
@@ -299,8 +364,11 @@ async def reorder_favourites(
 
     The ones named come first, in the order given; the others follow as they
     were, so a favourite added meanwhile from another tab is never lost. Names
-    that are not favourites of the caller are ignored.
+    that are not favourites of the caller are ignored. A browser session only
+    (403 `auth.session_required`).
     """
+    permissions.ensure_browser_session(principal)
+    await _lock(session, access)
     rows = await _rows(session, access)
     by_key = {(_kind_of(row), _target_of(row)): row for row in rows}
     named: list[Favourite] = []

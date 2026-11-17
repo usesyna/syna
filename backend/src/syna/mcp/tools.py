@@ -22,18 +22,18 @@ from typing import Annotated, Any, Literal
 
 from pycrdt import Doc
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import func, or_, select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.ask import router as ask_router
 from syna.ask import service as ask_service
-from syna.auth.models import PersonalAccessToken, User
 from syna.auth.principal import still_valid
 from syna.databases import access as database_access
 from syna.databases import rows as database_rows
 from syna.databases.properties import Schema
 from syna.mcp import content
+from syna.mcp.authorization import Authorization
 from syna.memory import access as memory_access
 from syna.memory import service as memory
 from syna.memory.access import ReferenceState
@@ -42,7 +42,7 @@ from syna.pages import document
 from syna.pages import references as page_references
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
-from syna.pages.realtime import DocumentTooLarge, PageGone, VersionConflict, rooms
+from syna.pages.realtime import DocumentTooLarge, PageGone, RoomManager, VersionConflict, rooms
 from syna.permissions import Principal, Role
 from syna.search import service as search_service
 from syna.search.text import SnippetPart
@@ -66,6 +66,11 @@ class Call:
     principal: Principal
     client_name: str | None
     tool: str
+    # What the call was allowed when it started (``syna.mcp.authorization``).
+    authorization: Authorization = field(default_factory=Authorization, compare=False)
+    # What the call has committed in a transaction of its own (a room's), as the answer it
+    # gets whatever happens after: ids and versions only (see :func:`_room_write`).
+    committed: list["Outcome"] = field(default_factory=list, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,37 +290,52 @@ async def _readable_pages(
     return {row.Page.id: row.Page for row in rows}
 
 
-async def still_authorized(call: Call, *, writes: bool = False) -> None:
-    """Read the token again right before a tool writes or returns content.
+async def start(call: Call) -> None:
+    """Note what the token allows as the call starts; refused when it no longer authenticates."""
+    if await call.authorization.start(call.session, call.principal) is not None:
+        raise ToolError("auth.token_revoked", "This token no longer authenticates.")
+
+
+async def still_authorized(call: Call, *, writes: bool = False, rolled_back: bool = False) -> None:
+    """Check again, right before a tool writes or returns content, that the call is still
+    allowed what it was allowed when it started (``syna.mcp.authorization``).
 
     A call may outlast the moment its request was authenticated: a token revoked or
-    expired meanwhile, an owner deactivated, gets a ``auth.token_revoked`` tool error
-    and what it wrote is rolled back. For a write the token's row stays locked until
-    the commit, so a revocation either comes first and is seen, or waits for the write.
+    expired meanwhile, an owner deactivated, suspended, moved to a lower clearance or out
+    of a project or a channel gets a ``auth.token_revoked`` tool error; content it loaded
+    that moved, changed level or audience or went to the trash answers like a target that
+    does not exist. What it wrote is rolled back. For a write the person's memberships and
+    the token's row stay locked until the commit, so a change of access either comes first
+    and is seen, or waits for the write. ``rolled_back`` for a refusal, after its rollback:
+    the content the call loaded is compared with what it first loaded.
     """
-    principal = call.principal
-    stmt = (
-        select(PersonalAccessToken.read_only, PersonalAccessToken.include_conversations)
-        .join(User, User.id == PersonalAccessToken.user_id)
-        .where(
-            PersonalAccessToken.id == principal.token_id,
-            PersonalAccessToken.user_id == principal.user_id,
-            or_(
-                PersonalAccessToken.expires_at.is_(None),
-                PersonalAccessToken.expires_at > func.now(),
-            ),
-            User.is_active,
-        )
+    refusal = await call.authorization.verify(
+        call.session, call.principal, lock=writes, rolled_back=rolled_back
     )
-    if writes:
-        stmt = stmt.with_for_update(key_share=True, of=PersonalAccessToken)
-    row = (await call.session.execute(stmt)).one_or_none()
-    if (
-        row is None
-        or (writes and row.read_only)
-        or (principal.include_conversations and not row.include_conversations)
-    ):
+    if refusal == "revoked":
         raise ToolError("auth.token_revoked", "This token no longer authenticates.")
+    if refusal == "changed":
+        target = TOOLS[call.tool].target if call.tool in TOOLS else "item"
+        raise ToolError(f"{target}.not_found", f"{target.replace('_', ' ').capitalize()} not found")
+    if refusal == "busy":
+        raise ToolError(
+            "server.busy",
+            "What this answer was made from changed while it was made: make the call again.",
+        )
+
+
+def _recheck_items(call: Call, item_ids: list[uuid.UUID]) -> None:
+    """Memory items an answer shows without loading them: they must all still be readable,
+    under the person's access as it is, when the final check runs."""
+    if not item_ids:
+        return
+    scope = permissions.access_scope_cte(call.principal)
+    call.authorization.recheck(
+        select(MemoryItem.id)
+        .join(scope, memory_access.readable(call.principal, scope))
+        .where(MemoryItem.id.in_(item_ids)),
+        [(item_id,) for item_id in set(item_ids)],
+    )
 
 
 async def _audit_write(
@@ -331,8 +351,27 @@ async def _audit_write(
     Every write ends here, before its commit: the token is read again first
     (:func:`still_authorized`), so a write of a token revoked meanwhile is rolled back."""
     await still_authorized(call, writes=True)
-    await events.emit(
+    await _audit_entry(
+        call,
         call.session,
+        workspace_id=workspace_id,
+        target_type=target_type,
+        target_id=target_id,
+        **metadata,
+    )
+
+
+async def _audit_entry(
+    call: Call,
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    target_type: str,
+    target_id: uuid.UUID,
+    **metadata: Any,
+) -> None:
+    await events.emit(
+        session,
         "mcp.write",
         workspace_id=workspace_id,
         target_type=target_type,
@@ -344,6 +383,67 @@ async def _audit_write(
             **metadata,
         },
     )
+
+
+async def _room_write(
+    call: Call,
+    manager: RoomManager,
+    target_id: uuid.UUID,
+    change: Callable[[Doc], bool],
+    *,
+    workspace_id: uuid.UUID,
+    target_type: str,
+    editor_id: uuid.UUID,
+    base_version: int | None = None,
+    metadata: Callable[[], Json] = dict,
+) -> tuple[int, bool]:
+    """Change a page or a board through its room; returns the version and whether it changed.
+
+    The room stores the change in a transaction of its own and sends it to the people who
+    have it open, which the rollback of this call does not undo. So the call is checked
+    again inside the room's critical section, after every wait (the token stays locked
+    until the call ends), and its ``mcp.write`` entry is committed in the room's
+    transaction, with the change. From then on the call answers that the change happened,
+    whatever comes after: by id and version only, when what follows fails, since the
+    target may be out of reach by then (``syna.mcp.server``). ``metadata`` gives what the
+    entry records, once the change is made.
+    """
+    recorded: list[bool] = []
+
+    async def record(session: AsyncSession, version: int) -> None:
+        await _audit_entry(
+            call,
+            session,
+            workspace_id=workspace_id,
+            target_type=target_type,
+            target_id=target_id,
+            **metadata(),
+        )
+        recorded.append(True)
+
+        def committed(_: object) -> None:
+            # From the commit itself: telling the other processes comes after it, and
+            # failing there does not undo the change either.
+            label = target_type.replace("_", " ")
+            call.committed.append(
+                Outcome(
+                    {target_type: {"id": str(target_id), "version": version}},
+                    f"Changed the {label} {target_id} (now version {version}); "
+                    "nothing else of this call was applied.",
+                )
+            )
+
+        event.listen(session.sync_session, "after_commit", committed, once=True)
+
+    version = await manager.write(
+        target_id,
+        change,
+        base_version=base_version,
+        editor_id=editor_id,
+        authorize=lambda: still_authorized(call, writes=True),
+        record=record,
+    )
+    return version, bool(recorded)
 
 
 def _lines(header: str, lines: list[str], empty: str) -> str:
@@ -529,6 +629,9 @@ async def search(call: Call, args: Search) -> Outcome:
         cursor=args.cursor,
         match="any",
     )
+    # Hits are not loaded as objects: the person's access as it is right before the answer
+    # leaves (project, level, audience, trash, review) is applied to them again then.
+    _recheck_items(call, [hit.item_id for hit in results.hits])
     names = await Names.load(call.session, {hit.workspace_id for hit in results.hits})
     hits, lines = [], []
     for number, hit in enumerate(results.hits, start=1):
@@ -1180,8 +1283,10 @@ async def ask(call: Call, args: Ask) -> Outcome:
         project_ids=[project_id] if project_id else None,
     )
     # The model took a while: the token and every item the answer was written from,
-    # cited or not, are read again, as they are now.
+    # cited or not, are read again, as they are now. What changed is withheld here, so
+    # the items read before are no longer what the answer depends on.
     call.session.expire_all()
+    call.authorization.rebase()
     if not await still_valid(call.session, call.principal):
         raise ToolError("auth.invalid_token", "This access token is no longer valid")
     depended = await _readable_items(
@@ -1468,9 +1573,6 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
             "page.not_text", f"This is a {found.page.kind} page: only doc pages and rows hold text"
         )
     found = await pages.lock_for_content(call.session, found)
-    # The room stores the content in a transaction of its own, which the rollback of this
-    # call does not undo: the token is read again before it, under the lock.
-    await still_authorized(call, writes=True)
     page_content = content.from_markdown(args.markdown)
 
     def write(doc: Doc) -> bool:
@@ -1481,11 +1583,16 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
         return True
 
     try:
-        version = await rooms.write(
+        version, _ = await _room_write(
+            call,
+            rooms,
             found.page.id,
             write,
-            base_version=args.base_version,
+            workspace_id=found.page.workspace_id,
+            target_type="page",
             editor_id=found.access.user_id,
+            base_version=args.base_version,
+            metadata=lambda: {"mode": args.mode},
         )
     except VersionConflict as conflict:
         raise ToolError(
@@ -1501,13 +1608,6 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
     if args.title is not None:
         await pages.update_page(call.session, found, {"title": args.title})
     await pages.save_version(call.session, found, _agent_label(call))
-    await _audit_write(
-        call,
-        workspace_id=found.page.workspace_id,
-        target_type="page",
-        target_id=found.page.id,
-        mode=args.mode,
-    )
     page = found.page
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     verb = "Appended to" if args.mode == "append" else "Replaced the content of"

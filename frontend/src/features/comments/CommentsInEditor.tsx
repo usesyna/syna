@@ -91,14 +91,28 @@ export function CommentsInEditor() {
 
   return (
     <FormattingToolbarController
-      formattingToolbar={() => (
-        <FormattingToolbar>
-          {getFormattingToolbarItems()}
-          {comments?.canAnchor ? <CommentButton key="comment" /> : null}
-        </FormattingToolbar>
-      )}
+      formattingToolbar={() =>
+        ownBlockSelected(editor) ? null : (
+          <FormattingToolbar>
+            {getFormattingToolbarItems()}
+            {comments?.canAnchor ? <CommentButton key="comment" /> : null}
+          </FormattingToolbar>
+        )
+      }
     />
   )
+}
+
+/** Blocks of Syna's own (a living block, a database, a whiteboard): nothing in them to format. */
+const OWN_BLOCKS = new Set(['livingBlock', 'databaseView', 'whiteboard'])
+
+/**
+ * Whether the selection is one of those blocks as a whole, as it is right after one is inserted:
+ * the toolbar would offer only a comment with no text to anchor it to.
+ */
+function ownBlockSelected(editor: AnyEditor): boolean {
+  const selection = editor.prosemirrorState.selection as { node?: { type: { name: string } } }
+  return Boolean(selection.node && OWN_BLOCKS.has(selection.node.type.name))
 }
 
 function CommentButton() {
