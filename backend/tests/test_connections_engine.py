@@ -283,7 +283,12 @@ async def test_items_that_cannot_be_stored_are_counted_and_others_go_on(
 
     assert totals(run) == (2, 1, 0, 0, 0, 1)
     assert run.errors == [
-        {"external_id": "2", "message": "This item could not be stored: invalid type."}
+        {
+            "external_id": "2",
+            "message": "This item could not be stored: invalid type.",
+            "code": "connection.item.invalid",
+            "params": {"fields": ["type"]},
+        }
     ]
     assert run.message == "Items: 1 new. 1 could not be stored."
 

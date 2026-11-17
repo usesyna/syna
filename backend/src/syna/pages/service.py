@@ -8,16 +8,23 @@ The tree keeps two invariants, under a lock on the project so that concurrent
 changes cannot break them: a page lives in the project of its parent, and it is
 at least as confidential as its parent. Everyone who can open a page can
 therefore open all its ancestors.
+
+Whiteboards (``syna.whiteboards``) may sit under a page as leaves of the tree,
+with the same two invariants. What happens to a page happens to the whiteboards
+under its subtree in the same statements (trash, restore, level raises, moves
+through the foreign key); the events carry their ids in ``whiteboard_ids`` so
+that the whiteboards domain brings their mirrors, images and realtime rooms in
+step, and deletes the ones a purge detached.
 """
 
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import CTE, Select, delete, exists, func, literal, select, update
+from sqlalchemy import CTE, Select, delete, exists, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, undefer
 
@@ -33,8 +40,10 @@ from syna.pages.schemas import (
     PageOut,
     PageRevisionOut,
     TrashedPage,
+    WhiteboardNode,
 )
 from syna.permissions import Principal, ProjectAccess
+from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Project, Role
 from syna.workspaces.schemas import ContentMoveChange
 from syna.workspaces.service import (
@@ -83,10 +92,19 @@ def visible_pages(principal: Principal, *, project_id: uuid.UUID | None = None) 
     """
     scope = permissions.access_scope_cte(principal, project_id=project_id)
     child = aliased(Page)
-    has_children = exists().where(
-        child.parent_id == Page.id,
-        child.trashed_at.is_(None),
-        permissions.content_visible(principal, scope, child.project_id, child.level_rank),
+    has_children = or_(
+        exists().where(
+            child.parent_id == Page.id,
+            child.trashed_at.is_(None),
+            permissions.content_visible(principal, scope, child.project_id, child.level_rank),
+        ),
+        exists().where(
+            Whiteboard.parent_page_id == Page.id,
+            Whiteboard.trashed_at.is_(None),
+            permissions.content_visible(
+                principal, scope, Whiteboard.project_id, Whiteboard.level_rank
+            ),
+        ),
     )
     return select(
         Page, scope.c.role, scope.c.clearance_rank, has_children.label("has_children")
@@ -155,14 +173,56 @@ async def list_children(
     *,
     project_id: uuid.UUID,
     parent_id: uuid.UUID | None,
-) -> list[PageNode]:
-    """The pages under a parent, or at the root, that the caller can open."""
+    whiteboards: bool = False,
+) -> list[PageNode | WhiteboardNode]:
+    """The pages under a parent, or at the root, that the caller can open.
+
+    With ``whiteboards``, a parent page also lists the whiteboards under it that
+    the caller can open, in the order of the children. Whiteboards at the top
+    level of the project are not in the tree.
+    """
     rows = await session.execute(
         visible_pages(principal, project_id=project_id)
         .where(Page.parent_id.is_not_distinct_from(parent_id), Page.trashed_at.is_(None))
         .order_by(Page.position, Page.id)
     )
-    return [PageNode(**_node(row.Page, row.has_children)) for row in rows]
+    nodes: list[tuple[int, uuid.UUID, PageNode | WhiteboardNode]] = [
+        (row.Page.position, row.Page.id, PageNode(**_node(row.Page, row.has_children)))
+        for row in rows
+    ]
+    if whiteboards and parent_id is not None:
+        scope = permissions.access_scope_cte(principal, project_id=project_id)
+        boards = await session.scalars(
+            select(Whiteboard)
+            .join(
+                scope,
+                permissions.content_visible(
+                    principal, scope, Whiteboard.project_id, Whiteboard.level_rank
+                ),
+            )
+            .where(
+                Whiteboard.project_id == project_id,
+                Whiteboard.parent_page_id == parent_id,
+                Whiteboard.trashed_at.is_(None),
+            )
+        )
+        nodes.extend((board.position, board.id, whiteboard_node(board)) for board in boards)
+        nodes.sort(key=lambda node: (node[0], node[1]))
+    return [node for _, _, node in nodes]
+
+
+def whiteboard_node(board: Whiteboard) -> WhiteboardNode:
+    assert board.parent_page_id is not None
+    return WhiteboardNode(
+        id=board.id,
+        project_id=board.project_id,
+        parent_id=board.parent_page_id,
+        title=board.title,
+        level_rank=board.level_rank,
+        has_preview=board.preview_type is not None,
+        version=board.version,
+        updated_at=board.updated_at,
+    )
 
 
 async def breadcrumbs(
@@ -171,9 +231,19 @@ async def breadcrumbs(
     """The ancestors of a page, from the root down."""
     if page.parent_id is None:
         return []
+    return await path_to(session, principal, page.project_id, page.parent_id)
+
+
+async def path_to(
+    session: AsyncSession, principal: Principal, project_id: uuid.UUID, page_id: uuid.UUID
+) -> list[PageBreadcrumb]:
+    """A page and its ancestors that the caller can open, from the root down.
+
+    The breadcrumbs of what sits under that page (a sub-page or a whiteboard).
+    """
     ancestors = (
         select(Page.id, Page.parent_id, literal(0).label("depth"))
-        .where(Page.id == page.parent_id)
+        .where(Page.id == page_id)
         .cte("ancestors", recursive=True)
     )
     parent = aliased(Page)
@@ -182,7 +252,7 @@ async def breadcrumbs(
             ancestors, parent.id == ancestors.c.parent_id
         )
     )
-    scope = permissions.access_scope_cte(principal, project_id=page.project_id)
+    scope = permissions.access_scope_cte(principal, project_id=project_id)
     rows = await session.execute(
         select(Page.id, Page.title, Page.icon)
         .join(ancestors, ancestors.c.id == Page.id)
@@ -240,13 +310,14 @@ async def _lock_tree(session: AsyncSession, page: Page | None, *project_ids: uui
             raise _conflict("The page was moved in the meantime: try again")
 
 
-async def lock_tree(session: AsyncSession, project_id: uuid.UUID) -> None:
-    """Serialize tree changes in a project until the transaction ends.
+async def lock_tree(session: AsyncSession, *project_ids: uuid.UUID) -> None:
+    """Serialize tree changes in projects until the transaction ends.
 
     For a caller that locks other rows of the project's content before creating
-    pages: taking this lock first keeps one order (the project, then the rest).
+    pages or changing whiteboards under pages: taking this lock first keeps one
+    order (the project, then the rest).
     """
-    await _lock_tree(session, None, project_id)
+    await _lock_tree(session, None, *project_ids)
 
 
 async def _relock(
@@ -285,13 +356,19 @@ async def lock_for_content(session: AsyncSession, found: PageAccess) -> PageAcce
 
 
 async def _ensure_subtree_reachable(
-    session: AsyncSession, principal: Principal, page: Page, *conditions: Any
+    session: AsyncSession,
+    principal: Principal,
+    page: Page,
+    *conditions: Any,
+    boards: tuple[Any, ...] = (),
 ) -> None:
-    """Refuse to change a subtree that holds pages the caller cannot open.
+    """Refuse to change a subtree that holds pages or whiteboards the caller cannot open.
 
-    Moving, trashing, restoring or purging a page acts on its descendants too:
-    one the caller cannot open is never changed on their behalf. The refusal
-    says nothing about how many such pages there are or what they are.
+    Moving, trashing, restoring or purging a page acts on its descendants too,
+    and on the whiteboards under them: one the caller cannot open is never
+    changed on their behalf. The refusal says nothing about how many such pages
+    there are or what they are. ``conditions`` and ``boards`` narrow the pages
+    and the whiteboards that count.
     """
     scope = permissions.access_scope_cte(principal, project_id=page.project_id)
     reachable = select(Page.id).join(
@@ -302,12 +379,51 @@ async def _ensure_subtree_reachable(
         .where(Page.id.in_(select(_subtree(page.id).c.id)), Page.id.not_in(reachable), *conditions)
         .limit(1)
     )
+    if hidden is None:
+        reachable_boards = select(Whiteboard.id).join(
+            scope,
+            permissions.content_visible(
+                principal, scope, Whiteboard.project_id, Whiteboard.level_rank
+            ),
+        )
+        hidden = await session.scalar(
+            select(Whiteboard.id)
+            .where(
+                Whiteboard.parent_page_id.in_(select(_subtree(page.id).c.id)),
+                Whiteboard.id.not_in(reachable_boards),
+                *boards,
+            )
+            .limit(1)
+        )
     if hidden is not None:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "This page contains sub-pages you cannot access: "
             "ask someone who can open them to do this",
         )
+
+
+def _with_boards(payload: dict[str, Any], whiteboard_ids: list[uuid.UUID]) -> dict[str, Any]:
+    """An event payload, with the whiteboards the change carried along when there are any."""
+    return {**payload, "whiteboard_ids": whiteboard_ids} if whiteboard_ids else payload
+
+
+def _boards_under(root_id: uuid.UUID, *conditions: Any) -> Select:
+    """Ids of the whiteboards nested under a page or its descendants, trashed or not."""
+    return select(Whiteboard.id).where(
+        Whiteboard.parent_page_id.in_(select(_subtree(root_id).c.id)), *conditions
+    )
+
+
+async def _lock_boards(session: AsyncSession, root_id: uuid.UUID) -> None:
+    """Lock the whiteboards under a subtree as their own changes do (``syna.whiteboards``),
+    so that a write of their content checked before this change waits for it."""
+    await session.execute(
+        select(Whiteboard.id)
+        .where(Whiteboard.id.in_(_boards_under(root_id)))
+        .order_by(Whiteboard.id)
+        .with_for_update()
+    )
 
 
 async def _get_in_project(
@@ -327,32 +443,67 @@ async def _get_in_project(
 async def _next_position(
     session: AsyncSession, project_id: uuid.UUID, parent_id: uuid.UUID | None
 ) -> int:
-    position = await session.scalar(
-        select(func.coalesce(func.max(Page.position), -1) + 1).where(
-            Page.project_id == project_id, Page.parent_id.is_not_distinct_from(parent_id)
-        )
+    return await next_position(session, project_id, parent_id)
+
+
+async def next_position(
+    session: AsyncSession, project_id: uuid.UUID, parent_id: uuid.UUID | None
+) -> int:
+    """The position after the last child of a page, pages and whiteboards together,
+    or after the last page at the root of the project."""
+    highest = select(func.max(Page.position)).where(
+        Page.project_id == project_id, Page.parent_id.is_not_distinct_from(parent_id)
     )
+    if parent_id is not None:
+        boards = select(func.max(Whiteboard.position)).where(
+            Whiteboard.project_id == project_id, Whiteboard.parent_page_id == parent_id
+        )
+        highest = select(func.greatest(highest.scalar_subquery(), boards.scalar_subquery()))
+    position = await session.scalar(select(func.coalesce(highest.scalar_subquery(), -1) + 1))
     return position or 0
 
 
 async def _place(session: AsyncSession, page: Page, before_id: uuid.UUID | None) -> None:
-    """Put the page before a sibling, or last, and renumber the siblings."""
-    siblings = list(
-        await session.scalars(
-            select(Page.id)
-            .where(
-                Page.project_id == page.project_id,
-                Page.parent_id.is_not_distinct_from(page.parent_id),
-                Page.id != page.id,
-            )
-            .order_by(Page.position, Page.id)
-        )
+    await place(session, page.project_id, page.parent_id, page.id, before_id)
+
+
+async def place(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    parent_id: uuid.UUID | None,
+    child_id: uuid.UUID,
+    before_id: uuid.UUID | None,
+) -> None:
+    """Put a child (a page or a whiteboard) before a sibling, or last, and renumber.
+
+    Under a page, sub-pages and whiteboards share one order. At the root of the
+    project only pages are ordered: whiteboards there are not in the tree.
+    """
+    pages = select(
+        Page.id.label("id"), Page.position.label("position"), literal(True).label("page")
     )
-    siblings.insert(siblings.index(before_id) if before_id else len(siblings), page.id)
-    await session.execute(
-        update(Page),
-        [{"id": sibling, "position": position} for position, sibling in enumerate(siblings)],
+    pages = pages.where(
+        Page.project_id == project_id, Page.parent_id.is_not_distinct_from(parent_id)
     )
+    siblings_query = pages
+    if parent_id is not None:
+        boards = select(
+            Whiteboard.id.label("id"), Whiteboard.position.label("position"), literal(False)
+        ).where(Whiteboard.project_id == project_id, Whiteboard.parent_page_id == parent_id)
+        siblings_query = pages.union_all(boards)
+    rows = (await session.execute(siblings_query)).all()
+    is_page = {row.id: row.page for row in rows}
+    siblings = [
+        row.id for row in sorted(rows, key=lambda row: (row.position, row.id)) if row.id != child_id
+    ]
+    siblings.insert(siblings.index(before_id) if before_id else len(siblings), child_id)
+    numbered = [{"id": sibling, "position": position} for position, sibling in enumerate(siblings)]
+    page_rows = [row for row in numbered if is_page.get(row["id"], True)]
+    board_rows = [row for row in numbered if not is_page.get(row["id"], True)]
+    if page_rows:
+        await session.execute(update(Page), page_rows)
+    if board_rows:
+        await session.execute(update(Whiteboard), board_rows)
 
 
 async def create_page(
@@ -370,6 +521,38 @@ async def create_page(
     """Create a page. It takes the level of its parent, or of the project at the root.
 
     The rows of a database, and only they, are pages under a database page.
+    """
+    [page] = await create_pages(
+        session,
+        principal,
+        access,
+        entries=[(title, icon)],
+        kind=kind,
+        parent_id=parent_id,
+        level_rank=level_rank,
+        full_width=full_width,
+    )
+    return page
+
+
+async def create_pages(
+    session: AsyncSession,
+    principal: Principal,
+    access: ProjectAccess,
+    *,
+    entries: Sequence[tuple[str, str | None]],
+    kind: PageKind,
+    parent_id: uuid.UUID | None,
+    level_rank: int | None,
+    defer_mirror: bool = False,
+    full_width: bool = False,
+) -> list[Page]:
+    """Create pages ``(title, icon)`` side by side, last under the parent, in one write.
+
+    The checks that depend on the parent and the level are made once; each page
+    emits its own ``page.create``. With ``defer_mirror`` the event says that the
+    caller marks the pages for the memory mirror itself (see ``syna.pages.mirror``),
+    instead of the mirror being written for each page in this transaction.
     """
     await _lock_tree(session, None, access.project_id)
     if parent_id is None:
@@ -395,36 +578,41 @@ async def create_page(
     else:
         await ensure_level_exists(session, access.workspace_id, level_rank)
     permissions.ensure_can_assign_level(access, level_rank)
-    page = Page(
-        workspace_id=access.workspace_id,
-        project_id=access.project_id,
-        parent_id=parent_id,
-        kind=kind,
-        title=title,
-        icon=icon,
-        full_width=full_width,
-        level_rank=level_rank,
-        position=await _next_position(session, access.project_id, parent_id),
-        created_by_id=access.user_id,
-        updated_by_id=access.user_id,
-    )
-    session.add(page)
+    first = await _next_position(session, access.project_id, parent_id)
+    created = [
+        Page(
+            workspace_id=access.workspace_id,
+            project_id=access.project_id,
+            parent_id=parent_id,
+            kind=kind,
+            title=title,
+            icon=icon,
+            full_width=full_width,
+            level_rank=level_rank,
+            position=first + index,
+            created_by_id=access.user_id,
+            updated_by_id=access.user_id,
+        )
+        for index, (title, icon) in enumerate(entries)
+    ]
+    session.add_all(created)
     await session.flush()
-    await events.emit(
-        session,
-        "page.create",
-        workspace_id=page.workspace_id,
-        target_type="page",
-        target_id=page.id,
-        metadata={
-            "project_id": page.project_id,
-            "parent_id": parent_id,
-            "kind": kind,
-            "level_rank": level_rank,
-        },
-        payload={"title": title},
-    )
-    return page
+    for page in created:
+        await events.emit(
+            session,
+            "page.create",
+            workspace_id=page.workspace_id,
+            target_type="page",
+            target_id=page.id,
+            metadata={
+                "project_id": page.project_id,
+                "parent_id": parent_id,
+                "kind": kind,
+                "level_rank": level_rank,
+            },
+            payload={"title": page.title, **({"defer_mirror": True} if defer_mirror else {})},
+        )
+    return created
 
 
 async def update_page(session: AsyncSession, found: PageAccess, changes: dict[str, Any]) -> None:
@@ -472,6 +660,63 @@ async def _raise_descendants(session: AsyncSession, page: Page) -> list[uuid.UUI
     return list(raised)
 
 
+async def _raise_whiteboards(session: AsyncSession, page: Page) -> list[uuid.UUID]:
+    """Raise the whiteboards under the subtree that are below the level of the page."""
+    raised = await session.scalars(
+        update(Whiteboard)
+        .where(
+            Whiteboard.id.in_(_boards_under(page.id)),
+            Whiteboard.level_rank < page.level_rank,
+        )
+        .values(level_rank=page.level_rank)
+        .returning(Whiteboard.id)
+        .execution_options(synchronize_session=False)
+    )
+    return list(raised)
+
+
+async def sibling_before(
+    session: AsyncSession,
+    principal: Principal,
+    before_id: uuid.UUID,
+    project_id: uuid.UUID,
+    parent_id: uuid.UUID | None,
+) -> uuid.UUID:
+    """A child of ``parent_id`` (a page, or a whiteboard under a page) to place something before.
+
+    Anything the caller cannot open, or that is not under that parent, is refused
+    the same way.
+    """
+    found = await find_page(session, principal, before_id)
+    if found is not None:
+        sibling = found.page
+        if sibling.project_id != project_id or sibling.trashed_at is not None:
+            raise _not_found("The page to place this one before not found in this project")
+        if sibling.parent_id != parent_id:
+            raise _conflict("The page to place this one before is not under the new parent")
+        return sibling.id
+    if parent_id is not None:
+        scope = permissions.access_scope_cte(principal, project_id=project_id)
+        board = await session.scalar(
+            select(Whiteboard.id)
+            .join(
+                scope,
+                permissions.content_visible(
+                    principal, scope, Whiteboard.project_id, Whiteboard.level_rank
+                ),
+            )
+            .where(
+                Whiteboard.id == before_id,
+                Whiteboard.project_id == project_id,
+                Whiteboard.parent_page_id == parent_id,
+                Whiteboard.trashed_at.is_(None),
+            )
+        )
+        if board is not None:
+            return board
+    raise _not_found("The page to place this one before not found in this project")
+
+
 async def move_page(
     session: AsyncSession,
     principal: Principal,
@@ -498,6 +743,7 @@ async def move_page(
         session, found, Role.EDITOR, in_trash=False, project_ids=(target_project,)
     )
     page = found.page
+    await _lock_boards(session, page.id)
     if page.kind is PageKind.ROW:
         raise _conflict("A row stays in its database: change its position there")
     origin = {"project_id": page.project_id, "parent_id": page.parent_id}
@@ -516,11 +762,9 @@ async def move_page(
         if await _is_inside(session, page.id, parent.id):
             raise _conflict("A page cannot be moved inside itself")
     if before_id is not None:
-        before = await _get_in_project(
-            session, principal, before_id, target_project, "The page to place this one before"
-        )
-        if before.parent_id != parent_id or before.id == page.id:
+        if before_id == page.id:
             raise _conflict("The page to place this one before is not under the new parent")
+        before_id = await sibling_before(session, principal, before_id, target_project, parent_id)
 
     change = None
     if target_project != page.project_id:
@@ -531,6 +775,10 @@ async def move_page(
             await session.scalars(
                 select(Page.level_rank).where(Page.id.in_(select(_subtree(page.id).c.id)))
             )
+        )
+        # The whiteboards under the subtree go along and are counted with it.
+        levels += await session.scalars(
+            select(Whiteboard.level_rank).where(Whiteboard.id.in_(_boards_under(page.id)))
         )
         change = await move_change(
             session,
@@ -547,7 +795,10 @@ async def move_page(
     )
 
     affected: list[uuid.UUID] = []
+    boards_moved: list[uuid.UUID] = []
     if target_project != page.project_id:
+        # The whiteboards under the subtree follow through their foreign key.
+        boards_moved = list(await session.scalars(_boards_under(page.id)))
         # Detached first: at every statement a child is in the project of its parent.
         page.parent_id = None
         await session.flush()
@@ -567,10 +818,12 @@ async def move_page(
 
     old_level = page.level_rank
     raised: list[uuid.UUID] = []
+    boards_raised: list[uuid.UUID] = []
     if parent is not None and parent.level_rank > old_level:
         page.level_rank = parent.level_rank
         await session.flush()
         raised = [page.id, *await _raise_descendants(session, page)]
+        boards_raised = await _raise_whiteboards(session, page)
 
     if origin != {"project_id": target_project, "parent_id": parent_id}:
         await events.emit(
@@ -588,6 +841,7 @@ async def move_page(
                     else {}
                 ),
             },
+            payload=_with_boards({}, boards_moved),
         )
     if raised:
         await events.emit(
@@ -597,7 +851,7 @@ async def move_page(
             target_type="page",
             target_id=page.id,
             metadata={"from": old_level, "to": page.level_rank, "reason": "move"},
-            payload={"page_ids": raised},
+            payload=_with_boards({"page_ids": raised}, boards_raised),
         )
     return affected or raised, change
 
@@ -640,6 +894,7 @@ async def change_level(
     """
     found = await _relock(session, found, Role.EDITOR, in_trash=False)
     page = found.page
+    await _lock_boards(session, page.id)
     old = page.level_rank
     await ensure_level_exists(session, page.workspace_id, level_rank)
     permissions.ensure_can_assign_level(found.access, level_rank)
@@ -659,6 +914,14 @@ async def change_level(
             Page.level_rank < level_rank,
         )
     )
+    below = (below or 0) + (
+        await session.scalar(
+            select(func.count())
+            .select_from(Whiteboard)
+            .where(Whiteboard.id.in_(_boards_under(page.id)), Whiteboard.level_rank < level_rank)
+        )
+        or 0
+    )
     changed: list[uuid.UUID] = []
     applied = not dry_run and level_rank != old
     if applied:
@@ -671,6 +934,7 @@ async def change_level(
         page.level_rank = level_rank
         await session.flush()
         changed = [page.id, *await _raise_descendants(session, page)]
+        boards_raised = await _raise_whiteboards(session, page)
         await events.emit(
             session,
             "page.change_level",
@@ -684,7 +948,7 @@ async def change_level(
                 "lost_access": 0 if lowering else len(audience),
                 "raised_descendants": len(changed) - 1,
             },
-            payload={"page_ids": changed},
+            payload=_with_boards({"page_ids": changed}, boards_raised),
         )
     outcome = PageLevelChange(
         applied=applied,
@@ -708,13 +972,31 @@ async def trash_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID
     """Move a page and its subtree to the trash; returns the ids of the pages trashed."""
     found = await _relock(session, found, Role.EDITOR, in_trash=False)
     page = found.page
-    await _ensure_subtree_reachable(session, found.principal, page, Page.trashed_at.is_(None))
+    await _lock_boards(session, page.id)
+    await _ensure_subtree_reachable(
+        session,
+        found.principal,
+        page,
+        Page.trashed_at.is_(None),
+        boards=(Whiteboard.trashed_at.is_(None),),
+    )
+    now = datetime.now(UTC)
     trashed = list(
         await session.scalars(
             update(Page)
             .where(Page.id.in_(select(_subtree(page.id).c.id)), Page.trashed_at.is_(None))
-            .values(trashed_at=datetime.now(UTC))
+            .values(trashed_at=now)
             .returning(Page.id)
+            .execution_options(synchronize_session=False)
+        )
+    )
+    # The whiteboards under the subtree go with it, as one batch with the pages.
+    boards = list(
+        await session.scalars(
+            update(Whiteboard)
+            .where(Whiteboard.id.in_(_boards_under(page.id, Whiteboard.trashed_at.is_(None))))
+            .values(trashed_at=now)
+            .returning(Whiteboard.id)
             .execution_options(synchronize_session=False)
         )
     )
@@ -724,7 +1006,7 @@ async def trash_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID
         workspace_id=page.workspace_id,
         target_type="page",
         target_id=page.id,
-        payload={"page_ids": trashed},
+        payload=_with_boards({"page_ids": trashed}, boards),
     )
     return trashed
 
@@ -736,8 +1018,15 @@ async def restore_page(session: AsyncSession, found: PageAccess) -> list[uuid.UU
     """
     found = await _relock(session, found, Role.EDITOR, in_trash=True)
     page = found.page
+    await _lock_boards(session, page.id)
     batch = page.trashed_at
-    await _ensure_subtree_reachable(session, found.principal, page, Page.trashed_at == batch)
+    await _ensure_subtree_reachable(
+        session,
+        found.principal,
+        page,
+        Page.trashed_at == batch,
+        boards=(Whiteboard.trashed_at == batch,),
+    )
     if page.parent_id is not None:
         parent_trashed = await session.scalar(
             select(Page.trashed_at).where(Page.id == page.parent_id)
@@ -757,13 +1046,23 @@ async def restore_page(session: AsyncSession, found: PageAccess) -> list[uuid.UU
             .execution_options(synchronize_session=False)
         )
     )
+    # The whiteboards trashed with the subtree come back with it; the others stay.
+    boards = list(
+        await session.scalars(
+            update(Whiteboard)
+            .where(Whiteboard.id.in_(_boards_under(page.id, Whiteboard.trashed_at == batch)))
+            .values(trashed_at=None)
+            .returning(Whiteboard.id)
+            .execution_options(synchronize_session=False)
+        )
+    )
     await events.emit(
         session,
         "page.restore",
         workspace_id=page.workspace_id,
         target_type="page",
         target_id=page.id,
-        payload={"page_ids": restored},
+        payload=_with_boards({"page_ids": restored}, boards),
     )
     return restored
 
@@ -800,7 +1099,10 @@ async def _record_purge(
     page_id: uuid.UUID,
     reason: str,
     page_ids: list[uuid.UUID],
+    whiteboard_ids: list[uuid.UUID],
 ) -> None:
+    """``whiteboard_ids``: the whiteboards the purge detached (the foreign key keeps
+    them), for the whiteboards domain to delete with their images and mirrors."""
     await events.emit(
         session,
         "page.purge",
@@ -808,7 +1110,7 @@ async def _record_purge(
         target_type="page",
         target_id=page_id,
         metadata={"reason": reason},
-        payload={"page_ids": page_ids},
+        payload=_with_boards({"page_ids": page_ids}, whiteboard_ids),
     )
 
 
@@ -818,8 +1120,9 @@ async def purge_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID
     page = found.page
     await _ensure_subtree_reachable(session, found.principal, page)
     purged = list(await session.scalars(select(_subtree(page.id).c.id)))
+    boards = list(await session.scalars(_boards_under(page.id)))
     await session.execute(delete(Page).where(Page.id == page.id))
-    await _record_purge(session, page.workspace_id, page.id, "manual", purged)
+    await _record_purge(session, page.workspace_id, page.id, "manual", purged, boards)
     return purged
 
 
@@ -830,13 +1133,22 @@ async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = N
     number of pages deleted.
     """
     cutoff = (now or datetime.now(UTC)) - TRASH_RETENTION
+    expired = select(Page.id).where(Page.trashed_at < cutoff).cte("expired", recursive=True)
+    expired = expired.union_all(select(Page.id).join(expired, Page.parent_id == expired.c.id))
+    boards = list(
+        await session.scalars(
+            select(Whiteboard.id).where(Whiteboard.parent_page_id.in_(select(expired.c.id)))
+        )
+    )
     rows = (
         await session.execute(
             delete(Page).where(Page.trashed_at < cutoff).returning(Page.id, Page.workspace_id)
         )
     ).all()
-    for row in rows:
-        await _record_purge(session, row.workspace_id, row.id, "expired", [row.id])
+    for index, row in enumerate(rows):
+        # The whiteboards detached by this purge, wherever they were in the subtrees.
+        detached = boards if index == 0 else []
+        await _record_purge(session, row.workspace_id, row.id, "expired", [row.id], detached)
     return len(rows)
 
 

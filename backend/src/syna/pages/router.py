@@ -33,6 +33,7 @@ from syna.pages.schemas import (
     PageUpdate,
     ReferenceCandidate,
     TrashedPage,
+    TreeNode,
 )
 from syna.pages.service import PageAccess
 from syna.permissions import ProjectAccess, require_project_role
@@ -110,10 +111,16 @@ async def get_page(found: Readable, principal: PrincipalDep, session: SessionDep
 @router.get("/pages/{page_id}/children")
 async def list_page_children(
     found: Readable, principal: PrincipalDep, session: SessionDep
-) -> list[PageNode]:
-    """Children the caller can open. Others are left out without a trace."""
+) -> list[TreeNode]:
+    """Children the caller can open, in order: sub-pages (``node`` ``page``) and the
+    whiteboards nested under the page (``node`` ``whiteboard``, always leaves).
+    Others are left out without a trace."""
     return await service.list_children(
-        session, principal, project_id=found.page.project_id, parent_id=found.page.id
+        session,
+        principal,
+        project_id=found.page.project_id,
+        parent_id=found.page.id,
+        whiteboards=True,
     )
 
 

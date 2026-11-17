@@ -9,7 +9,7 @@ from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 from syna.memory.schemas import RelatedItem
 from syna.messaging.integration_models import BotDeliveryStatus, WebhookAuth
 from syna.messaging.schemas import MessageOut
-from syna.pages.schemas import PageMention
+from syna.pages.schemas import PageMention, PageWhiteboard
 
 BotName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 BotDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
@@ -258,8 +258,17 @@ class MessageCitation(BaseModel):
     page_id: uuid.UUID | None = Field(
         description="Set when the item is the mirror of a page: open that page."
     )
+    whiteboard_id: uuid.UUID | None = Field(
+        description="Set when the item is the mirror of a whiteboard: open that whiteboard. "
+        "`page_id` is then null."
+    )
 
 
 class MessageReferences(BaseModel):
     citations: list[MessageCitation] = Field(description="In the order of the message.")
-    pages: list[PageMention] = Field(description="The pages the message links to.")
+    pages: list[PageMention] = Field(
+        description="The pages the message links to, databases among them."
+    )
+    whiteboards: list[PageWhiteboard] = Field(
+        description="The whiteboards the message links to, resolved like the pages."
+    )

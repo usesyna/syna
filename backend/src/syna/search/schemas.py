@@ -66,6 +66,9 @@ class SearchHitOut(BaseModel):
     title: str | None
     url: str | None = Field(description="Link to the item in its source.")
     page_id: uuid.UUID | None = Field(description="Set when the item mirrors a page: open it.")
+    whiteboard_id: uuid.UUID | None = Field(
+        description="Set when the item mirrors a whiteboard: open it. `page_id` is then null."
+    )
     source_type: str
     item_type: str
     level_rank: int
@@ -161,8 +164,13 @@ class SuggestionOut(BaseModel):
     kind: MemoryKind
     title: str
     workspace_id: uuid.UUID
+    workspace_name: str
     project_id: uuid.UUID
+    project_name: str
     page_id: uuid.UUID | None = Field(description="Set when the item mirrors a page: open it.")
+    whiteboard_id: uuid.UUID | None = Field(
+        description="Set when the item mirrors a whiteboard: open it. `page_id` is then null."
+    )
     url: str | None
     source_type: str
     item_type: str

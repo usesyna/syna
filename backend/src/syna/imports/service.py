@@ -21,6 +21,7 @@ from syna import events, jobs, permissions
 from syna.auth.principal import Principal, principal_of_user
 from syna.config import get_settings
 from syna.db import SessionLocal
+from syna.errors import ApiError
 from syna.files.extract import detect
 from syna.imports.archive import ArchiveRejected, Limits, read_archive
 from syna.imports.models import Import, ImportAsset, ImportState
@@ -62,12 +63,12 @@ def _limits() -> Limits:
     )
 
 
-def _not_found() -> HTTPException:
-    return HTTPException(status.HTTP_404_NOT_FOUND, "Import not found")
+def _not_found() -> ApiError:
+    return ApiError(status.HTTP_404_NOT_FOUND, "import.not_found", "Import not found")
 
 
-def _conflict(detail: str) -> HTTPException:
-    return HTTPException(status.HTTP_409_CONFLICT, detail)
+def _conflict(code: str, detail: str, **params: object) -> ApiError:
+    return ApiError(status.HTTP_409_CONFLICT, code, detail, params=params)
 
 
 def import_archive(
@@ -87,8 +88,10 @@ def import_archive(
     )
     if plan.stored_bytes > limits.max_unpacked_bytes:
         raise ArchiveRejected(
+            "import.stored_too_large",
             "The files are linked from so many pages that importing them would store more "
-            f"than {limits.max_unpacked_bytes // 2**20} MB: import it in smaller parts"
+            f"than {limits.max_unpacked_bytes // 2**20} MB: import it in smaller parts",
+            limit_mb=limits.max_unpacked_bytes // 2**20,
         )
     return plan
 
@@ -101,7 +104,9 @@ async def _analyze(
             import_archive, source, archive_name=archive_name, plan_format=plan_format
         )
     except ArchiveRejected as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, exc.code, exc.detail, params=exc.params
+        ) from exc
 
 
 # --- Target -----------------------------------------------------------------
@@ -134,10 +139,14 @@ async def _check_target(
             or found.page.project_id != access.project_id
             or found.page.trashed_at is not None
         ):
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Parent page not found in this project")
+            raise ApiError(
+                status.HTTP_404_NOT_FOUND,
+                "import.parent_not_found",
+                "Parent page not found in this project",
+            )
         permissions.ensure_role(found.access, Role.EDITOR)
         if found.page.kind is not PageKind.DOC:
-            raise _conflict("Pages can only be imported under a doc page")
+            raise _conflict("import.parent_not_doc", "Pages can only be imported under a doc page")
         floor = default = found.page.level_rank
     if level_rank is not None:
         level = level_rank
@@ -146,7 +155,9 @@ async def _check_target(
     else:
         level = default
     if floor is not None and level < floor:
-        raise _conflict("A page cannot be less confidential than its parent")
+        raise _conflict(
+            "import.level_below_parent", "A page cannot be less confidential than its parent"
+        )
     await ensure_level_exists(session, access.workspace_id, level)
     permissions.ensure_can_assign_level(access, level)
     return level
@@ -348,7 +359,9 @@ async def change_target(
     """
     await _lock(session, row)
     if row.state is not ImportState.ANALYZED:
-        raise _conflict("Only an import that is not confirmed yet can change its target")
+        raise _conflict(
+            "import.target_locked", "Only an import that is not confirmed yet can change its target"
+        )
     access = await permissions.require_project_access(
         session, principal, row.project_id, Role.EDITOR
     )
@@ -392,9 +405,9 @@ async def confirm(session: AsyncSession, principal: Principal, row: Import) -> N
     """Start the import in the background; a failed one can be started again."""
     await _lock(session, row)
     if row.state not in (ImportState.ANALYZED, ImportState.FAILED):
-        raise _conflict("This import was already started")
+        raise _conflict("import.already_started", "This import was already started")
     if row.archive_id is None:
-        raise _conflict("The uploaded archive is gone: upload it again")
+        raise _conflict("import.archive_gone", "The uploaded archive is gone: upload it again")
     access = await permissions.require_project_access(
         session, principal, row.project_id, Role.EDITOR
     )
@@ -418,7 +431,9 @@ async def cancel(session: AsyncSession, row: Import) -> None:
     """Drop an import that was not run (or failed) together with its archive."""
     await _lock(session, row)
     if row.state not in (ImportState.ANALYZED, ImportState.FAILED):
-        raise _conflict("Only an import that is not running or done can be cancelled")
+        raise _conflict(
+            "import.cannot_cancel", "Only an import that is not running or done can be cancelled"
+        )
     await _drop_archive(session, row)
     _set_state(row, ImportState.CANCELLED)
     await session.flush()
@@ -435,12 +450,19 @@ async def undo(session: AsyncSession, principal: Principal, row: Import) -> list
     """Move everything the import created to the trash, as one restorable batch."""
     await _lock(session, row)
     if undo_until(row) is None:
-        raise _conflict("Only an import that finished in the last 7 days can be undone")
+        raise _conflict(
+            "import.cannot_undo",
+            f"Only an import that finished in the last {UNDO_WINDOW.days} days can be undone",
+            days=UNDO_WINDOW.days,
+        )
     found = (
         await pages.find_page(session, principal, row.root_page_id) if row.root_page_id else None
     )
     if found is None:
-        raise _conflict("The pages of this import were removed or moved out of your reach")
+        raise _conflict(
+            "import.pages_unreachable",
+            "The pages of this import were removed or moved out of your reach",
+        )
     permissions.ensure_role(found.access, Role.EDITOR)
     trashed = [] if found.page.trashed_at else await pages.trash_page(session, found)
     _set_state(row, ImportState.UNDONE)

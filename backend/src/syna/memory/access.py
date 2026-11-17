@@ -311,3 +311,37 @@ async def audience_size(
             )
         )
     return await session.scalar(stmt)
+
+
+async def abilities(
+    session: AsyncSession, principal: Principal, item: MemoryItem
+) -> dict[str, bool]:
+    """What the caller may do with an item they can read, by the rules of the service.
+
+    The role comes from the same access scope as the actions themselves. The
+    item itself decides the rest: the mirror of a page is changed through its
+    page, an imported item in its source, only a live fact can be verified, only an
+    item in the trash can be restored. Nobody can purge by hand.
+    """
+    scope = permissions.access_scope_cte(principal)
+    editor = (
+        await session.scalar(
+            select(MemoryItem.id)
+            .join(scope, manageable(principal, scope))
+            .where(MemoryItem.id == item.id)
+        )
+        is not None
+    )
+    live = item.trashed_at is None
+    editable_kind = item.kind is not MemoryKind.PAGE
+    return {
+        "edit": editor and live and editable_kind and item.connection_id is None,
+        "change_level": editor and live and editable_kind,
+        "trash": editor and live and editable_kind,
+        "restore": editor and not live and editable_kind,
+        "purge": False,
+        "verify": editor
+        and live
+        and item.kind is MemoryKind.FACT
+        and item.review_status is ReviewStatus.APPROVED,
+    }

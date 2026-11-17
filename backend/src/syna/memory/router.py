@@ -17,7 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.auth.principal import PrincipalDep
+from syna.automations import service as automations
 from syna.db import SessionDep
+from syna.errors import ApiError
 from syna.memory import access, service
 from syna.memory.access import ReferenceState
 from syna.memory.content import SourceItem
@@ -29,6 +31,7 @@ from syna.memory.schemas import (
     IngestItem,
     IngestRequest,
     IngestResult,
+    ItemCan,
     ItemCreate,
     ItemFilters,
     ItemUpdate,
@@ -49,8 +52,10 @@ from syna.memory.schemas import (
     ReviewPage,
     ReviewRequest,
     VerifiedUpdate,
+    rule_ids_of,
 )
 from syna.memory.service import UpsertOutcome
+from syna.search import service as search_service
 
 router = APIRouter(tags=["memory"])
 
@@ -102,14 +107,77 @@ async def _items_out(
     parents = await access.resolve_references(
         session, principal, {item.parent_id for item in items if item.parent_id is not None}
     )
+    rule_names = await _rule_names(session, principal, items)
     return [
         MemoryItemOut.of(
             item,
             parent_shown=item.parent_id in parents
             and parents[item.parent_id].state is ReferenceState.AVAILABLE,
+            rule_names=rule_names,
         )
         for item in items
     ]
+
+
+async def _rule_names(
+    session: AsyncSession, principal: permissions.Principal, items: list[MemoryItem]
+) -> dict[uuid.UUID, str]:
+    """The rules that labelled the items, by name, for those the caller can read."""
+    rule_ids = {rule_id for item in items for rule_id in rule_ids_of(item)}
+    return await automations.readable_rule_names(session, principal, rule_ids)
+
+
+async def _search_items(
+    filters: ItemFilters, principal: permissions.Principal, session: AsyncSession
+) -> MemoryPage:
+    """The list when ``q`` is given: what the search finds, with the filters of the list.
+
+    The search decides what is found and in which order (best first, in pages by
+    its own cursor); the items are then read again under the access rules of the list.
+    """
+    assert filters.q is not None
+    if filters.review_status not in (None, ReviewStatus.APPROVED):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "memory.search_needs_approved",
+            "Search only finds approved facts: look for the others without q",
+        )
+    found = await search_service.search(
+        session,
+        principal,
+        filters.q,
+        workspace_ids=[filters.workspace_id] if filters.workspace_id else None,
+        project_ids=[filters.project_id] if filters.project_id else None,
+        filters=search_service.SearchFilters(
+            kinds=(filters.kind,) if filters.kind else (),
+            source_types=(filters.source_type,) if filters.source_type else (),
+            author_user_id=filters.author_user_id,
+            author=filters.author,
+            since=filters.since,
+            until=filters.until,
+            verified_only=filters.verified is True,
+            unverified_only=filters.verified is False,
+            item_types=(filters.item_type,) if filters.item_type else (),
+            parent_id=filters.parent_id,
+            level_rank=filters.level_rank,
+        ),
+        limit=filters.limit,
+        cursor=filters.cursor,
+    )
+    scope = permissions.access_scope_cte(principal)
+    stmt = (
+        select(MemoryItem)
+        .join(scope, access.readable(principal, scope))
+        .where(MemoryItem.id.in_([hit.item_id for hit in found.hits]))
+    )
+    if filters.label is not None:
+        # The search knows no labels: a page of what it found can come back shorter.
+        stmt = stmt.where(MemoryItem.labels.contains([filters.label]))
+    by_id = {item.id: item for item in await session.scalars(stmt)}
+    items = [by_id[hit.item_id] for hit in found.hits if hit.item_id in by_id]
+    return MemoryPage(
+        items=await _items_out(session, principal, items), next_cursor=found.next_cursor
+    )
 
 
 @router.get("/memory/items")
@@ -119,8 +187,11 @@ async def list_memory_items(
     """What the caller can read in the memory, most recent first.
 
     Without `workspace_id` or `project_id` the list spans every workspace of
-    the caller. Results depend on the caller's access.
+    the caller. Results depend on the caller's access. With `q` the items are
+    those the search finds, best match first, under the same filters.
     """
+    if filters.q is not None and filters.q.strip():
+        return await _search_items(filters, principal, session)
     scope = permissions.access_scope_cte(
         principal, workspace_id=filters.workspace_id, project_id=filters.project_id
     )
@@ -135,6 +206,7 @@ async def list_memory_items(
         MemoryItem.author_user_id: filters.author_user_id,
         MemoryItem.parent_id: filters.parent_id,
         MemoryItem.review_status: filters.review_status,
+        MemoryItem.level_rank: filters.level_rank,
     }
     stmt = (
         select(MemoryItem)
@@ -147,6 +219,8 @@ async def list_memory_items(
         stmt = stmt.where(
             MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(filters.verified)
         )
+    if filters.label is not None:
+        stmt = stmt.where(MemoryItem.labels.contains([filters.label]))
     if filters.since is not None:
         stmt = stmt.where(MemoryItem.occurred_at >= filters.since)
     if filters.until is not None:
@@ -189,7 +263,7 @@ async def create_memory_item(
             labels=payload.labels,
         )
     await session.commit()
-    return MemoryItemOut.of(item)
+    return MemoryItemOut.of(item, rule_names=await _rule_names(session, principal, [item]))
 
 
 @router.get("/memory/items/{item_id}")
@@ -217,8 +291,10 @@ async def get_memory_item(
         body=item.body,
         body_format=item.body_format,
         parent=parent,
+        can=ItemCan(**await access.abilities(session, principal, item)),
         evidence=[RelatedItem.of_evidence(reference) for reference in evidence],
         facts=[RelatedItem.of(reference) for reference in facts],
+        rule_names=await _rule_names(session, principal, [item]),
     )
 
 
@@ -235,7 +311,7 @@ async def update_memory_item(
         session, principal, item_id, payload.model_dump(exclude_unset=True)
     )
     await session.commit()
-    return MemoryItemOut.of(item)
+    return MemoryItemOut.of(item, rule_names=await _rule_names(session, principal, [item]))
 
 
 @router.get("/memory/items/{item_id}/level-change")

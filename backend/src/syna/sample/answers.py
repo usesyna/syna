@@ -37,6 +37,7 @@ async def _source(context: SampleContext, number: int, key: str) -> AskSource:
         text=chunk.body,
         url=item.url,
         page_id=None,
+        whiteboard_id=None,
         source_type=item.source_type,
         item_type=item.item_type,
         level_rank=item.level_rank,

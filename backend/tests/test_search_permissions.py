@@ -570,3 +570,57 @@ async def test_suggestions_follow_the_access_scope(
         "Falcon other",
     }
     assert await suggested(world.viewer.client, "falcon") == []
+
+
+async def test_suggestions_name_their_workspace_and_project(
+    api: Api, world: World, corpus: dict[str, uuid.UUID]
+) -> None:
+    async def project_name(workspace_id: str, project_id: str) -> str:
+        projects = (await world.owner.client.get(f"/workspaces/{workspace_id}/projects")).json()
+        return next(project["name"] for project in projects if project["id"] == project_id)
+
+    async def suggestions(client: AsyncClient, **params) -> dict[str, dict]:
+        response = await client.get(
+            "/search/suggest", params={"q": "falcon", "limit": 20, **params}
+        )
+        assert response.status_code == 200, response.text
+        return {item["title"]: item for item in response.json()["items"]}
+
+    owner = await suggestions(world.owner.client)
+    general = await project_name(world.acme, world.general)
+    secret = await project_name(world.acme, world.secret)
+    assert general != secret
+    assert (owner["Falcon public"]["workspace_name"], owner["Falcon public"]["project_name"]) == (
+        "Acme",
+        general,
+    )
+    assert owner["Falcon secret"]["project_name"] == secret
+    assert owner["Falcon other"]["workspace_name"] == "Other"
+    assert owner["Falcon other"]["project_name"] == await project_name(
+        world.other, world.other_general
+    )
+
+    # Only what the caller reads is named: another workspace or a private project do not
+    # appear in what an editor, a viewer or an outsider is shown.
+    for actor, hidden in (
+        (world.editor, [secret]),
+        (world.viewer, [secret, "Other"]),
+        (world.outsider, ["Acme", secret]),
+    ):
+        response = await actor.client.get("/search/suggest", params={"q": "falcon", "limit": 20})
+        text = response.text
+        for name in hidden:
+            assert name not in text, (actor.email, name)
+    # A token capped to a project shows no other project either.
+    plain, _ = await api.token(world.editor)
+    names = {i["project_name"] for i in (await suggestions(plain)).values()}
+    assert secret not in names
+
+    # A rename shows at once.
+    renamed = await world.owner.client.patch(
+        f"/projects/{world.general}", json={"name": "Headquarters"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert (await suggestions(world.viewer.client))["Falcon public"]["project_name"] == (
+        "Headquarters"
+    )

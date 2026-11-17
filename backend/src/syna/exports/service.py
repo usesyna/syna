@@ -393,7 +393,13 @@ async def _gather(session: AsyncSession, principal: Principal, export: Export) -
     content.whiteboards = [row.Whiteboard for row in boards]
     taken: set[str] = set()
     for board in content.whiteboards:
-        folder = f"whiteboards/{content.projects[board.project_id].slug}"
+        # A whiteboard kept under a page stays with it, where its sub-pages are.
+        parent = content.paths.get(board.parent_page_id) if board.parent_page_id else None
+        folder = (
+            parent.removesuffix(".md")
+            if parent
+            else f"whiteboards/{content.projects[board.project_id].slug}"
+        )
         content.board_paths[board.id] = f"{folder}/{_unique(board.title, taken, folder)}.json"
     content.board_mirrors = await _mirrors(session, [board.id for board in content.whiteboards])
     return content
@@ -443,13 +449,43 @@ def _link(text: str, href: str) -> dict[str, Any]:
     return {"type": "text", "text": text, "marks": [{"type": "link", "attrs": {"href": href}}]}
 
 
+_NOT_INCLUDED = {"type": "text", "text": "(not included in this export)"}
+
+
+def _embed(content: _Content, page: Page, node: dict[str, Any]) -> dict[str, Any]:
+    """The line written for a whiteboard or a database shown in a page: a link to its file.
+
+    The title is written only for what the export holds, which is what the requester reads.
+    """
+    board = node.get("type") == document.WHITEBOARD_BLOCK
+    attribute = document.WHITEBOARD_ATTRIBUTE if board else document.DATABASE_ATTRIBUTE
+    try:
+        target = uuid.UUID(str((node.get("attrs") or {}).get(attribute)))
+    except ValueError:
+        target = None
+    paths = content.board_paths if board else content.paths
+    link = _NOT_INCLUDED
+    if target in paths:
+        titles = content.whiteboards if board else content.pages
+        title = next((entry.title for entry in titles if entry.id == target), "")
+        here = posixpath.dirname(content.paths[page.id])
+        link = _link(
+            title or ("Whiteboard" if board else "Untitled"),
+            posixpath.relpath(paths[target], here),
+        )
+    return {"type": "paragraph", "content": [link]}
+
+
 def _rewrite(content: _Content, page: Page, node: Any) -> Any:
-    """The snapshot with citations and mentions turned into links to what the export holds."""
+    """The snapshot with citations, mentions and embedded whiteboards and databases turned
+    into links to what the export holds."""
     if isinstance(node, list):
         return [_rewrite(content, page, child) for child in node]
     if not isinstance(node, dict):
         return node
     kind = node.get("type")
+    if kind in (document.WHITEBOARD_BLOCK, document.DATABASE_VIEW_BLOCK):
+        return _embed(content, page, node)
     if kind in (document.MEMORY_CITATION, document.PAGE_MENTION):
         attribute = (
             document.CITATION_ATTRIBUTE
@@ -473,7 +509,7 @@ def _rewrite(content: _Content, page: Page, node: Any) -> Any:
             return _link(
                 title or "Whiteboard", posixpath.relpath(content.board_paths[board_id], here)
             )
-        return {"type": "text", "text": "(not included in this export)"}
+        return _NOT_INCLUDED
     rewritten = dict(node)
     if "content" in node:
         rewritten["content"] = _rewrite(content, page, node["content"])
@@ -721,6 +757,9 @@ async def _write_whiteboards(
                 "project_id": board.project_id,
                 "level": content.levels.get(board.level_rank),
                 "level_rank": board.level_rank,
+                "parent_page_id": board.parent_page_id
+                if board.parent_page_id in content.paths
+                else None,
                 "author": content.people.get(board.created_by_id) if board.created_by_id else None,
                 "created_at": board.created_at.isoformat(),
                 "updated_at": board.updated_at.isoformat(),
@@ -792,8 +831,10 @@ async def _manifest(
             "pages": "pages/<project>/<page>.md, children in a folder named after the page; "
             "front matter in YAML. A citation links to memory:<item id>. The rows of a "
             "database are its children, and also <database>.csv next to it (rows_file).",
-            "whiteboards": "whiteboards/<project>/<title>.json: Excalidraw elements, and "
-            "images as paths of attachments/.",
+            "whiteboards": "whiteboards/<project>/<title>.json, or <title>.json in the folder "
+            "of the page a whiteboard is kept under (parent_page_id): Excalidraw elements, "
+            "and images as paths of attachments/. A whiteboard or a database shown in a page "
+            "is a link to its file.",
             "memory": "memory/items.jsonl, one item per line; facts list their evidence.",
             "attachments": "attachments/<id>/<file name>, described in attachments/index.jsonl.",
         },

@@ -84,7 +84,7 @@ A region of a page that an automation rule keeps up to date
 ``none``) whose nested blocks are what the rule generated::
 
     blockContainer {id}
-      livingBlock {ruleId, updatedAt, sources, status, contentHash}
+      livingBlock {ruleId, updatedAt, sources, status, state, contentHash}
       blockGroup
         blockContainer {id}
           bulletListItem
@@ -96,8 +96,12 @@ All attributes are strings: ``ruleId`` is the rule that owns the block,
 ``updatedAt`` the ISO 8601 time of the last change of its content,
 ``sources`` a JSON array of the memory item ids it cites, ``status`` is
 ``pending`` (not generated yet), ``ready`` or ``empty`` (nothing found: the
-nested block says so) and ``contentHash`` identifies the generated content, so
-an unchanged result is not written again. In ProseMirror JSON the block reads
+nested block says so). ``state`` is what clients translate (the nested text is
+for clients that only read text): ``preparing`` (waiting for its first
+refresh), ``pending`` (emptied, waiting for a refresh), ``ready``, ``empty`` or
+``failed`` (the last refresh failed; what is shown is from before).
+``contentHash`` identifies the generated content, so an unchanged result is not
+written again. In ProseMirror JSON the block reads
 ``{"type": "livingBlock", "attrs": {"ruleId": ..., ...}}`` followed by the
 ``blockGroup`` of its content.
 
@@ -106,6 +110,39 @@ as one change that connected editors receive; the rest of the page is never
 touched. People may edit the nested blocks, which the next refresh replaces.
 Detaching replaces the block by its nested blocks, which become ordinary
 content. A ``livingBlock`` without a rule that owns it is ignored.
+
+Embedded whiteboards
+--------------------
+A whiteboard (``syna.whiteboards``) shown in a page is a block of type
+``whiteboard`` (content ``none``) whose one attribute ``whiteboardId`` holds
+the id of the whiteboard as a string::
+
+    blockContainer {id}
+      whiteboard {whiteboardId: "<whiteboard id>"}
+
+In ProseMirror JSON it reads ``{"type": "whiteboard", "attrs": {"whiteboardId":
+...}}``. Like the inline references it carries only the id: the whiteboard is
+never copied into the page, adds nothing to the plain text, and what a reader
+sees of it (title, level, preview) is decided when the page is read
+(``GET /pages/{id}/references``, ``GET /whiteboards/{id}/preview``). The server
+keeps it in ``page_references`` as a target of kind ``whiteboard``.
+
+Embedded databases
+------------------
+A database shown in a page (an inline database, or a view of one kept
+elsewhere) is a block of type ``databaseView`` (content ``none``) with the id
+of the database page in ``databaseId`` and, optionally, one of its saved views
+in ``viewId`` (missing, deleted or of another database: the first view)::
+
+    blockContainer {id}
+      databaseView {databaseId: "<database page id>", viewId: "<view id>"}
+
+In ProseMirror JSON: ``{"type": "databaseView", "attrs": {"databaseId": ...,
+"viewId": ...}}``. A database is a page, so the block is a reference of kind
+``page`` to it, resolved like a page mention. Its rows are never copied into
+the page: the editor reads them through the database query endpoints, which
+filter them for the reader, and they add nothing to the plain text. An inline
+database is a database page created under the page that shows it.
 
 Other kinds of page (whiteboards, databases) lay out their document on their
 own; the server stores and synchronizes it without interpreting it.
@@ -126,6 +163,13 @@ PAGE_MENTION = "pageMention"
 MENTION_ATTRIBUTE = "pageId"
 USER_MENTION = "userMention"
 USER_ATTRIBUTE = "userId"
+# The block that shows a whiteboard (see "Embedded whiteboards").
+WHITEBOARD_BLOCK = "whiteboard"
+WHITEBOARD_ATTRIBUTE = "whiteboardId"
+# The block that shows a database (see "Embedded databases").
+DATABASE_VIEW_BLOCK = "databaseView"
+DATABASE_ATTRIBUTE = "databaseId"
+VIEW_ATTRIBUTE = "viewId"
 # The mark of a passage a comment thread is anchored to (see "Comment anchors").
 COMMENT_ANCHOR = "commentAnchor"
 ANCHOR_ATTRIBUTE = "threadId"
@@ -279,12 +323,16 @@ def _text_nodes(node: XmlText) -> list[Json]:
 
 
 def references(snapshot: Json | None) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
-    """The ids of the memory items cited and of the pages mentioned in a JSON snapshot."""
+    """The ids of the memory items cited and of the pages mentioned in a JSON snapshot.
+
+    A database shown in the page (``databaseView``) is one of the pages.
+    """
     items: set[uuid.UUID] = set()
     pages: set[uuid.UUID] = set()
     targets = {
         MEMORY_CITATION: (CITATION_ATTRIBUTE, items),
         PAGE_MENTION: (MENTION_ATTRIBUTE, pages),
+        DATABASE_VIEW_BLOCK: (DATABASE_ATTRIBUTE, pages),
     }
     pending: list[Any] = [snapshot]
     while pending:
@@ -302,6 +350,34 @@ def references(snapshot: Json | None) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
         except (ValueError, TypeError, AttributeError):
             continue
     return items, pages
+
+
+def block_targets(snapshot: Json | None, block_type: str, attribute: str) -> list[uuid.UUID]:
+    """The ids held by the blocks of one type in a JSON snapshot, in document order, once each.
+
+    An id that is not a UUID is ignored.
+    """
+    found: dict[uuid.UUID, None] = {}
+    pending: list[Any] = [snapshot]
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, dict):
+            continue
+        content = node.get("content")
+        if isinstance(content, list):
+            pending.extend(reversed(content))
+        if node.get("type") != block_type:
+            continue
+        try:
+            found.setdefault(uuid.UUID(str((node.get("attrs") or {}).get(attribute))), None)
+        except ValueError:
+            continue
+    return list(found)
+
+
+def embedded_whiteboards(snapshot: Json | None) -> list[uuid.UUID]:
+    """The whiteboards a page shows, in document order (see "Embedded whiteboards")."""
+    return block_targets(snapshot, WHITEBOARD_BLOCK, WHITEBOARD_ATTRIBUTE)
 
 
 def from_text(text: str) -> Json:
@@ -401,6 +477,14 @@ def _living_containers(node: XmlElement | XmlFragment) -> list[XmlElement]:
     return found
 
 
+def living_block_elements(doc: Doc) -> list[XmlElement]:
+    """The ``livingBlock`` element of every living block of the document."""
+    return [
+        next(child for child in container.children if isinstance(child, XmlElement))
+        for container in _living_containers(_fragment(doc))
+    ]
+
+
 def blank_living_blocks(doc: Doc, rule_ids: set[str] | None = None) -> bool:
     """Replace what living blocks hold by a placeholder, pending a refresh; all, or a rule's.
 
@@ -418,7 +502,12 @@ def blank_living_blocks(doc: Doc, rule_ids: set[str] | None = None) -> bool:
             group = next((child for child in elements[1:] if child.tag == "blockGroup"), None)
             if group is None:
                 group = container.children.append(XmlElement("blockGroup"))
-            for key, value in (("updatedAt", ""), ("sources", "[]"), ("status", "pending")):
+            for key, value in (
+                ("updatedAt", ""),
+                ("sources", "[]"),
+                ("status", "pending"),
+                ("state", "pending"),
+            ):
                 block.attributes[key] = value
             if "contentHash" in block.attributes:
                 del block.attributes["contentHash"]

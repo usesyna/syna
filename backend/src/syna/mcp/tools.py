@@ -34,7 +34,7 @@ from syna.mcp import content
 from syna.memory import access as memory_access
 from syna.memory import service as memory
 from syna.memory.access import ReferenceState
-from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
+from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, mirrored
 from syna.pages import document
 from syna.pages import references as page_references
 from syna.pages import service as pages
@@ -189,17 +189,8 @@ class Names:
         return f"{self.workspaces.get(workspace_id, '?')} / {self.projects.get(project_id, '?')}"
 
 
-def _page_id(item: MemoryItem) -> uuid.UUID | None:
-    if item.kind is not MemoryKind.PAGE or item.external_id is None:
-        return None
-    try:
-        return uuid.UUID(item.external_id)
-    except ValueError:
-        return None
-
-
 def _item_summary(item: MemoryItem, names: Names) -> Json:
-    page_id = _page_id(item)
+    page_id, whiteboard_id = mirrored(item)
     return {
         "id": item.id,
         "uri": content.memory_uri(item.id),
@@ -212,6 +203,7 @@ def _item_summary(item: MemoryItem, names: Names) -> Json:
         "link": content.page_link(page_id) if page_id else content.memory_link(item.id),
         "source_url": item.url,
         "page_id": page_id,
+        "whiteboard_id": whiteboard_id,
         "origin": item.origin,
         "verified": item.verified,
         "occurred_at": item.occurred_at,
@@ -506,6 +498,7 @@ async def search(call: Call, args: Search) -> Outcome:
                 ),
                 "source_url": hit.url,
                 "page_id": hit.page_id,
+                "whiteboard_id": hit.whiteboard_id,
                 "source_type": hit.source_type,
                 "origin": hit.origin,
                 "verified": hit.verified,
@@ -635,7 +628,9 @@ class ListPages(Arguments):
     description=(
         "List pages you can open: the root pages of a project (project_id) or the sub-pages of "
         "a page (parent_id). has_children tells whether a page has sub-pages to list. The rows "
-        "of a database are listed only with the database as parent_id."
+        "of a database are listed only with the database as parent_id. The whiteboards kept "
+        "under a page are listed among its sub-pages with node 'whiteboard': get_page does "
+        "not read them."
     ),
 )
 async def list_pages(call: Call, args: ListPages) -> Outcome:
@@ -652,17 +647,26 @@ async def list_pages(call: Call, args: ListPages) -> Outcome:
     else:
         raise ToolError("request.invalid", "Give project_id or parent_id")
     nodes = await pages.list_children(
-        call.session, call.principal, project_id=project_id, parent_id=parent_id
+        call.session, call.principal, project_id=project_id, parent_id=parent_id, whiteboards=True
     )
     workspace_id = await call.session.scalar(
         select(Project.workspace_id).where(Project.id == project_id)
     )
     names = await Names.load(call.session, [workspace_id], [project_id])
+    # A whiteboard kept under the page is one of its children, told apart by ``node``.
+    kinds = {node.id: getattr(node, "kind", "whiteboard") for node in nodes}
+    uris = {
+        node.id: content.whiteboard_uri(node.id)
+        if node.node == "whiteboard"
+        else content.page_uri(node.id)
+        for node in nodes
+    }
     out = [
         {
             "id": node.id,
-            "uri": content.page_uri(node.id),
-            "kind": node.kind,
+            "node": node.node,
+            "uri": uris[node.id],
+            "kind": kinds[node.id],
             "title": node.title,
             "level": names.level(workspace_id, node.level_rank),
             "has_children": node.has_children,
@@ -671,10 +675,10 @@ async def list_pages(call: Call, args: ListPages) -> Outcome:
         for node in nodes
     ]
     lines = [
-        f"- {node.title or '(untitled)'} [{node.kind}, "
-        f"{names.level_name(workspace_id, node.level_rank)}] {content.page_uri(node.id)}"
+        f"- {node.title or '(untitled)'} [{kinds[node.id]}, "
+        f"{names.level_name(workspace_id, node.level_rank)}] {uris[node.id]}"
         + (
-            (" (has rows)" if node.kind is PageKind.DATABASE else " (has sub-pages)")
+            (" (has rows)" if kinds[node.id] is PageKind.DATABASE else " (has sub-pages)")
             if node.has_children
             else ""
         )
@@ -696,6 +700,7 @@ class _RenderedPage:
     markdown: str
     citations: list[Json]
     mentions: list[Json]
+    whiteboards: list[Json]
 
 
 async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -> _RenderedPage:
@@ -710,10 +715,21 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
     names.workspaces |= more.workspaces
     names.projects |= more.projects
     names.levels |= more.levels
+    board_ids = document.embedded_whiteboards(snapshot)
+    boards = {
+        board.id: board
+        for board in (
+            await page_references.readable_whiteboards(
+                call.session, call.principal, board_ids, workspace_id=page.workspace_id
+            )
+        ).values()
+        if board.trashed_at is None
+    }
     markdown = content.to_markdown(
         snapshot,
         {item_id: items[item_id].title or "" for item_id in items},
         {page_id: mentioned[page_id].title for page_id in mentioned},
+        {board_id: boards[board_id].title for board_id in boards},
     )
     citations = [
         _item_summary(items[item_id], names)
@@ -727,7 +743,19 @@ async def _render(call: Call, page: Page, snapshot: Json | None, names: Names) -
         else {"id": page_id, "uri": content.page_uri(page_id), "state": content.RESTRICTED}
         for page_id in sorted(page_ids - {page.id})
     ]
-    return _RenderedPage(markdown, citations, mentions)
+    whiteboards = [
+        {
+            "id": board_id,
+            "uri": content.whiteboard_uri(board_id),
+            "title": boards[board_id].title,
+            "project_id": boards[board_id].project_id,
+            "level_rank": boards[board_id].level_rank,
+        }
+        if board_id in boards
+        else {"id": board_id, "uri": content.whiteboard_uri(board_id), "state": content.RESTRICTED}
+        for board_id in board_ids
+    ]
+    return _RenderedPage(markdown, citations, mentions, whiteboards)
 
 
 class GetPage(Arguments):
@@ -740,7 +768,10 @@ class GetPage(Arguments):
     target="page",
     description=(
         "Read a page as Markdown. Citations of memory items read [title](syna://memory/<id>) "
-        "and links to pages [title](syna://page/<id>); one you cannot read shows 'restricted'. "
+        "and links to pages [title](syna://page/<id>); a whiteboard shown in the page is a "
+        "paragraph [title](syna://whiteboard/<id>), a database shown in it [title]"
+        "(syna://database/<id>) (with /views/<view id> for a saved view); one you cannot read "
+        "shows 'restricted'. "
         "Keep those links when you write the page back with update_page. 'version' is what "
         "update_page takes as base_version. A database row starts with its values; a "
         "database shows its description and properties."
@@ -770,6 +801,7 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
         "markdown": "\n\n".join(part for part in (heading, rendered.markdown.strip()) if part),
         "citations": rendered.citations,
         "mentions": rendered.mentions,
+        "whiteboards": rendered.whiteboards,
     }
     path = " / ".join([*(crumb.title or "(untitled)" for crumb in crumbs), page.title])
     lines = [
@@ -1076,6 +1108,7 @@ async def ask(call: Call, args: Ask) -> Outcome:
                 "kind": passage.kind,
                 "item_type": passage.item_type,
                 "page_id": passage.page_id,
+                "whiteboard_id": passage.whiteboard_id,
                 "level": names.level(passage.workspace_id, passage.level_rank),
                 "link": link,
                 "excerpt": passage.text,

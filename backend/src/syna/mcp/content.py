@@ -1,10 +1,14 @@
 """What the MCP tools hand to agents and take from them: addresses, trust labels, Markdown.
 
 Pages travel as Markdown. A citation of a memory item reads ``[title](syna://memory/<id>)``
-and a mention of a page ``[title](syna://page/<id>)``; a target the caller cannot read
+and a mention of a page ``[title](syna://page/<id>)``; a whiteboard embedded in the
+page is a paragraph of its own reading ``[title](syna://whiteboard/<id>)``, and a
+database shown in it ``[title](syna://database/<id>)`` or, with a saved view,
+``[title](syna://database/<id>/views/<view id>)``. A target the caller cannot read
 keeps its address but shows ``restricted`` instead of its title. Markdown written
-by an agent turns those links back into citations and mentions, so reading a page
-and writing it back keeps them.
+by an agent turns those links back into citations, mentions and embedded blocks (a
+paragraph holding nothing but the link), so reading a page and writing it back
+keeps them.
 """
 
 import re
@@ -29,6 +33,9 @@ _REFERENCE_NODES = {
     "memory": (document.MEMORY_CITATION, document.CITATION_ATTRIBUTE),
     "page": (document.PAGE_MENTION, document.MENTION_ATTRIBUTE),
 }
+# Not resources of the server: these addresses only stand for the blocks of a page.
+_WHITEBOARD_ADDRESS = re.compile(r"syna://whiteboard/([0-9a-fA-F-]{36})")
+_DATABASE_ADDRESS = re.compile(r"syna://database/([0-9a-fA-F-]{36})(?:/views/([0-9a-fA-F-]{36}))?")
 
 
 def memory_uri(item_id: uuid.UUID) -> str:
@@ -37,6 +44,52 @@ def memory_uri(item_id: uuid.UUID) -> str:
 
 def page_uri(page_id: uuid.UUID) -> str:
     return f"syna://page/{page_id}"
+
+
+def whiteboard_uri(whiteboard_id: uuid.UUID) -> str:
+    return f"syna://whiteboard/{whiteboard_id}"
+
+
+def database_uri(database_id: uuid.UUID, view_id: uuid.UUID | None = None) -> str:
+    address = f"syna://database/{database_id}"
+    return f"{address}/views/{view_id}" if view_id is not None else address
+
+
+def _whiteboard_target(value: str) -> uuid.UUID | None:
+    match = _WHITEBOARD_ADDRESS.fullmatch(value.strip())
+    if match is None:
+        return None
+    try:
+        return uuid.UUID(match.group(1))
+    except ValueError:
+        return None
+
+
+def _block_of_address(value: str) -> Json | None:
+    """The embedded block a ``syna://whiteboard`` or ``syna://database`` address stands for."""
+    board = _whiteboard_target(value)
+    if board is not None:
+        return {
+            "type": document.WHITEBOARD_BLOCK,
+            "attrs": {document.WHITEBOARD_ATTRIBUTE: str(board)},
+        }
+    match = _DATABASE_ADDRESS.fullmatch(value.strip())
+    if match is None:
+        return None
+    try:
+        attrs = {document.DATABASE_ATTRIBUTE: str(uuid.UUID(match.group(1)))}
+        if match.group(2):
+            attrs[document.VIEW_ATTRIBUTE] = str(uuid.UUID(match.group(2)))
+    except ValueError:
+        return None
+    return {"type": document.DATABASE_VIEW_BLOCK, "attrs": attrs}
+
+
+def _uuid_attr(node: Json, attribute: str) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str((node.get("attrs") or {}).get(attribute)))
+    except ValueError:
+        return None
 
 
 def page_link(page_id: uuid.UUID) -> str:
@@ -72,17 +125,37 @@ def to_markdown(
     content: Json | None,
     cited: dict[uuid.UUID, str | None],
     mentioned: dict[uuid.UUID, str | None],
+    whiteboards: dict[uuid.UUID, str | None] | None = None,
 ) -> str:
-    """Markdown of a doc page, with citations and mentions as ``syna://`` links.
+    """Markdown of a doc page, with citations, mentions and embedded whiteboards as
+    ``syna://`` links.
 
-    ``cited`` and ``mentioned`` hold the title of each target the reader can
-    read, None for every other one (shown as ``restricted``).
+    ``cited``, ``mentioned`` and ``whiteboards`` hold the title of each target the
+    reader can read, None for every other one (shown as ``restricted``).
     """
     if not content:
         return ""
     titles = {"memory": cited, "page": mentioned}
+    boards = whiteboards or {}
+
+    def line(title: str | None, href: str) -> Json:
+        text = (title or "untitled") if title is not None else RESTRICTED
+        return {
+            "type": "paragraph",
+            "content": [{"type": "text", "text": text, "marks": [_link_mark(href)]}],
+        }
 
     def link(node: Json) -> Json | None:
+        if node.get("type") == document.WHITEBOARD_BLOCK:
+            target = _uuid_attr(node, document.WHITEBOARD_ATTRIBUTE)
+            return line(boards.get(target), whiteboard_uri(target)) if target else None
+        if node.get("type") == document.DATABASE_VIEW_BLOCK:
+            # A database is a page: its title is the one of a mentioned page.
+            target = _uuid_attr(node, document.DATABASE_ATTRIBUTE)
+            if target is None:
+                return None
+            view = _uuid_attr(node, document.VIEW_ATTRIBUTE)
+            return line(mentioned.get(target), database_uri(target, view))
         for kind, (node_type, attribute) in _REFERENCE_NODES.items():
             if node.get("type") != node_type:
                 continue
@@ -106,7 +179,7 @@ def from_markdown(markdown: str) -> Json:
 
 
 def _keep_addresses(target: str, wiki: bool = False) -> str | None:
-    if not wiki and parse_uri(target) is not None:
+    if not wiki and (parse_uri(target) is not None or _block_of_address(target) is not None):
         return target.strip()
     return safe_link(target, wiki)
 
@@ -124,6 +197,37 @@ def _address(node: Json) -> tuple[str, uuid.UUID] | None:
     return None
 
 
+def _link_href(node: Json) -> str | None:
+    if node.get("type") != "text":
+        return None
+    for mark in node.get("marks") or []:
+        if mark.get("type") == "link":
+            return str((mark.get("attrs") or {}).get("href") or "")
+    return None
+
+
+def _embedded_block(node: Json) -> Json | None:
+    """The embedded block of a paragraph holding nothing but a link to a whiteboard or
+    a database."""
+    children = node.get("content")
+    if node.get("type") != "paragraph" or not isinstance(children, list) or not children:
+        return None
+    hrefs = {(_link_href(child) or "").strip() for child in children}
+    if len(hrefs) != 1:
+        return None
+    return _block_of_address(hrefs.pop())
+
+
+def _without_block_link(node: Json) -> Json:
+    """A text that links to a whiteboard or a database among other text keeps its words,
+    not the link."""
+    href = _link_href(node)
+    if href is None or _block_of_address(href) is None:
+        return node
+    marks = [mark for mark in node.get("marks") or [] if mark.get("type") != "link"]
+    return {**node, "marks": marks} if marks else {"type": "text", "text": node.get("text", "")}
+
+
 def _with_references(node: Json) -> Json:
     children = node.get("content")
     if not isinstance(children, list):
@@ -131,6 +235,12 @@ def _with_references(node: Json) -> Json:
     out: list[Json] = []
     previous: tuple[str, uuid.UUID] | None = None
     for child in children:
+        if isinstance(child, dict) and (block := _embedded_block(child)) is not None:
+            out.append(block)
+            previous = None
+            continue
+        if isinstance(child, dict):
+            child = _without_block_link(child)
         address = _address(child)
         if address is None:
             out.append(_with_references(child))

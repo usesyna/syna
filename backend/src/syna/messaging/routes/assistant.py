@@ -18,10 +18,13 @@ router = APIRouter()
 async def get_message_references(
     found: MessageDep, principal: PrincipalDep, session: SessionDep
 ) -> MessageReferences:
-    """The memory items and pages the message refers to, as the caller may see them.
+    """The memory items, pages and whiteboards the message refers to, as the caller may see
+    them.
 
-    An item or a page the caller cannot open is a placeholder (`restricted` or
+    An item, a page or a whiteboard the caller cannot open is a placeholder (`restricted` or
     `removed`) without title or excerpt: the citations of an answer of the
     assistant are checked for every reader, also one who joined later.
     """
-    return await citations.resolve(session, principal, found[0])
+    return await citations.resolve(
+        session, principal, found[0], workspace_id=found[1].conversation.workspace_id
+    )

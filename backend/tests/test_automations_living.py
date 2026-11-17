@@ -21,6 +21,7 @@ from syna.memory.models import MemoryItem
 from syna.pages import document
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
+from syna.whiteboards import tasks as board_tasks
 
 from .automation_support import (
     FakeModel,
@@ -33,9 +34,14 @@ from .automation_support import (
     waiting_jobs,
 )
 from .conftest import Actor, Api, World, wait_for_waiters
+from .database_support import create_database, create_row
 from .search_support import imported, note
+from .test_database_view_block import view_block
 from .test_pages import create, write
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
+from .test_whiteboards import create as create_board
+from .test_whiteboards import label, put_scene
+from .test_whiteboards_embedding import embed, paragraph, store
 
 INSTRUCTION = "vendor risk"
 
@@ -527,6 +533,44 @@ async def test_generated_text_does_not_outlive_the_access_of_its_sources(
     assert citations(stored["content"]) == {str(kept.id)}
 
 
+@pytest.mark.parametrize("change", ["raise", "trash", "move"])
+async def test_generated_text_does_not_outlive_a_whiteboard_that_followed_its_page(
+    world: World, model: FakeModel, db: AsyncSession, change: str
+) -> None:
+    """A whiteboard kept under a page is raised, trashed and moved with it: a block made
+    from the whiteboard is emptied in the transaction of the change of the page."""
+    await only_defaults(world.acme)
+    owner = world.owner
+    plans = await create(owner, world.general, "Plans")
+    board = await create_board(owner, world.general, "Sketch", parent_page_id=plans["id"])
+    scene = [label("t1", f"{INSTRUCTION}: the supplier leaves")]
+    assert (await put_scene(owner, board, scene)).status_code == 200
+    await board_tasks.mirror.func(whiteboard_id=board["id"])
+    mirror = await db.scalar(select(MemoryItem.id).where(MemoryItem.external_id == board["id"]))
+    page = await create(owner, world.general, "Risks")
+    await add_block(owner, page)
+    await run_due()
+    stored = await content(world.editor, page)
+    assert "Everything is on track." in stored["text"]
+    assert citations(stored["content"]) == {str(mirror)}
+
+    if change == "raise":
+        done = await owner.client.put(f"/pages/{plans['id']}/level", json={"level_rank": 20})
+    elif change == "trash":
+        done = await owner.client.delete(f"/pages/{plans['id']}")
+    else:
+        done = await owner.client.post(
+            f"/pages/{plans['id']}/move", json={"project_id": world.secret, "parent_id": None}
+        )
+    assert done.status_code < 300, done.text
+
+    # At once, before any job runs.
+    stored = await content(world.editor, page)
+    [block] = living_blocks(stored["content"])
+    assert (block["status"], json.loads(block["sources"])) == ("pending", [])
+    assert "on track" not in json.dumps(stored)
+
+
 async def test_widening_a_page_blanks_what_its_new_readers_may_not_read(
     world: World, model: FakeModel, db: AsyncSession
 ) -> None:
@@ -605,6 +649,94 @@ async def test_a_blanking_and_a_server_write_of_the_same_page_never_cross(
     async with rooms.open(page_id) as room:
         await eventually(lambda: "on track" not in document.derive(room.doc)[0])
         assert "Added by the server." in document.derive(room.doc)[0]
+
+
+@pytest.mark.parametrize("first", ["move", "write"])
+async def test_a_rule_write_and_a_move_of_a_page_with_whiteboards_never_cross(
+    world: World, model: FakeModel, db: AsyncSession, first: str
+) -> None:
+    """A move locks the whiteboards under the page besides the page; a rule locks the page
+    alone. Both wait for the row of the page, in either order, and both end."""
+    await only_defaults(world.acme)
+    folder = await create(world.owner, world.general, "Folder")
+    page = await create(world.owner, world.general, "Status")
+    board = await create_board(world.owner, world.general, "Sketch", parent_page_id=page["id"])
+    await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    rule = await add_block(world.owner, page)
+    await run_due()
+    assert "Everything is on track." in (await content(world.owner, page))["text"]
+    model.replies.append(
+        lambda body: {
+            "statements": [{"text": "Now at risk.", "source_ids": FakeModel.source_ids(body)}]
+        }
+    )
+    response = await world.owner.client.post(f"/automation-rules/{rule['id']}/run")
+    assert response.status_code < 300, response.text
+
+    async def move():
+        return await world.owner.client.post(
+            f"/pages/{page['id']}/move", json={"parent_id": folder["id"]}
+        )
+
+    await db.execute(select(Page.id).where(Page.id == uuid.UUID(page["id"])).with_for_update())
+    started = []
+    for number, start in enumerate((move, run_due) if first == "move" else (run_due, move)):
+        started.append(asyncio.create_task(start()))
+        await wait_for_waiters(number + 1)
+    await db.commit()
+    results = await asyncio.wait_for(asyncio.gather(*started), timeout=30)
+
+    moved = results[0 if first == "move" else 1]
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["parent_id"] == folder["id"]
+    [run, _] = await runs_of(rule["id"])
+    assert run.status is RunStatus.SUCCEEDED, run.error
+    assert "Now at risk." in (await content(world.owner, page))["text"]
+    children = await world.owner.client.get(f"/pages/{page['id']}/children")
+    assert [node["id"] for node in children.json()] == [board["id"]]
+
+
+async def test_a_model_never_receives_what_a_page_embeds(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    """A whiteboard or a database shown in a page is a reference: the text of the page
+    that rules send to a model holds nothing of them, not even a title."""
+    await only_defaults(world.acme)
+    owner = world.owner
+    board = await create_board(owner, world.general, "Reorg-board", level_rank=20)
+    scene = [label("t1", f"{INSTRUCTION}: who leaves")]
+    assert (await put_scene(owner, board, scene)).status_code == 200
+    payroll = await create_database(owner, world.general, "Payroll-db", level_rank=20)
+    await create_row(owner, payroll, f"{INSTRUCTION}: salary of Ada")
+    suppliers = await create(owner, world.general, "Suppliers")
+    await store(
+        suppliers["id"],
+        paragraph(f"{INSTRUCTION}: contract renewal due"),
+        embed(board["id"]),
+        view_block(payroll["id"]),
+    )
+    risks = await create(owner, world.general, "Risks")
+    await add_block(owner, risks)
+    weekly = await create(owner, world.general, "Weekly")
+    digest = await create_rule(
+        owner,
+        world.acme,
+        name="Weekly",
+        project_id=world.general,
+        trigger={"type": "schedule", "every": "weekly", "weekday": "friday", "time": "17:00"},
+        action={"type": "digest", "page_id": weekly["id"]},
+    )
+    await owner.client.post(f"/automation-rules/{digest['id']}/run")
+    await run_due()
+
+    [run] = await runs_of(digest["id"])
+    assert run.status is RunStatus.SUCCEEDED, run.error
+    sent = " ".join(model.prompts)
+    assert sent.count("contract renewal due") >= 2  # the living block and the digest
+    for hidden in ("who leaves", "salary of Ada", "Reorg-board", "Payroll-db"):
+        assert hidden not in sent
+    assert board["id"] not in sent
+    assert payroll["id"] not in sent
 
 
 async def test_only_who_reads_every_source_detaches_a_block(

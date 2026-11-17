@@ -8,11 +8,15 @@ project. The ``exports.build`` job writes one zip into the blob store:
   project, level, dates, author, the ids it cites and mentions). Citations
   become links to ``memory:<item id>`` and mentions relative links to the
   page's file; a target that is not in the export stays a placeholder. A
+  whiteboard or a database shown in a page is a line linking to its file,
+  with the same placeholder when the export does not hold it. A
   database also gets ``<database>.csv`` next to it: its rows with their values
   as the requester reads them (``rows_file`` in its front matter); its rows are
   its child pages.
 * ``whiteboards/<project>/<title>.json``: the Excalidraw elements of each
-  whiteboard, its images as paths under ``attachments/``.
+  whiteboard, its images as paths under ``attachments/``. A whiteboard kept
+  under a page is written next to that page's children instead
+  (``pages/<project>/<page>/<title>.json``, ``parent_page_id`` in the file).
 * ``memory/items.jsonl``: one memory item per line with its content,
   provenance and level; facts list their evidence.
 * ``attachments/<id>/<file name>`` and ``attachments/index.jsonl``.

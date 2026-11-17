@@ -76,7 +76,7 @@ from syna import llm, permissions
 from syna.extensions import registry
 from syna.llm import settings as llm_settings
 from syna.memory import access
-from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
+from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, mirrored
 from syna.permissions import Principal, Role
 from syna.search.models import MemoryChunk, Vector
 from syna.search.text import (
@@ -170,6 +170,13 @@ class SearchFilters:
     until: datetime | None = None
     # Facts a person confirmed.
     verified_only: bool = False
+    # Facts nobody confirmed.
+    unverified_only: bool = False
+    item_types: tuple[str, ...] = ()
+    # The items replying to this one.
+    parent_id: uuid.UUID | None = None
+    # Exactly this confidentiality level.
+    level_rank: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,8 +190,9 @@ class SearchHit:
     project_name: str
     title: str | None
     url: str | None
-    # Set for the mirror of a page: the page to open.
+    # Set for the mirror of a page or of a whiteboard: what to open.
     page_id: uuid.UUID | None
+    whiteboard_id: uuid.UUID | None
     source_type: str
     item_type: str
     level_rank: int
@@ -238,6 +246,7 @@ class RetrievedChunk:
     text: str
     url: str | None
     page_id: uuid.UUID | None
+    whiteboard_id: uuid.UUID | None
     source_type: str
     item_type: str
     level_rank: int
@@ -311,6 +320,14 @@ def _filtered(stmt: Select, filters: SearchFilters) -> Select:
         stmt = stmt.where(MemoryItem.occurred_at < filters.until)
     if filters.verified_only:
         stmt = stmt.where(MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(True))
+    if filters.unverified_only:
+        stmt = stmt.where(MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(False))
+    if filters.item_types:
+        stmt = stmt.where(MemoryItem.item_type.in_(filters.item_types))
+    if filters.parent_id is not None:
+        stmt = stmt.where(MemoryItem.parent_id == filters.parent_id)
+    if filters.level_rank is not None:
+        stmt = stmt.where(MemoryItem.level_rank == filters.level_rank)
     return stmt
 
 
@@ -876,15 +893,6 @@ async def _surviving(
     return list((await session.execute(stmt)).all())
 
 
-def _page_id(item: MemoryItem) -> uuid.UUID | None:
-    if item.kind is not MemoryKind.PAGE or item.external_id is None:
-        return None
-    try:
-        return uuid.UUID(item.external_id)
-    except ValueError:
-        return None
-
-
 async def _load(
     session: AsyncSession, visibility: _Visibility, chunk_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, tuple[MemoryItem, str]]:
@@ -918,7 +926,8 @@ def _hit(
         project_name=project_names.get(row.project_id, ""),
         title=row.title,
         url=row.url,
-        page_id=_page_id(row),
+        page_id=mirrored(row).page_id,
+        whiteboard_id=mirrored(row).whiteboard_id,
         source_type=row.source_type,
         item_type=row.item_type,
         level_rank=row.level_rank,
@@ -1091,7 +1100,8 @@ async def _passages(
                 title=item.title,
                 text=body,
                 url=item.url,
-                page_id=_page_id(item),
+                page_id=mirrored(item).page_id,
+                whiteboard_id=mirrored(item).whiteboard_id,
                 source_type=item.source_type,
                 item_type=item.item_type,
                 level_rank=item.level_rank,
@@ -1226,8 +1236,11 @@ class Suggestion:
     kind: MemoryKind
     title: str
     workspace_id: uuid.UUID
+    workspace_name: str
     project_id: uuid.UUID
+    project_name: str
     page_id: uuid.UUID | None
+    whiteboard_id: uuid.UUID | None
     url: str | None
     source_type: str
     item_type: str
@@ -1251,7 +1264,8 @@ async def suggest(
 
     For pickers and the command palette: titles starting with the text come
     first, then shorter titles, then recent ones. Items without a title are
-    not suggested. No model call, no snippet, no count.
+    not suggested. No model call, no snippet, no count. Each names its workspace
+    and project: the caller reads the item, so reaches both.
     """
     prefixes = prefix_query(text[:MAX_QUERY_LENGTH])
     workspaces = await _workspaces(session, principal, workspace_ids)
@@ -1277,14 +1291,28 @@ async def suggest(
         )
         .limit(min(limit, MAX_SUGGESTIONS))
     )
+    items = list(rows)
+    workspace_names = {workspace.id: workspace.name for workspace in workspaces}
+    project_names = dict(
+        (
+            await session.execute(
+                select(Project.id, Project.name).where(
+                    Project.id.in_({item.project_id for item in items})
+                )
+            )
+        ).all()
+    )
     return [
         Suggestion(
             item_id=item.id,
             kind=item.kind,
             title=item.title,
             workspace_id=item.workspace_id,
+            workspace_name=workspace_names[item.workspace_id],
             project_id=item.project_id,
-            page_id=_page_id(item),
+            project_name=project_names[item.project_id],
+            page_id=mirrored(item).page_id,
+            whiteboard_id=mirrored(item).whiteboard_id,
             url=item.url,
             source_type=item.source_type,
             item_type=item.item_type,
@@ -1293,5 +1321,5 @@ async def suggest(
             origin=item.origin,
             verified=item.verified,
         )
-        for item in rows
+        for item in items
     ]

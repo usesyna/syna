@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, Self
 
@@ -54,6 +55,39 @@ class ProvenanceOut(BaseModel):
     client_name: str | None
 
 
+class LabelOrigin(BaseModel):
+    """Who put a label on an item: a person, a rule, or nobody known (it came with the source)."""
+
+    kind: Literal["person", "rule", "unknown"]
+    user_id: uuid.UUID | None = Field(default=None, description="Set for a person.")
+    rule_id: uuid.UUID | None = Field(
+        default=None, description="Set for a rule the caller can read; null for any other."
+    )
+    rule_name: str | None = Field(default=None, description="Set with `rule_id`.")
+
+
+def rule_ids_of(item: MemoryItem) -> set[uuid.UUID]:
+    """The rules that put labels on the item."""
+    return {
+        uuid.UUID(origin["rule_id"])
+        for label, origin in item.label_origins.items()
+        if label in item.labels and "rule_id" in origin
+    }
+
+
+def _label_origin(
+    origin: dict[str, str] | None, rule_names: Mapping[uuid.UUID, str]
+) -> LabelOrigin:
+    if origin is None:
+        return LabelOrigin(kind="unknown")
+    if "user_id" in origin:
+        return LabelOrigin(kind="person", user_id=uuid.UUID(origin["user_id"]))
+    rule_id = uuid.UUID(origin["rule_id"])
+    if rule_id in rule_names:
+        return LabelOrigin(kind="rule", rule_id=rule_id, rule_name=rule_names[rule_id])
+    return LabelOrigin(kind="rule")
+
+
 class MemoryItemOut(BaseModel):
     id: uuid.UUID
     kind: MemoryKind
@@ -73,6 +107,7 @@ class MemoryItemOut(BaseModel):
     excerpt: str = Field(description="The beginning of the body.")
     author: AuthorOut | None
     labels: list[str]
+    label_origins: dict[str, LabelOrigin] = Field(description="For each label, who put it there.")
     metadata: dict[str, Any]
     occurred_at: datetime
     source_created_at: datetime | None
@@ -96,8 +131,18 @@ class MemoryItemOut(BaseModel):
     purge_at: datetime | None = Field(description="When an item in the trash is removed for good.")
 
     @classmethod
-    def of(cls, item: MemoryItem, *, parent_shown: bool = False, **extra: Any) -> Self:
-        """``parent_shown``: the caller can read the parent, so its id may be given."""
+    def of(
+        cls,
+        item: MemoryItem,
+        *,
+        parent_shown: bool = False,
+        rule_names: Mapping[uuid.UUID, str] | None = None,
+        **extra: Any,
+    ) -> Self:
+        """``parent_shown``: the caller can read the parent, so its id may be given.
+
+        ``rule_names``: the rules the caller can read; any other rule is not named.
+        """
         has_author = item.author_name or item.author_external_id or item.author_user_id
         retention = timedelta(days=get_settings().trash_retention_days)
         return cls(
@@ -123,6 +168,10 @@ class MemoryItemOut(BaseModel):
             if has_author
             else None,
             labels=item.labels,
+            label_origins={
+                label: _label_origin(item.label_origins.get(label), rule_names or {})
+                for label in item.labels
+            },
             metadata=item.meta,
             occurred_at=item.occurred_at,
             source_created_at=item.source_created_at,
@@ -199,7 +248,30 @@ class RelatedItem(BaseModel):
         return cls.of(evidence.reference, changed=evidence.changed)
 
 
+class ItemCan(BaseModel):
+    """What the caller may do with the item, by the rules the actions themselves apply."""
+
+    edit: bool = Field(
+        description="Change its text: not an item imported by a connection or a mirror of a page."
+    )
+    change_level: bool = Field(
+        description=(
+            "Change its level: raise it within their clearance, or lower it explicitly. "
+            "Not a mirror of a page."
+        )
+    )
+    trash: bool = Field(description="Move it to the trash. Not a mirror of a page.")
+    restore: bool = Field(description="Take it out of the trash.")
+    purge: bool = Field(
+        description="Delete it for good: not offered to anyone, the trash is emptied after 30 days."
+    )
+    verify: bool = Field(
+        description="Mark it as confirmed (or take the mark back): approved facts."
+    )
+
+
 class MemoryItemDetail(MemoryItemOut):
+    can: ItemCan
     body: str
     body_format: str
     parent: RelatedItem | None = Field(description="The item this one replies to.")
@@ -215,8 +287,20 @@ class MemoryPage(BaseModel):
 
 
 class ItemFilters(BaseModel):
+    q: str | None = Field(
+        default=None,
+        max_length=500,
+        description=(
+            "Words to look for, through the search: every word must match, the best matches "
+            "come first instead of the most recent, and the other filters apply. Only what the "
+            "search reads is found, so combined with `review_status` it is `approved`."
+        ),
+    )
     workspace_id: uuid.UUID | None = None
     project_id: uuid.UUID | None = None
+    level_rank: int | None = Field(
+        default=None, ge=0, description="Items at exactly this confidentiality level."
+    )
     kind: MemoryKind | None = None
     source_type: str | None = None
     item_type: str | None = None
@@ -233,6 +317,7 @@ class ItemFilters(BaseModel):
         ),
     )
     verified: bool | None = Field(default=None, description="Facts confirmed by a human, or not.")
+    label: str | None = Field(default=None, description="Items with this label (exact match).")
     cursor: str | None = None
     limit: int = Field(default=50, ge=1, le=200)
 

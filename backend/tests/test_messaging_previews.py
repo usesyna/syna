@@ -17,7 +17,10 @@ from syna.realtime.models import RealtimeEvent
 
 from .bot_support import add_bot, bot_post, bot_token, install_bot
 from .conftest import Api, World
+from .database_support import create_database
 from .messaging import create_channel, post
+from .test_page_memory import create as create_page
+from .test_whiteboards import create as create_board
 
 PAGE = """<html><head>
 <title>Fallback title</title>
@@ -106,6 +109,47 @@ async def test_links_to_syna_are_references_and_never_fetched(world: World, site
     await refresh(message)
     assert site.requests == []
     assert await shown(world, message) == []
+
+
+async def test_links_to_pages_databases_and_whiteboards_resolve_for_each_reader(
+    world: World, site: Site
+) -> None:
+    owner, base = world.owner, "http://localhost:5180/w/acme/p/general"
+    page = await create_page(owner, world.general, "Handbook", level_rank=0)
+    database = await create_database(owner, world.general, "Customers", level_rank=0)
+    payroll = await create_database(owner, world.general, "Payroll", level_rank=30)
+    board = await create_board(owner, world.general, "Sketch", level_rank=0)
+    reorg = await create_board(owner, world.general, "Reorg", level_rank=30)
+    channel = await create_channel(world.editor, world.general, "links")
+    message = await post(
+        owner,
+        channel,
+        f"{base}/pages/{page['id']} {base}/pages/{database['id']} {base}/pages/{payroll['id']} "
+        f"{base}/whiteboards/{board['id']} and http://localhost:5180/whiteboards/{reorg['id']}",
+    )
+    assert {"type": "whiteboard", "id": board["id"]} in message["mentions"]
+    assert {"type": "whiteboard", "id": reorg["id"]} in message["mentions"]
+    await refresh(message)
+    assert site.requests == []
+
+    response = await world.editor.client.get(f"/messages/{message['id']}/references")
+    assert response.status_code == 200, response.text
+    found = response.json()
+    assert [(p["page_id"], p["state"], p["title"], p["kind"]) for p in found["pages"]] == [
+        (page["id"], "available", "Handbook", "doc"),
+        (database["id"], "available", "Customers", "database"),
+        (payroll["id"], "restricted", None, None),
+    ]
+    assert [(b["whiteboard_id"], b["state"], b["title"]) for b in found["whiteboards"]] == [
+        (board["id"], "available", "Sketch"),
+        (reorg["id"], "restricted", None),
+    ]
+    assert "Payroll" not in response.text
+    assert "Reorg" not in response.text
+
+    whole = (await owner.client.get(f"/messages/{message['id']}/references")).json()
+    assert [p["title"] for p in whole["pages"]] == ["Handbook", "Customers", "Payroll"]
+    assert [b["title"] for b in whole["whiteboards"]] == ["Sketch", "Reorg"]
 
 
 async def test_private_addresses_redirects_and_other_answers_give_no_preview(

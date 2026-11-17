@@ -91,6 +91,13 @@ class PublicLinkPreview(BaseModel):
     living_blocks: int = Field(
         description="Living blocks in those pages: they are never public and are left out."
     )
+    embedded_whiteboards: int = Field(
+        description="Whiteboards embedded in those pages: they are never public and are left "
+        "out. Whiteboards nested under the pages are never part of a link either."
+    )
+    embedded_databases: int = Field(
+        description="Databases shown inside those pages: they are never public and are left out."
+    )
     workspace_name_shown: bool
     page_ids: list[uuid.UUID] = Field(
         description="The pages confirming publishes, the shared page first: send them back "

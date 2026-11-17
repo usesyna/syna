@@ -134,8 +134,9 @@ class Connection(UpdatedAtMixin, Base):
     state: Mapped[ConnectionState] = mapped_column(
         string_enum(ConnectionState, "state"), server_default=ConnectionState.DRAFT.value
     )
-    # Why it is paused or disabled, in plain language.
+    # Why it is paused or disabled, in plain language, and the code of that sentence.
     state_message: Mapped[str | None] = mapped_column(Text)
+    state_message_code: Mapped[str | None] = mapped_column(String(64))
     sync_interval_minutes: Mapped[int] = mapped_column(Integer, server_default=text("60"))
     # Unguessable part of the public webhook URL.
     hook_id: Mapped[str] = mapped_column(String(64), unique=True)
@@ -156,6 +157,10 @@ class Connection(UpdatedAtMixin, Base):
     error_code: Mapped[str | None] = mapped_column(String(32))
     error_message: Mapped[str | None] = mapped_column(Text)
     error_fix: Mapped[str | None] = mapped_column(Text)
+    # The codes of those two sentences (see ``syna.connections.errors``) and the values they state.
+    error_message_code: Mapped[str | None] = mapped_column(String(64))
+    error_fix_code: Mapped[str | None] = mapped_column(String(64))
+    error_params: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
 
 
 class ConnectionRun(Base):
@@ -182,11 +187,16 @@ class ConnectionRun(Base):
     deleted: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     skipped: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     failed: Mapped[int] = mapped_column(Integer, server_default=text("0"))
-    # The first problems met, as [{"external_id": ..., "message": ...}]; never content.
+    # The first problems met, as [{"external_id": ..., "message": ..., "code": ..., "params": ...}];
+    # never content.
     errors: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     error_code: Mapped[str | None] = mapped_column(String(32))
-    # What happened, in plain language.
+    # What happened, in plain language, with the code of that sentence and the values it states.
     message: Mapped[str | None] = mapped_column(Text)
+    message_code: Mapped[str | None] = mapped_column(String(64))
+    message_params: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb")
+    )
 
 
 class WebhookDelivery(Base):
@@ -218,6 +228,10 @@ class WebhookDelivery(Base):
     event_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     message: Mapped[str | None] = mapped_column(Text)
+    message_code: Mapped[str | None] = mapped_column(String(64))
+    message_params: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb")
+    )
 
 
 class RestrictedItem(Base):

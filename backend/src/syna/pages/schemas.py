@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -19,6 +19,9 @@ Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 class PageNode(BaseModel):
     """A page as it appears in the tree."""
 
+    node: Literal["page"] = Field(
+        default="page", description="What the node is: a page, or a whiteboard under a page."
+    )
     id: uuid.UUID
     project_id: uuid.UUID
     parent_id: uuid.UUID | None
@@ -27,9 +30,28 @@ class PageNode(BaseModel):
     icon: str | None
     level_rank: int
     has_children: bool = Field(
-        description="Whether the page has children the caller can open; load them lazily."
+        description="Whether the page has children the caller can open, sub-pages or "
+        "whiteboards; load them lazily."
     )
     updated_at: datetime
+
+
+class WhiteboardNode(BaseModel):
+    """A whiteboard nested under a page, as it appears in the tree: always a leaf."""
+
+    node: Literal["whiteboard"] = "whiteboard"
+    id: uuid.UUID
+    project_id: uuid.UUID
+    parent_id: uuid.UUID = Field(description="The page the whiteboard is nested under.")
+    title: str = Field(description="May be empty: the whiteboard is untitled.")
+    level_rank: int
+    has_children: Literal[False] = False
+    has_preview: bool
+    version: int = Field(description="Version of the stored scene.")
+    updated_at: datetime
+
+
+TreeNode = Annotated[PageNode | WhiteboardNode, Field(discriminator="node")]
 
 
 class PageBreadcrumb(BaseModel):
@@ -126,7 +148,8 @@ class PageLevelChange(BaseModel):
         description="Members of the project who can no longer open the page."
     )
     raised_descendants: int = Field(
-        description="Pages below this one raised with it so none is less confidential."
+        description="Pages, and whiteboards under them, below this one raised with it so none "
+        "is less confidential."
     )
     has_public_link: bool = Field(
         default=False,
@@ -199,6 +222,10 @@ class PageCitation(BaseModel):
     page_id: uuid.UUID | None = Field(
         description="Set when the cited item is the mirror of a page: open that page."
     )
+    whiteboard_id: uuid.UUID | None = Field(
+        description="Set when the cited item is the mirror of a whiteboard: open that "
+        "whiteboard. `page_id` is then null."
+    )
     readers: int | None = Field(
         description="Editors only, available items only: how many of the people who can read "
         "this page can also read the item. Fewer than `page_readers` means that some readers "
@@ -218,9 +245,31 @@ class PageMention(BaseModel):
     level_rank: int | None = None
 
 
+class PageWhiteboard(BaseModel):
+    """A whiteboard embedded in a page. Only an ``available`` one has fields.
+
+    ``restricted`` stands for a whiteboard the caller cannot open, of another
+    workspace or that does not exist (any more): render the same placeholder
+    as for a page the caller cannot open. ``removed`` is one in a trash the
+    caller can read. The preview of an available one is read from
+    ``GET /whiteboards/{whiteboard_id}/preview`` when ``has_preview``.
+    """
+
+    whiteboard_id: uuid.UUID = Field(description="The id written in the document.")
+    state: ReferenceState
+    project_id: uuid.UUID | None = None
+    title: str | None = None
+    level_rank: int | None = None
+    version: int | None = Field(default=None, description="Changes when the scene changes.")
+    has_preview: bool | None = None
+
+
 class PageReferences(BaseModel):
     citations: list[PageCitation]
     mentions: list[PageMention]
+    whiteboards: list[PageWhiteboard] = Field(
+        default_factory=list, description="Whiteboards embedded in the page, in document order."
+    )
     page_readers: int | None = Field(
         description="Editors only: how many people can read this page."
     )

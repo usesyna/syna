@@ -13,7 +13,9 @@ comes from here, and :func:`reference` reads such a link back.
 * a page: ``/w/<workspace slug>/p/<project slug>/pages/<page id>``, with
   ``?thread=<comment thread id>`` to open a comment thread;
 * a memory item: ``/w/<workspace slug>/memories/<item id>``, with
-  ``?thread=<comment thread id>`` to open a comment thread.
+  ``?thread=<comment thread id>`` to open a comment thread;
+* a whiteboard: ``/w/<workspace slug>/p/<project slug>/whiteboards/<whiteboard id>``
+  (a database is a page and has the address of one).
 """
 
 import re
@@ -104,17 +106,19 @@ _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _REFERENCE = re.compile(
     rf"^/w/[^/]+/(?:c/(?P<conversation>{_UUID})(?:/t/{_UUID})?"
     rf"|p/[^/]+/pages/(?P<page>{_UUID})"
+    rf"|p/[^/]+/whiteboards/(?P<whiteboard>{_UUID})"
     rf"|memories/(?P<memory>{_UUID}))/?$",
     re.IGNORECASE,
 )
 
 
 def reference(path: str) -> tuple[str, uuid.UUID] | None:
-    """What a path of the web app shows: ``("conversation" | "page" | "memory", id)``."""
+    """What a path of the web app shows: ``("conversation" | "page" | "memory" |
+    "whiteboard", id)``."""
     match = _REFERENCE.match(path)
     if match is None:
         return None
-    for kind in ("conversation", "page", "memory"):
+    for kind in ("conversation", "page", "memory", "whiteboard"):
         if match.group(kind):
             return kind, uuid.UUID(match.group(kind))
     return None

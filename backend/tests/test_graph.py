@@ -24,10 +24,12 @@ from syna.messaging import tasks as messaging_tasks
 from .conftest import Actor, Api, World
 from .database_support import create_database, create_row
 from .messaging import create_channel, post
+from .test_database_view_block import view_block
 from .test_page_memory import create, mirror_of, note, settle
 from .test_two_step_domains import require_two_step
 from .test_whiteboards import create as create_board
 from .test_whiteboards import mirror_of as board_mirror
+from .test_whiteboards_embedding import embed, store
 
 
 @dataclass
@@ -398,6 +400,57 @@ async def test_whiteboards_and_database_rows_are_nodes(world: World, db: AsyncSe
 
     assert boards(whole) == [1]
     assert boards(await overview(world.owner, world.acme)) == [2]
+
+
+async def test_nested_and_embedded_whiteboards_and_databases_are_linked_for_who_reads_them(
+    world: World,
+) -> None:
+    owner = world.owner
+    page = await create(owner, world.general, "Overview", level_rank=0)
+    nested = await create_board(
+        owner, world.general, "Sketch", level_rank=0, parent_page_id=page["id"]
+    )
+    hidden_nested = await create_board(
+        owner, world.general, "Reorg", level_rank=30, parent_page_id=page["id"]
+    )
+    shown = await create_board(owner, world.general, "Architecture", level_rank=0)
+    hidden_shown = await create_board(owner, world.general, "Layoffs", level_rank=30)
+    customers = await create_database(owner, world.general, "Customers", level_rank=0)
+    payroll = await create_database(owner, world.general, "Payroll", level_rank=30)
+    await store(
+        page["id"],
+        embed(shown["id"]),
+        embed(hidden_shown["id"]),
+        view_block(customers["id"]),
+        view_block(payroll["id"]),
+    )
+    me = f"page:{page['id']}"
+    visible = {
+        (f"whiteboard:{nested['id']}", me, "parent"),
+        (me, f"whiteboard:{shown['id']}", "links"),
+        (me, f"page:{customers['id']}", "links"),
+    }
+    hidden = {
+        (f"whiteboard:{hidden_nested['id']}", me, "parent"),
+        (me, f"whiteboard:{hidden_shown['id']}", "links"),
+        (me, f"page:{payroll['id']}", "links"),
+    }
+
+    def content_edges(graph: dict) -> set[tuple[str, str, str]]:
+        return {edge for edge in edges(graph) if edge[2] != "authored_by"}
+
+    assert content_edges(await around(world.editor, world, me)) == visible
+    assert content_edges(await around(owner, world, me)) == visible | hidden
+    assert content_edges(await overview(world.editor, world.acme)) == visible
+    assert content_edges(await overview(owner, world.acme)) == visible | hidden
+    # From the other end: the board leads back to its page and to the page that shows it.
+    assert (f"whiteboard:{nested['id']}", me, "parent") in edges(
+        await around(world.editor, world, f"whiteboard:{nested['id']}")
+    )
+    assert (me, f"whiteboard:{shown['id']}", "links") in edges(
+        await around(world.editor, world, f"whiteboard:{shown['id']}")
+    )
+    await around(world.editor, world, f"whiteboard:{hidden_nested['id']}", 404)
 
 
 async def test_a_workspace_that_requires_two_step_verification(world: World) -> None:

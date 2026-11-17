@@ -40,7 +40,7 @@ from syna.ask.service import MAX_HISTORY_TURNS, AskResult, HistoryTurn, Mode
 from syna.errors import ApiError
 from syna.memory import access
 from syna.memory.access import ReferenceState
-from syna.memory.models import MemoryItem, MemoryKind
+from syna.memory.models import MemoryItem, mirrored
 from syna.permissions import Principal
 from syna.search.text import fold
 
@@ -211,15 +211,6 @@ def _item_ids(turn: AskTurn) -> set[uuid.UUID]:
     return {*turn.item_ids, *(uuid.UUID(source["item_id"]) for source in turn.sources)}
 
 
-def page_id_of(item: MemoryItem) -> uuid.UUID | None:
-    if item.kind is not MemoryKind.PAGE or item.external_id is None:
-        return None
-    try:
-        return uuid.UUID(item.external_id)
-    except ValueError:
-        return None
-
-
 def _sources(
     stored: list[dict[str, Any]], references: dict[uuid.UUID, access.Reference]
 ) -> list[AskSourceOut]:
@@ -236,7 +227,8 @@ def _sources(
                 number=source["number"],
                 chunk_id=uuid.UUID(source["chunk_id"]),
                 excerpt=source["excerpt"],
-                page_id=page_id_of(reference.item),
+                page_id=mirrored(reference.item).page_id,
+                whiteboard_id=mirrored(reference.item).whiteboard_id,
             )
         )
     for state in (ReferenceState.RESTRICTED, ReferenceState.REMOVED):
