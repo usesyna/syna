@@ -13,6 +13,7 @@ from syna.auth.models import PersonalAccessToken, UserSession
 from syna.config import get_settings
 from syna.instance import services, setup
 from syna.instance.models import InstanceSetting
+from syna.security import hash_token
 
 from .conftest import PASSWORD, SETUP_TOKEN, Api, World
 
@@ -95,19 +96,23 @@ async def test_setup_requires_the_setup_token(anonymous: AsyncClient) -> None:
 
 
 @pytest.mark.usefixtures("generated_setup_token")
-async def test_generated_setup_token_is_stable_until_rotated(db: AsyncSession) -> None:
+async def test_generated_setup_token_is_stored_hashed_and_replaced_by_a_new_one(
+    db: AsyncSession,
+) -> None:
     assert await setup.verify_setup_token(db, "anything") is False
 
-    token = await setup.get_setup_token(db)
+    token = await setup.new_setup_token(db)
     assert len(token) >= 32
-    assert await setup.get_setup_token(db) == token
     assert await setup.verify_setup_token(db, token) is True
     assert await setup.verify_setup_token(db, SETUP_TOKEN) is False
+    [stored] = (await db.execute(select(InstanceSetting.key, InstanceSetting.value))).all()
+    assert tuple(stored) == (setup.SETUP_TOKEN_HASH_KEY, hash_token(token))
+    assert token not in str(tuple(stored))
 
-    rotated = await setup.get_setup_token(db, rotate=True)
-    assert rotated != token
+    replaced = await setup.new_setup_token(db)
+    assert replaced != token
     assert await setup.verify_setup_token(db, token) is False
-    assert await setup.verify_setup_token(db, rotated) is True
+    assert await setup.verify_setup_token(db, replaced) is True
 
 
 @pytest.mark.usefixtures("generated_setup_token")
@@ -117,16 +122,25 @@ async def test_startup_logs_the_generated_token_and_setup_consumes_it(
     with caplog.at_level(logging.WARNING, logger="syna.setup"):
         await setup.announce_setup_token(db)
     [record] = caplog.records
-    token = await setup.get_setup_token(db)
+    token = record.args[0]
     assert record.levelno == logging.WARNING
-    assert token in record.getMessage()
+    assert await setup.verify_setup_token(db, token)
+    assert await db.scalar(select(InstanceSetting.value)) == hash_token(token)
+
+    # A second start cannot print it again: it says how to get a new one.
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="syna.setup"):
+        await setup.announce_setup_token(db)
+    assert token not in caplog.text
+    assert "syna admin setup-token" in caplog.text
+    assert await setup.verify_setup_token(db, token)
 
     refused = await anonymous.post("/auth/setup", json={**ACCOUNT, "setup_token": SETUP_TOKEN})
     assert refused.status_code == 403
     done = await anonymous.post("/auth/setup", json={**ACCOUNT, "setup_token": token})
     assert done.status_code == 201
 
-    # One-time: the token is gone, and nothing is announced once an account exists.
+    # One-time: the hash is gone, and nothing is announced once an account exists.
     assert await db.scalar(select(InstanceSetting.id)) is None
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger="syna.setup"):

@@ -1,6 +1,6 @@
 """The ``syna`` command line: recovery and operator tasks that must not depend on the API.
 
-    syna admin setup-token [--rotate]    print the first-time setup token
+    syna admin setup-token               print a new first-time setup token
     syna admin reset-password <email>    set a new password and end the user's sessions
     syna admin promote <email>           make a user an instance admin
     syna pages backfill-memory           mirror the pages that are not in the memory yet
@@ -45,14 +45,13 @@ async def _user(session: AsyncSession, email: str) -> User:
     return user
 
 
-async def setup_token(session: AsyncSession, *, rotate: bool = False) -> str:
+async def setup_token(session: AsyncSession) -> str:
+    """A new setup token: only the hash of the previous one is stored, so it cannot be read back."""
     if not await setup.setup_required(session):
         raise CommandError("The instance is already set up: no setup token is needed")
     if get_settings().setup_token:
-        if rotate:
-            raise CommandError("The setup token comes from SYNA_SETUP_TOKEN: change it there")
         return "The setup token is the value of SYNA_SETUP_TOKEN."
-    return await setup.get_setup_token(session, rotate=rotate)
+    return await setup.new_setup_token(session)
 
 
 async def reset_password(session: AsyncSession, email: str, password: str) -> str:
@@ -101,8 +100,9 @@ def _parser() -> argparse.ArgumentParser:
     admin = groups.add_parser("admin", help="recovery and operator tasks")
     commands = admin.add_subparsers(dest="command", required=True)
 
-    token = commands.add_parser("setup-token", help="print the first-time setup token")
-    token.add_argument("--rotate", action="store_true", help="replace it with a new one")
+    commands.add_parser(
+        "setup-token", help="print a new first-time setup token (the previous one stops working)"
+    )
 
     reset = commands.add_parser(
         "reset-password", help="set a new password (prompted, or read from standard input)"
@@ -132,7 +132,7 @@ def _command(args: argparse.Namespace) -> Callable[[AsyncSession], Awaitable[str
     if args.group == "pages":
         return backfill_page_memory
     if args.command == "setup-token":
-        return lambda session: setup_token(session, rotate=args.rotate)
+        return setup_token
     if args.command == "reset-password":
         password = _read_password()
         return lambda session: reset_password(session, args.email, password)
