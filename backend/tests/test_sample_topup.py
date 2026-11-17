@@ -5,12 +5,14 @@ import uuid
 from collections import Counter
 
 import pytest
-from sqlalchemy import func, select
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import cli
 from syna.auth.models import PersonalAccessToken, User, UserKind
 from syna.databases.models import Database
+from syna.main import app
 from syna.memory.models import MemoryItem
 from syna.messaging.integration_models import AssistantRequest, Bot
 from syna.messaging.models import Conversation, ConversationKind, Message, ScheduledMessage
@@ -386,3 +388,84 @@ async def test_a_top_up_spends_nothing_of_the_model_budget(
 
     assert len(model.bodies) == spent
     assert not await asked_the_assistant(db, workspace.id)
+
+
+async def every_row(db: AsyncSession) -> dict[str, Counter[str]]:
+    """Every row of every table of the product, as the text of all its columns."""
+    await db.rollback()
+    tables = await db.scalars(
+        text(
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
+            "AND tablename NOT LIKE 'procrastinate%' ORDER BY tablename"
+        )
+    )
+    rows = {}
+    for table in list(tables):
+        columns = "to_jsonb(t)" + (" - 'parts'" if table == "sample_workspaces" else "")
+        rows[table] = Counter(await db.scalars(text(f'SELECT ({columns})::text FROM "{table}" t')))
+    await db.rollback()
+    return rows
+
+
+async def test_a_top_up_of_a_sample_people_work_in_leaves_every_earlier_row_as_it_was(
+    db: AsyncSession, old_sample: None
+) -> None:
+    """The demo sample made by the older code, then used: a page of their own, a channel with
+    the name of one the sample has since gained, a database of the sample renamed. The first
+    top-up adds what is missing and says what it skips and why; the second adds nothing. No
+    row that was there (accounts, password hashes and tokens among them) changes or goes:
+    the only write to an earlier row is the record of the parts on the sample itself."""
+    seeded = await demo.seed(db, password=PASSWORD)
+    workspace_id = seeded.workspace_id
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api/v1"
+    ) as admin:
+        logged = await admin.post(
+            "/auth/login", json={"email": demo.email_of("admin"), "password": PASSWORD}
+        )
+        assert logged.status_code == 200, logged.text
+        project = await db.scalar(
+            select(Page.project_id).where(
+                Page.workspace_id == workspace_id, Page.title == "Pilot feedback tracker"
+            )
+        )
+        tracker = await db.scalar(
+            select(Page.id).where(
+                Page.workspace_id == workspace_id, Page.title == "Pilot feedback tracker"
+            )
+        )
+        own = await admin.post(f"/projects/{project}/pages", json={"title": "My own notes"})
+        assert own.status_code == 201, own.text
+        channel = await admin.post(
+            f"/projects/{project}/channels", json={"name": "engineering", "topic": "mine"}
+        )
+        assert channel.status_code == 201, channel.text
+        said = await admin.post(
+            f"/conversations/{channel.json()['id']}/messages", json={"body": "my own words"}
+        )
+        assert said.status_code == 201, said.text
+        renamed = await admin.patch(f"/pages/{tracker}", json={"title": "Our feedback"})
+        assert renamed.status_code == 200, renamed.text
+    before = await every_row(db)
+
+    first = await cli.sample_top_up(db, None)
+
+    after = await every_row(db)
+    for table, rows in before.items():
+        assert not rows - after[table], table
+    assert "skipped  channel: #engineering" in first
+    assert "skipped  bot: Deploy bot" not in first
+    added = sum(line.startswith("  added") for line in first.splitlines())
+    assert added >= 8
+    assert f"{added} added" in first
+    assert "Nothing that was there has been changed or removed" in first
+    assert await count(db, Page, Page.workspace_id == workspace_id, Page.title == "Our feedback")
+    assert not await count(
+        db, Page, Page.workspace_id == workspace_id, Page.title == "Pilot feedback tracker"
+    )
+
+    second = await cli.sample_top_up(db, None)
+
+    assert "0 added" in second
+    assert not [line for line in second.splitlines() if line.startswith("  added")]
+    assert await every_row(db) == after
