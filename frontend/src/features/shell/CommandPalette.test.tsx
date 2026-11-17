@@ -129,4 +129,51 @@ describe('CommandPalette', () => {
     await user.click(screen.getByRole('option', { name: 'Ask Syna: when do we ship' }))
     expect(ask).toHaveBeenCalledWith('when do we ship')
   })
+
+  it('puts the command that takes the typed text after what was found and its footer', async () => {
+    const user = userEvent.setup()
+    function Source({ query, onResults }: PaletteSearchProps) {
+      useEffect(() => {
+        onResults({
+          loading: false,
+          commands: query
+            ? [{ id: 'page-1', label: 'Roadmap 2027', group: 'Pages', onSelect: () => {} }]
+            : [],
+          footer: query
+            ? {
+                id: 'all',
+                label: `Search everywhere for ${query}`,
+                group: 'Search',
+                onSelect: () => {},
+              }
+            : undefined,
+        })
+      }, [query, onResults])
+      return null
+    }
+    render(
+      <Harness
+        search={Source}
+        commands={[
+          {
+            id: 'ask',
+            label: 'Ask Syna…',
+            group: 'Ask',
+            withSearch: (search) => `Ask Syna: ${search}`,
+            onSelect: () => {},
+          },
+          { id: 'roadmap-board', label: 'Roadmap board', group: 'Go to', onSelect: () => {} },
+        ]}
+      />,
+    )
+    await user.keyboard('{Control>}k{/Control}')
+    await user.keyboard('road')
+    const options = screen.getAllByRole('option').map((option) => option.textContent)
+    expect(options).toEqual([
+      'Roadmap 2027',
+      'Roadmap board',
+      'Search everywhere for road',
+      'Ask Syna: road',
+    ])
+  })
 })

@@ -108,13 +108,16 @@ export function CommandPalette({
   // Found content comes first while typing; the same page found twice is listed once.
   const typed = query.trim() !== ''
   const foundIds = new Set(found.commands.map((command) => command.id))
-  const local = matching(commands, query).filter((command) => !foundIds.has(command.id))
-  // Rows in the order they are drawn: grouped, then the footer.
-  const body = grouped(typed ? [...found.commands, ...local] : [...local, ...found.commands])
-  const rows = [
-    ...body.flatMap(([, items]) => items),
+  const matched = matching(commands, query).filter((command) => !foundIds.has(command.id))
+  // While typing, the commands that take the text come last, after the footer.
+  const local = typed ? matched.filter((command) => !command.withSearch) : matched
+  const last = [
     ...(typed && found.footer ? [found.footer] : []),
+    ...(typed ? matched.filter((command) => command.withSearch) : []),
   ]
+  // Rows in the order they are drawn: grouped, then the last ones.
+  const body = grouped(typed ? [...found.commands, ...local] : [...local, ...found.commands])
+  const rows = [...body.flatMap(([, items]) => items), ...last]
   const active = rows.some((command) => command.id === selected) ? selected : (rows[0]?.id ?? '')
 
   const run = (command: PaletteCommand) => {
@@ -201,9 +204,9 @@ export function CommandPalette({
                   {items.map(renderItem)}
                 </Command.Group>
               ))}
-              {typed && found.footer ? (
+              {last.length ? (
                 <Command.Group className="mt-1 border-t border-border pt-1">
-                  {renderItem(found.footer)}
+                  {last.map(renderItem)}
                 </Command.Group>
               ) : null}
             </Command.List>

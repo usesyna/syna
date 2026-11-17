@@ -176,8 +176,10 @@ test('the palette finds pages and memories as you type and leads to the search s
   const palette = page.getByRole('dialog', { name: 'Search or jump to' })
   await palette.getByRole('combobox').pressSequentially('payroll', { delay: 30 })
   await expect(palette.getByRole('option', { name: /Payroll export runbook/ })).toBeVisible()
-  const last = palette.getByRole('option').last()
-  await expect(last).toHaveText('Search everywhere for “payroll”')
+  // The way to the search screen, then asking Syna, close the list.
+  const options = palette.getByRole('option')
+  await expect(options.nth(-2)).toHaveText('Search everywhere for “payroll”')
+  await expect(options.last()).toHaveText(/^Ask Syna: “payroll”/)
 
   await palette.getByRole('combobox').fill('key rotation')
   await expect(palette.getByRole('group', { name: 'Pages' }).getByRole('option')).toHaveText(
