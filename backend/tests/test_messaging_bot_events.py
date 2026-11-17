@@ -252,7 +252,62 @@ async def test_a_removed_bot_is_told_and_then_receives_nothing(
     await world.editor.client.delete(f"/conversations/{channel['id']}/bots/{bot['id']}")
     await post(world.editor, channel, "after the bot left")
     await deliver_all(db, bot)
-    assert [body["type"] for body in receiver.bodies()] == ["bot.added", "bot.removed"]
+    # What still waited about that conversation (its arrival) went with the removal.
+    assert [body["type"] for body in receiver.bodies()] == ["bot.removed"]
+
+
+async def test_what_waits_is_dropped_when_the_bot_leaves_or_is_deactivated(
+    world: World, bot: dict, receiver: Receiver, db: AsyncSession
+) -> None:
+    await configure(world, bot)
+    receiver.status = 503
+    channel = await create_channel(world.editor, world.general, "deploys")
+    other = await create_channel(world.editor, world.general, "builds")
+    await add_bot(world.editor, channel, bot)
+    await add_bot(world.editor, other, bot)
+    await post(world.editor, channel, "posted while the bot was there")
+    for delivery in await pending(db, bot):
+        await outgoing.attempt(delivery.id)
+    await db.rollback()
+    receiver.status = 200
+    sent_before = len(receiver.requests)
+    removed = await world.editor.client.delete(f"/conversations/{channel['id']}/bots/{bot['id']}")
+    assert removed.status_code == 204
+    waiting = [row.event_type for row in await pending(db, bot) if row.status == "pending"]
+    await db.rollback()
+    # Only what concerns another conversation, and the notice of the removal, still wait.
+    assert sorted(waiting) == ["bot.added", "bot.removed"]
+    await deliver_all(db, bot)
+    bodies = receiver.bodies()[sent_before:]
+    assert [body["type"] for body in bodies] == ["bot.added", "bot.removed"]
+    assert bodies[0]["data"]["conversation_id"] == other["id"]
+
+    # Deactivated: nothing waits any more.
+    await post(world.editor, other, "for the builds")
+    deactivated = await world.admin.client.post(f"/bots/{bot['id']}/deactivate")
+    assert deactivated.status_code == 200, deactivated.text
+    assert {row.status for row in await pending(db, bot)} <= {"dropped", "delivered", "failed"}
+
+
+async def test_a_delivery_is_checked_again_when_it_is_sent(
+    world: World, bot: dict, receiver: Receiver, db: AsyncSession
+) -> None:
+    await configure(world, bot)
+    channel = await create_channel(world.editor, world.general, "deploys")
+    await add_bot(world.editor, channel, bot)
+    await post(world.editor, channel, "queued")
+    # The link is gone without the removal path (as a cascade would do it).
+    from syna.messaging.integration_models import ConversationBot
+
+    await db.execute(
+        ConversationBot.__table__.delete().where(
+            ConversationBot.conversation_id == uuid.UUID(channel["id"])
+        )
+    )
+    await db.commit()
+    await deliver_all(db, bot)
+    assert receiver.requests == []
+    assert {row.status for row in await pending(db, bot)} == {"dropped"}
 
 
 async def test_a_message_deleted_before_its_delivery_is_not_sent(

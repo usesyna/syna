@@ -39,7 +39,9 @@ attempts, last answer code and a plain-language error, never the content or
 the conversation. The content waits in the row only until the delivery is
 settled, and a delivery whose message was edited or deleted meanwhile is
 dropped with its content, as the stored realtime events are (the bot receives
-``message.updated`` or ``message.deleted`` instead).
+``message.updated`` or ``message.deleted`` instead). What waits for a bot is
+dropped when it is removed from the conversation the event comes from, when it
+is deactivated and when its address changes, and checked again when it is sent.
 """
 
 import json
@@ -293,10 +295,12 @@ async def _record(
     *,
     workspace_id: uuid.UUID | None,
     subject: str | None = None,
+    conversation_id: uuid.UUID | None = None,
 ) -> BotDelivery:
     delivery = BotDelivery(
         bot_id=bot.id,
         event_type=type,
+        conversation_id=conversation_id,
         subject=subject,
         payload={
             "type": type,
@@ -342,7 +346,9 @@ async def _forward(
     """Record a delivery for every bot with an address that receives this event."""
     if type not in FORWARDED:
         return
+    conversation_id = None
     if recipients.kind == "conversation":
+        conversation_id = recipients.id
         stmt = (
             select(Bot)
             .join(ConversationBot, ConversationBot.bot_id == Bot.id)
@@ -356,9 +362,40 @@ async def _forward(
         if _own(bot, type, data):
             continue
         delivery = await _record(
-            session, bot, type, data, workspace_id=recipients.workspace_id, subject=subject
+            session,
+            bot,
+            type,
+            data,
+            workspace_id=recipients.workspace_id,
+            subject=subject,
+            conversation_id=conversation_id,
         )
         await _enqueue(session, delivery)
+
+
+async def _drop_on_leave(session: AsyncSession, event: events.Event) -> None:
+    """A bot removed from a conversation, or deactivated, gets nothing of what waits."""
+    if event.action == "bot.deactivate":
+        bot_id = uuid.UUID(str(event.target_id))
+        where = []
+        reason = "Not sent: the bot is deactivated"
+    else:
+        bot_id = uuid.UUID(str(event.metadata["bot_id"]))
+        where = [BotDelivery.conversation_id == uuid.UUID(str(event.target_id))]
+        reason = "Not sent: the bot was removed from the conversation"
+    await session.execute(
+        update(BotDelivery)
+        .where(
+            BotDelivery.bot_id == bot_id,
+            BotDelivery.status == BotDeliveryStatus.PENDING,
+            *where,
+        )
+        .values(status=BotDeliveryStatus.DROPPED, payload=None, next_attempt_at=None, error=reason)
+        .execution_options(synchronize_session=False)
+    )
+
+
+events.subscribe(_drop_on_leave, actions=("conversation_bot.remove", "bot.deactivate"))
 
 
 @on_forget
@@ -434,6 +471,19 @@ def _undeliverable(bot: Bot | None) -> str | None:
     return None
 
 
+async def _still_in(session: AsyncSession, delivery: BotDelivery) -> bool:
+    """Whether the bot is still in the conversation the event comes from."""
+    if delivery.conversation_id is None:
+        return True
+    link = await session.scalar(
+        select(ConversationBot.bot_id).where(
+            ConversationBot.bot_id == delivery.bot_id,
+            ConversationBot.conversation_id == delivery.conversation_id,
+        )
+    )
+    return link is not None
+
+
 async def _deleted(session: AsyncSession, subject: str | None) -> bool:
     """Whether the message an event carries was deleted since."""
     if subject is None or not subject.startswith("message:"):
@@ -505,6 +555,8 @@ async def attempt(delivery_id: uuid.UUID) -> None:
             return
         bot = await session.get(Bot, delivery.bot_id)
         reason = _undeliverable(bot)
+        if reason is None and not await _still_in(session, delivery):
+            reason = "Not sent: the bot was removed from the conversation"
         if reason is None and await _deleted(session, delivery.subject):
             reason = "Not sent: the message was deleted meanwhile"
         if reason is not None or bot is None:
