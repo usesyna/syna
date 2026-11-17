@@ -27,6 +27,7 @@ __all__ = [
     "list_notifications",
     "mark_read",
     "set_read",
+    "unread_ids",
     "visible",
 ]
 
@@ -95,6 +96,19 @@ def visible(
         )
         for source in registry.sources()
     ]
+
+
+async def unread_ids(
+    session: AsyncSession, principal: Principal, *filters: ColumnElement[bool]
+) -> list[uuid.UUID]:
+    """The caller's unread notifications matching ``filters`` that they may read now: what a
+    bulk change may touch, whatever the filters name."""
+    found: list[uuid.UUID] = []
+    for condition in visible(principal):
+        found += await session.scalars(
+            select(Notification.id).where(condition, Notification.read_at.is_(None), *filters)
+        )
+    return found
 
 
 async def render(
@@ -244,25 +258,31 @@ async def mark_read(
     thread_id: uuid.UUID | None = None,
     target_id: uuid.UUID | None = None,
 ) -> int:
-    """Mark as read the caller's unread notifications matching the filters; all without any."""
-    stmt = (
-        update(Notification)
-        .where(Notification.user_id == principal.user_id, Notification.read_at.is_(None))
-        .values(read_at=func.now())
-        .returning(Notification)
-    )
+    """Mark as read the caller's unread notifications matching the filters; all without any.
+
+    Only what the caller may read now is touched, whatever the filters name."""
+    filters = []
     if workspace_id is not None:
-        stmt = stmt.where(Notification.workspace_id == workspace_id)
+        filters.append(Notification.workspace_id == workspace_id)
     if source_type is not None:
-        stmt = stmt.where(Notification.source_type == source_type)
+        filters.append(Notification.source_type == source_type)
     if source_id is not None:
-        stmt = stmt.where(Notification.source_id == source_id)
+        filters.append(Notification.source_id == source_id)
     if thread_id is not None:
-        stmt = stmt.where(
+        filters.append(
             or_(Notification.thread_id == thread_id, Notification.target_id == thread_id)
         )
     if target_id is not None:
-        stmt = stmt.where(Notification.target_id == target_id)
+        filters.append(Notification.target_id == target_id)
+    ids = await unread_ids(session, principal, *filters)
+    if not ids:
+        return 0
+    stmt = (
+        update(Notification)
+        .where(Notification.id.in_(ids), Notification.read_at.is_(None))
+        .values(read_at=func.now())
+        .returning(Notification)
+    )
     changed = list(await session.scalars(stmt.execution_options(synchronize_session=False)))
     if changed:
         await _publish_read(session, principal.user_id, changed)

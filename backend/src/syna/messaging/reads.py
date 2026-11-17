@@ -20,7 +20,7 @@ from syna.messaging.conversations import IN_TIMELINE
 from syna.messaging.messages import serialize
 from syna.messaging.models import Conversation, ConversationMember, Message, Notification
 from syna.messaging.schemas import MessageOut, NotificationOut, NotificationPage, ReadStateOut
-from syna.notifications import registry
+from syna.notifications import registry, service
 from syna.notifications.registry import Ref
 from syna.permissions import Principal
 
@@ -232,23 +232,28 @@ async def mark_notifications_read(
     message_id: uuid.UUID | None = None,
 ) -> int:
     """Mark as read the caller's unread notifications matching the filters; all without any."""
-    stmt = (
-        update(Notification)
-        .where(Notification.user_id == principal.user_id, Notification.read_at.is_(None))
-        .values(read_at=func.now())
-        .returning(Notification.conversation_id, Notification.workspace_id)
-    )
+    filters = [Notification.conversation_id.is_not(None)]
     if workspace_id is not None:
-        stmt = stmt.where(Notification.workspace_id == workspace_id)
+        filters.append(Notification.workspace_id == workspace_id)
     if conversation_id is not None:
-        stmt = stmt.where(Notification.conversation_id == conversation_id)
+        filters.append(Notification.conversation_id == conversation_id)
     if message_id is not None:
-        stmt = stmt.where(Notification.message_id == message_id)
+        filters.append(Notification.message_id == message_id)
     if thread_root_id is not None:
         in_thread = select(Message.id).where(
             (Message.thread_root_id == thread_root_id) | (Message.id == thread_root_id)
         )
-        stmt = stmt.where(Notification.message_id.in_(in_thread))
+        filters.append(Notification.message_id.in_(in_thread))
+    # Only what the caller may read now, whatever the filters name.
+    ids = await service.unread_ids(session, principal, *filters)
+    if not ids:
+        return 0
+    stmt = (
+        update(Notification)
+        .where(Notification.id.in_(ids), Notification.read_at.is_(None))
+        .values(read_at=func.now())
+        .returning(Notification.conversation_id, Notification.workspace_id)
+    )
     changed = [tuple(row) for row in await session.execute(stmt)]
     if changed:
         await _publish_read(session, principal, list(dict.fromkeys(changed)))

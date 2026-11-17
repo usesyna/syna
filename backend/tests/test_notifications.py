@@ -275,6 +275,48 @@ async def test_tokens_see_conversation_notifications_only_as_they_read_conversat
     assert await seen(scoped) == (["comment_mention", "mention"], 2)
 
 
+async def test_marking_read_in_bulk_reaches_only_what_the_caller_reads(
+    api: Api, world: World
+) -> None:
+    private = await create_channel(
+        world.editor, world.general, "board", is_private=True, level_rank=0
+    )
+    assert (await add_member(world.editor, private, world.viewer)).status_code == 200
+    await post(world.editor, private, f"{mention(world.viewer)} the numbers")
+    direct = await open_direct(world.editor, world.acme, world.viewer)
+    await post(world.editor, direct, "between us")
+    plan = await page(world.editor, world.general, "Spec")
+    await open_thread(world.admin, plan["id"], [comment_mention(world.viewer), *text(" hi")])
+    # The editor is also a viewer of Other, where a comment names them.
+    other_plan = await page(world.outsider, world.other_general, "Other spec")
+    await open_thread(world.owner, other_plan["id"], [comment_mention(world.editor), *text(" x")])
+
+    plain, _ = await api.token(world.viewer)
+    for url, body in [
+        ("/notifications/read", {"conversation_id": private["id"]}),
+        ("/messaging/notifications/read", {"conversation_id": private["id"]}),
+    ]:
+        marked = await plain.post(url, json=body)
+        assert marked.json() == {"updated": 0}, url
+    assert await total(world.viewer) == 4  # mention, added, direct message, comment
+    # An empty body reads only what the token reads: here, the comment.
+    assert (await plain.post("/notifications/read", json={})).json() == {"updated": 1}
+    assert (await plain.post("/messaging/notifications/read", json={})).json() == {"updated": 0}
+    assert sorted(await kinds(world.viewer, unread=True)) == [
+        "conversation_added",
+        "direct_message",
+        "mention",
+    ]
+    capped, _ = await api.token(world.viewer, include_conversations=True, max_level_rank=0)
+    assert (await capped.post("/notifications/read", json={})).json() == {"updated": 2}
+    assert await kinds(world.viewer, unread=True) == ["direct_message"]
+
+    # A token of one workspace leaves the other alone.
+    acme_only, _ = await api.token(world.editor, workspace_id=world.acme)
+    assert (await acme_only.post("/notifications/read", json={})).json() == {"updated": 1}
+    assert await kinds(world.editor, unread=True) == ["comment_mention"]
+
+
 # --- Settings --------------------------------------------------------------------------------
 
 
