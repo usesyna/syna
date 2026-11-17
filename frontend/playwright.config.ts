@@ -27,7 +27,17 @@ export default defineConfig({
   maxFailures: CI ? 5 : 0,
   timeout: 30_000,
   expect: { timeout: 10_000 },
-  reporter: CI ? [['list'], ['./e2e/summary.ts']] : [['list']],
+  // The JSON report feeds .github/e2e-test-durations.json (.github/scripts/test_shards.py).
+  reporter: CI
+    ? [
+        ['list'],
+        [
+          'json',
+          { outputFile: process.env.PLAYWRIGHT_JSON_OUTPUT_NAME ?? 'test-results/report.json' },
+        ],
+        ['./e2e/summary.ts'],
+      ]
+    : [['list']],
   use: {
     baseURL: WEB_URL,
     // The installed Google Chrome: no browser download.
