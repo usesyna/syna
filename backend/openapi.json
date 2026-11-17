@@ -507,6 +507,57 @@
         "title": "AuthorOut",
         "type": "object"
       },
+      "Body_create_import": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportFormat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Recognized from the archive when left out."
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to the parent's level, or the project's.",
+            "title": "Level Rank"
+          },
+          "parent_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A doc page of the project; the root when left out.",
+            "title": "Parent Page Id"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_create_import",
+        "type": "object"
+      },
       "Body_upload_attachment": {
         "properties": {
           "file": {
@@ -532,6 +583,36 @@
           "file"
         ],
         "title": "Body_upload_attachment",
+        "type": "object"
+      },
+      "Body_upload_memory_files": {
+        "properties": {
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to the project's default level.",
+            "title": "Level Rank"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "Body_upload_memory_files",
         "type": "object"
       },
       "DayUsage": {
@@ -607,6 +688,18 @@
         ],
         "title": "ErrorResponse",
         "type": "object"
+      },
+      "ExtractionState": {
+        "enum": [
+          "queued",
+          "done",
+          "no_text",
+          "unsupported",
+          "too_large",
+          "failed"
+        ],
+        "title": "ExtractionState",
+        "type": "string"
       },
       "FacetOut": {
         "properties": {
@@ -753,6 +846,69 @@
         "title": "FeatureUsage",
         "type": "object"
       },
+      "FileExtraction": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no text, in plain language.",
+            "title": "Detail"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ExtractionState",
+            "description": "queued, done, no_text (a scan or an empty file), unsupported, too_large or failed."
+          },
+          "truncated": {
+            "description": "The text was cut at the character limit.",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "state",
+          "detail",
+          "requested_at",
+          "finished_at",
+          "page_count",
+          "truncated"
+        ],
+        "title": "FileExtraction",
+        "type": "object"
+      },
       "Health": {
         "properties": {
           "status": {
@@ -765,6 +921,446 @@
           "status"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "ImportAnalysis": {
+        "properties": {
+          "attachment_bytes": {
+            "title": "Attachment Bytes",
+            "type": "integer"
+          },
+          "attachments": {
+            "description": "Images and files that will be stored.",
+            "title": "Attachments",
+            "type": "integer"
+          },
+          "databases": {
+            "description": "Notion databases, imported as pages holding a table.",
+            "title": "Databases",
+            "type": "integer"
+          },
+          "degraded": {
+            "description": "What will be imported with a loss (a link kept as text, an embed shown as a link).",
+            "items": {
+              "$ref": "#/components/schemas/ImportIssue"
+            },
+            "title": "Degraded",
+            "type": "array"
+          },
+          "pages": {
+            "description": "Pages that will be created, the root page included.",
+            "title": "Pages",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "What will not be imported, and why.",
+            "items": {
+              "$ref": "#/components/schemas/ImportIssue"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages",
+          "databases",
+          "attachments",
+          "attachment_bytes",
+          "skipped",
+          "degraded"
+        ],
+        "title": "ImportAnalysis",
+        "type": "object"
+      },
+      "ImportCreatedPage": {
+        "properties": {
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page_id",
+          "title",
+          "parent_id"
+        ],
+        "title": "ImportCreatedPage",
+        "type": "object"
+      },
+      "ImportDuplicate": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ImportState"
+          }
+        },
+        "required": [
+          "import_id",
+          "state",
+          "created_at"
+        ],
+        "title": "ImportDuplicate",
+        "type": "object"
+      },
+      "ImportFormat": {
+        "enum": [
+          "notion",
+          "obsidian"
+        ],
+        "title": "ImportFormat",
+        "type": "string"
+      },
+      "ImportIssue": {
+        "properties": {
+          "path": {
+            "description": "Path of the element inside the archive.",
+            "title": "Path",
+            "type": "string"
+          },
+          "reason": {
+            "description": "What happened to it, in plain language.",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "reason"
+        ],
+        "title": "ImportIssue",
+        "type": "object"
+      },
+      "ImportOut": {
+        "properties": {
+          "analysis": {
+            "$ref": "#/components/schemas/ImportAnalysis"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duplicates": {
+            "description": "Earlier imports of the same archive into this project: importing again creates the pages a second time.",
+            "items": {
+              "$ref": "#/components/schemas/ImportDuplicate"
+            },
+            "title": "Duplicates",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the import failed, in plain language.",
+            "title": "Error"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "format": {
+            "$ref": "#/components/schemas/ImportFormat"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "root_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Page Id"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ImportState",
+            "description": "analyzed (waiting for confirmation), queued, running, done, failed, undone or cancelled."
+          },
+          "target": {
+            "$ref": "#/components/schemas/ImportTarget"
+          },
+          "undo_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set while the import can be undone.",
+            "title": "Undo Until"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "project_id",
+          "format",
+          "file_name",
+          "size_bytes",
+          "state",
+          "created_at",
+          "target",
+          "analysis",
+          "duplicates",
+          "progress",
+          "report",
+          "root_page_id",
+          "error",
+          "finished_at",
+          "undo_until"
+        ],
+        "title": "ImportOut",
+        "type": "object"
+      },
+      "ImportProgress": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "step": {
+            "description": "queued, reading, pages, attachments or content.",
+            "title": "Step",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "step",
+          "done",
+          "total"
+        ],
+        "title": "ImportProgress",
+        "type": "object"
+      },
+      "ImportReport": {
+        "properties": {
+          "attachment_bytes": {
+            "title": "Attachment Bytes",
+            "type": "integer"
+          },
+          "attachments": {
+            "description": "Images and files that will be stored.",
+            "title": "Attachments",
+            "type": "integer"
+          },
+          "created": {
+            "items": {
+              "$ref": "#/components/schemas/ImportCreatedPage"
+            },
+            "title": "Created",
+            "type": "array"
+          },
+          "databases": {
+            "description": "Notion databases, imported as pages holding a table.",
+            "title": "Databases",
+            "type": "integer"
+          },
+          "degraded": {
+            "description": "What will be imported with a loss (a link kept as text, an embed shown as a link).",
+            "items": {
+              "$ref": "#/components/schemas/ImportIssue"
+            },
+            "title": "Degraded",
+            "type": "array"
+          },
+          "pages": {
+            "description": "Pages that will be created, the root page included.",
+            "title": "Pages",
+            "type": "integer"
+          },
+          "root_page_id": {
+            "format": "uuid",
+            "title": "Root Page Id",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "What will not be imported, and why.",
+            "items": {
+              "$ref": "#/components/schemas/ImportIssue"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages",
+          "databases",
+          "attachments",
+          "attachment_bytes",
+          "skipped",
+          "degraded",
+          "root_page_id",
+          "created"
+        ],
+        "title": "ImportReport",
+        "type": "object"
+      },
+      "ImportState": {
+        "enum": [
+          "analyzed",
+          "queued",
+          "running",
+          "done",
+          "failed",
+          "undone",
+          "cancelled"
+        ],
+        "title": "ImportState",
+        "type": "string"
+      },
+      "ImportTarget": {
+        "properties": {
+          "audience": {
+            "description": "How many people will be able to read the imported pages.",
+            "title": "Audience",
+            "type": "integer"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "parent_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: at the root of the project.",
+            "title": "Parent Page Id"
+          }
+        },
+        "required": [
+          "parent_page_id",
+          "level_rank",
+          "audience"
+        ],
+        "title": "ImportTarget",
+        "type": "object"
+      },
+      "ImportTargetUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Rank"
+          },
+          "parent_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Page Id"
+          }
+        },
+        "title": "ImportTargetUpdate",
         "type": "object"
       },
       "IngestBatch": {
@@ -2221,6 +2817,79 @@
         ],
         "title": "MembershipStatus",
         "type": "string"
+      },
+      "MemoryFileOut": {
+        "properties": {
+          "attachment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Download at /attachments/{id}/content; null when the original is gone.",
+            "title": "Attachment Id"
+          },
+          "content_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Recognized from the content.",
+            "title": "Content Type"
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/FileExtraction"
+          },
+          "file_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Name"
+          },
+          "file_type": {
+            "description": "pdf, docx, markdown, html, csv, text, image, archive or other.",
+            "title": "File Type",
+            "type": "string"
+          },
+          "item": {
+            "$ref": "#/components/schemas/MemoryItemOut"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          }
+        },
+        "required": [
+          "item",
+          "attachment_id",
+          "file_name",
+          "content_type",
+          "size_bytes",
+          "file_type",
+          "extraction"
+        ],
+        "title": "MemoryFileOut",
+        "type": "object"
       },
       "MemoryItemDetail": {
         "properties": {
@@ -7554,6 +8223,364 @@
         ]
       }
     },
+    "/api/v1/imports/{import_id}": {
+      "get": {
+        "description": "The analysis, the progress while it runs, and the report once done.",
+        "operationId": "get_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Import",
+        "tags": [
+          "imports"
+        ]
+      },
+      "patch": {
+        "description": "Choose another parent page or level before confirming; the audience is computed again.",
+        "operationId": "update_import_target",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportTargetUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Import Target",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/{import_id}/cancel": {
+      "post": {
+        "description": "Drop an import that was not run, with its uploaded archive.",
+        "operationId": "cancel_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Cancel Import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/{import_id}/confirm": {
+      "post": {
+        "description": "Run the import in the background. A failed import can be confirmed again.",
+        "operationId": "confirm_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Confirm Import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/{import_id}/undo": {
+      "post": {
+        "description": "Move everything the import created to the trash (restorable from there for 30 days).\n\nPossible for 7 days after the import finished. Pages created under the\nimported pages since then go with them.",
+        "operationId": "undo_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Undo Import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
     "/api/v1/ingest": {
       "post": {
         "description": "Push a text into the memory of a project (editors, with a session or a read-write token).\n\nThe text is stored as a source item and treated as untrusted data.",
@@ -9114,6 +10141,140 @@
         "summary": "List Memory Item Backlinks",
         "tags": [
           "pages"
+        ]
+      }
+    },
+    "/api/v1/memory/items/{item_id}/file": {
+      "get": {
+        "description": "The file behind a memory item and the state of its text extraction.",
+        "operationId": "get_memory_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryFileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Memory File",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/memory/items/{item_id}/file/extraction": {
+      "post": {
+        "description": "Extract the text again (editors), for example after a failure or a change of limits.",
+        "operationId": "retry_memory_file_extraction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryFileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Retry Memory File Extraction",
+        "tags": [
+          "files"
         ]
       }
     },
@@ -11461,6 +12622,374 @@
         "summary": "Upload Attachment",
         "tags": [
           "attachments"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/files": {
+      "get": {
+        "description": "Files of the project the caller can read, newest first.",
+        "operationId": "list_memory_files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MemoryFileOut"
+                  },
+                  "title": "Response List Memory Files",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Memory Files",
+        "tags": [
+          "files"
+        ]
+      },
+      "post": {
+        "description": "Upload files into the memory of a project; their text is extracted in the background.\n\nEvery file becomes a memory item at the chosen level (within the caller's\nclearance). Files of any type are stored and findable by name; text is\nextracted from PDF, Word, Markdown, plain text, HTML and CSV.",
+        "operationId": "upload_memory_files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_memory_files"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MemoryFileOut"
+                  },
+                  "title": "Response Upload Memory Files",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Upload Memory Files",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/imports": {
+      "get": {
+        "description": "The caller's imports into the project, newest first.",
+        "operationId": "list_imports",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ImportOut"
+                  },
+                  "title": "Response List Imports",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Imports",
+        "tags": [
+          "imports"
+        ]
+      },
+      "post": {
+        "description": "Upload a Notion export or a zipped Obsidian vault and analyze it. Nothing is created yet.\n\nThe answer is the dry run: how many pages and attachments, what will be\nskipped or degraded, who will be able to read the result, and earlier\nimports of the same archive. Confirm to run it.",
+        "operationId": "create_import",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_import"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Import",
+        "tags": [
+          "imports"
         ]
       }
     },
