@@ -12,6 +12,7 @@ Their accounts belong to the workspace and go with it when it is removed.
 
 import re
 import uuid
+from collections.abc import Iterable
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,14 +33,19 @@ def email_of(persona: str, workspace_id: uuid.UUID) -> str:
 
 
 async def add_people(
-    session: AsyncSession, workspace_id: uuid.UUID, names: dict[str, str], language: str
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    names: dict[str, str],
+    language: str,
+    personas: Iterable[str] = tuple(MEMBERSHIPS),
 ) -> dict[str, uuid.UUID]:
     """Create the fictional accounts of the personas, without credentials.
 
     ``names`` maps each persona to the name of its person in the company data.
+    The accounts are not yet members: ``syna.sample.structure`` makes them so.
     """
     people: dict[str, uuid.UUID] = {}
-    for persona in MEMBERSHIPS:
+    for persona in personas:
         user = User(
             email=email_of(persona, workspace_id),
             name=names[persona],

@@ -143,12 +143,15 @@ async def fill_sample_workspace(
         language=sample.language,
         data=data,
         people={**members, OWNER: sample.created_by_id},
+        # Whoever played a persona is recorded, so that a top-up never brings back a person
+        # who was removed from the workspace since.
+        parts={f"person:{persona}": str(user_id) for persona, user_id in members.items()},
     )
     progress = update(SampleWorkspace).where(SampleWorkspace.workspace_id == workspace_id)
     try:
         for done, contribution in enumerate(CONTRIBUTIONS, start=1):
             await contribution(context)
-            await session.execute(progress.values(steps_done=done))
+            await session.execute(progress.values(steps_done=done, parts=context.parts))
             await session.commit()
         await session.execute(progress.values(state=SampleState.READY))
         await session.commit()
