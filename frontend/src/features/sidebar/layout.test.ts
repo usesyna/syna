@@ -155,6 +155,14 @@ describe('arrange', () => {
     expect(result.projects.visible).toEqual([])
   })
 
+  it('renders the tools known so far and keeps the rest of the layout while they settle', () => {
+    const saved = layout({ tools: ['agents', 'search', 'home'], hidden_tools: ['agents'] })
+    const result = arrange({ ...defaults, tools: ['home', 'search'], toolsSettled: false }, saved)
+    expect(result.tools.visible).toEqual(['search', 'home'])
+    expect(result.layout.tools).toEqual(['agents', 'search', 'home'])
+    expect(result.layout.hidden_tools).toEqual(['agents'])
+  })
+
   it('tells a section whose entries are all hidden from an empty one', () => {
     const all = arrange(defaults, layout({ hidden_projects: ['p1', 'p2', 'p3'] }))
     expect(all.projects.allHidden).toBe(true)

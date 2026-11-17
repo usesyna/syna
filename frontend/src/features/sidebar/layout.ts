@@ -65,6 +65,11 @@ export interface SidebarDefaults {
   /** The sections this workspace has (a personal one has no conversations). */
   sections: SectionKey[]
   tools: string[] | undefined
+  /**
+   * False while some tool entries may still appear (they depend on data still
+   * loading): the tools render, but what the layout says about them is kept.
+   */
+  toolsSettled?: boolean
   projects: string[] | undefined
   /** The groups inside Conversations, with their conversations in default order. */
   conversationGroups: { key: string; ids: string[] }[] | undefined
@@ -141,6 +146,7 @@ function prune(saved: readonly string[], known: readonly string[] | undefined): 
 /** What to render, from what exists and what the person saved. Pure. */
 export function arrange(defaults: SidebarDefaults, layout: SidebarLayout): Arrangement {
   const groups = defaults.conversationGroups
+  const settledTools = defaults.toolsSettled === false ? undefined : defaults.tools
   const groupKeys = groups?.map((group) => group.key)
   const conversationIds = groups?.flatMap((group) => group.ids)
 
@@ -165,8 +171,8 @@ export function arrange(defaults: SidebarDefaults, layout: SidebarLayout): Arran
     layout: {
       sections: prune(layout.sections, defaults.sections) as SectionKey[],
       hidden_sections: prune(layout.hidden_sections, defaults.sections) as SectionKey[],
-      tools: prune(layout.tools, defaults.tools),
-      hidden_tools: prune(layout.hidden_tools, defaults.tools),
+      tools: prune(layout.tools, settledTools),
+      hidden_tools: prune(layout.hidden_tools, settledTools),
       projects: prune(layout.projects, defaults.projects),
       hidden_projects: prune(layout.hidden_projects, defaults.projects),
       conversations: prune(layout.conversations, conversationIds),
