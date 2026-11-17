@@ -13,14 +13,14 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 from mcp.shared.exceptions import MCPError
-from sqlalchemy import func, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import PersonalAccessToken
 from syna.db import SessionLocal
 from syna.mcp import tools
 from syna.memory.models import MemoryItem
-from syna.messaging.models import Conversation
+from syna.messaging.models import Conversation, Message
 from syna.pages import document
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
@@ -29,7 +29,7 @@ from syna.workspaces.models import WorkspaceMember
 from .conftest import Api, World, wait_until_blocked
 from .database_support import create_database, create_row
 from .mcp_support import call, connect, ok
-from .messaging import create_channel, history
+from .messaging import create_channel
 from .search_support import run_jobs
 from .test_mcp_conversations import revoke
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
@@ -361,26 +361,25 @@ async def test_a_write_that_waited_and_merged_another_process_is_still_checked(
     )
 
 
-async def test_a_call_that_loses_a_deadlock_with_a_member_removal_asks_to_retry(
+async def test_a_call_and_a_member_removal_take_their_locks_in_one_order(
     api: Api, world: World
 ) -> None:
-    """Removing a member locks the member, then the private channels of the workspace; an
-    agent's post locks its channel, then what the person's access rests on. When the two
-    cross, the database ends the call, which waited first: nothing is posted, and the
-    agent is told to try again instead of being told the server failed."""
+    """Removing a member locks the membership, then the private channels of the workspace;
+    an agent's post takes the person's membership first too, then its channel. So the post
+    waits for the removal instead of crossing it, and finds the person gone: nothing is
+    posted, and the removal is never the one the database ends."""
     channel = await create_channel(world.editor, world.general, "core", is_private=True)
     _, created = await api.token(world.editor, include_conversations=True)
     async with connect(created["token"]) as client:
         await client.list_tools()
         async with SessionLocal() as holder:
+            # The post is the one to detect a crossing, if there were one.
             await holder.execute(text("SET LOCAL deadlock_timeout = '10s'"))
             await holder.execute(
-                select(WorkspaceMember.id)
-                .where(
+                delete(WorkspaceMember).where(
                     WorkspaceMember.workspace_id == uuid.UUID(world.acme),
                     WorkspaceMember.user_id == world.editor.id,
                 )
-                .with_for_update()
             )
             posting = asyncio.create_task(
                 call(client, "post_message", conversation_id=channel["id"], text="hello")
@@ -395,8 +394,15 @@ async def test_a_call_that_loses_a_deadlock_with_a_member_removal_asks_to_retry(
             await holder.commit()
         late = await posting
 
-    assert late.error["code"] == "server.busy"
-    assert (await history(world.editor, channel))["items"] == []
+    assert late.error["code"] == "auth.token_revoked"
+    async with SessionLocal() as session:
+        posted = await session.scalar(
+            select(func.count(Message.id)).where(
+                Message.conversation_id == uuid.UUID(channel["id"]),
+                Message.author_id == world.editor.id,
+            )
+        )
+    assert posted == 0
 
 
 @pytest.mark.parametrize(
