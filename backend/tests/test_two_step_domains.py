@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.config import get_settings
 from syna.pages import realtime
 from syna.search.models import EmbeddingState, IndexedItem
+from syna.whiteboards.realtime import rooms as whiteboard_rooms
 
 from .conftest import PASSWORD, Api, World
 from .database_support import create_database, create_row
@@ -18,6 +19,7 @@ from .test_imports import obsidian_vault, run_import
 from .test_pages_realtime import Collaborator, Server, create
 from .test_pages_realtime import server as server
 from .test_two_step import enrol
+from .test_whiteboards import create as create_board
 
 
 @pytest.fixture(autouse=True)
@@ -71,7 +73,7 @@ async def test_every_domain_holds_out_a_credential_without_two_step(
     await joined.socket.close()
 
 
-@pytest.mark.parametrize("target", ["page", "row"])
+@pytest.mark.parametrize("target", ["page", "row", "whiteboard"])
 @pytest.mark.parametrize("change", ["required", "reset", "disabled"])
 async def test_losing_two_step_closes_open_connections_at_once(
     world: World, server: Server, monkeypatch: pytest.MonkeyPatch, change: str, target: str
@@ -80,8 +82,11 @@ async def test_losing_two_step_closes_open_connections_at_once(
     monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
     if target == "page":
         page = await create(world.owner, world.general, "Plan", level_rank=0)
-    else:
+    elif target == "row":
         page = await create_row(world.owner, await create_database(world.owner, world.general))
+    else:
+        page = await create_board(world.owner, world.general, "Plan", level_rank=0)
+        server.url = server.url.replace("/realtime/pages", "/realtime/whiteboards")
     if change == "required":
         await enrol(world.owner)
     else:
@@ -97,8 +102,9 @@ async def test_losing_two_step_closes_open_connections_at_once(
         )
         assert response.status_code == 200, response.text
     elif change == "reset":
+        # The administrator confirms with their password; the person's sessions end.
         response = await world.owner.client.post(
-            f"/instance/users/{world.editor.id}/two-step/reset"
+            f"/instance/users/{world.editor.id}/two-step/reset", json={"password": PASSWORD}
         )
         assert response.status_code == 204, response.text
     else:
@@ -107,9 +113,13 @@ async def test_losing_two_step_closes_open_connections_at_once(
         )
         assert response.status_code == 204, response.text
 
-    assert await editor.closed() == 4403
-    await owner.type("Still verified")
-    await owner.leave()
+    assert await editor.closed() == (4401 if change == "reset" else 4403)
+    if target == "whiteboard":
+        await owner.leave()
+        await whiteboard_rooms.shutdown()
+    else:
+        await owner.type("Still verified")
+        await owner.leave()
 
 
 async def test_background_work_started_by_a_verified_person_still_runs(world: World) -> None:
