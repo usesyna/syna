@@ -462,6 +462,20 @@ def render_inputs(action: RuleConnectionAction, item: MemoryItem) -> dict[str, s
 TARGET_NOT_FOUND = "connection.action_target_not_found"
 
 
+async def within_connection_audience(
+    session: AsyncSession, connection_project_id: uuid.UUID, project_id: uuid.UUID
+) -> bool:
+    """Whether content of a project may reach a connection held in another project.
+
+    Everyone who reads what the connection holds must already read the content:
+    the same project, or a project the whole workspace reads.
+    """
+    if project_id == connection_project_id:
+        return True
+    visibility = await session.scalar(select(Project.visibility).where(Project.id == project_id))
+    return visibility is ProjectVisibility.WORKSPACE
+
+
 async def connection_action(ctx: RunContext, item: MemoryItem) -> None:
     action: RuleConnectionAction = ctx.action
     connection = await ctx.session.get(Connection, action.connection_id)
@@ -477,9 +491,12 @@ async def connection_action(ctx: RunContext, item: MemoryItem) -> None:
         return ctx.skip("no_access")
     ctx.read += 1
     # What reaches the other system must not be more confidential than what the connection holds.
-    if item.level_rank > connection.level_rank or item.audience_id not in (
-        None,
-        connection.audience_id,
+    if (
+        item.level_rank > connection.level_rank
+        or item.audience_id not in (None, connection.audience_id)
+        or not await within_connection_audience(
+            ctx.session, connection.project_id, item.project_id
+        )
     ):
         return ctx.skip("confidentiality")
     inputs = render_inputs(action, item)

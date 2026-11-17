@@ -478,6 +478,52 @@ async def test_connection_actions_interpolate_whitelisted_fields_only(
     )
 
 
+async def test_a_connection_action_never_sends_content_beyond_its_projects_audience(
+    world: World, scenario: Scenario, db: AsyncSession
+) -> None:
+    from .test_connections_api import activate
+    from .test_connections_api import create as create_connection
+
+    await only_defaults(world.acme)
+    # Held in General, which the whole workspace reads.
+    connection = await activate(world.owner, await create_connection(world.owner, world.acme))
+    action = {
+        "type": "connection_action",
+        "connection_id": connection["id"],
+        "action": "create_note",
+        "inputs": {"title": "{{item.title}}"},
+    }
+    rule = {
+        "name": "Copy out",
+        "trigger": {"type": "memory_item", "debounce_seconds": 0},
+        "conditions": {"text_contains": "copy out"},
+        "action": action,
+    }
+    url = f"/workspaces/{world.acme}/automation-rules"
+
+    # Secret is private: its readers are fewer than the connection's.
+    scoped = await world.owner.client.post(url, json={**rule, "project_id": world.secret})
+    assert scoped.status_code == 422
+    assert scoped.json()["code"] == "automation_rule.connection_audience"
+    named = await world.owner.client.post(
+        url, json={**rule, "conditions": {"project_ids": [world.secret]}}
+    )
+    assert named.json()["code"] == "automation_rule.connection_audience"
+
+    # A workspace-wide rule passes, and refuses each item of a narrower project when it runs.
+    everywhere = await create_rule(world.owner, world.acme, **rule)
+    shared = await note(db, world.owner, world.general, "Roadmap", "Please copy out.")
+    hidden = await note(db, world.owner, world.secret, "Acquisition", "Please copy out.")
+    await db.commit()
+    await run_due()
+
+    assert scenario.actions_run == ["Roadmap"]
+    runs = await runs_of(everywhere["id"])
+    assert sorted((run.target_id, run.written_count, run.skipped) for run in runs) == sorted(
+        [(shared.id, 1, {}), (hidden.id, 0, {"confidentiality": 1})]
+    )
+
+
 async def test_a_connection_action_skips_what_its_owner_cannot_reach(
     world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

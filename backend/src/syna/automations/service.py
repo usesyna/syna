@@ -22,7 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
-from syna.automations import defaults, engine, living
+from syna.automations import actions, defaults, engine, living
 from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
 from syna.automations.schedule import next_run_at
 from syna.automations.schemas import (
@@ -253,6 +253,17 @@ async def _check_references(
         await permissions.require_project_access(
             session, principal, connection.project_id, Role.EDITOR
         )
+        sources = {project_id} if project_id else set()
+        sources.update(definition.conditions.project_ids)
+        for source in sources:
+            if not await actions.within_connection_audience(
+                session, connection.project_id, source
+            ):
+                raise _invalid(
+                    "connection_audience",
+                    "The connection is read by people who cannot read this project: choose a "
+                    "connection of the same project",
+                )
         names = {
             spec["name"]
             for spec in await connections.list_actions(session, principal, connection.id)
