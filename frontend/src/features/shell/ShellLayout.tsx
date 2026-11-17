@@ -15,7 +15,7 @@ import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { errorMessage } from '@/api/errors'
-import { isAdminRole, useInstance, useMe, useProjects } from '@/api/hooks'
+import { hasCapability, isAdminRole, useInstance, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
@@ -341,14 +341,22 @@ export function ShellLayout() {
 
   const sourcesHref = paths.sources(ws)
   // The account row in the sidebar, and its sheet on a phone.
+  const manager = isAdminRole(workspace.role)
+  const member = !guest && !manager
   const account = {
     user: {
       name: me.user.name,
       role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
     },
     onOpenAccount: () => void navigate(paths.account),
-    // Every member: the settings open on the sections they may use (people, connecting an agent).
-    onOpenSettings: guest ? undefined : () => void navigate(paths.settings(ws)),
+    // Owners and admins manage the settings; every other member finds the people of the
+    // workspace and connecting an agent, two plain pages, by name.
+    onOpenSettings: manager ? () => void navigate(paths.settings(ws)) : undefined,
+    onOpenPeople: member && !isPersonal ? () => void navigate(paths.people(ws)) : undefined,
+    onOpenAgents:
+      member && hasCapability(instance.data, 'mcp')
+        ? () => void navigate(paths.connectAgent(ws))
+        : undefined,
     onSignOut: doSignOut,
   }
 

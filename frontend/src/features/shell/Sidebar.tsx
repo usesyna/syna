@@ -137,6 +137,8 @@ interface SidebarProps {
   sourcesCurrent?: boolean
   user: SidebarUser
   onOpenSettings?: () => void
+  onOpenPeople?: () => void
+  onOpenAgents?: () => void
   onOpenAccount?: () => void
   onSignOut?: () => void
   /** Only the Conversations section, with nothing to arrange (a guest's sidebar). */
@@ -186,6 +188,8 @@ export function Sidebar({
   sourcesCurrent,
   user,
   onOpenSettings,
+  onOpenPeople,
+  onOpenAgents,
   onOpenAccount,
   onSignOut,
   conversationsOnly = false,
@@ -350,6 +354,8 @@ export function Sidebar({
       <UserMenu
         user={user}
         onOpenSettings={onOpenSettings}
+        onOpenPeople={onOpenPeople}
+        onOpenAgents={onOpenAgents}
         onOpenAccount={onOpenAccount}
         onSignOut={onSignOut}
       />

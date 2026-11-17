@@ -1,6 +1,7 @@
 import {
   Bell,
   BellOff,
+  Bot,
   ChevronDown,
   LogOut,
   ServerCog,
@@ -8,6 +9,7 @@ import {
   SlidersHorizontal,
   Smile,
   UserRound,
+  Users,
   X,
 } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
@@ -60,6 +62,9 @@ import type { PauseFor } from './time'
 export interface UserMenuProps {
   user: { name: string; role: string; identity?: Identity }
   onOpenSettings?: () => void
+  /** For a member who manages nothing: the people of the workspace and connecting an agent. */
+  onOpenPeople?: () => void
+  onOpenAgents?: () => void
   onOpenAccount?: () => void
   onSignOut?: () => void
 }
@@ -309,6 +314,7 @@ function EmojiIcon({ emoji }: { emoji: string }) {
 function AccountDropdown({ menu }: { menu: AccountMenu }) {
   const { t, i18n } = useTranslation('account')
   const { t: tCommon } = useTranslation()
+  const { t: tShell } = useTranslation('shell')
   const { theme, setTheme, transparency, setTransparency } = useTheme()
   const chooseLanguage = useChooseLanguage()
   const line = useStatusLine()
@@ -436,6 +442,16 @@ function AccountDropdown({ menu }: { menu: AccountMenu }) {
           {tCommon('shell.settings')}
         </DropdownMenuItem>
       ) : null}
+      {menu.onOpenPeople ? (
+        <DropdownMenuItem icon={<Users aria-hidden />} onSelect={menu.onOpenPeople}>
+          {tShell('people')}
+        </DropdownMenuItem>
+      ) : null}
+      {menu.onOpenAgents ? (
+        <DropdownMenuItem icon={<Bot aria-hidden />} onSelect={menu.onOpenAgents}>
+          {tShell('agents')}
+        </DropdownMenuItem>
+      ) : null}
       {menu.isInstanceAdmin ? (
         <DropdownMenuItem icon={<ServerCog aria-hidden />} onSelect={menu.openAdministration}>
           {t('menu.administration')}
@@ -501,6 +517,7 @@ function AccountSheet({
 }) {
   const { t, i18n } = useTranslation('account')
   const { t: tCommon } = useTranslation()
+  const { t: tShell } = useTranslation('shell')
   const { theme, setTheme, transparency, setTransparency } = useTheme()
   const chooseLanguage = useChooseLanguage()
   const line = useStatusLine()
@@ -631,6 +648,16 @@ function AccountSheet({
             {menu.onOpenSettings ? (
               <SheetItem icon={<Settings aria-hidden />} onClick={then(menu.onOpenSettings)}>
                 {tCommon('shell.settings')}
+              </SheetItem>
+            ) : null}
+            {menu.onOpenPeople ? (
+              <SheetItem icon={<Users aria-hidden />} onClick={then(menu.onOpenPeople)}>
+                {tShell('people')}
+              </SheetItem>
+            ) : null}
+            {menu.onOpenAgents ? (
+              <SheetItem icon={<Bot aria-hidden />} onClick={then(menu.onOpenAgents)}>
+                {tShell('agents')}
               </SheetItem>
             ) : null}
             {menu.isInstanceAdmin ? (
