@@ -28,6 +28,7 @@ import { canRetry, describeExtraction, isPending } from './extraction'
 import type { MemoryFile } from './extraction'
 import { FileKindIcon } from './FileKindIcon'
 import type { FileKind } from './limits'
+import { ImportActivityRows, useImportActivity } from '@/features/imports/ImportActivity'
 import { isActive } from './uploads'
 import type { UploadEntry } from './uploads'
 import { useUploadManager, useUploads } from './UploadsProvider'
@@ -52,9 +53,11 @@ function uploadError(error: unknown, t: ReturnType<typeof useTranslation<'files'
  * being uploaded and read, kept above the routes so that going elsewhere
  * changes nothing. It can be folded to one line.
  */
-export function ActivityDock({ extra }: { extra?: ReactNode }) {
+export function ActivityDock() {
   const { t } = useTranslation('files')
+  const { t: tImports } = useTranslation('imports')
   const queryClient = useQueryClient()
+  const imports = useImportActivity()
   const manager = useUploadManager()
   const entries = useUploads()
   const [folded, setFolded] = useState(false)
@@ -73,7 +76,7 @@ export function ActivityDock({ extra }: { extra?: ReactNode }) {
     stored.map((entry, index) => [entry.id, reads[index]?.data]),
   )
 
-  if (entries.length === 0 && !extra) return null
+  if (entries.length === 0 && imports.items.length === 0) return null
 
   const moving = entries.filter(isActive)
   const reading = entries.filter((entry) => isPending(fileOf.get(entry.id)?.extraction.state))
@@ -88,17 +91,22 @@ export function ActivityDock({ extra }: { extra?: ReactNode }) {
       entries.length
     : 1
 
-  let summary: string
+  const parts: string[] = []
   if (moving.length) {
-    summary = t('dock.uploading', { done: settledCount, total: entries.length })
+    parts.push(t('dock.uploading', { done: settledCount, total: entries.length }))
   } else if (reading.length) {
-    summary = t('dock.reading', { count: reading.length })
+    parts.push(t('dock.reading', { count: reading.length }))
   } else if (needAttention.length) {
-    summary = t('dock.attention', { count: needAttention.length })
-  } else {
-    summary = t('dock.done', { count: entries.length })
+    parts.push(t('dock.attention', { count: needAttention.length }))
+  } else if (entries.length) {
+    parts.push(t('dock.done', { count: entries.length }))
   }
-  const busy = moving.length > 0 || reading.length > 0
+  if (imports.running) parts.push(tImports('dock.running', { count: imports.running }))
+  else if (imports.failed) parts.push(tImports('dock.failed', { count: imports.failed }))
+  else if (imports.finished) parts.push(tImports('dock.finished', { count: imports.finished }))
+  const summary = parts.join(' · ')
+  const busy = moving.length > 0 || reading.length > 0 || imports.running > 0
+  const shown = moving.length ? fraction : imports.running ? imports.fraction : null
   const groups: UploadEntry[][] = []
   for (const entry of entries) {
     const group = groups.find((items) => items[0]!.batchId === entry.batchId)
@@ -127,9 +135,9 @@ export function ActivityDock({ extra }: { extra?: ReactNode }) {
             <span role="status" className="block truncate text-sm font-semibold">
               {summary}
             </span>
-            {moving.length ? (
+            {shown !== null ? (
               <span aria-hidden className="block text-xs text-fg-subtle tabular-nums">
-                {Math.round(fraction * 100)}%
+                {Math.round(shown * 100)}%
               </span>
             ) : null}
           </span>
@@ -148,18 +156,18 @@ export function ActivityDock({ extra }: { extra?: ReactNode }) {
           />
         )}
       </div>
-      {moving.length ? (
+      {shown !== null ? (
         <div
           role="progressbar"
           aria-label={t('dock.progress')}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={Math.round(fraction * 100)}
+          aria-valuenow={Math.round(shown * 100)}
           className="h-0.5 bg-muted"
         >
           <div
             className="h-full bg-secondary transition-[width] duration-(--duration-base) ease-out motion-reduce:transition-none"
-            style={{ width: `${fraction * 100}%` }}
+            style={{ width: `${shown * 100}%` }}
           />
         </div>
       ) : null}
@@ -168,7 +176,7 @@ export function ActivityDock({ extra }: { extra?: ReactNode }) {
           {groups.map((group) => (
             <UploadGroup key={group[0]!.batchId} entries={group} fileOf={fileOf} />
           ))}
-          {extra}
+          <ImportActivityRows items={imports.items} />
         </div>
       )}
     </section>
