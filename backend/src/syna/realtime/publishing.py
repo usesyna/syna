@@ -63,11 +63,12 @@ def frame(
     type: str,
     data: Any,
     *,
-    seq: int | None = None,
+    seq: str | None = None,
     at: datetime | None = None,
     workspace_id: uuid.UUID | None = None,
 ) -> str:
-    """The envelope sent to clients, as JSON text."""
+    """The envelope sent to clients, as JSON text. ``seq`` is the opaque cursor of the
+    stream after this frame (``hub.cursor_of``)."""
     return json.dumps(
         {
             "type": type,

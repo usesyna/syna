@@ -135,12 +135,11 @@ async def test_a_private_channel_exists_only_for_its_members_admins_included(
 
     assert (await peer.client.get(file_url)).content == b"the plan"
     assert [item["body"] for item in (await history(peer, private))["items"]] == [message["body"]]
-    # Its name is content of its members: the audit log records the channel without it.
+    # Its events are in the audit log for its members only, without its name.
     events = await api.audit(world.owner, world.acme)
     assert "Reorg" not in str(events)
     assert "confidential" not in str(events)
-    [created] = [event for event in events if event["action"] == "conversation.create"]
-    assert (created["target_id"], created["metadata"]["is_private"]) == (private["id"], True)
+    assert private["id"] not in str(events)
 
 
 async def test_direct_conversations_are_closed_to_everyone_else_admins_included(
@@ -212,6 +211,8 @@ async def test_the_audit_log_of_a_private_channel_has_ids_and_no_content(
         description="The list of names",
     )
     await add_member(world.editor, private, peer)
+    # An admin reads its events as one of its members; the owner, who is not, reads none.
+    await add_member(world.editor, private, world.admin)
     renamed = await world.editor.client.patch(
         f"/conversations/{private['id']}", json={"name": "Layoffs", "topic": "Who stays"}
     )
@@ -222,7 +223,8 @@ async def test_the_audit_log_of_a_private_channel_has_ids_and_no_content(
     assert (await peer.client.post(f"/conversations/{private['id']}/leave")).status_code == 204
     await mirror_now(private)
 
-    logged = await api.audit(world.owner, world.acme)
+    assert private["id"] not in str(await api.audit(world.owner, world.acme))
+    logged = await api.audit(world.admin, world.acme)
     written = str(logged)
     for content in ("Reorg", "Layoffs", "Who", "names", "confidential", "plan.txt"):
         assert content not in written, content

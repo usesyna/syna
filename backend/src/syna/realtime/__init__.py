@@ -55,8 +55,11 @@ Protocol
 cookie, or for a bot (``syna.messaging.bots``) by its token in
 ``Authorization: Bearer`` (``4401`` also when the token is revoked or the bot
 deactivated). Every frame is a JSON object ``{"type", "seq", "at", "workspace_id",
-"data"}``. ``seq`` is set on durable events and grows in commit order; the
-cursor of a client is the highest ``seq`` it has received in any frame.
+"data"}``. ``seq`` is set on durable events, ``hello`` and ``heartbeat``: it is
+an opaque cursor (a string, different in every frame, that tells nothing about
+the events of other people), and the cursor of a client is the last ``seq`` it
+received. Clients never compare or order cursors: events arrive in commit
+order. The global sequence stays internal (``hub.cursor_of``, ``hub.seq_of``).
 
 Server frames besides the events of the domains:
 
@@ -64,8 +67,9 @@ Server frames besides the events of the domains:
   ``data`` is ``{"user_id", "resumed", "heartbeat_interval"}``. When
   ``resumed`` is false the client loads its state through the REST API;
   everything after ``seq`` then arrives on the stream.
-* ``heartbeat`` every :data:`HEARTBEAT_INTERVAL` seconds, with the newest
-  ``seq``: it keeps the cursor fresh and tells the client the stream is alive.
+* ``heartbeat`` every :data:`HEARTBEAT_INTERVAL` seconds, with a fresh cursor
+  (``seq``): it keeps the cursor of the client current and tells the client the
+  stream is alive.
 * ``pong``: the answer to a client ``ping``.
 * ``error``: a client message was refused, ``data`` is ``{"request", "detail",
   "code", "params"}``: the type of the client message and the fields of an API
@@ -78,7 +82,7 @@ Server frames besides the events of the domains:
 Client frames: ``{"type": "ping"}``, ``{"type": "presence", "state": "active" |
 "away"}`` and the types registered with :func:`client_message`.
 
-Resuming: reconnect with ``?cursor=<seq>``. If the events after the cursor are
+Resuming: reconnect with ``?cursor=<seq>`` (URL-encoded). If the events after the cursor are
 still stored, ``hello`` says ``resumed: true`` and they are replayed in order,
 filtered by the access the person has now. Otherwise ``resumed`` is false.
 
@@ -86,14 +90,23 @@ Close codes: ``4401`` the session is missing or has ended (signed out,
 password changed, account deactivated): sign in again. ``4408`` the client
 read too slowly: reconnect with the cursor. ``1013`` reconnect with the cursor,
 at once when the reason is ``Reconnect`` (the person turned two-step
-verification on or off), later otherwise.
+verification on or off), later otherwise (also when the process holds
+``STREAM_CONNECTIONS_PER_PROCESS`` streams). ``4429`` the person has
+``STREAM_CONNECTIONS_PER_PERSON`` streams open on the process, or a stream sent
+more frames than ``STREAM_FRAMES_PER_CONNECTION`` (or the person more than
+``STREAM_FRAMES_PER_PERSON``) in ``STREAM_FRAMES_WINDOW`` seconds
+(``syna.limits``): do not reconnect at once. Presence changes of a stream are
+stored at most once per ``STREAM_PRESENCE_INTERVAL``; the last one asked wins.
 
 Revocation: a suspended or removed member stops receiving the events of the
 workspace because recipients are resolved at delivery; the stream of an ended
 session is closed as soon as the change is committed, and sessions are checked
 again at every heartbeat. A session that does not satisfy the two-step
 verification a workspace requires receives none of the events of that
-workspace.
+workspace. After a change that can revoke access (membership, role, clearance,
+project visibility, a conversation member removed, a channel made private or
+raised), the frames already waiting for a slow client are checked again before
+they are sent.
 """
 
 from syna.realtime.hub import Hub, client_message, hub

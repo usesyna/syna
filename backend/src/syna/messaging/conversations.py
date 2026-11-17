@@ -449,14 +449,13 @@ async def create_channel(
     member = await _add_member(session, conversation, access.user_id, manager=True)
     if conversation.is_private:
         await _ensure_audience(session, conversation)
-    # The name of a private channel is content of its members: it stays out of the audit log.
-    name = {} if conversation.is_private else {"name": conversation.name}
+    # A name is content: the audit log keeps the id, and a reader who can read the
+    # channel gets its name from the API.
     await _emit(
         session,
         conversation,
         "conversation.create",
         exclude_from_memory=conversation.exclude_from_memory,
-        **name,
     )
     await realtime.publish(
         session,
@@ -546,6 +545,9 @@ async def open_direct(
         await session.flush()
     # Someone who left the workspace and came back finds the conversation again.
     members = await member_ids(session, conversation.id)
+    if not created and set(participants) - members:
+        # They find its history again: a grant, as adding someone to a channel is.
+        permissions.ensure_browser_session(principal)
     for user_id in participants:
         if user_id not in members:
             await _add_member(session, conversation, user_id)
@@ -649,7 +651,6 @@ async def update(
     # meanwhile (``syna.messaging.mirror``).
     await session.refresh(conversation, with_for_update=True)
     changed: list[str] = []
-    renamed: dict[str, Any] = {}
     readers_changed = False
     promoted: ConversationMember | None = None
 
@@ -657,8 +658,6 @@ async def update(
         await _ensure_name_free(
             session, principal, conversation.workspace_id, payload.name, except_id=conversation.id
         )
-        if not conversation.is_private:
-            renamed = {"name": {"from": conversation.name, "to": payload.name}}
         conversation.name = payload.name
         changed.append("name")
     if payload.topic is not None and payload.topic != conversation.topic:
@@ -668,11 +667,13 @@ async def update(
         conversation.description = payload.description
         changed.append("description")
     if changed:
-        # Topics and descriptions are content: the log records that they changed, not the text.
-        await _emit(session, conversation, "conversation.update", fields=changed, **renamed)
+        # Names, topics and descriptions are content: the log records that they changed.
+        await _emit(session, conversation, "conversation.update", fields=changed)
 
     exclude = payload.exclude_from_memory
     if exclude is not None and exclude != conversation.exclude_from_memory:
+        if not exclude:
+            permissions.ensure_browser_session(principal)
         conversation.exclude_from_memory = exclude
         await _emit(
             session, conversation, "conversation.change_memory", exclude_from_memory=exclude
@@ -685,6 +686,7 @@ async def update(
         permissions.ensure_can_assign_level(_project_access(access), level)
         widening = level < conversation.level_rank
         if widening:
+            permissions.ensure_browser_session(principal)
             _require_confirmation(payload, "level", "Lowering the level")
         previous, conversation.level_rank = conversation.level_rank, level
         await _emit(
@@ -705,6 +707,7 @@ async def update(
                     "token_not_allowed", "This access token cannot make a channel private"
                 )
         else:
+            permissions.ensure_browser_session(principal)
             _require_confirmation(payload, "visibility", "Making the channel public")
         conversation.is_private = private
         if private:
@@ -854,6 +857,7 @@ async def ensure_member(
 
 async def set_member(
     session: AsyncSession,
+    principal: Principal,
     access: ConversationAccess,
     user_id: uuid.UUID,
     *,
@@ -863,7 +867,8 @@ async def set_member(
 
     Members of a public channel add anyone who could join it themselves. A
     private channel grows only through its managers, and only with people who
-    reach its project at its level.
+    reach its project at its level. Both, and making someone a manager, need a
+    browser session.
     """
     conversation = access.conversation
     _require_channel(conversation)
@@ -871,6 +876,7 @@ async def set_member(
     if member is None:
         if conversation.is_private or is_manager:
             _require_manager(access)
+            permissions.ensure_browser_session(principal)
         elif access.member is None and not access.can_manage:
             raise _forbidden("membership_required", "Join the channel before adding people to it")
         if conversation.archived_at is not None:
@@ -904,6 +910,8 @@ async def set_member(
         await publish_member_added(session, conversation, member)
     elif member.is_manager != is_manager:
         _require_manager(access)
+        if is_manager:
+            permissions.ensure_browser_session(principal)
         if not is_manager:
             await session.refresh(conversation, with_for_update=ROW_LOCK)
             await _ensure_not_last_manager(session, conversation, member)

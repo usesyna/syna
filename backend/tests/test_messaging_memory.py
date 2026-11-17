@@ -9,13 +9,15 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
-from syna.memory.models import MemoryItem
+from syna.memory import service as memory
+from syna.memory.models import FactOrigin, MemoryItem
 from syna.messaging import mirror, tasks
 from syna.messaging.models import Conversation, Message
 from syna.search.models import EmbeddingState, IndexedItem
 
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, join, mention, open_direct, post
+from .migration_support import run_migration
 from .search_support import install_embeddings, run_jobs, search
 
 
@@ -176,6 +178,72 @@ async def test_a_thread_is_one_item_and_the_rest_of_a_day_another(
     )
 
 
+async def test_only_people_the_message_mentioned_in_its_workspace_are_named(
+    world: World, peer: Actor, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch")
+    stranger, nobody = world.outsider.id, uuid.uuid4()
+    await post(
+        world.editor,
+        channel,
+        f"for {mention(peer)}, [[user:{stranger}]] and [[user:{nobody}]] [[channel:{nobody}]]",
+    )
+
+    await mirror_now(channel)
+
+    body = (await items(db, channel))["day"].body
+    assert f"for @Peer, @someone and @someone [[channel:{nobody}]]" in body
+    assert "Outsider" not in body
+
+
+async def test_a_mirrored_item_follows_its_conversation_only(
+    world: World, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.owner, world.general, "Board", level_rank=20)
+    await post(world.owner, channel, "the falcon budget")
+    await mirror_now(channel)
+    item = (await items(db, channel))["day"]
+    url = f"/memory/items/{item.id}/level"
+
+    # An admin of the project cleared for the channel cannot lower or raise its mirror.
+    for actor, payload in (
+        (world.admin, {"level_rank": 0, "lowering": True}),
+        (world.owner, {"level_rank": 30}),
+    ):
+        refused = await actor.client.put(url, json=payload)
+        assert refused.status_code == 422, refused.text
+        preview = await actor.client.get(f"{url}-change", params={"level_rank": 0})
+        assert preview.status_code == 422, preview.text
+    assert (await items(db, channel))["day"].level_rank == 20
+
+    # An item that drifted before is put back where the conversation is at the next write.
+    for drifted in ({"level_rank": 0}, {"level_rank": 30}, {"project_id": uuid.UUID(world.secret)}):
+        await db.execute(update(MemoryItem).where(MemoryItem.id == item.id).values(**drifted))
+        await db.commit()
+        await post(world.owner, channel, f"more about the falcon {drifted}")
+        await mirror_now(channel)
+        current = (await items(db, channel))["day"]
+        assert (current.project_id, current.level_rank) == (uuid.UUID(world.general), 20)
+        item = current
+    assert await found(world.viewer.client) == []
+    assert await found(world.admin.client) == ["#Board"]
+
+
+async def test_a_migration_raises_mirrors_lowered_before(world: World, db: AsyncSession) -> None:
+    channel = await create_channel(world.owner, world.general, "Board", level_rank=20)
+    await post(world.owner, channel, "the falcon budget")
+    await mirror_now(channel)
+    item = (await items(db, channel))["day"]
+    await db.execute(update(MemoryItem).where(MemoryItem.id == item.id).values(level_rank=0))
+    await db.commit()
+    assert await found(world.viewer.client) == ["#Board"]
+
+    await run_migration("57804b7f5f53")
+
+    assert (await items(db, channel))["day"].level_rank == 20
+    assert await found(world.viewer.client) == []
+
+
 async def test_edits_and_deletions_reach_the_memory_promptly(
     world: World, peer: Actor, db: AsyncSession
 ) -> None:
@@ -206,6 +274,73 @@ async def test_edits_and_deletions_reach_the_memory_promptly(
     assert set(remaining) == {"day"}
     assert "kestrel" in remaining["day"].body
     assert "heron" not in remaining["day"].body
+
+
+async def test_deleted_or_excluded_text_leaves_the_memory_without_waiting_for_a_job(
+    world: World, peer: Actor, spaces: dict[str, dict], db: AsyncSession
+) -> None:
+    public, direct = spaces["public"], spaces["direct"]
+    thread_root = await post(world.editor, public, "the osprey question")
+    answer = await post(world.editor, public, "the osprey answer", thread_root_id=thread_root["id"])
+    await mirror_now(public)
+    thread = (await items(db, public))["thread"]
+    fact = await memory.create_fact(
+        db,
+        world.editor.principal,
+        body="Birds are discussed",
+        evidence_ids=[thread.id],
+        origin=FactOrigin.AUTO,
+    )
+    await db.commit()
+    assert await found(world.viewer.client, "osprey") == ["#Launch"]
+
+    # No worker runs in this test: everything below happens in the request.
+    deleted = await world.editor.client.delete(f"/messages/{answer['id']}")
+    assert deleted.status_code == 204
+    assert await found(world.viewer.client, "osprey") == []
+    for item_id in (thread.id, fact.id):
+        response = await world.editor.client.get(f"/memory/items/{item_id}")
+        assert response.status_code == 404, response.text
+
+    excluded = await world.editor.client.patch(
+        f"/conversations/{public['id']}", json={"exclude_from_memory": True}
+    )
+    assert excluded.status_code == 200, excluded.text
+    assert await found(world.viewer.client) == []
+    assert await items(db, public) == {}
+
+    off = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"index_direct_messages": False}
+    )
+    assert off.status_code == 200, off.text
+    assert await items(db, direct) == {}
+    assert await found(peer.client) == ["#Reorg"]
+
+
+async def test_the_audit_log_keeps_what_happens_to_a_mirror_with_its_conversation(
+    api: Api, world: World, peer: Actor, spaces: dict[str, dict], db: AsyncSession
+) -> None:
+    private = spaces["private"]
+    said = await post(world.editor, private, "the osprey is private too")
+    await mirror_now(private)
+    item = (await items(db, private))["day"]
+    await memory.create_fact(
+        db, world.editor.principal, body="Birds are kept close", evidence_ids=[item.id]
+    )
+    await db.commit()
+
+    deleted = await world.editor.client.delete(f"/messages/{said['id']}")
+    raised = await world.editor.client.patch(
+        f"/conversations/{spaces['public']['id']}", json={"level_rank": 10}
+    )
+    assert (deleted.status_code, raised.status_code) == (204, 200)
+
+    logged = await api.audit(world.owner, world.acme)
+    about_items = [event for event in logged if event["target_type"] == "memory_item"]
+    # The mirrors follow their conversations, whose own events say what changed; a fact in
+    # the audience of a private conversation is listed only to its members.
+    assert [e for e in about_items if e["metadata"]["source_type"] == "messaging"] == []
+    assert str(item.audience_id) not in str(about_items)
 
 
 # --- Settings ---------------------------------------------------------------

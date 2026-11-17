@@ -2,6 +2,7 @@
 resume and revocation."""
 
 import asyncio
+import json
 import uuid
 
 import pytest
@@ -9,8 +10,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import realtime
+from syna.auth.principal import Principal
 from syna.messaging import throttle
-from syna.realtime.hub import CLOSE_TRY_AGAIN
+from syna.realtime.hub import CLOSE_TRY_AGAIN, Connection, _write, seq_of
 from syna.realtime.models import RealtimeEvent
 
 from .conftest import Actor, Api, Stream, Streams, World
@@ -89,7 +91,7 @@ async def test_messages_reach_exactly_the_people_who_can_read_the_conversation(
     # The event carries the message as the API returns it.
     [event] = [f for f in frames["peer"] if f["data"].get("message", {}).get("id") == sent["id"]]
     assert event["data"]["message"] == sent
-    assert (event["workspace_id"], event["seq"] > 0) == (world.acme, True)
+    assert (event["workspace_id"], seq_of(event["seq"]) > 0) == (world.acme, True)
 
 
 async def test_the_messages_of_a_conversation_arrive_in_their_order(
@@ -109,7 +111,9 @@ async def test_the_messages_of_a_conversation_arrive_in_their_order(
     frames = (await received(db, {"owner": reader}))["owner"]
     messages = [frame["data"]["message"] for frame in frames if frame["type"] == "message.created"]
     assert [message["seq"] for message in messages] == list(range(1, 31))
-    assert [frame["seq"] for frame in frames] == sorted(frame["seq"] for frame in frames)
+    assert [seq_of(frame["seq"]) for frame in frames] == sorted(
+        seq_of(frame["seq"]) for frame in frames
+    )
     history = await world.owner.client.get(f"/conversations/{channel['id']}/messages")
     assert [message["id"] for message in messages][-50:] == [
         item["id"] for item in history.json()["items"]
@@ -373,6 +377,70 @@ async def test_raising_the_level_of_a_channel_stops_the_events_for_those_below(
     # The editor is only told that what they reach changed.
     assert types(frames["editor"]) == ["message.created", "access.changed"]
     assert frames["editor"][1]["data"] == {"workspace_id": world.acme}
+
+
+class _Recorder:
+    """A WebSocket that records what the writer of a connection sends."""
+
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+
+    async def send_text(self, text: str) -> None:
+        self.sent.append(text)
+
+    async def close(self, code: int, reason: str = "") -> None:
+        pass
+
+
+async def _waiting(connection: Connection, type: str) -> None:
+    """Wait (up to 5 seconds) until a frame of this type waits for the connection."""
+    for _ in range(500):
+        if any(f'"type":"{type}"' in item[1] for item in list(connection.queue._queue) if item):
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"No {type} frame is waiting")
+
+
+async def test_frames_waiting_for_a_slow_client_are_checked_again_after_a_revocation(
+    world: World, peer: Actor, db: AsyncSession
+) -> None:
+    private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
+    await add_member(world.editor, private, peer)
+    public = await create_channel(world.editor, world.general, "Lobby", level_rank=0)
+    # Two clients that read nothing: what is sent to them waits in their queue.
+    slow_peer = Connection(Principal(user_id=peer.id), "hash")
+    slow_viewer = Connection(Principal(user_id=world.viewer.id), "hash")
+    for connection in (slow_peer, slow_viewer):
+        await realtime.hub.attach(connection)
+    try:
+        await post(world.editor, private, "the secret plan")
+        await post(world.editor, public, "the lobby plan")
+        await _waiting(slow_peer, "message.created")
+        await _waiting(slow_viewer, "message.created")
+
+        removed = await world.editor.client.delete(
+            f"/conversations/{private['id']}/members/{peer.id}"
+        )
+        raised = await world.editor.client.patch(
+            f"/conversations/{public['id']}", json={"level_rank": 10}
+        )
+        assert (removed.status_code, raised.status_code) == (204, 200)
+        await realtime.publish(db, "test.end", {}, realtime.to_users([peer.id, world.viewer.id]))
+        await db.commit()
+        # The peer still reads the lobby at its new level, the viewer reads neither.
+        for connection, readable in ((slow_peer, ["the lobby plan"]), (slow_viewer, [])):
+            # Notifications are handled in commit order: the revocations came before the end.
+            await _waiting(connection, "test.end")
+            assert connection.epoch > 0
+            connection.queue.put_nowait(None)
+            recorder = _Recorder()
+            await _write(recorder, connection)
+            sent = [json.loads(text) for text in recorder.sent]
+            assert bodies(sent) == readable
+            assert "test.end" in types(sent)
+    finally:
+        for connection in (slow_peer, slow_viewer):
+            await realtime.hub.detach(connection)
 
 
 async def test_a_suspended_member_receives_nothing_more_from_the_workspace(

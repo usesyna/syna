@@ -12,13 +12,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from syna import realtime
+from syna import limits, realtime
 from syna.auth.models import UserSession
 from syna.auth.principal import SESSION_COOKIE, Principal
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.realtime import presence, tasks
-from syna.realtime.hub import CLOSE_SLOW_CONSUMER, CLOSE_UNAUTHENTICATED, QUEUE_SIZE, Connection
+from syna.realtime.hub import (
+    CLOSE_SLOW_CONSUMER,
+    CLOSE_TOO_MANY,
+    CLOSE_TRY_AGAIN,
+    CLOSE_UNAUTHENTICATED,
+    QUEUE_SIZE,
+    Connection,
+    _frames_of_connection,
+    _frames_of_person,
+    seq_of,
+)
 from syna.realtime.hub import serve as serve_stream
 from syna.realtime.models import RealtimeConnection, RealtimeEvent
 from syna.realtime.recipients import Recipients
@@ -163,7 +173,11 @@ async def test_an_event_is_sent_when_its_transaction_commits(
     seq = await publish(db, "test.committed", me, text="hello")
 
     frame = await stream.expect("test.committed")
-    assert (frame["seq"], frame["data"], frame["workspace_id"]) == (seq, {"text": "hello"}, None)
+    assert (seq_of(frame["seq"]), frame["data"], frame["workspace_id"]) == (
+        seq,
+        {"text": "hello"},
+        None,
+    )
     assert frame["at"]
 
 
@@ -183,7 +197,7 @@ async def test_concurrent_publishers_are_delivered_in_sequence_order(
 
     published = await asyncio.gather(*(publisher(name) for name in range(5)))
 
-    received = [(await stream.expect("test.event"))["seq"] for _ in range(50)]
+    received = [seq_of((await stream.expect("test.event"))["seq"]) for _ in range(50)]
     assert received == sorted(seq for seqs in published for seq in seqs)
 
 
@@ -196,7 +210,7 @@ async def test_a_client_resumes_from_its_cursor_without_losing_events(
     me = realtime.to_users([world.editor.id])
     first = await streams.connect(world.editor)
     await publish(db, "test.one", me)
-    cursor = (await first.expect("test.one"))["seq"]
+    cursor = seq_of((await first.expect("test.one"))["seq"])
     await first.close()
 
     await publish(db, "test.two", me)
@@ -206,7 +220,7 @@ async def test_a_client_resumes_from_its_cursor_without_losing_events(
     await publish(db, "test.live", me)
     newest = await publish(db, "test.end", me)
 
-    assert (resumed.hello["seq"], resumed.hello["data"]["resumed"]) == (cursor, True)
+    assert (seq_of(resumed.hello["seq"]), resumed.hello["data"]["resumed"]) == (cursor, True)
     frames = await resumed.until("test.end")
     assert [frame["type"] for frame in frames if frame["type"].startswith("test.")] == [
         "test.two",
@@ -214,7 +228,7 @@ async def test_a_client_resumes_from_its_cursor_without_losing_events(
         "test.live",
         "test.end",
     ]
-    seqs = [frame["seq"] for frame in frames if frame["seq"] is not None]
+    seqs = [seq_of(frame["seq"]) for frame in frames if frame["seq"] is not None]
     assert seqs == sorted(seqs)
 
     # A cursor from elsewhere, or one whose following events are gone, cannot resume:
@@ -224,9 +238,39 @@ async def test_a_client_resumes_from_its_cursor_without_losing_events(
     await db.commit()
     pruned = await streams.connect(world.editor, cursor=cursor)
     adjacent = await streams.connect(world.editor, cursor=cursor + 1)
-    assert (ahead.hello["seq"], ahead.hello["data"]["resumed"]) == (newest, False)
-    assert (pruned.hello["seq"], pruned.hello["data"]["resumed"]) == (newest, False)
+    assert (seq_of(ahead.hello["seq"]), ahead.hello["data"]["resumed"]) == (newest, False)
+    assert (seq_of(pruned.hello["seq"]), pruned.hello["data"]["resumed"]) == (newest, False)
     assert adjacent.hello["data"]["resumed"] is True
+
+
+async def test_the_cursor_tells_nothing_about_the_events_of_others(
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(presence, "HEARTBEAT_INTERVAL", 0.05)
+    me = realtime.to_users([world.editor.id])
+    stream = await streams.connect(world.editor)
+    mine = await publish(db, "test.mine", me)
+    received = (await stream.expect("test.mine"))["seq"]
+    for _ in range(3):
+        await publish(db, "test.for_someone_else", realtime.to_users([world.admin.id]))
+
+    # An opaque value, different in every frame, whatever happened elsewhere.
+    heartbeats = []
+    while len(heartbeats) < 3:
+        frame = json.loads(await asyncio.wait_for(stream.socket.recv(), 5))
+        if frame["type"] == "heartbeat":
+            heartbeats.append(frame["seq"])
+    cursors = [stream.hello["seq"], received, *heartbeats]
+    assert all(isinstance(cursor, str) and not cursor.isdigit() for cursor in cursors)
+    assert len(set(cursors)) == len(cursors)
+    assert str(mine) not in received
+    # A number is not a cursor; a cursor still resumes, exactly once.
+    by_number = await streams.connect(world.editor, cursor=str(mine))
+    assert by_number.hello["data"]["resumed"] is False
+    resumed = await streams.connect(world.editor, cursor=received)
+    await publish(db, "test.end", me)
+    assert resumed.hello["data"]["resumed"] is True
+    assert await types_until_end(resumed) == []
 
 
 async def test_replay_applies_the_access_the_person_has_now(
@@ -349,7 +393,7 @@ async def test_heartbeats_carry_the_cursor_and_check_the_sessions_again(
 
     while True:
         frame = json.loads(await asyncio.wait_for(stream.socket.recv(), 5))
-        if frame["type"] == "heartbeat" and frame["seq"] == seq:
+        if frame["type"] == "heartbeat" and seq_of(frame["seq"]) == seq:
             break
 
     # A session that expires, with no event to announce it, ends the stream too.
@@ -402,7 +446,9 @@ async def test_events_fan_out_to_the_connections_of_every_process(
 
         for stream_ in (here, there):
             frames = await stream_.until("test.end")
-            received = [(f["type"], f["seq"]) for f in frames if f["type"].startswith("test.")]
+            received = [
+                (f["type"], seq_of(f["seq"])) for f in frames if f["type"].startswith("test.")
+            ]
             assert received[:3] == [
                 ("test.first", first),
                 ("test.typing", None),
@@ -480,3 +526,98 @@ async def test_connections_of_a_dead_process_stop_counting(db: AsyncSession, wor
         world.admin.id: "offline",
         world.owner.id: "offline",
     }
+
+
+# --- Limits -----------------------------------------------------------------
+
+
+async def refused_with(streams: Streams, actor: Actor) -> int:
+    """The close code of a stream the server refuses before its first frame."""
+    cookie = {"Cookie": f"{SESSION_COOKIE}={actor.client.cookies.get(SESSION_COOKIE)}"}
+    async with connect(streams.url, additional_headers=cookie) as socket:
+        with pytest.raises(ConnectionClosed) as closed:
+            await socket.recv()
+    assert closed.value.rcvd is not None
+    return closed.value.rcvd.code
+
+
+async def test_a_person_and_a_process_hold_a_bounded_number_of_streams(
+    streams: Streams, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits, "STREAM_CONNECTIONS_PER_PERSON", 2)
+    monkeypatch.setattr(limits, "STREAM_CONNECTIONS_PER_PROCESS", 3)
+    first = await streams.connect(world.editor)
+    await streams.connect(world.editor)
+
+    assert await refused_with(streams, world.editor) == CLOSE_TOO_MANY
+    await streams.connect(world.admin)
+    assert await refused_with(streams, world.viewer) == CLOSE_TRY_AGAIN
+
+    # A stream that ends makes room again.
+    await first.close()
+    for _ in range(500):
+        if len(realtime.hub.connections()) < 3:
+            break
+        await asyncio.sleep(0.01)
+    again = await streams.connect(world.viewer)
+    await again.send(type="ping")
+    assert (await again.expect("pong"))["type"] == "pong"
+
+
+async def test_a_stream_or_a_person_sending_too_many_frames_is_disconnected(
+    streams: Streams, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_frames_of_connection, "limit", 3)
+    monkeypatch.setattr(_frames_of_person, "limit", 5)
+    flooding = await streams.connect(world.editor)
+    for _ in range(4):
+        await flooding.send(type="ping")
+    assert await flooding.closed() == CLOSE_TOO_MANY
+
+    # Over two streams of the same person: their sum counts too.
+    one, two = await streams.connect(world.admin), await streams.connect(world.admin)
+    for stream in (one, two, one, two, one):
+        await stream.send(type="ping")
+    await two.send(type="ping")
+    assert await two.closed() == CLOSE_TOO_MANY
+    # Someone else is not affected.
+    other = await streams.connect(world.viewer)
+    await other.send(type="ping")
+    assert (await other.expect("pong"))["type"] == "pong"
+
+
+async def test_presence_changes_of_a_stream_are_coalesced(
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stored: list[bool] = []
+    store = presence.set_active
+
+    async def counted(session, connection_id, user_id, active) -> None:
+        stored.append(active)
+        await store(session, connection_id, user_id, active)
+
+    monkeypatch.setattr(presence, "set_active", counted)
+    stream = await streams.connect(world.editor)
+
+    async def burst(last: str) -> None:
+        other = "active" if last == "away" else "away"
+        for n in range(21):
+            await stream.send(type="presence", state=last if n % 2 == 0 else other)
+
+    async def stored_count(count: int) -> None:
+        for _ in range(500):
+            if len(stored) >= count:
+                return
+            await asyncio.sleep(0.01)
+
+    # A burst of changes is stored once, as its last one.
+    await burst("away")
+    await stored_count(1)
+    assert stored == [False]
+    assert (await realtime.presence_of(db, [world.editor.id]))[world.editor.id] == "away"
+    # Another burst right after waits for the interval, then stores its last change.
+    await burst("active")
+    await stored_count(2)
+    await asyncio.sleep(limits.STREAM_PRESENCE_INTERVAL + 0.2)
+    assert stored == [False, True]
+    assert (await realtime.presence_of(db, [world.editor.id]))[world.editor.id] == "online"
