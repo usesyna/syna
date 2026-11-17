@@ -1,4 +1,4 @@
-import { Menu, PanelRightOpen } from 'lucide-react'
+import { Menu, PanelLeftOpen, PanelRightOpen } from 'lucide-react'
 import { Fragment } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -6,6 +6,7 @@ import { Link } from 'react-router'
 import { LevelBadge } from '@/components/ui/Badge'
 import type { Level } from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/Button'
+import { modKeyLabel } from '@/components/ui/Kbd'
 import { cn } from '@/lib/cn'
 import { useShell } from './ShellContext'
 
@@ -33,8 +34,16 @@ interface TopBarProps {
  */
 export function TopBar({ breadcrumb, level, levelControl, presence, actions }: TopBarProps) {
   const { t } = useTranslation()
-  const { sidebarIsDrawer, setSidebarOpen, hasPanel, panelOpen, setPanelOpen, panelLabel } =
-    useShell()
+  const {
+    sidebarIsDrawer,
+    setSidebarOpen,
+    sidebarCollapsed,
+    setSidebarCollapsed,
+    hasPanel,
+    panelOpen,
+    setPanelOpen,
+    panelLabel,
+  } = useShell()
   const ancestors = breadcrumb.slice(0, -1)
   const current = breadcrumb.at(-1)
 
@@ -51,6 +60,15 @@ export function TopBar({ breadcrumb, level, levelControl, presence, actions }: T
           label={t('shell.openSidebar')}
           icon={<Menu aria-hidden />}
           onClick={() => setSidebarOpen(true)}
+        />
+      ) : null}
+
+      {sidebarCollapsed ? (
+        <IconButton
+          label={t('shell.showSidebar')}
+          shortcut={`${modKeyLabel()}\\`}
+          icon={<PanelLeftOpen aria-hidden />}
+          onClick={() => setSidebarCollapsed(false)}
         />
       ) : null}
 

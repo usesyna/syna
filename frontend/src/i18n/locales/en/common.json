@@ -87,6 +87,9 @@
   "shell": {
     "sidebar": "Workspace",
     "openSidebar": "Open navigation",
+    "hideSidebar": "Hide sidebar",
+    "showSidebar": "Show sidebar",
+    "keepSidebar": "Keep sidebar open",
     "nav": "Main",
     "breadcrumb": "Breadcrumb",
     "search": "Search or jump to",

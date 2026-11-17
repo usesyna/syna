@@ -9,6 +9,8 @@ import type { PaletteCommand, PaletteSearchProps } from './CommandPalette'
 import { overlaySheetClasses, phoneSheetClasses, veilClasses } from './DockedPanel'
 import { ShellContext } from './ShellContext'
 import type { PanelMode, ShellContextValue } from './ShellContext'
+import { SidebarEdge } from './SidebarEdge'
+import { useSidebarPeek } from './useSidebarPeek'
 
 // Below the phone width the sidebar is a glass sheet; docked panels sit beside
 // the sheet from 80rem and float over it as a sheet below that.
@@ -21,6 +23,9 @@ interface AppShellProps {
   topBar: ReactNode
   /** The scrollable page content. */
   children: ReactNode
+  /** Whether the sidebar column is collapsed; with the setter, it can be collapsed on wide screens. */
+  sidebarCollapsed?: boolean
+  onSidebarCollapsedChange?: (collapsed: boolean) => void
   /** Right panel content, such as Ask Syna. Omit for views without a panel. */
   panel?: ReactNode
   /** Accessible name of the right panel. */
@@ -43,6 +48,8 @@ export function AppShell({
   sidebar,
   topBar,
   children,
+  sidebarCollapsed = false,
+  onSidebarCollapsedChange,
   panel,
   panelLabel = '',
   defaultPanelOpen = true,
@@ -62,6 +69,9 @@ export function AppShell({
   const [docked, setDocked] = useState(0)
 
   const sidebarDocked = !phone
+  const canCollapseSidebar = sidebarDocked && onSidebarCollapsedChange !== undefined
+  const collapsed = canCollapseSidebar && sidebarCollapsed
+  const { peeking, panelRef, reveal } = useSidebarPeek(collapsed)
   const panelMode: PanelMode = panelDocked ? 'docked' : phone ? 'sheet' : 'overlay'
   const panelOpen = panelDocked ? dockedPanelOpen : overlayPanelOpen
   const setPanelOpen = panelDocked ? setDockedPanelOpen : setOverlayPanelOpen
@@ -93,6 +103,9 @@ export function AppShell({
     () => ({
       sidebarIsDrawer: !sidebarDocked,
       setSidebarOpen: setDrawerOpen,
+      canCollapseSidebar,
+      sidebarCollapsed: collapsed,
+      setSidebarCollapsed: (next) => onSidebarCollapsedChange?.(next),
       panelIsOverlay: !panelDocked,
       hasPanel: panel !== undefined,
       panelOpen,
@@ -106,6 +119,9 @@ export function AppShell({
     }),
     [
       sidebarDocked,
+      canCollapseSidebar,
+      collapsed,
+      onSidebarCollapsedChange,
       panelDocked,
       panel,
       panelOpen,
@@ -128,19 +144,38 @@ export function AppShell({
         className={cn(
           'canvas-ambient grid h-dvh grid-cols-1 overflow-hidden',
           sidebarDocked && 'gap-(--shell-gap) p-(--shell-gap)',
+          sidebarDocked && 'transition-[grid-template-columns] duration-(--duration-slow) ease-out',
           sidebarDocked &&
             (hasDock
-              ? 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)_var(--panel-width)]'
-              : 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)]'),
+              ? collapsed
+                ? 'grid-cols-[0px_minmax(0,1fr)_var(--panel-width)]'
+                : 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)_var(--panel-width)]'
+              : collapsed
+                ? 'grid-cols-[0px_minmax(0,1fr)]'
+                : 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)]'),
         )}
       >
         {sidebarDocked ? (
-          <aside
-            aria-label={t('shell.sidebar')}
-            className="glass-chrome flex min-h-0 flex-col rounded-lg"
-          >
-            {sidebar}
-          </aside>
+          // The column stays in the grid, empty while collapsed; the sidebar itself
+          // slides off to the left, and back in as a floating layer when peeking.
+          <div className="min-h-0 min-w-0">
+            <aside
+              ref={panelRef}
+              aria-label={t('shell.sidebar')}
+              inert={collapsed && !peeking}
+              className={cn(
+                'flex h-full w-(--sidebar-width) flex-col rounded-lg',
+                'transition-[translate] duration-(--duration-slow) ease-out',
+                collapsed
+                  ? 'glass fixed inset-y-(--shell-gap) left-(--shell-gap) z-(--z-float) h-auto'
+                  : 'glass-chrome',
+                collapsed && !peeking && '-translate-x-[calc(100%+var(--shell-gap)*2)]',
+              )}
+            >
+              {sidebar}
+            </aside>
+            {collapsed && !peeking ? <SidebarEdge onReach={reveal} /> : null}
+          </div>
         ) : (
           <DialogPrimitive.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
             <DialogPrimitive.Portal>
@@ -148,7 +183,7 @@ export function AppShell({
               <DialogPrimitive.Content
                 aria-describedby={undefined}
                 className={cn(
-                  'glass-modal fixed inset-y-(--shell-gap) left-(--shell-gap) z-(--z-modal) flex w-76 max-w-[calc(100vw-3.5rem)] flex-col rounded-xl outline-none',
+                  'glass fixed inset-y-(--shell-gap) left-(--shell-gap) z-(--z-modal) flex w-76 max-w-[calc(100vw-3.5rem)] flex-col rounded-xl outline-none',
                   'data-[state=open]:anim-sheet-left data-[state=closed]:anim-sheet-left-out',
                 )}
               >

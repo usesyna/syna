@@ -5,6 +5,8 @@ import {
   FileText,
   LogOut,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plug,
   Plus,
   Presentation,
@@ -161,17 +163,34 @@ export function Sidebar({
   onSignOut,
 }: SidebarProps) {
   const { t } = useTranslation()
-  const { openCommandPalette } = useShell()
+  const { openCommandPalette, canCollapseSidebar, sidebarCollapsed, setSidebarCollapsed } =
+    useShell()
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="grid gap-1.5 px-2 pt-2 pb-1.5">
-        <WorkspaceSwitcher
-          workspace={workspace}
-          workspaces={workspaces ?? [workspace]}
-          onSelect={onWorkspaceSelect}
-          onCreate={onCreateWorkspace}
-        />
+        <div className="flex items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <WorkspaceSwitcher
+              workspace={workspace}
+              workspaces={workspaces ?? [workspace]}
+              onSelect={onWorkspaceSelect}
+              onCreate={onCreateWorkspace}
+            />
+          </div>
+          {canCollapseSidebar ? (
+            // Floating in while collapsed, the same control keeps the sidebar open instead.
+            <IconButton
+              label={sidebarCollapsed ? t('shell.keepSidebar') : t('shell.hideSidebar')}
+              shortcut={`${modKeyLabel()}\\`}
+              icon={
+                sidebarCollapsed ? <PanelLeftOpen aria-hidden /> : <PanelLeftClose aria-hidden />
+              }
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              className={ghostOnCanvas}
+            />
+          ) : null}
+        </div>
 
         <button
           type="button"

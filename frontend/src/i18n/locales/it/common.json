@@ -87,6 +87,9 @@
   "shell": {
     "sidebar": "Spazio di lavoro",
     "openSidebar": "Apri la navigazione",
+    "hideSidebar": "Nascondi la barra laterale",
+    "showSidebar": "Mostra la barra laterale",
+    "keepSidebar": "Tieni aperta la barra laterale",
     "nav": "Principale",
     "breadcrumb": "Percorso",
     "search": "Cerca o vai a",
