@@ -15,6 +15,11 @@ added or removed, no setting is changed.
 
 Everything returned is stored content written by people, bots and
 integrations: labelled untrusted like every other result.
+
+The token is read again right before content is returned, and before a post
+is written, under the lock of the conversation, together with the access to
+the conversation (``syna.mcp.tools.still_authorized``): a token revoked during
+a call gets nothing and writes nothing.
 """
 
 import uuid
@@ -25,9 +30,19 @@ from sqlalchemy import func, select
 
 from syna import permissions
 from syna.auth.models import User
-from syna.mcp.tools import Arguments, Call, Id, Names, Outcome, _audit_write, tool
+from syna.mcp.tools import (
+    Arguments,
+    Call,
+    Id,
+    Names,
+    Outcome,
+    _audit_write,
+    still_authorized,
+    tool,
+)
 from syna.messaging import messages
 from syna.messaging.access import access_from_row, readable_conversations, require_access
+from syna.messaging.conversations import ROW_LOCK
 from syna.messaging.models import AuthorKind, Conversation, ConversationKind, ConversationMember
 from syna.messaging.schemas import MessageOut
 from syna.messaging.search import search_messages as search_conversations
@@ -146,6 +161,7 @@ async def list_conversations(call: Call, args: ListConversations) -> Outcome:
     people = await _people(
         call, {user_id for c in found for user_id in c.participant_ids or () if user_id}
     )
+    await still_authorized(call)
     out, lines = [], []
     for access in accesses:
         conversation = access.conversation
@@ -225,6 +241,7 @@ async def read_conversation(call: Call, args: ReadConversation) -> Outcome:
         call.session, access.conversation, call.principal, before=args.before, limit=args.limit
     )
     found = await _messages(call, page.items)
+    await still_authorized(call)
     lines = [_message_line(message) for message in found]
     if page.has_older and found:
         lines.append(f"Older messages: call read_conversation with before={found[0]['id']}")
@@ -253,6 +270,7 @@ async def read_thread(call: Call, args: ReadThread) -> Outcome:
         call.session, access, message, call.principal, before=args.before, limit=args.limit
     )
     [root, *replies] = await _messages(call, [thread.root, *thread.replies])
+    await still_authorized(call)
     lines = [_message_line(root), *("  " + _message_line(reply) for reply in replies)]
     if thread.has_older and replies:
         lines.append(f"Older replies: call read_thread with before={replies[0]['id']}")
@@ -305,6 +323,7 @@ async def search_messages(call: Call, args: SearchMessages) -> Outcome:
     found.sort(key=lambda message: message.created_at, reverse=True)
     more = more or len(found) > args.limit
     hits = await _messages(call, found[: args.limit])
+    await still_authorized(call)
     lines = [_message_line(hit) + f" conversation={hit['conversation_id']}" for hit in hits]
     return Outcome(
         {"messages": hits, "has_more": more},
@@ -340,6 +359,10 @@ class PostMessage(Arguments):
     ),
 )
 async def post_message(call: Call, args: PostMessage) -> Outcome:
+    access = await require_access(call.session, call.principal, args.conversation_id)
+    # Under the lock posting takes, the token and its access to the conversation, again.
+    await call.session.refresh(access.conversation, with_for_update=ROW_LOCK)
+    await still_authorized(call, writes=True)
     access = await require_access(call.session, call.principal, args.conversation_id)
     message = await messages.post_message(
         call.session, access, body=args.text, thread_root_id=args.thread_root_id
