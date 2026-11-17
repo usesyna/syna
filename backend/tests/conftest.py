@@ -21,6 +21,7 @@ from alembic import command
 from alembic.config import Config
 from argon2 import PasswordHasher
 from httpx import ASGITransport, AsyncClient, Response
+from procrastinate import periodic
 from psycopg import sql
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import make_url, text
@@ -84,14 +85,33 @@ def _database() -> None:
     command.upgrade(Config(BACKEND_DIR / "alembic.ini"), "head")
 
 
+_QUEUE_TABLES = ["procrastinate_jobs", "procrastinate_periodic_defers", "procrastinate_workers"]
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line("markers", "periodic: let workers defer the periodic tasks")
+
+
+@pytest.fixture(autouse=True)
+def _no_periodic_tasks(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A worker started by a test defers no periodic task (they follow the wall clock),
+    unless the test is marked ``periodic``."""
+    if request.node.get_closest_marker("periodic") is None:
+
+        async def nothing(self: periodic.PeriodicDeferrer) -> None:
+            return None
+
+        monkeypatch.setattr(periodic.PeriodicDeferrer, "worker", nothing)
+
+
 @pytest.fixture(autouse=True)
 async def _clean_state() -> AsyncIterator[None]:
+    # The queue is empty when a test starts, whatever ran before it.
+    async with engine.begin() as conn:
+        await conn.execute(text(f"TRUNCATE {', '.join(_QUEUE_TABLES)} CASCADE"))
     yield
     login_throttle.clear()
-    tables = ", ".join(
-        [table.name for table in Base.metadata.sorted_tables]
-        + ["procrastinate_jobs", "procrastinate_periodic_defers", "procrastinate_workers"]
-    )
+    tables = ", ".join([table.name for table in Base.metadata.sorted_tables] + _QUEUE_TABLES)
     async with engine.begin() as conn:
         # The audit log rejects TRUNCATE; only the test cleanup lifts that, in its transaction.
         await conn.execute(
