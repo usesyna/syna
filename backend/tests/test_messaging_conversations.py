@@ -459,7 +459,7 @@ async def test_a_suspended_member_loses_every_conversation_until_reactivated(
 async def test_a_deactivated_account_reaches_nothing(world: World, peer: Actor, api: Api) -> None:
     private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
     await add_member(world.editor, private, peer)
-    token, _ = await api.token(peer, conversations=True)
+    token, _ = await api.token(peer, include_conversations=True)
     assert (await token.get(f"/conversations/{private['id']}")).status_code == 200
 
     await world.owner.client.patch(f"/instance/users/{peer.id}", json={"is_active": False})
@@ -478,7 +478,7 @@ async def test_a_token_reaches_private_conversations_only_with_the_conversations
     private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
     direct = await open_direct(world.editor, world.acme, peer)
     plain, _ = await api.token(world.editor)
-    conversational, _ = await api.token(world.editor, conversations=True)
+    conversational, _ = await api.token(world.editor, include_conversations=True)
 
     async def statuses(client: AsyncClient) -> list[int]:
         return [
@@ -515,7 +515,7 @@ async def test_token_limits_narrow_the_conversations_it_reaches(
     everything = (public, low, elsewhere, direct)
 
     async def reached(**limits) -> list[int]:
-        client, _ = await api.token(world.owner, conversations=True, **limits)
+        client, _ = await api.token(world.owner, include_conversations=True, **limits)
         return [
             (await client.get(f"/conversations/{conversation['id']}")).status_code
             for conversation in everything

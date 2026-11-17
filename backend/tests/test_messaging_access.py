@@ -257,7 +257,7 @@ async def test_a_token_without_the_conversations_option_stays_out_of_private_aud
     in_private = await post(world.editor, private, "token-test private")
     in_direct = await post(peer, direct, f"token-test direct {mention(world.editor)}")
     plain, _ = await api.token(world.editor)
-    conversational, _ = await api.token(world.editor, conversations=True)
+    conversational, _ = await api.token(world.editor, include_conversations=True)
 
     for conversation, message in ((private, in_private), (direct, in_direct)):
         await assert_hidden(plain, world.acme, conversation, "token-test private")
@@ -290,7 +290,7 @@ async def test_token_limits_apply_to_messages_search_and_notifications(
 
     async def found(**limits) -> tuple[set[str], set[str]]:
         """What a token of the owner finds by search and in its notifications."""
-        client, _ = await api.token(world.owner, conversations=True, **limits)
+        client, _ = await api.token(world.owner, include_conversations=True, **limits)
         search = await client.get(
             f"/workspaces/{world.acme}/messages/search", params={"q": "limit-test"}
         )
@@ -310,7 +310,7 @@ async def test_token_limits_apply_to_messages_search_and_notifications(
     )
     assert await found(project_ids=[world.secret]) == (set(), set())
     assert await found(workspace_id=world.other) == (set(), set())
-    capped, _ = await api.token(world.owner, conversations=True, max_level_rank=0)
+    capped, _ = await api.token(world.owner, include_conversations=True, max_level_rank=0)
     await assert_hidden(capped, world.acme, internal, "limit-test internal")
     await assert_hidden(capped, world.acme, direct, "limit-test direct")
     await assert_message_hidden(capped, messages["direct"])
@@ -322,7 +322,7 @@ async def test_a_read_only_token_reads_conversations_and_changes_nothing(
     channel = await create_channel(world.editor, world.general, "Launch")
     direct = await open_direct(world.editor, world.acme, peer)
     message = await post(world.editor, direct, "hello")
-    client, _ = await api.token(world.editor, read_only=True, conversations=True)
+    client, _ = await api.token(world.editor, read_only=True, include_conversations=True)
 
     assert (await client.get(f"/workspaces/{world.acme}/conversations")).status_code == 200
     writes = [

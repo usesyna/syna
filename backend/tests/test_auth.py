@@ -14,7 +14,7 @@ from syna import permissions
 from syna.auth import service as auth_service
 from syna.auth import throttle
 from syna.auth.models import PersonalAccessToken, User, UserSession
-from syna.auth.principal import Principal, principal_from_access_token
+from syna.auth.principal import Principal
 from syna.auth.providers import Identity, provision_user
 from syna.config import Settings
 from syna.instance import users as instance_users
@@ -592,31 +592,6 @@ async def test_token_lifecycle(api: Api) -> None:
     assert (await client.get("/auth/me")).status_code == 401
     assert (await owner.client.get("/auth/tokens")).json() == []
     assert (await owner.client.delete(f"/auth/tokens/{created['id']}")).status_code == 404
-
-
-async def test_token_reaches_private_conversations_only_when_created_for_them(
-    api: Api, db: AsyncSession
-) -> None:
-    owner = await api.setup()
-
-    _, plain = await api.token(owner)
-    _, conversational = await api.token(owner, conversations=True)
-
-    assert (plain["conversations"], conversational["conversations"]) == (False, True)
-    principals = {
-        token["id"]: await principal_from_access_token(db, token["token"])
-        for token in (plain, conversational)
-    }
-    assert principals[plain["id"]].conversations is False
-    assert principals[conversational["id"]].conversations is True
-    # A browser session is the person themselves.
-    assert owner.principal.conversations is True
-    [event] = [
-        event
-        for event in await api.audit(owner, action="token.create")
-        if event["target_id"] == conversational["id"]
-    ]
-    assert event["metadata"]["conversations"] is True
 
 
 async def test_access_token_is_stored_as_sha256(api: Api, db: AsyncSession) -> None:

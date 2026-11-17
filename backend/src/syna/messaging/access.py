@@ -9,7 +9,7 @@
 Nothing else opens a conversation: workspace owners and admins and instance
 admins read the private channels and direct conversations they are part of,
 like anyone else. A personal access token reaches private channels and direct
-conversations only when it was created with the conversations option; one that
+conversations only when it was created with ``include_conversations``; one that
 is limited to some projects or capped to a level never reaches direct
 conversations, which have neither.
 
@@ -59,12 +59,13 @@ class ConversationAccess:
 
 
 def reaches_private(principal: Principal) -> bool:
-    return principal.conversations
+    """A browser session always does; a token only with ``include_conversations``."""
+    return principal.token_id is None or principal.include_conversations
 
 
 def reaches_direct(principal: Principal) -> bool:
     return (
-        principal.conversations
+        reaches_private(principal)
         and principal.project_ids is None
         and principal.max_level_rank is None
     )

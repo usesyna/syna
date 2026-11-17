@@ -107,10 +107,6 @@ class TokenOut(BaseModel):
     read_only: bool
     project_ids: list[uuid.UUID] | None = Field(description="Null: every reachable project.")
     max_level_rank: int | None = Field(description="Null: up to the clearance of the owner.")
-    conversations: bool = Field(
-        description="Whether the token reaches the private channels and direct conversations "
-        "of its owner."
-    )
     include_conversations: bool = Field(
         description="Whether the token reads the private conversations of its owner."
     )
@@ -128,11 +124,6 @@ class TokenCreate(BaseModel):
     )
     max_level_rank: int | None = Field(
         default=None, ge=0, description="Highest confidentiality level the token can reach."
-    )
-    conversations: bool = Field(
-        default=False,
-        description="Let the token read and post in the private channels and direct "
-        "conversations of its owner.",
     )
     include_conversations: bool = Field(
         default=False,

@@ -152,7 +152,6 @@ async def create_access_token(
     expires_at: datetime | None,
     project_ids: list[uuid.UUID] | None,
     max_level_rank: int | None,
-    conversations: bool = False,
     include_conversations: bool = False,
 ) -> tuple[PersonalAccessToken, str]:
     """Create a token and return it with its plain value, which is not stored.
@@ -196,7 +195,6 @@ async def create_access_token(
         expires_at=expires_at,
         project_ids=sorted(set(project_ids)) if project_ids is not None else None,
         max_level_rank=max_level_rank,
-        conversations=conversations,
         include_conversations=include_conversations,
     )
     session.add(pat)
@@ -212,7 +210,6 @@ async def create_access_token(
             "read_only": read_only,
             "project_ids": pat.project_ids,
             "max_level_rank": max_level_rank,
-            "conversations": conversations,
             "include_conversations": include_conversations,
         },
     )
