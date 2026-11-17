@@ -131,6 +131,7 @@ export function SearchPanel({
                   {message.body ? (
                     <MessageBody
                       body={message.body}
+                      withheld={message.withheld}
                       me={people.me}
                       className="mt-1 line-clamp-4 text-sm"
                     />

@@ -268,6 +268,7 @@ function PinsButton({
                     {message.body ? (
                       <MessageBody
                         body={message.body}
+                        withheld={message.withheld}
                         me={people.me}
                         className="line-clamp-3 text-sm"
                       />

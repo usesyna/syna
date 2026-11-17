@@ -198,6 +198,7 @@ export function ThreadsPage() {
                       {thread.latest.body ? (
                         <MessageBody
                           body={thread.latest.body}
+                          withheld={thread.latest.withheld}
                           me={people.me}
                           className="line-clamp-2 text-sm"
                         />
@@ -275,6 +276,7 @@ export function SavedPage() {
                   {item.message.body ? (
                     <MessageBody
                       body={item.message.body}
+                      withheld={item.message.withheld}
                       me={people.me}
                       className="line-clamp-3 text-sm"
                     />

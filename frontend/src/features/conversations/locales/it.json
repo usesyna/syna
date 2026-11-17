@@ -133,7 +133,8 @@
     "sending": "Invio in corso…",
     "notSent": "Non inviato.",
     "retry": "Riprova",
-    "discard": "Scarta"
+    "discard": "Scarta",
+    "withheld": "Questa risposta non viene mostrata perché non puoi leggere tutte le fonti da cui è nata."
   },
   "actions": {
     "replyInThread": "Rispondi nel thread",

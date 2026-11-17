@@ -1,3 +1,4 @@
+import { EyeOff } from 'lucide-react'
 import { memo } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,6 +11,7 @@ import {
   PageMentionView,
   WhiteboardMentionView,
 } from '@/features/pages/editor/ReferenceChips'
+import { iconSm } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useCustomEmoji, withCustomEmoji } from '../emoji/custom'
@@ -152,13 +154,25 @@ const prose = cn(
 export const MessageBody = memo(function MessageBody({
   body,
   me,
+  withheld = false,
   className,
 }: {
   body: string
   me: string
+  /** An answer built from something the person cannot read now: a quiet line, never an empty bubble. */
+  withheld?: boolean
   className?: string
 }) {
   const custom = useCustomEmoji()
+  const { t } = useTranslation('conversations')
+  if (withheld) {
+    return (
+      <p className={cn('flex items-start gap-1.5 text-sm text-fg-subtle', className)}>
+        <EyeOff aria-hidden className={cn(iconSm, 'mt-0.5 shrink-0')} />
+        <span>{t('message.withheld')}</span>
+      </p>
+    )
+  }
   return (
     <div className={cn(prose, className)}>
       <ReactMarkdown

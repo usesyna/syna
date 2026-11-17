@@ -341,6 +341,7 @@ export const MessageRow = memo(function MessageRow({
               <div className="flex flex-wrap items-baseline gap-x-1.5">
                 <MessageBody
                   body={message.body}
+                  withheld={message.withheld}
                   me={people.me}
                   className={cn('max-w-[68ch] min-w-0', compact && 'text-md')}
                 />
