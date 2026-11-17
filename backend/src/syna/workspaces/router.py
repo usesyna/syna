@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 
 from syna import permissions
+from syna.auth import two_step
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
@@ -82,7 +83,12 @@ async def get_workspace_settings(access: AsAdmin, session: SessionDep) -> Worksp
 async def update_workspace_settings(
     payload: WorkspaceSettings, access: AsAdmin, principal: PrincipalDep, session: SessionDep
 ) -> WorkspaceSettings:
-    """Change the settings present in the body; the others keep their value."""
+    """Change the settings present in the body; the others keep their value.
+
+    Turning ``require_two_step`` off needs a browser session and, with two-step
+    verification on for the caller, a second step confirmed recently
+    (``POST /auth/two-step/confirm``).
+    """
     if payload.require_two_step and not principal.two_step_verified:
         # The caller would lose access to the workspace with the next request.
         raise ApiError(
@@ -91,6 +97,15 @@ async def update_workspace_settings(
             "Turn on two-step verification for your own account before requiring it",
         )
     workspace = await service.get_workspace(session, access.workspace_id)
+    turning_off = "require_two_step" in payload.model_fields_set and not payload.require_two_step
+    if turning_off and settings.get_settings(workspace).require_two_step:
+        if principal.token_id is not None:
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN,
+                "auth.session_required",
+                "This endpoint requires a browser session",
+            )
+        await two_step.ensure_recently_confirmed(session, principal)
     updated = await settings.update_settings(session, access, workspace, payload)
     await session.commit()
     return updated

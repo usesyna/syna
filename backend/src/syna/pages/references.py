@@ -35,7 +35,7 @@ from syna.pages.service import PageAccess, find_page, visible_pages
 from syna.permissions import Principal
 from syna.workspaces.models import Role
 
-__all__ = ["backlinks_of", "lookup", "references_of", "replace", "resolve"]
+__all__ = ["backlinks_of", "lookup", "references_of", "replace", "resolve", "resolve_mentions"]
 
 # A page that cites more is cut: the content is written by clients.
 MAX_REFERENCES = 1000
@@ -130,7 +130,9 @@ async def _readers(session: AsyncSession, page: Page, item: MemoryItem) -> int:
 async def _citations(
     session: AsyncSession, principal: Principal, found: PageAccess, item_ids: list[uuid.UUID]
 ) -> list[PageCitation]:
-    resolved = await access.resolve_references(session, principal, item_ids)
+    resolved = await access.resolve_references(
+        session, principal, item_ids, workspace_id=found.page.workspace_id
+    )
     editor = found.access.role.at_least(Role.EDITOR)
     readers: dict[tuple, int] = {}
     citations = []
@@ -154,12 +156,26 @@ async def _citations(
     return citations
 
 
-async def _mentions(
-    session: AsyncSession, principal: Principal, page_ids: list[uuid.UUID]
+async def resolve_mentions(
+    session: AsyncSession,
+    principal: Principal,
+    page_ids: list[uuid.UUID],
+    *,
+    workspace_id: uuid.UUID,
 ) -> list[PageMention]:
-    rows = await session.execute(visible_pages(principal).where(Page.id.in_(page_ids)))
+    """Mentioned pages as the caller may see them, in the order given.
+
+    ``AVAILABLE`` with the title, ``REMOVED`` for a page in a trash the caller
+    can read, ``RESTRICTED`` for anything else: a page they cannot open, of
+    another workspace than ``workspace_id`` (the one of the mentioning content),
+    or none at all. Nothing is looked up beyond the caller's scope.
+    """
+    if not page_ids:
+        return []
+    rows = await session.execute(
+        visible_pages(principal).where(Page.id.in_(page_ids), Page.workspace_id == workspace_id)
+    )
     readable = {row.Page.id: row.Page for row in rows}
-    existing = set(await session.scalars(select(Page.id).where(Page.id.in_(page_ids))))
     mentions = []
     for page_id in page_ids:
         target = readable.get(page_id)
@@ -175,7 +191,7 @@ async def _mentions(
                     level_rank=target.level_rank,
                 )
             )
-        elif page_id in readable or page_id not in existing:
+        elif page_id in readable:
             mentions.append(PageMention(page_id=page_id, state=ReferenceState.REMOVED))
         else:
             mentions.append(PageMention(page_id=page_id, state=ReferenceState.RESTRICTED))
@@ -201,7 +217,7 @@ async def resolve(session: AsyncSession, principal: Principal, found: PageAccess
         )
     return PageReferences(
         citations=await _citations(session, principal, found, items) if items else [],
-        mentions=await _mentions(session, principal, pages) if pages else [],
+        mentions=await resolve_mentions(session, principal, pages, workspace_id=page.workspace_id),
         page_readers=audience,
     )
 

@@ -10,9 +10,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import domains, events, permissions
+from syna.auth import service as auth_service
 from syna.auth import sso, two_step
 from syna.auth.principal import OptionalPrincipalDep
 from syna.auth.providers import available_providers
+from syna.auth.router import reconfirm
 from syna.auth.schemas import (
     IdentityProviderCreate,
     IdentityProviderOut,
@@ -71,6 +73,22 @@ class InstanceUser(BaseModel):
 class InstanceUserUpdate(BaseModel):
     is_active: bool | None = None
     is_instance_admin: bool | None = None
+
+
+class AdminConfirmation(BaseModel):
+    """The acting admin proves again who they are."""
+
+    password: str | None = Field(
+        default=None,
+        description="The caller's own password. An account without one needs a sign-in in "
+        "the last ten minutes instead.",
+    )
+    code: str | None = Field(
+        default=None,
+        description="With two-step verification on for the caller: a code from their "
+        "authenticator app or a recovery code. Can be left out within ten minutes of "
+        "`POST /auth/two-step/confirm`.",
+    )
 
 
 async def _can_create_workspace(session: AsyncSession, principal: Principal) -> bool:
@@ -149,17 +167,41 @@ async def update_instance_user(
 @router.post(
     "/users/{user_id}/two-step/reset",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=responses(404),
+    responses=responses(404, 422, 429),
 )
-async def reset_user_two_step(user_id: uuid.UUID, _: InstanceAdmin, session: SessionDep) -> None:
+async def reset_user_two_step(
+    user_id: uuid.UUID, payload: AdminConfirmation, principal: InstanceAdmin, session: SessionDep
+) -> None:
     """Turn off two-step verification of a locked-out person, who then sets it up again.
 
-    Nothing is revealed: no secret, no recovery code. Recorded in the audit log.
+    The admin confirms with their own password, and their own code when they
+    have two-step verification on (403 ``auth.reconfirmation_required``,
+    ``auth.two_step_confirmation_required``). The person's sessions end. An
+    admin cannot reset their own (403 ``two_step.reset_own_account``): they turn
+    it off from their account with their password and a code, or, locked out,
+    with ``syna admin reset-two-step``. Nothing is revealed: no secret, no
+    recovery code. Recorded in the audit log.
     """
+    if user_id == principal.user_id:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "two_step.reset_own_account",
+            "Turn off your own two-step verification from your account, with your password "
+            "and a code",
+        )
+    await reconfirm(
+        session,
+        principal,
+        password=payload.password,
+        code=payload.code,
+        action="user.reset_two_step",
+    )
     user = await two_step.lock_user(session, user_id)
     if user is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "user.not_found", "User not found")
-    await two_step.reset(session, user)
+    if user.two_step_enabled or user.totp_secret is not None:
+        ended = await auth_service.end_sessions(session, user.id)
+        await two_step.reset(session, user, ended_sessions=ended)
     await session.commit()
 
 
@@ -175,9 +217,14 @@ async def list_identity_providers(
 
 @router.post("/identity-providers", status_code=status.HTTP_201_CREATED)
 async def create_identity_provider(
-    payload: IdentityProviderCreate, _: InstanceAdmin, session: SessionDep
+    payload: IdentityProviderCreate, principal: InstanceAdmin, session: SessionDep
 ) -> IdentityProviderOut:
-    """Add an OpenID Connect provider. Register its ``redirect_uri`` at the provider."""
+    """Add an OpenID Connect provider. Register its ``redirect_uri`` at the provider.
+
+    A provider can sign people in: with two-step verification on, the admin must
+    have confirmed a second step recently (``POST /auth/two-step/confirm``).
+    """
+    await two_step.ensure_recently_confirmed(session, principal)
     provider = await sso.create_provider(session, payload)
     await session.commit()
     return sso.provider_out(provider)
@@ -185,9 +232,16 @@ async def create_identity_provider(
 
 @router.patch("/identity-providers/{provider_id}", responses=responses(404))
 async def update_identity_provider(
-    provider_id: uuid.UUID, payload: IdentityProviderUpdate, _: InstanceAdmin, session: SessionDep
+    provider_id: uuid.UUID,
+    payload: IdentityProviderUpdate,
+    principal: InstanceAdmin,
+    session: SessionDep,
 ) -> IdentityProviderOut:
-    """Change the fields present in the body. A new ``client_secret`` replaces the stored one."""
+    """Change the fields present in the body. A new ``client_secret`` replaces the stored one.
+
+    Needs a recent second step, like creating a provider.
+    """
+    await two_step.ensure_recently_confirmed(session, principal)
     provider = await sso.update_provider(session, provider_id, payload)
     await session.commit()
     return sso.provider_out(provider)

@@ -942,7 +942,8 @@ async def test_references_resolve_to_available_restricted_or_removed(
         # Not even "it was deleted" is said about what the caller could not read.
         hidden_trashed.id: ReferenceState.RESTRICTED,
         pending.id: ReferenceState.RESTRICTED,
-        purged: ReferenceState.REMOVED,
+        # Nor whether an id exists at all.
+        purged: ReferenceState.RESTRICTED,
     }
     assert [ref.item for ref in references.values() if ref.item is not None] == [public]
     assert await access.resolve_references(db, world.outsider.principal, [public.id]) == {

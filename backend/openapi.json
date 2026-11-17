@@ -161,6 +161,37 @@
         "title": "ActionRunRequest",
         "type": "object"
       },
+      "AdminConfirmation": {
+        "description": "The acting admin proves again who they are.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With two-step verification on for the caller: a code from their authenticator app or a recovery code. Can be left out within ten minutes of `POST /auth/two-step/confirm`.",
+            "title": "Code"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The caller's own password. An account without one needs a sign-in in the last ten minutes instead.",
+            "title": "Password"
+          }
+        },
+        "title": "AdminConfirmation",
+        "type": "object"
+      },
       "AttachmentOut": {
         "properties": {
           "content_type": {
@@ -260,6 +291,29 @@
           "count"
         ],
         "title": "AudienceClearanceCount",
+        "type": "object"
+      },
+      "AudienceGain": {
+        "properties": {
+          "clearance_rank": {
+            "title": "Clearance Rank",
+            "type": "integer"
+          },
+          "count": {
+            "description": "Members with this role and clearance who gain access.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "required": [
+          "role",
+          "clearance_rank",
+          "count"
+        ],
+        "title": "AudienceGain",
         "type": "object"
       },
       "AudienceOut": {
@@ -9339,6 +9393,11 @@
       },
       "ProjectUpdate": {
         "properties": {
+          "confirm_widening": {
+            "description": "Required to change the visibility from `private` to `workspace`: it gives every member of the workspace access. Preview it first with `dry_run`.",
+            "title": "Confirm Widening",
+            "type": "boolean"
+          },
           "default_level_rank": {
             "anyOf": [
               {
@@ -9349,6 +9408,11 @@
               }
             ],
             "title": "Default Level Rank"
+          },
+          "dry_run": {
+            "description": "Change nothing; return what the visibility change would do.",
+            "title": "Dry Run",
+            "type": "boolean"
           },
           "fact_review_mode": {
             "anyOf": [
@@ -9387,6 +9451,78 @@
         "title": "ProjectUpdate",
         "type": "object"
       },
+      "ProjectUpdated": {
+        "description": "The project after the change, or as it is for a ``dry_run``.",
+        "properties": {
+          "applied": {
+            "description": "False for a dry run: nothing changed.",
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "default_level_rank": {
+            "title": "Default Level Rank",
+            "type": "integer"
+          },
+          "fact_review_mode": {
+            "$ref": "#/components/schemas/FactReviewMode"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "Role of the caller in the project."
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/ProjectVisibility"
+          },
+          "visibility_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectVisibilityChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present when the body changes the visibility."
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "name",
+          "slug",
+          "visibility",
+          "default_level_rank",
+          "fact_review_mode",
+          "is_default",
+          "role",
+          "applied",
+          "visibility_change"
+        ],
+        "title": "ProjectUpdated",
+        "type": "object"
+      },
       "ProjectVisibility": {
         "enum": [
           "workspace",
@@ -9394,6 +9530,37 @@
         ],
         "title": "ProjectVisibility",
         "type": "string"
+      },
+      "ProjectVisibilityChange": {
+        "description": "Who gains access to the project with a visibility change (nobody when narrowing).",
+        "properties": {
+          "from_visibility": {
+            "$ref": "#/components/schemas/ProjectVisibility"
+          },
+          "gained_access": {
+            "description": "Members who reach the project only after the change, counted by their role and clearance, without names. They read its content up to their clearance.",
+            "items": {
+              "$ref": "#/components/schemas/AudienceGain"
+            },
+            "title": "Gained Access",
+            "type": "array"
+          },
+          "gained_total": {
+            "title": "Gained Total",
+            "type": "integer"
+          },
+          "to_visibility": {
+            "$ref": "#/components/schemas/ProjectVisibility"
+          }
+        },
+        "required": [
+          "from_visibility",
+          "to_visibility",
+          "gained_total",
+          "gained_access"
+        ],
+        "title": "ProjectVisibilityChange",
+        "type": "object"
       },
       "PropertyType": {
         "enum": [
@@ -9472,6 +9639,22 @@
       },
       "PublicLinkCreate": {
         "properties": {
+          "attachment_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `attachment_ids` of the preview being confirmed; same rule.",
+            "title": "Attachment Ids"
+          },
           "confirm": {
             "description": "Must be true: the caller saw the preview of what becomes public.",
             "title": "Confirm",
@@ -9492,6 +9675,22 @@
           "include_subpages": {
             "title": "Include Subpages",
             "type": "boolean"
+          },
+          "page_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `page_ids` of the preview being confirmed: pages not in it stay unpublished. Omitted: every page that qualifies at the time of the call.",
+            "title": "Page Ids"
           }
         },
         "title": "PublicLinkCreate",
@@ -9567,8 +9766,32 @@
             "title": "Level Rank",
             "type": "integer"
           },
+          "pending_attachments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Files shown in the pages that are not public because nobody confirmed them yet; same rule as `pending_subpages`. Confirm both with a preview, then `PATCH` with `resume` and `confirm`.",
+            "title": "Pending Attachments"
+          },
+          "pending_subpages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sub-pages that would qualify but are not public because nobody confirmed them yet (created, moved or restored under the shared page after the confirmation). Only for people who can manage the link, and only while it is active; else null.",
+            "title": "Pending Subpages"
+          },
           "status": {
-            "description": "`active`: anyone with the link reads the page now. `suspended`: stopped by a level raise, the trash, a move or the workspace setting; resuming needs a new confirmation. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance, or whoever confirmed the link can no longer publish the page).",
+            "description": "`active`: anyone with the link reads the page now. `suspended`: not served, see `suspended_reason`: stopped by a level raise, the trash, a move or the workspace setting, or (`cannot_publish`) whoever confirmed the link could not create it now (role, workspace rule, clearance, membership); someone who may publish resumes it with a new confirmation and becomes who confirmed it. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance).",
             "enum": [
               "active",
               "suspended",
@@ -9631,6 +9854,8 @@
           "last_viewed_at",
           "view_count",
           "token",
+          "pending_subpages",
+          "pending_attachments",
           "url"
         ],
         "title": "PublicLinkInfo",
@@ -9656,8 +9881,17 @@
         "type": "object"
       },
       "PublicLinkPreview": {
-        "description": "Exactly what would become public, as of now.",
+        "description": "Exactly what would become public, as of now, if the caller confirmed it.",
         "properties": {
+          "attachment_ids": {
+            "description": "The files confirming makes downloadable; send them back the same way.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Attachment Ids",
+            "type": "array"
+          },
           "attachments": {
             "description": "Files shown in those pages that would be downloadable.",
             "title": "Attachments",
@@ -9675,6 +9909,39 @@
           "level_rank": {
             "title": "Level Rank",
             "type": "integer"
+          },
+          "new_attachments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the page already has a link: files of this preview that it does not serve yet. Null without a link.",
+            "title": "New Attachments"
+          },
+          "new_subpages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the page already has a link: sub-pages of this preview that it does not serve yet. Null without a link.",
+            "title": "New Subpages"
+          },
+          "page_ids": {
+            "description": "The pages confirming publishes, the shared page first: send them back with the confirmation so that nothing else is published.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Page Ids",
+            "type": "array"
           },
           "page_mentions": {
             "description": "Mentions of pages outside the link, as placeholders.",
@@ -9709,7 +9976,11 @@
           "citations",
           "page_mentions",
           "people",
-          "workspace_name_shown"
+          "workspace_name_shown",
+          "page_ids",
+          "attachment_ids",
+          "new_subpages",
+          "new_attachments"
         ],
         "title": "PublicLinkPreview",
         "type": "object"
@@ -9721,7 +9992,7 @@
             "type": "boolean"
           },
           "resume": {
-            "description": "Preview resuming the existing link: withdrawn sub-pages are counted again.",
+            "description": "Ignored: the preview always shows what confirming now would publish.",
             "title": "Resume",
             "type": "boolean"
           }
@@ -9783,8 +10054,24 @@
         "type": "object"
       },
       "PublicLinkUpdate": {
-        "description": "Fields absent keep their value. A change that shows more needs ``confirm``.",
+        "description": "Fields absent keep their value. A change that shows more needs ``confirm``.\n\nResuming and turning sub-pages on confirm again what is published: the pages\nand files of the preview (``page_ids``, ``attachment_ids``), and nothing else.",
         "properties": {
+          "attachment_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `attachment_ids` of the preview being confirmed; same rule.",
+            "title": "Attachment Ids"
+          },
           "confirm": {
             "title": "Confirm",
             "type": "boolean"
@@ -9812,8 +10099,24 @@
             ],
             "title": "Include Subpages"
           },
+          "page_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `page_ids` of the preview being confirmed: pages not in it stay unpublished. Omitted: every page that qualifies at the time of the call.",
+            "title": "Page Ids"
+          },
           "resume": {
-            "description": "Serve a suspended link again, for the page as it is now (new confirmation).",
+            "description": "Confirm the link again for the page as it is now: a suspended link serves again, pending sub-pages and files become public, and the caller becomes who confirmed it. Needs `confirm`.",
             "title": "Resume",
             "type": "boolean"
           }
@@ -9834,7 +10137,7 @@
                 "type": "null"
               }
             ],
-            "description": "ProseMirror JSON. Memory citations read `citationPlaceholder`, pages outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text; files point at /public/shares/{token}/attachments/{id}.",
+            "description": "ProseMirror JSON, limited to the node types and marks of the editor. Memory citations read `citationPlaceholder`, pages outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text (never an id); files point at /public/shares/{token}/attachments/{id}. A file the link does not serve (not confirmed, above the level, elsewhere) keeps its block with an empty `url`: show a neutral placeholder. Links and media addresses are http, https or mailto; a link mark carries only `href`.",
             "title": "Content"
           },
           "id": {
@@ -11288,7 +11591,8 @@
           "level_raised",
           "trashed",
           "moved",
-          "setting_off"
+          "setting_off",
+          "cannot_publish"
         ],
         "title": "SuspendReason",
         "type": "string"
@@ -12697,7 +13001,7 @@
             "type": "string"
           },
           "status": {
-            "description": "`active`: anyone with the link reads the page now. `suspended`: stopped by a level raise, the trash, a move or the workspace setting; resuming needs a new confirmation. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance, or whoever confirmed the link can no longer publish the page).",
+            "description": "`active`: anyone with the link reads the page now. `suspended`: not served, see `suspended_reason`: stopped by a level raise, the trash, a move or the workspace setting, or (`cannot_publish`) whoever confirmed the link could not create it now (role, workspace rule, clearance, membership); someone who may publish resumes it with a new confirmation and becomes who confirmed it. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance).",
             "enum": [
               "active",
               "suspended",
@@ -20742,7 +21046,7 @@
         ]
       },
       "post": {
-        "description": "Add an OpenID Connect provider. Register its ``redirect_uri`` at the provider.",
+        "description": "Add an OpenID Connect provider. Register its ``redirect_uri`` at the provider.\n\nA provider can sign people in: with two-step verification on, the admin must\nhave confirmed a second step recently (``POST /auth/two-step/confirm``).",
         "operationId": "create_identity_provider",
         "requestBody": {
           "content": {
@@ -20885,7 +21189,7 @@
         ]
       },
       "patch": {
-        "description": "Change the fields present in the body. A new ``client_secret`` replaces the stored one.",
+        "description": "Change the fields present in the body. A new ``client_secret`` replaces the stored one.\n\nNeeds a recent second step, like creating a provider.",
         "operationId": "update_identity_provider",
         "parameters": [
           {
@@ -21560,7 +21864,7 @@
     },
     "/api/v1/instance/users/{user_id}/two-step/reset": {
       "post": {
-        "description": "Turn off two-step verification of a locked-out person, who then sets it up again.\n\nNothing is revealed: no secret, no recovery code. Recorded in the audit log.",
+        "description": "Turn off two-step verification of a locked-out person, who then sets it up again.\n\nThe admin confirms with their own password, and their own code when they\nhave two-step verification on (403 ``auth.reconfirmation_required``,\n``auth.two_step_confirmation_required``). The person's sessions end. An\nadmin cannot reset their own (403 ``two_step.reset_own_account``): they turn\nit off from their account with their password and a code, or, locked out,\nwith ``syna admin reset-two-step``. Nothing is revealed: no secret, no\nrecovery code. Recorded in the audit log.",
         "operationId": "reset_user_two_step",
         "parameters": [
           {
@@ -21574,6 +21878,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -21617,6 +21931,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
           }
         },
         "security": [
@@ -24024,7 +24348,7 @@
         ]
       },
       "patch": {
-        "description": "Change or resume the link. Including sub-pages, extending or removing the expiry and\nresuming need ``confirm: true``.",
+        "description": "Change or confirm again the link. Including sub-pages, extending or removing the expiry\nand resuming need ``confirm: true``; resuming also publishes what is pending.",
         "operationId": "update_public_link",
         "parameters": [
           {
@@ -24226,7 +24550,7 @@
     },
     "/api/v1/pages/{page_id}/public-link/preview": {
       "post": {
-        "description": "Exactly what a link would make public now: show it before creating or resuming.",
+        "description": "Exactly what confirming a link would make public now: show it before creating,\nresuming or turning sub-pages on, and send its ``page_ids`` and ``attachment_ids`` back\nwith the confirmation. With a link, also what it does not serve yet.",
         "operationId": "preview_public_link",
         "parameters": [
           {
@@ -24905,6 +25229,7 @@
         ]
       },
       "patch": {
+        "description": "Change the fields present in the body.\n\nChanging the visibility from ``private`` to ``workspace`` gives every member\nof the workspace access: preview it with ``dry_run`` (who gains access, by\nrole and clearance), then send ``confirm_widening: true``. Without it the\nanswer is 409 ``project.widening_confirmation_required`` with the preview in\n``params.visibility_change``. Narrowing needs no confirmation.",
         "operationId": "update_project",
         "parameters": [
           {
@@ -24933,7 +25258,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectOut"
+                  "$ref": "#/components/schemas/ProjectUpdated"
                 }
               }
             },
@@ -24968,6 +25293,16 @@
               }
             },
             "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {
@@ -30594,7 +30929,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/public-links": {
       "get": {
-        "description": "Every link of the workspace that is not revoked, with who created it and when.\n\nPage titles are shown only for pages the caller can open.",
+        "description": "The links of the workspace that are not revoked, with who created it and when.\n\nOnly links of pages the caller can open (project and level) are listed.",
         "operationId": "list_workspace_public_links",
         "parameters": [
           {
@@ -30680,7 +31015,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/public-links/{link_id}": {
       "delete": {
-        "description": "Revoke any link of the workspace, also of a page above the admin's clearance.",
+        "description": "Revoke a link of the workspace listing: only of a page the caller can open.",
         "operationId": "revoke_workspace_public_link",
         "parameters": [
           {
@@ -31291,7 +31626,7 @@
         ]
       },
       "patch": {
-        "description": "Change the settings present in the body; the others keep their value.",
+        "description": "Change the settings present in the body; the others keep their value.\n\nTurning ``require_two_step`` off needs a browser session and, with two-step\nverification on for the caller, a second step confirmed recently\n(``POST /auth/two-step/confirm``).",
         "operationId": "update_workspace_settings",
         "parameters": [
           {
