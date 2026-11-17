@@ -6,7 +6,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
-from syna import models  # noqa: F401  (registers the tables on Base.metadata)
+from syna import models  # registers the tables on Base.metadata
 from syna.config import get_settings
 from syna.db import Base
 
@@ -22,6 +22,7 @@ def run_migrations_offline() -> None:
     context.configure(
         url=get_settings().database_url,
         target_metadata=target_metadata,
+        include_name=models.include_name,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -30,7 +31,9 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection, target_metadata=target_metadata, include_name=models.include_name
+    )
     with context.begin_transaction():
         context.run_migrations()
 

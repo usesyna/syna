@@ -8,6 +8,8 @@ picked up by what it contains.
   and the tests load.
 * ``router.py``: an ``APIRouter`` named ``router``, mounted under ``/api/v1``.
   Handler names are the OpenAPI operation ids and must be unique.
+* ``tasks.py``: its background tasks (``syna.jobs``). Imported by the worker
+  and before the first job is enqueued.
 * ``CAPABILITIES`` in ``__init__.py``: a tuple of names reported by
   ``GET /api/v1/instance``, which the frontend uses to show or hide screens.
 """
@@ -37,6 +39,10 @@ def _modules(name: str) -> list[ModuleType]:
 
 def import_models() -> None:
     _modules("models")
+
+
+def import_tasks() -> None:
+    _modules("tasks")
 
 
 def routers() -> list[APIRouter]:

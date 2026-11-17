@@ -1,0 +1,664 @@
+"""The model gateway: providers mocked at the HTTP level, ceiling, ledger, settings, usage."""
+
+import json
+import uuid
+from decimal import Decimal
+
+import httpx2
+import pytest
+from pydantic import SecretStr
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import crypto, llm
+from syna.config import get_settings
+from syna.extensions import registry
+from syna.llm import config as llm_config
+from syna.llm import providers
+from syna.llm.models import LlmApiKey, LlmUsage
+from syna.llm.types import LlmCall, Usage
+
+from .conftest import Api, World
+
+DIMENSIONS = 4
+
+
+def sse(events: list[dict], *, named: bool) -> bytes:
+    lines = []
+    for event in events:
+        if named:
+            lines.append(f"event: {event['type']}")
+        lines.append(f"data: {json.dumps(event)}\n")
+    if not named:
+        lines.append("data: [DONE]\n")
+    return ("\n".join(lines) + "\n").encode()
+
+
+class FakeProviders:
+    """Answers like the Anthropic and OpenAI APIs; records every request."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx2.Request] = []
+        self.status = 200
+        self.reply = "Hello there"
+        self.dimensions = DIMENSIONS
+
+    def bodies(self) -> list[dict]:
+        return [json.loads(request.content) for request in self.requests]
+
+    def handle(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        if self.status != 200:
+            error = {"type": "error", "error": {"type": "authentication_error", "message": "no"}}
+            return httpx2.Response(self.status, json=error)
+        body = json.loads(request.content)
+        path = request.url.path
+        if path.endswith("/messages"):
+            return self._anthropic(body)
+        if path.endswith("/chat/completions"):
+            return self._openai(body)
+        if path.endswith("/embeddings"):
+            data = [
+                {"object": "embedding", "index": i, "embedding": [0.1 * (i + 1)] * self.dimensions}
+                for i in range(len(body["input"]))
+            ]
+            # Out of order on purpose: the gateway sorts by index.
+            return httpx2.Response(
+                200,
+                json={
+                    "object": "list",
+                    "data": data[::-1],
+                    "model": body["model"],
+                    "usage": {"prompt_tokens": 3 * len(data), "total_tokens": 3 * len(data)},
+                },
+            )
+        return httpx2.Response(404, json={"error": {"message": "unknown"}})
+
+    def _anthropic(self, body: dict) -> httpx2.Response:
+        text = json.dumps({"answer": "ok"}) if "output_config" in body else self.reply
+        message = {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": body["model"],
+            "content": [{"type": "text", "text": text}],
+            "stop_reason": "end_turn",
+            "stop_sequence": None,
+            "usage": {"input_tokens": 1000, "output_tokens": 500},
+        }
+        if not body.get("stream"):
+            return httpx2.Response(200, json=message)
+        start = {**message, "content": [], "stop_reason": None}
+        start["usage"] = {"input_tokens": 1000, "output_tokens": 1}
+        events = [
+            {"type": "message_start", "message": start},
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "text", "text": ""},
+            },
+            *(
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "text_delta", "text": part},
+                }
+                for part in ("Hello", " there")
+            ),
+            {"type": "content_block_stop", "index": 0},
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                "usage": {"output_tokens": 500},
+            },
+            {"type": "message_stop"},
+        ]
+        return httpx2.Response(
+            200, headers={"content-type": "text/event-stream"}, content=sse(events, named=True)
+        )
+
+    def _openai(self, body: dict) -> httpx2.Response:
+        model = f"{body['model']}-2026-04-23"
+        usage = {"prompt_tokens": 40, "completion_tokens": 8, "total_tokens": 48}
+        if not body.get("stream"):
+            return httpx2.Response(
+                200,
+                json={
+                    "id": "c1",
+                    "object": "chat.completion",
+                    "created": 1,
+                    "model": model,
+                    "choices": [
+                        {
+                            "index": 0,
+                            "message": {"role": "assistant", "content": self.reply},
+                            "finish_reason": "stop",
+                        }
+                    ],
+                    "usage": usage,
+                },
+            )
+        chunk = {"id": "c1", "object": "chat.completion.chunk", "created": 1, "model": model}
+        events = [
+            {**chunk, "choices": [{"index": 0, "delta": {"content": part}, "finish_reason": None}]}
+            for part in ("Hello", " there")
+        ]
+        events.append({**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
+        events.append({**chunk, "choices": [], "usage": usage})
+        return httpx2.Response(
+            200, headers={"content-type": "text/event-stream"}, content=sse(events, named=False)
+        )
+
+
+@pytest.fixture
+def fake(monkeypatch: pytest.MonkeyPatch) -> FakeProviders:
+    fake = FakeProviders()
+    monkeypatch.setattr(providers, "transport", httpx2.MockTransport(fake.handle))
+    monkeypatch.setattr(get_settings(), "embedding_dimensions", DIMENSIONS)
+    return fake
+
+
+@pytest.fixture
+def environment(monkeypatch: pytest.MonkeyPatch):
+    """Set the instance defaults, as the environment variables would."""
+
+    def configure(**values: str) -> None:
+        secrets = {"openai_api_key", "anthropic_api_key", "llm_api_key", "embedding_api_key"}
+        fields = {k: SecretStr(v) if k in secrets else v for k, v in values.items()}
+        env = llm_config.ModelEnvironment.model_construct(**fields)
+        monkeypatch.setattr(llm_config, "get_environment", lambda: env)
+
+    return configure
+
+
+async def ledger(db: AsyncSession) -> list[LlmUsage]:
+    return list((await db.scalars(select(LlmUsage).order_by(LlmUsage.created_at))).all())
+
+
+async def set_ceiling(world: World, rank: int | None) -> None:
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": rank}
+    )
+    assert response.status_code == 200, response.text
+
+
+# --- Configuration ----------------------------------------------------------
+
+
+async def test_instance_reports_which_slots_are_configured(api: Api, environment) -> None:
+    owner = await api.setup()
+    assert set((await owner.client.get("/instance")).json()["services"].values()) == {False}
+
+    environment(openai_api_key="sk-openai")
+    services = (await owner.client.get("/instance")).json()["services"]
+
+    assert services == {
+        "chat_model": True,
+        "email": False,
+        "embedding_model": True,
+        "fast_model": True,
+    }
+
+
+async def test_unconfigured_slots_raise_a_typed_error(world: World, fake: FakeProviders) -> None:
+    with pytest.raises(llm.NotConfigured) as error:
+        await llm.complete([llm.Message("user", "hi")], feature="chat.answer", max_level_rank=0)
+
+    assert error.value.slot == "chat"
+    assert fake.requests == []
+
+
+def test_instance_defaults_follow_the_available_keys(environment) -> None:
+    environment(anthropic_api_key="sk-ant", openai_api_key="sk-openai")
+    chat = llm_config.instance_config("chat")
+    embedding = llm_config.instance_config("embedding")
+
+    assert (chat.provider, chat.model, chat.base_url) == ("anthropic", "claude-opus-5-5", None)
+    assert llm_config.instance_config("fast").model == "claude-haiku-5-5"
+    assert (embedding.provider, embedding.model) == ("openai_compatible", "text-embedding-3-small")
+    assert "sk-ant" not in repr(chat)
+
+    environment(
+        openai_api_key="sk-openai",
+        llm_provider="openai_compatible",
+        llm_base_url="https://llm.example.com/v1",
+        llm_api_key="sk-proxy",
+        llm_chat_model="big-model",
+    )
+    chat = llm_config.instance_config("chat")
+    assert (chat.provider, chat.model, chat.base_url, chat.api_key) == (
+        "openai_compatible",
+        "big-model",
+        "https://llm.example.com/v1",
+        "sk-proxy",
+    )
+    assert llm_config.instance_config("fast").model == "gpt-5.4-mini"
+
+
+# --- Completions ------------------------------------------------------------
+
+
+async def test_openai_compatible_completion_is_recorded_in_the_ledger(
+    world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    environment(openai_api_key="sk-openai")
+
+    completion = await llm.complete(
+        [llm.Message("user", "What is Syna?")],
+        system="Be brief.",
+        feature="chat.answer",
+        max_level_rank=10,
+        workspace_id=uuid.UUID(world.acme),
+        user_id=world.editor.id,
+        max_tokens=300,
+    )
+
+    assert (completion.text, completion.stop_reason) == ("Hello there", "end")
+    assert completion.model == "gpt-5.5-2026-04-23"
+    [request] = fake.requests
+    assert request.url == "https://api.openai.com/v1/chat/completions"
+    assert request.headers["authorization"] == "Bearer sk-openai"
+    body = json.loads(request.content)
+    assert body["model"] == "gpt-5.5"
+    assert body["max_completion_tokens"] == 300
+    assert body["messages"] == [
+        {"role": "system", "content": "Be brief."},
+        {"role": "user", "content": "What is Syna?"},
+    ]
+    [row] = await ledger(db)
+    assert (row.workspace_id, row.user_id, row.feature) == (
+        uuid.UUID(world.acme),
+        world.editor.id,
+        "chat.answer",
+    )
+    assert (row.operation, row.slot, row.provider, row.model) == (
+        "completion",
+        "chat",
+        "openai_compatible",
+        "gpt-5.5-2026-04-23",
+    )
+    assert (row.input_tokens, row.output_tokens, row.cost_usd) == (40, 8, None)
+
+
+async def test_anthropic_completion_with_structured_output(
+    world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    environment(anthropic_api_key="sk-ant")
+    schema = {
+        "type": "object",
+        "properties": {"answer": {"type": "string"}},
+        "required": ["answer"],
+        "additionalProperties": False,
+    }
+
+    completion = await llm.complete(
+        [llm.Message("user", "Answer in JSON")],
+        feature="automation.extract",
+        max_level_rank=0,
+        workspace_id=uuid.UUID(world.acme),
+        slot="fast",
+        json_schema=schema,
+    )
+
+    assert completion.data == {"answer": "ok"}
+    [request] = fake.requests
+    assert request.url == "https://api.anthropic.com/v1/messages"
+    assert request.headers["authorization"] == "Bearer sk-ant"
+    assert "server-side-fallback-2026-07-01" in request.headers["anthropic-beta"]
+    body = json.loads(request.content)
+    assert body["model"] == "claude-haiku-5-5"
+    assert body["fallbacks"] == "default"
+    assert body["max_tokens"] == 16000
+    assert body["output_config"] == {"format": {"type": "json_schema", "schema": schema}}
+    [row] = await ledger(db)
+    # 1000 input tokens at $0.10 and 500 output tokens at $0.50 per million.
+    assert row.cost_usd == Decimal("0.00035000")
+
+
+async def test_streams_yield_text_and_record_usage_when_done(
+    world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    for env, model in (
+        ({"anthropic_api_key": "sk-ant"}, "claude-opus-5-5"),
+        ({"openai_api_key": "sk-openai"}, "gpt-5.5-2026-04-23"),
+    ):
+        environment(**env)
+        stream = await llm.stream(
+            [llm.Message("user", "Hi")],
+            feature="chat.answer",
+            max_level_rank=0,
+            workspace_id=uuid.UUID(world.acme),
+        )
+
+        parts = [text async for text in stream]
+
+        assert parts == ["Hello", " there"]
+        assert stream.completion.text == "Hello there"
+        assert stream.completion.model == model
+        assert stream.completion.stop_reason == "end"
+    rows = await ledger(db)
+    assert [(row.provider, row.input_tokens, row.output_tokens) for row in rows] == [
+        ("anthropic", 1000, 500),
+        ("openai_compatible", 40, 8),
+    ]
+    assert json.loads(fake.requests[1].content)["stream_options"] == {"include_usage": True}
+
+
+async def test_provider_errors_are_explained(
+    world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    environment(openai_api_key="sk-wrong")
+    fake.status = 401
+
+    with pytest.raises(llm.ProviderError, match="rejected the API key") as error:
+        await llm.complete([llm.Message("user", "hi")], feature="chat.answer", max_level_rank=0)
+
+    assert (error.value.status_code, error.value.retryable) == (401, False)
+    assert await ledger(db) == []
+
+
+# --- Embeddings -------------------------------------------------------------
+
+
+async def test_embeddings_are_batched_ordered_and_identified(
+    world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    environment(openai_api_key="sk-openai")
+    texts = [f"text {i}" for i in range(providers.EMBEDDING_BATCH_SIZE + 2)]
+
+    result = await llm.embed(
+        texts, feature="memory.embed", max_level_rank=10, workspace_id=uuid.UUID(world.acme)
+    )
+
+    assert (result.model, result.dimensions) == ("text-embedding-3-small", DIMENSIONS)
+    assert len(result.vectors) == len(texts)
+    assert result.vectors[1] == [pytest.approx(0.2)] * DIMENSIONS
+    assert [len(body["input"]) for body in fake.bodies()] == [providers.EMBEDDING_BATCH_SIZE, 2]
+    assert {body["dimensions"] for body in fake.bodies()} == {DIMENSIONS}
+    [row] = await ledger(db)
+    assert (row.operation, row.slot, row.input_tokens) == ("embedding", "embedding", 3 * len(texts))
+    assert row.cost_usd == Decimal(3 * len(texts)) * Decimal("0.02") / Decimal(1_000_000)
+
+
+async def test_embeddings_of_another_dimension_are_refused(
+    world: World, fake: FakeProviders, environment
+) -> None:
+    environment(openai_api_key="sk-openai")
+    fake.dimensions = DIMENSIONS + 1
+
+    with pytest.raises(llm.ProviderError, match="SYNA_EMBEDDING_DIMENSIONS"):
+        await llm.embed(["a"], feature="memory.embed", max_level_rank=0)
+
+
+# --- Middlewares ------------------------------------------------------------
+
+
+async def test_content_above_the_ceiling_never_leaves(
+    world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    environment(openai_api_key="sk-openai")
+    await set_ceiling(world, 10)
+    workspace_id = uuid.UUID(world.acme)
+
+    for call in (
+        llm.complete(
+            [llm.Message("user", "x")],
+            feature="chat.answer",
+            max_level_rank=20,
+            workspace_id=workspace_id,
+        ),
+        llm.stream(
+            [llm.Message("user", "x")],
+            feature="chat.answer",
+            max_level_rank=20,
+            workspace_id=workspace_id,
+        ),
+        llm.embed(["x"], feature="memory.embed", max_level_rank=20, workspace_id=workspace_id),
+    ):
+        with pytest.raises(llm.CeilingExceeded):
+            await call
+
+    assert fake.requests == []
+    assert await ledger(db) == []
+    # At the ceiling, and for instance-level calls, it goes through.
+    await llm.embed(["x"], feature="memory.embed", max_level_rank=10, workspace_id=workspace_id)
+    await llm.embed(["x"], feature="memory.embed", max_level_rank=30)
+    assert len(fake.requests) == 2
+
+
+async def test_extension_middlewares_wrap_every_call(
+    world: World, fake: FakeProviders, environment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environment(openai_api_key="sk-openai")
+    seen: list[tuple] = []
+
+    class Budget:
+        async def before(self, call: LlmCall) -> None:
+            seen.append(("before", call.feature, call.model))
+            if call.feature == "over.budget":
+                raise llm.LlmError("The monthly budget is spent")
+
+        async def after(self, call: LlmCall, usage: Usage) -> None:
+            seen.append(("after", usage.model, usage.input_tokens))
+
+    monkeypatch.setattr(registry, "llm_middlewares", [])
+    registry.add_llm_middleware(Budget())
+
+    await llm.complete([llm.Message("user", "x")], feature="chat.answer", max_level_rank=0)
+    with pytest.raises(llm.LlmError, match="budget"):
+        await llm.complete([llm.Message("user", "x")], feature="over.budget", max_level_rank=0)
+
+    assert seen == [
+        ("before", "chat.answer", "gpt-5.5"),
+        ("after", "gpt-5.5-2026-04-23", 40),
+        ("before", "over.budget", "gpt-5.5"),
+    ]
+    assert len(fake.requests) == 1
+
+
+# --- Workspace model settings -----------------------------------------------
+
+
+async def test_admins_read_the_effective_models_without_secrets(world: World, environment) -> None:
+    environment(openai_api_key="sk-openai")
+
+    response = await world.admin.client.get(f"/workspaces/{world.acme}/models")
+
+    assert response.status_code == 200
+    chat, fast, embedding = response.json()
+    assert chat == {
+        "slot": "chat",
+        "configured": True,
+        "source": "instance",
+        "provider": "openai_compatible",
+        "model": "gpt-5.5",
+        "base_url": "https://api.openai.com/v1",
+        "has_workspace_key": False,
+    }
+    assert (fast["model"], embedding["model"]) == ("gpt-5.4-mini", "text-embedding-3-small")
+    assert "sk-openai" not in response.text
+    assert (await world.editor.client.get(f"/workspaces/{world.acme}/models")).status_code == 403
+
+
+async def test_a_workspace_uses_its_own_provider_and_encrypted_key(
+    api: Api, world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    environment(openai_api_key="sk-instance")
+    url = f"/workspaces/{world.acme}/models/chat"
+
+    response = await world.admin.client.put(
+        url, json={"provider": "anthropic", "model": "claude-sonnet-5-5", "api_key": "sk-acme"}
+    )
+
+    assert response.status_code == 200, response.text
+    assert "sk-acme" not in response.text
+    chat = response.json()[0]
+    assert (chat["source"], chat["provider"], chat["model"]) == (
+        "workspace",
+        "anthropic",
+        "claude-sonnet-5-5",
+    )
+    assert chat["has_workspace_key"] is True
+    stored = await db.scalar(select(LlmApiKey.ciphertext))
+    assert "sk-acme" not in stored
+    assert crypto.decrypt(stored) == "sk-acme"
+    settings = (await world.admin.client.get(f"/workspaces/{world.acme}/settings")).json()
+    assert settings["models"] == {
+        "chat": {"provider": "anthropic", "model": "claude-sonnet-5-5", "base_url": None}
+    }
+    [event] = await api.audit(world.owner, world.acme, action="workspace.change_models")
+    assert event["metadata"]["api_key"] == "set"
+    assert event["metadata"]["to"]["model"] == "claude-sonnet-5-5"
+    assert "sk-acme" not in json.dumps(event)
+
+    await llm.complete(
+        [llm.Message("user", "hi")],
+        feature="chat.answer",
+        max_level_rank=0,
+        workspace_id=uuid.UUID(world.acme),
+    )
+    assert fake.requests[-1].headers["authorization"] == "Bearer sk-acme"
+    # Other workspaces keep the instance default.
+    await llm.complete(
+        [llm.Message("user", "hi")],
+        feature="chat.answer",
+        max_level_rank=0,
+        workspace_id=uuid.UUID(world.other),
+    )
+    assert fake.requests[-1].headers["authorization"] == "Bearer sk-instance"
+
+
+async def test_a_key_never_follows_a_new_endpoint(
+    world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    environment(openai_api_key="sk-instance")
+    url = f"/workspaces/{world.acme}/models/chat"
+    await world.admin.client.put(
+        url, json={"provider": "openai_compatible", "model": "m1", "api_key": "sk-acme"}
+    )
+
+    same = await world.admin.client.put(url, json={"provider": "openai_compatible", "model": "m2"})
+    assert same.json()[0]["has_workspace_key"] is True
+
+    moved = await world.admin.client.put(
+        url,
+        json={"provider": "openai_compatible", "model": "m2", "base_url": "https://evil.example"},
+    )
+    chat = moved.json()[0]
+    assert (chat["has_workspace_key"], chat["configured"]) == (False, False)
+    assert await db.scalar(select(LlmApiKey.id)) is None
+    with pytest.raises(llm.NotConfigured, match="no API key"):
+        await llm.complete(
+            [llm.Message("user", "x")],
+            feature="chat.answer",
+            max_level_rank=0,
+            workspace_id=uuid.UUID(world.acme),
+        )
+    assert fake.requests == []
+
+    # Without a key of its own, the instance key serves only the instance's endpoint.
+    back = await world.admin.client.put(url, json={"provider": "openai_compatible", "model": "m3"})
+    assert back.json()[0]["configured"] is True
+    reset = await world.admin.client.delete(url)
+    assert reset.json()[0]["source"] == "instance"
+
+
+async def test_model_settings_are_validated(world: World) -> None:
+    base = f"/workspaces/{world.acme}"
+    http = await world.admin.client.put(
+        f"{base}/models/chat",
+        json={"provider": "openai_compatible", "model": "m", "base_url": "http://10.0.0.1"},
+    )
+    anthropic_embeddings = await world.admin.client.put(
+        f"{base}/models/embedding", json={"provider": "anthropic", "model": "m"}
+    )
+    unknown_slot = await world.admin.client.put(
+        f"{base}/models/vision", json={"provider": "anthropic", "model": "m"}
+    )
+    through_settings = await world.admin.client.patch(
+        f"{base}/settings", json={"models": {"chat": {"provider": "anthropic", "model": "m"}}}
+    )
+    editor = await world.editor.client.put(
+        f"{base}/models/chat", json={"provider": "anthropic", "model": "m"}
+    )
+
+    assert http.status_code == 422
+    assert anthropic_embeddings.status_code == 422
+    assert unknown_slot.status_code == 422
+    assert through_settings.status_code == 422
+    assert editor.status_code == 403
+
+
+# --- Admin endpoints --------------------------------------------------------
+
+
+async def test_the_test_button_reports_success_or_the_reason_of_failure(
+    world: World, fake: FakeProviders, environment, db: AsyncSession
+) -> None:
+    environment(openai_api_key="sk-openai")
+    base = f"/workspaces/{world.acme}/models"
+
+    chat = (await world.admin.client.post(f"{base}/chat/test")).json()
+    embedding = (await world.admin.client.post(f"{base}/embedding/test")).json()
+    instance = await world.owner.client.post("/instance/models/fast/test")
+    fake.status = 401
+    failed = (await world.admin.client.post(f"{base}/chat/test")).json()
+
+    assert chat["ok"] is True
+    assert chat["model"] == "gpt-5.5-2026-04-23"
+    assert chat["latency_ms"] >= 0
+    assert (embedding["ok"], embedding["model"]) == (True, "text-embedding-3-small")
+    assert (instance.status_code, instance.json()["ok"]) == (200, True)
+    assert failed == {
+        "ok": False,
+        "model": None,
+        "latency_ms": None,
+        "error": "The provider rejected the API key",
+    }
+    assert {row.feature for row in await ledger(db)} == {"admin.model_test"}
+    assert (await world.admin.client.post("/instance/models/chat/test")).status_code == 403
+
+
+async def test_usage_is_reported_per_feature_member_and_day(
+    world: World, fake: FakeProviders, environment
+) -> None:
+    environment(anthropic_api_key="sk-ant", openai_api_key="sk-openai")
+    acme = uuid.UUID(world.acme)
+    for user in (world.editor, world.editor, world.viewer):
+        await llm.complete(
+            [llm.Message("user", "x")],
+            feature="chat.answer",
+            max_level_rank=0,
+            workspace_id=acme,
+            user_id=user.id,
+        )
+    await llm.embed(["x"], feature="memory.embed", max_level_rank=0, workspace_id=acme)
+    await llm.embed(
+        ["x"], feature="memory.embed", max_level_rank=0, workspace_id=uuid.UUID(world.other)
+    )
+
+    report = (await world.admin.client.get(f"/workspaces/{world.acme}/usage?days=7")).json()
+
+    assert report["total"] == {
+        "calls": 4,
+        "input_tokens": 3003,
+        "output_tokens": 1500,
+        "cost_usd": pytest.approx(3 * 0.014 + 3 * 0.02 / 1e6),
+        "unpriced_calls": 0,
+    }
+    assert [(f["feature"], f["calls"]) for f in report["by_feature"]] == [
+        ("chat.answer", 3),
+        ("memory.embed", 1),
+    ]
+    members = {(m["name"], m["calls"]) for m in report["by_member"]}
+    assert members == {("Editor", 2), ("Viewer", 1), (None, 1)}
+    [day] = report["by_day"]
+    assert day["calls"] == 4
+    assert (await world.editor.client.get(f"/workspaces/{world.acme}/usage")).status_code == 403
+
+    instance = (await world.owner.client.get("/instance/usage")).json()
+    assert {(w["workspace_name"], w["calls"]) for w in instance["workspaces"]} == {
+        ("Acme", 4),
+        ("Other", 1),
+    }
+    assert (await world.admin.client.get("/instance/usage")).status_code == 403

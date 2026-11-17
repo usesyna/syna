@@ -1,0 +1,235 @@
+"""Attachments: upload and download through the access scope, limits, trash and purge."""
+
+import hashlib
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.config import get_settings
+from syna.storage import service, tasks
+from syna.storage.backend import BlobNotFound, LocalStorage
+from syna.storage.models import Attachment
+
+from .conftest import Actor, Api, World
+
+
+@pytest.fixture(autouse=True)
+def storage_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "blobs"
+    monkeypatch.setattr(get_settings(), "storage_dir", root)
+    return root
+
+
+async def upload(
+    actor: Actor,
+    project_id: str,
+    content: bytes = b"hello world",
+    *,
+    name: str = "notes.txt",
+    content_type: str = "text/plain",
+    level_rank: int | None = None,
+):
+    data = {} if level_rank is None else {"level_rank": str(level_rank)}
+    return await actor.client.post(
+        f"/projects/{project_id}/attachments",
+        files={"file": (name, content, content_type)},
+        data=data,
+    )
+
+
+def _files(root: Path) -> list[Path]:
+    return [path for path in root.rglob("*") if path.is_file()] if root.exists() else []
+
+
+async def test_editor_uploads_and_members_download(world: World, storage_dir: Path) -> None:
+    response = await upload(world.editor, world.general, b"hello world", name="../../etc/passwd")
+
+    assert response.status_code == 201, response.text
+    created = response.json()
+    assert created["file_name"] == "passwd"
+    assert created["level_rank"] == 10  # the project's default level
+    assert created["size_bytes"] == 11
+    assert created["sha256"] == hashlib.sha256(b"hello world").hexdigest()
+    assert "storage_key" not in created
+    [blob] = _files(storage_dir)
+    assert blob.read_bytes() == b"hello world"
+    assert blob.relative_to(storage_dir).parts[0] == world.acme
+
+    download = await world.admin.client.get(f"/attachments/{created['id']}/content")
+    assert download.status_code == 200
+    assert download.content == b"hello world"
+    assert download.headers["content-type"] == "application/octet-stream"
+    assert download.headers["content-disposition"].startswith('attachment; filename="passwd"')
+    assert download.headers["x-content-type-options"] == "nosniff"
+
+    meta = await world.editor.client.get(f"/attachments/{created['id']}")
+    assert meta.json() == created
+    listed = await world.editor.client.get(f"/projects/{world.general}/attachments")
+    assert [item["id"] for item in listed.json()] == [created["id"]]
+
+
+async def test_images_are_shown_inline_and_other_types_downloaded(world: World) -> None:
+    png = (
+        await upload(
+            world.editor, world.general, b"\x89PNG", name="a.png", content_type="image/png"
+        )
+    ).json()
+    svg = (
+        await upload(
+            world.editor, world.general, b"<svg/>", name="b.svg", content_type="image/svg+xml"
+        )
+    ).json()
+
+    shown = await world.editor.client.get(f"/attachments/{png['id']}/content")
+    downloaded = await world.editor.client.get(f"/attachments/{svg['id']}/content")
+
+    assert shown.headers["content-type"] == "image/png"
+    assert shown.headers["content-disposition"].startswith("inline")
+    assert svg["content_type"] == "image/svg+xml"
+    assert downloaded.headers["content-type"] == "application/octet-stream"
+    assert downloaded.headers["content-disposition"].startswith("attachment")
+
+
+async def test_nobody_uploads_above_their_clearance_or_without_edit_rights(
+    api: Api, world: World
+) -> None:
+    above = await upload(world.editor, world.general, level_rank=20)
+    unknown = await upload(world.admin, world.general, level_rank=15)
+    viewer = await upload(world.viewer, world.general, level_rank=0)
+    private = await upload(world.editor, world.secret)
+    outsider = await upload(world.outsider, world.general)
+    read_only, _ = await api.token(world.editor, read_only=True)
+    token = await read_only.post(
+        f"/projects/{world.general}/attachments", files={"file": ("a.txt", b"a", "text/plain")}
+    )
+
+    assert above.status_code == 403
+    assert unknown.status_code == 422
+    assert viewer.status_code == 403
+    assert private.status_code == 404
+    assert outsider.status_code == 404
+    assert token.status_code == 403
+    assert (await upload(world.admin, world.general, level_rank=20)).status_code == 201
+
+
+async def test_attachments_are_visible_only_within_project_access_and_clearance(
+    world: World,
+) -> None:
+    internal = (await upload(world.editor, world.general)).json()
+    public = (await upload(world.editor, world.general, level_rank=0)).json()
+    restricted = (await upload(world.admin, world.general, level_rank=20)).json()
+    secret = (await upload(world.owner, world.secret)).json()
+
+    for actor, visible in (
+        (world.viewer, {public["id"]}),
+        (world.editor, {public["id"], internal["id"]}),
+        (world.admin, {public["id"], internal["id"], restricted["id"]}),
+    ):
+        listed = await actor.client.get(f"/projects/{world.general}/attachments")
+        assert {item["id"] for item in listed.json()} == visible
+
+    hidden = [
+        (world.viewer, internal),
+        (world.editor, restricted),
+        (world.editor, secret),
+        (world.outsider, public),
+    ]
+    for actor, attachment in hidden:
+        for path in (
+            f"/attachments/{attachment['id']}",
+            f"/attachments/{attachment['id']}/content",
+        ):
+            assert (await actor.client.get(path)).status_code == 404
+
+
+async def test_uploads_above_the_size_limit_are_refused_without_leftovers(
+    world: World, storage_dir: Path, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "upload_max_mb", 1)
+    limit = 1024 * 1024
+
+    streamed = await upload(world.editor, world.general, b"x" * (limit + 10))
+    announced = await upload(world.editor, world.general, b"x" * (limit + 200 * 1024))
+    exact = await upload(world.editor, world.general, b"x" * limit)
+
+    assert streamed.status_code == 413
+    assert streamed.json()["detail"] == "The file is larger than the limit of 1 MB"
+    assert announced.status_code == 413
+    assert exact.status_code == 201
+    assert len(_files(storage_dir)) == 1
+    assert len((await db.scalars(select(Attachment))).all()) == 1
+
+
+async def test_trash_requires_edit_rights_and_purge_removes_rows_and_blobs(
+    api: Api, world: World, db: AsyncSession, storage_dir: Path
+) -> None:
+    attachment = (await upload(world.editor, world.general, level_rank=0)).json()
+
+    assert (await world.viewer.client.delete(f"/attachments/{attachment['id']}")).status_code == 403
+    assert (await world.editor.client.delete(f"/attachments/{attachment['id']}")).status_code == 204
+    assert (await world.editor.client.get(f"/attachments/{attachment['id']}")).status_code == 404
+    [event] = await api.audit(world.owner, world.acme, action="attachment.trash")
+    assert event["target_id"] == attachment["id"]
+
+    # Still within the retention: kept.
+    await tasks.purge_trash.func()
+    assert len(_files(storage_dir)) == 1
+
+    await db.execute(
+        update(Attachment).values(trashed_at=Attachment.trashed_at - service.TRASH_RETENTION)
+    )
+    await db.commit()
+    await tasks.purge_trash.func()
+
+    assert (await db.scalars(select(Attachment))).all() == []
+    assert _files(storage_dir) == []
+
+
+async def test_uploads_are_audited_without_their_name(api: Api, world: World) -> None:
+    attachment = (await upload(world.editor, world.general, name="salaries.xlsx")).json()
+
+    [event] = await api.audit(world.owner, world.acme, action="attachment.create")
+
+    assert event["target_id"] == attachment["id"]
+    assert "salaries" not in str(event)
+
+
+async def test_usage_counts_live_and_trashed_bytes(world: World, db: AsyncSession) -> None:
+    kept = (await upload(world.editor, world.general, b"12345")).json()
+    trashed = (await upload(world.editor, world.general, b"123")).json()
+    await world.editor.client.delete(f"/attachments/{trashed['id']}")
+
+    usage = await service.usage(db)
+
+    assert kept["size_bytes"] == 5
+    assert (usage.attachments, usage.bytes, usage.trashed_bytes) == (2, 8, 3)
+    assert usage.disk_free_bytes is not None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("report.pdf", "report.pdf"),
+        ("C:\\Users\\me\\report.pdf", "report.pdf"),
+        ("../../secret", "secret"),
+        ('bad"name\r\n.txt', "bad_name__.txt"),
+        ("...", "file"),
+        ("", "file"),
+        (None, "file"),
+        ("a" * 300 + ".txt", "a" * 251 + ".txt"),
+    ],
+)
+def test_file_names_are_sanitized(raw: str | None, expected: str) -> None:
+    assert service.safe_file_name(raw) == expected
+
+
+async def test_local_storage_rejects_keys_outside_its_root(tmp_path: Path) -> None:
+    storage = LocalStorage(tmp_path)
+
+    for key in ("../escape", "/etc/passwd", "a/../../b", "A/b", "a//b", ""):
+        with pytest.raises(ValueError, match="Invalid storage key"):
+            await storage.delete(key)
+    with pytest.raises(BlobNotFound):
+        await storage.open("missing/key")

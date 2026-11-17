@@ -1,0 +1,258 @@
+"""Provider adapters: the only module of Syna that imports a model provider SDK.
+
+Each call opens a client for the configuration it is given and closes it at
+the end, so a key changed by an administrator applies to the next call.
+"""
+
+import json
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any
+
+import anthropic
+import openai
+
+from syna.llm.types import (
+    Completion,
+    Message,
+    ModelConfig,
+    ProviderError,
+    StopReason,
+)
+
+# Tests replace the HTTP transport of both SDKs to answer without a network.
+transport: Any = None
+
+# Requests declined by a model's safety classifiers are rerun on the fallback
+# Anthropic recommends; on models without fallbacks the option is ignored.
+ANTHROPIC_BETAS = ["server-side-fallback-2026-07-01"]
+DEFAULT_MAX_TOKENS = 16_000
+DEFAULT_STREAM_MAX_TOKENS = 64_000
+EMBEDDING_BATCH_SIZE = 128
+SDK_RETRIES = 2
+
+
+@dataclass(frozen=True, slots=True)
+class CompletionRequest:
+    messages: list[Message]
+    system: str | None = None
+    max_tokens: int | None = None
+    json_schema: dict[str, Any] | None = None
+
+
+def _error(exc: Exception) -> ProviderError:
+    if isinstance(exc, anthropic.APIConnectionError | openai.APIConnectionError):
+        return ProviderError("The provider cannot be reached", retryable=True)
+    status = getattr(exc, "status_code", None)
+    known = {
+        401: "The provider rejected the API key",
+        403: "The API key is not allowed to use this model",
+        404: "The model or the endpoint does not exist",
+        429: "The provider is limiting the rate of requests",
+    }
+    detail = getattr(exc, "message", None) or str(exc)
+    message = known.get(status) or f"The provider returned an error ({status}): {detail}"
+    return ProviderError(
+        message, status_code=status, retryable=status == 429 or (status or 0) >= 500
+    )
+
+
+_SDK_ERRORS = (anthropic.APIError, openai.APIError)
+
+
+def _parse_json(completion: Completion, schema: dict[str, Any] | None) -> Completion:
+    if schema is None or completion.stop_reason != "end":
+        return completion
+    try:
+        data = json.loads(completion.text)
+    except json.JSONDecodeError as exc:
+        raise ProviderError("The model did not return valid JSON", retryable=True) from exc
+    return Completion(
+        completion.text,
+        completion.model,
+        completion.input_tokens,
+        completion.output_tokens,
+        completion.stop_reason,
+        data,
+    )
+
+
+# --- Anthropic --------------------------------------------------------------
+
+_ANTHROPIC_STOP: dict[str | None, StopReason] = {
+    "end_turn": "end",
+    "stop_sequence": "end",
+    "max_tokens": "max_tokens",
+    "refusal": "refusal",
+}
+
+
+def _anthropic(config: ModelConfig) -> anthropic.AsyncAnthropic:
+    return anthropic.AsyncAnthropic(
+        api_key=config.api_key,
+        base_url=config.base_url,
+        max_retries=SDK_RETRIES,
+        http_client=anthropic.DefaultAsyncHttpxClient(transport=transport) if transport else None,
+    )
+
+
+def _anthropic_params(
+    config: ModelConfig, request: CompletionRequest, max_tokens: int
+) -> dict[str, Any]:
+    params: dict[str, Any] = {
+        "model": config.model,
+        "max_tokens": request.max_tokens or max_tokens,
+        "messages": [{"role": m.role, "content": m.content} for m in request.messages],
+        "betas": ANTHROPIC_BETAS,
+        "fallbacks": "default",
+    }
+    if request.system:
+        params["system"] = request.system
+    if request.json_schema is not None:
+        params["output_config"] = {"format": {"type": "json_schema", "schema": request.json_schema}}
+    return params
+
+
+def _anthropic_completion(message: Any) -> Completion:
+    usage = message.usage
+    input_tokens = (
+        usage.input_tokens
+        + (usage.cache_creation_input_tokens or 0)
+        + (usage.cache_read_input_tokens or 0)
+    )
+    return Completion(
+        text="".join(block.text for block in message.content if block.type == "text"),
+        model=message.model,
+        input_tokens=input_tokens,
+        output_tokens=usage.output_tokens,
+        stop_reason=_ANTHROPIC_STOP.get(message.stop_reason, "other"),
+    )
+
+
+# --- OpenAI-compatible ------------------------------------------------------
+
+_OPENAI_STOP: dict[str | None, StopReason] = {
+    "stop": "end",
+    "length": "max_tokens",
+    "content_filter": "refusal",
+}
+
+
+def _openai(config: ModelConfig) -> openai.AsyncOpenAI:
+    return openai.AsyncOpenAI(
+        api_key=config.api_key,
+        base_url=config.base_url,
+        max_retries=SDK_RETRIES,
+        http_client=openai.DefaultAsyncHttpxClient(transport=transport) if transport else None,
+    )
+
+
+def _openai_params(config: ModelConfig, request: CompletionRequest) -> dict[str, Any]:
+    messages = [{"role": "system", "content": request.system}] if request.system else []
+    messages += [{"role": m.role, "content": m.content} for m in request.messages]
+    params: dict[str, Any] = {"model": config.model, "messages": messages}
+    if request.max_tokens:
+        params["max_completion_tokens"] = request.max_tokens
+    if request.json_schema is not None:
+        params["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {"name": "output", "schema": request.json_schema, "strict": True},
+        }
+    return params
+
+
+# --- Operations -------------------------------------------------------------
+
+
+async def complete(config: ModelConfig, request: CompletionRequest) -> Completion:
+    try:
+        if config.provider == "anthropic":
+            async with _anthropic(config) as client:
+                message = await client.beta.messages.create(
+                    **_anthropic_params(config, request, DEFAULT_MAX_TOKENS)
+                )
+            completion = _anthropic_completion(message)
+        else:
+            async with _openai(config) as client:
+                response = await client.chat.completions.create(**_openai_params(config, request))
+            choice = response.choices[0]
+            completion = Completion(
+                text=choice.message.content or "",
+                model=response.model,
+                input_tokens=response.usage.prompt_tokens if response.usage else 0,
+                output_tokens=response.usage.completion_tokens if response.usage else 0,
+                stop_reason=_OPENAI_STOP.get(choice.finish_reason, "other"),
+            )
+    except _SDK_ERRORS as exc:
+        raise _error(exc) from exc
+    return _parse_json(completion, request.json_schema)
+
+
+async def stream(
+    config: ModelConfig, request: CompletionRequest
+) -> AsyncIterator[str | Completion]:
+    """Text deltas, then the final :class:`Completion`."""
+    try:
+        if config.provider == "anthropic":
+            async with (
+                _anthropic(config) as client,
+                client.beta.messages.stream(
+                    **_anthropic_params(config, request, DEFAULT_STREAM_MAX_TOKENS)
+                ) as events,
+            ):
+                async for text in events.text_stream:
+                    yield text
+                message = await events.get_final_message()
+            yield _anthropic_completion(message)
+            return
+        model, finish, usage = config.model, None, None
+        async with _openai(config) as client:
+            chunks = await client.chat.completions.create(
+                **_openai_params(config, request),
+                stream=True,
+                stream_options={"include_usage": True},
+            )
+            async for chunk in chunks:
+                model = chunk.model or model
+                usage = chunk.usage or usage
+                for choice in chunk.choices:
+                    finish = choice.finish_reason or finish
+                    if choice.delta.content:
+                        yield choice.delta.content
+    except _SDK_ERRORS as exc:
+        raise _error(exc) from exc
+    yield Completion(
+        text="",  # the gateway assembles the text from the deltas
+        model=model,
+        input_tokens=usage.prompt_tokens if usage else 0,
+        output_tokens=usage.completion_tokens if usage else 0,
+        stop_reason=_OPENAI_STOP.get(finish, "other"),
+    )
+
+
+async def embed(
+    config: ModelConfig, texts: list[str], dimensions: int
+) -> tuple[list[list[float]], int]:
+    """Vectors in the order of ``texts`` and the number of input tokens."""
+    vectors: list[list[float]] = []
+    tokens = 0
+    try:
+        async with _openai(config) as client:
+            for start in range(0, len(texts), EMBEDDING_BATCH_SIZE):
+                response = await client.embeddings.create(
+                    model=config.model,
+                    input=texts[start : start + EMBEDDING_BATCH_SIZE],
+                    dimensions=dimensions,
+                    encoding_format="float",
+                )
+                vectors += [item.embedding for item in sorted(response.data, key=lambda d: d.index)]
+                tokens += response.usage.prompt_tokens if response.usage else 0
+    except _SDK_ERRORS as exc:
+        raise _error(exc) from exc
+    if any(len(vector) != dimensions for vector in vectors):
+        raise ProviderError(
+            f"The embedding model does not return vectors of {dimensions} dimensions "
+            "(SYNA_EMBEDDING_DIMENSIONS)",
+            retryable=False,
+        )
+    return vectors, tokens

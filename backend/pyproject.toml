@@ -5,11 +5,17 @@ description = "Syna backend: API and worker"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic",
+    "anthropic",
     "argon2-cffi",
+    "cryptography",
     "fastapi",
+    "openai",
+    # Its schema is applied by an Alembic revision: a new minor needs a new revision.
+    "procrastinate>=3.11,<3.12",
     "psycopg[binary]",
     "pydantic[email]",
     "pydantic-settings",
+    "python-multipart",
     "sqlalchemy[asyncio]",
     "uvicorn[standard]",
 ]
@@ -20,6 +26,7 @@ syna = "syna.cli:main"
 [dependency-groups]
 dev = [
     "httpx",
+    "httpx2",
     "pytest",
     "pytest-asyncio",
     "ruff",

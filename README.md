@@ -212,11 +212,14 @@ uv sync                # create .venv with the backend and its development tools
 make db-up             # start PostgreSQL with pgvector on port 5440
 make migrate           # apply the Alembic migrations
 make api               # run the API with reload on http://localhost:8010
+make worker            # run the background jobs worker (another terminal)
 ```
 
 Interactive API documentation is served at `http://localhost:8010/api/v1/docs`. On a fresh database, `POST /api/v1/auth/setup` creates the instance admin; it requires the setup token, which is `SYNA_SETUP_TOKEN` when set and otherwise a random token written to the API log at startup. `GET /api/v1/instance` tells whether setup is still required and what the instance offers.
 
-The `syna` command line covers recovery, from the `backend` environment (`uv run --directory backend syna ...`): `syna admin setup-token [--rotate]`, `syna admin reset-password <email>` and `syna admin promote <email>`.
+The `syna` command line covers recovery, from the `backend` environment (`uv run --directory backend syna ...`): `syna admin setup-token [--rotate]`, `syna admin reset-password <email>` and `syna admin promote <email>`. `syna worker [--concurrency N]` runs the background jobs; several workers can run at once.
+
+Background work goes through `syna.jobs` (Procrastinate on PostgreSQL): a domain declares its tasks in `tasks.py` and enqueues them in the transaction of the change. Work that must eventually happen keeps a state column on its rows and a sweeper that enqueues stale rows again; the module docstring describes the pattern. Model calls go through `syna.llm`, files through `syna.storage`, secrets through `syna.crypto`.
 
 Other targets:
 

@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from syna.api import api_router
 from syna.config import get_settings
+from syna.crypto import verify_secret_key
 from syna.db import SessionLocal, engine
 from syna.events import RequestContextMiddleware
 from syna.extensions import load_extensions, registry
@@ -21,6 +22,8 @@ API_PREFIX = "/api/v1"
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         async with SessionLocal() as session:
+            await verify_secret_key(session)
+            await session.commit()
             await announce_setup_token(session)
     except (SQLAlchemyError, OSError) as exc:
         raise RuntimeError(

@@ -1,0 +1,98 @@
+"""The status page of the instance admin."""
+
+from pathlib import Path
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import jobs
+from syna import status as status_sections
+from syna.config import get_settings
+from syna.jobs import worker
+
+from .conftest import Api, World
+
+
+@jobs.task("test.status_failure", retries=0)
+async def failing() -> None:
+    raise ValueError("the remote service said no")
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    monkeypatch.setattr(status_sections, "_sections", {})
+
+
+async def test_status_of_a_quiet_instance(world: World) -> None:
+    response = await world.owner.client.get("/instance/status")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["worker"] == {"running": False, "workers": []}
+    assert body["queue"] == []
+    assert body["failed_jobs"] == []
+    assert body["migrations"]["up_to_date"] is True
+    assert body["migrations"]["current"] == body["migrations"]["expected"]
+    assert body["storage"]["attachments"] == 0
+    assert body["sections"] == {}
+
+
+async def test_status_is_for_instance_admins_only(world: World) -> None:
+    assert (await world.admin.client.get("/instance/status")).status_code == 403
+    assert (await world.admin.client.post("/instance/status/jobs/1/retry")).status_code == 403
+
+
+async def test_workers_queue_and_failed_jobs_with_retry(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    job_id = await jobs.enqueue(db, failing)
+    await db.commit()
+    await worker.run(wait=False)
+    await db.execute(text("INSERT INTO procrastinate_workers DEFAULT VALUES"))
+    await db.commit()
+
+    body = (await world.owner.client.get("/instance/status")).json()
+
+    assert body["worker"]["running"] is True
+    assert body["queue"] == [
+        {
+            "task_name": "test.status_failure",
+            "queue": "default",
+            "waiting": 0,
+            "running": 0,
+            "failed": 1,
+        }
+    ]
+    [failed] = body["failed_jobs"]
+    assert (failed["id"], failed["error"]) == (job_id, "ValueError: the remote service said no")
+
+    retried = await world.owner.client.post(f"/instance/status/jobs/{job_id}/retry")
+    assert retried.status_code == 204
+    again = await world.owner.client.post(f"/instance/status/jobs/{job_id}/retry")
+    assert again.status_code == 404
+    body = (await world.owner.client.get("/instance/status")).json()
+    assert body["failed_jobs"] == []
+    assert body["queue"][0]["waiting"] == 1
+    [event] = await api.audit(world.owner, action="job.retry")
+    assert event["target_id"] == str(job_id)
+
+
+async def test_other_domains_add_sections(world: World) -> None:
+    async def backlog(session: AsyncSession) -> dict:
+        return {"pending": await session.scalar(text("SELECT 3"))}
+
+    async def broken(session: AsyncSession) -> dict:
+        await session.execute(text("SELECT * FROM missing_table"))
+        return {}
+
+    status_sections.register_section("embedding_backlog", backlog)
+    status_sections.register_section("broken", broken)
+
+    response = await world.owner.client.get("/instance/status")
+
+    assert response.status_code == 200
+    sections = response.json()["sections"]
+    assert sections["embedding_backlog"] == {"pending": 3}
+    assert "error" in sections["broken"]

@@ -1,0 +1,201 @@
+"""Background jobs: transactional enqueue, idempotency, the worker, retries and failures."""
+
+import uuid
+
+import pytest
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import cli, jobs
+from syna.extensions import registry
+from syna.instance.models import InstanceSetting
+from syna.jobs import overview, worker
+from syna.jobs.models import JobError
+
+calls: list[dict] = []
+
+
+@jobs.task("test.record")
+async def record(**kwargs) -> None:
+    calls.append(kwargs)
+
+
+@jobs.task("test.explode", retries=0)
+async def explode(reason: str) -> None:
+    raise RuntimeError(f"cannot do it: {reason}")
+
+
+@jobs.task("test.flaky", retries=2)
+async def flaky() -> None:
+    raise RuntimeError("try again later")
+
+
+@jobs.sweeper("test.sweep", cron="0 0 1 1 *")
+async def sweep(session: AsyncSession) -> int:
+    await jobs.enqueue(session, record, idempotency_key="swept", source="sweeper")
+    return 1
+
+
+@pytest.fixture(autouse=True)
+def _reset_calls() -> None:
+    calls.clear()
+
+
+async def _jobs(session: AsyncSession) -> list:
+    rows = await session.execute(
+        text(
+            "SELECT id, task_name, status::text AS status, args, attempts, scheduled_at, "
+            "queueing_lock FROM procrastinate_jobs ORDER BY id"
+        )
+    )
+    return list(rows)
+
+
+async def test_a_job_is_queued_only_when_its_transaction_commits(db: AsyncSession) -> None:
+    item_id = uuid.uuid4()
+    await jobs.enqueue(db, record, item_id=item_id)
+    await db.rollback()
+    assert await _jobs(db) == []
+
+    job_id = await jobs.enqueue(db, record, item_id=item_id)
+    db.add(InstanceSetting(key="unrelated", value=1))
+    await db.commit()
+
+    [job] = await _jobs(db)
+    assert job.id == job_id
+    assert (job.task_name, job.status) == ("test.record", "todo")
+    # Arguments are stored as JSON.
+    assert job.args == {"item_id": str(item_id)}
+
+
+async def test_an_idempotency_key_keeps_a_single_waiting_job(db: AsyncSession) -> None:
+    first = await jobs.enqueue(db, "test.record", idempotency_key="embed:1", n=1)
+    await db.commit()
+
+    again = await jobs.enqueue(db, record, idempotency_key="embed:1", n=2)
+    other = await jobs.enqueue(db, record, idempotency_key="embed:2", n=3)
+    # The transaction of the caller is still usable after the duplicate.
+    db.add(InstanceSetting(key="still_usable", value=True))
+    await db.commit()
+
+    assert first is not None
+    assert again is None
+    assert other is not None
+    assert [job.queueing_lock for job in await _jobs(db)] == ["embed:1", "embed:2"]
+    assert await db.scalar(
+        select(InstanceSetting.value).where(InstanceSetting.key == "still_usable")
+    )
+
+
+async def test_the_worker_runs_jobs_and_removes_them_when_done(db: AsyncSession) -> None:
+    await jobs.enqueue(db, record, n=1)
+    await jobs.enqueue(db, record, n=2)
+    await db.commit()
+
+    await worker.run(wait=False)
+
+    assert sorted(call["n"] for call in calls) == [1, 2]
+    assert await _jobs(db) == []
+    assert await overview.queue_depth(db) == []
+
+
+async def test_a_failed_job_keeps_its_error_and_can_be_retried(db: AsyncSession) -> None:
+    job_id = await jobs.enqueue(db, explode, reason="disk full")
+    await db.commit()
+
+    await worker.run(wait=False)
+
+    [job] = await _jobs(db)
+    assert job.status == "failed"
+    [failed] = await overview.failed_jobs(db)
+    assert (failed.id, failed.task_name, failed.attempts) == (job_id, "test.explode", 1)
+    assert failed.error == "RuntimeError: cannot do it: disk full"
+    assert failed.failed_at is not None
+    assert [(d.task_name, d.failed) for d in await overview.queue_depth(db)] == [
+        ("test.explode", 1)
+    ]
+
+    assert await overview.retry_failed_job(db, job_id) is True
+    await db.commit()
+    [job] = await _jobs(db)
+    assert (job.status, job.attempts) == ("todo", 2)
+    assert await overview.retry_failed_job(db, job_id) is False
+
+
+async def test_failed_runs_are_retried_later_with_backoff(db: AsyncSession) -> None:
+    await jobs.enqueue(db, flaky)
+    await db.commit()
+
+    await worker.run(wait=False)
+
+    [job] = await _jobs(db)
+    assert (job.status, job.attempts) == ("todo", 1)
+    waited = (job.scheduled_at - (await db.scalar(text("SELECT now()")))).total_seconds()
+    assert 0 < waited <= 4
+    errors = (await db.scalars(select(JobError.error))).all()
+    assert errors == ["RuntimeError: try again later"]
+
+
+async def test_a_sweeper_enqueues_stale_work_in_its_own_committed_session(
+    db: AsyncSession,
+) -> None:
+    await sweep.func()
+    await sweep.func()
+
+    [job] = await _jobs(db)
+    assert (job.task_name, job.queueing_lock, job.args) == (
+        "test.record",
+        "swept",
+        {"source": "sweeper"},
+    )
+
+
+async def test_workers_report_a_heartbeat(db: AsyncSession) -> None:
+    assert await overview.workers(db) == []
+
+    await db.execute(text("INSERT INTO procrastinate_workers DEFAULT VALUES"))
+    await db.execute(
+        text(
+            "INSERT INTO procrastinate_workers (last_heartbeat) VALUES (now() - interval '1 hour')"
+        )
+    )
+    await db.commit()
+
+    [alive] = await overview.workers(db)
+    assert alive.last_heartbeat is not None
+
+
+async def test_extensions_register_tasks_through_the_registry(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def report(**kwargs) -> None:
+        calls.append({"report": kwargs})
+
+    monkeypatch.setattr(registry, "tasks", [])
+    monkeypatch.setattr(jobs, "_tasks_loaded", False)
+    registry.add_task(report, name="acme.report", retries=0)
+    try:
+        await jobs.enqueue(db, "acme.report", period="2026-11")
+        await db.commit()
+        await worker.run(wait=False)
+    finally:
+        jobs.app.tasks.pop("acme.report", None)
+
+    assert calls == [{"report": {"period": "2026-11"}}]
+
+
+def test_task_names_are_unique() -> None:
+    with pytest.raises(ValueError, match="already declared"):
+        jobs.task("test.record")(record.func)
+
+
+def test_worker_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    received = {}
+
+    async def fake_run(**kwargs) -> None:
+        received.update(kwargs)
+
+    monkeypatch.setattr(worker, "run", fake_run)
+
+    assert cli.main(["worker", "--concurrency", "2", "--queue", "default"]) == 0
+    assert received == {"concurrency": 2, "queues": ["default"]}

@@ -1,0 +1,205 @@
+"""Model slots of a workspace: overrides of the instance defaults, with encrypted keys.
+
+The provider, model and base URL of an override live in the typed workspace
+settings (``WorkspaceSettings.models``); its API key lives encrypted in
+``llm_api_keys`` and is never returned. A key goes with an endpoint: changing
+the provider or the base URL of a slot drops the stored key unless a new one is
+given, so a key cannot be redirected to another server. An override without a
+key of its own uses the instance key, only for the instance's own endpoint.
+"""
+
+import uuid
+from typing import Literal
+
+from fastapi import HTTPException, status
+from pydantic import BaseModel, Field, SecretStr, field_validator
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import crypto, events
+from syna.llm import config
+from syna.llm.models import LlmApiKey
+from syna.llm.types import SLOTS, ModelConfig, NotConfigured, ProviderName, Slot
+from syna.workspaces import service as workspaces
+from syna.workspaces.models import Workspace
+from syna.workspaces.settings import ModelOverride, WorkspaceSettings, get_settings
+
+
+class ModelSlotUpdate(BaseModel):
+    provider: ProviderName
+    model: str = Field(min_length=1, max_length=128)
+    base_url: str | None = Field(
+        default=None,
+        max_length=500,
+        description="Required to be https. Null: the provider's public endpoint.",
+    )
+    api_key: SecretStr | None = Field(
+        default=None,
+        min_length=1,
+        description="Write-only. Omitted: keep the stored key when the endpoint is unchanged.",
+    )
+
+    @field_validator("base_url")
+    @classmethod
+    def _https_only(cls, value: str | None) -> str | None:
+        # Workspace admins must not point the server at internal addresses over plain http.
+        if value is not None and not value.startswith("https://"):
+            raise ValueError("The base URL must start with https://")
+        return value.rstrip("/") if value else value
+
+
+class ModelSlotOut(BaseModel):
+    slot: Slot
+    configured: bool
+    source: Literal["workspace", "instance"] | None
+    provider: ProviderName | None
+    model: str | None
+    base_url: str | None
+    has_workspace_key: bool = Field(description="An encrypted key is stored for this workspace.")
+
+
+async def _stored_key(session: AsyncSession, workspace_id: uuid.UUID, slot: Slot) -> str | None:
+    ciphertext = await session.scalar(
+        select(LlmApiKey.ciphertext).where(
+            LlmApiKey.workspace_id == workspace_id, LlmApiKey.slot == slot
+        )
+    )
+    return crypto.decrypt(ciphertext) if ciphertext else None
+
+
+def _base_url(provider: ProviderName, base_url: str | None) -> str | None:
+    return base_url or config.default_base_url(provider)
+
+
+async def resolve(session: AsyncSession, workspace: Workspace | None, slot: Slot) -> ModelConfig:
+    """The effective configuration of a slot; raises :class:`NotConfigured`."""
+    instance = config.instance_config(slot)
+    override = get_settings(workspace).models.get(slot) if workspace is not None else None
+    if override is None:
+        if instance is None:
+            raise NotConfigured(slot)
+        return instance
+    base_url = _base_url(override.provider, override.base_url)
+    key = await _stored_key(session, workspace.id, slot)
+    if key is None and instance is not None:
+        same_endpoint = (
+            instance.provider == override.provider
+            and _base_url(instance.provider, instance.base_url) == base_url
+        )
+        key = instance.api_key if same_endpoint else None
+    if key is None:
+        raise NotConfigured(slot, f"The {slot} model of this workspace has no API key")
+    return ModelConfig(override.provider, override.model, base_url, key, "workspace")
+
+
+async def describe(session: AsyncSession, workspace: Workspace) -> list[ModelSlotOut]:
+    stored = set(
+        await session.scalars(select(LlmApiKey.slot).where(LlmApiKey.workspace_id == workspace.id))
+    )
+    slots = []
+    for slot in SLOTS:
+        try:
+            effective: ModelConfig | None = await resolve(session, workspace, slot)
+        except NotConfigured:
+            effective = None
+        override = get_settings(workspace).models.get(slot)
+        shown = override or effective
+        slots.append(
+            ModelSlotOut(
+                slot=slot,
+                configured=effective is not None,
+                source="workspace" if override else effective.source if effective else None,
+                provider=shown.provider if shown else None,
+                model=shown.model if shown else None,
+                base_url=_base_url(shown.provider, shown.base_url) if shown else None,
+                has_workspace_key=slot in stored,
+            )
+        )
+    return slots
+
+
+def _save(workspace: Workspace, models: dict[Slot, ModelOverride]) -> None:
+    current = get_settings(workspace)
+    workspace.settings = WorkspaceSettings.model_validate(
+        {**current.model_dump(), "models": models}
+    ).model_dump()
+
+
+async def update_slot(
+    session: AsyncSession, workspace_id: uuid.UUID, slot: Slot, payload: ModelSlotUpdate
+) -> Workspace:
+    if slot == "embedding" and payload.provider != "openai_compatible":
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Embeddings come from an OpenAI-compatible provider",
+        )
+    workspace = await workspaces.get_workspace(session, workspace_id)
+    models = dict(get_settings(workspace).models)
+    previous = models.get(slot)
+    override = ModelOverride(
+        provider=payload.provider, model=payload.model, base_url=payload.base_url
+    )
+    stored = await session.scalar(
+        select(LlmApiKey).where(LlmApiKey.workspace_id == workspace_id, LlmApiKey.slot == slot)
+    )
+    endpoint_changed = previous is None or (previous.provider, previous.base_url) != (
+        override.provider,
+        override.base_url,
+    )
+    if payload.api_key is not None:
+        ciphertext = crypto.encrypt(payload.api_key.get_secret_value())
+        if stored is None:
+            session.add(LlmApiKey(workspace_id=workspace_id, slot=slot, ciphertext=ciphertext))
+        else:
+            stored.ciphertext = ciphertext
+        key_change = "replaced" if stored else "set"
+    elif stored is not None and endpoint_changed:
+        await session.delete(stored)
+        key_change = "removed"
+    else:
+        key_change = "kept" if stored else "none"
+    models[slot] = override
+    _save(workspace, models)
+    await session.flush()
+    await events.emit(
+        session,
+        "workspace.change_models",
+        workspace_id=workspace_id,
+        target_type="workspace",
+        target_id=workspace_id,
+        metadata={
+            "slot": slot,
+            "from": previous.model_dump() if previous else None,
+            "to": override.model_dump(),
+            "api_key": key_change,
+        },
+    )
+    return workspace
+
+
+async def reset_slot(session: AsyncSession, workspace_id: uuid.UUID, slot: Slot) -> Workspace:
+    """Back to the instance default; the stored key is deleted."""
+    workspace = await workspaces.get_workspace(session, workspace_id)
+    models = dict(get_settings(workspace).models)
+    previous = models.pop(slot, None)
+    removed = await session.execute(
+        delete(LlmApiKey).where(LlmApiKey.workspace_id == workspace_id, LlmApiKey.slot == slot)
+    )
+    if previous is None and not removed.rowcount:
+        return workspace
+    _save(workspace, models)
+    await session.flush()
+    await events.emit(
+        session,
+        "workspace.change_models",
+        workspace_id=workspace_id,
+        target_type="workspace",
+        target_id=workspace_id,
+        metadata={
+            "slot": slot,
+            "from": previous.model_dump() if previous else None,
+            "to": None,
+            "api_key": "removed" if removed.rowcount else "none",
+        },
+    )
+    return workspace

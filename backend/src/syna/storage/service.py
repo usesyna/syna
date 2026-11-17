@@ -1,0 +1,218 @@
+"""Attachments: upload, lookup through the access scope, trash, purge and usage."""
+
+import hashlib
+import re
+import unicodedata
+import uuid
+from collections.abc import AsyncIterator
+from datetime import timedelta
+from typing import Protocol
+
+from fastapi import HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, permissions
+from syna.config import get_settings
+from syna.permissions import Principal, ProjectAccess, Role
+from syna.storage.backend import CHUNK_SIZE, get_storage
+from syna.storage.models import Attachment
+from syna.workspaces import service as workspaces
+from syna.workspaces.models import Project
+
+TRASH_RETENTION = timedelta(days=30)
+DEFAULT_CONTENT_TYPE = "application/octet-stream"
+
+_CONTENT_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*")
+_UNSAFE_NAME_CHARS = re.compile(r'[\x00-\x1f\x7f/\\:*?"<>|]')
+
+
+class Readable(Protocol):
+    async def read(self, size: int = -1) -> bytes: ...
+
+
+class StorageUsage(BaseModel):
+    attachments: int
+    bytes: int
+    trashed_bytes: int
+    disk_total_bytes: int | None
+    disk_free_bytes: int | None
+
+
+def upload_limit_bytes() -> int:
+    return get_settings().upload_max_mb * 1024 * 1024
+
+
+def safe_file_name(name: str | None) -> str:
+    """A display name without directories, control or reserved characters."""
+    name = unicodedata.normalize("NFC", name or "")
+    name = re.split(r"[/\\]", name)[-1]
+    name = _UNSAFE_NAME_CHARS.sub("_", name).strip(" .")
+    if len(name) > 255:
+        stem, dot, extension = name.rpartition(".")
+        if dot and 0 < len(extension) <= 16:
+            name = f"{stem[: 254 - len(extension)]}.{extension}"
+        else:
+            name = name[:255]
+    return name or "file"
+
+
+def safe_content_type(value: str | None) -> str:
+    value = (value or "").split(";")[0].strip().lower()
+    return value if _CONTENT_TYPE.fullmatch(value) and len(value) <= 127 else DEFAULT_CONTENT_TYPE
+
+
+def too_large_error() -> HTTPException:
+    return HTTPException(
+        status.HTTP_413_CONTENT_TOO_LARGE,
+        f"The file is larger than the limit of {get_settings().upload_max_mb} MB",
+    )
+
+
+async def create_attachment(
+    session: AsyncSession,
+    access: ProjectAccess,
+    upload: Readable,
+    *,
+    file_name: str | None,
+    content_type: str | None,
+    level_rank: int | None,
+) -> Attachment:
+    project = await session.get_one(Project, access.project_id)
+    level = project.default_level_rank if level_rank is None else level_rank
+    permissions.ensure_can_assign_level(access, level)
+    await workspaces.ensure_level_exists(session, access.workspace_id, level)
+
+    limit = upload_limit_bytes()
+    digest = hashlib.sha256()
+    size = 0
+
+    async def chunks() -> AsyncIterator[bytes]:
+        nonlocal size
+        while chunk := await upload.read(CHUNK_SIZE):
+            size += len(chunk)
+            if size > limit:
+                raise too_large_error()
+            digest.update(chunk)
+            yield chunk
+
+    storage_key = f"{access.workspace_id}/{uuid.uuid4().hex}"
+    await get_storage().write(storage_key, chunks())
+    attachment = Attachment(
+        workspace_id=access.workspace_id,
+        project_id=access.project_id,
+        level_rank=level,
+        file_name=safe_file_name(file_name),
+        content_type=safe_content_type(content_type),
+        size_bytes=size,
+        sha256=digest.hexdigest(),
+        storage_key=storage_key,
+        created_by_id=access.user_id,
+    )
+    session.add(attachment)
+    await session.flush()
+    await events.emit(
+        session,
+        "attachment.create",
+        workspace_id=access.workspace_id,
+        target_type="attachment",
+        target_id=attachment.id,
+        metadata={"project_id": access.project_id, "level_rank": level, "size_bytes": size},
+    )
+    return attachment
+
+
+async def get_visible(
+    session: AsyncSession, principal: Principal, attachment_id: uuid.UUID
+) -> tuple[Attachment, Role]:
+    """The attachment and the caller's role in its project; 404 when it is out of reach."""
+    scope = permissions.access_scope_cte(principal)
+    row = (
+        await session.execute(
+            select(Attachment, scope.c.role)
+            .join(
+                scope,
+                permissions.content_visible(
+                    principal, scope, Attachment.project_id, Attachment.level_rank
+                ),
+            )
+            .where(Attachment.id == attachment_id, Attachment.trashed_at.is_(None))
+        )
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Attachment not found")
+    return row[0], Role(row[1])
+
+
+async def list_visible(
+    session: AsyncSession, principal: Principal, project_id: uuid.UUID
+) -> list[Attachment]:
+    scope = permissions.access_scope_cte(principal, project_id=project_id)
+    rows = await session.scalars(
+        select(Attachment)
+        .join(
+            scope,
+            permissions.content_visible(
+                principal, scope, Attachment.project_id, Attachment.level_rank
+            ),
+        )
+        .where(Attachment.trashed_at.is_(None))
+        .order_by(Attachment.created_at.desc())
+    )
+    return list(rows)
+
+
+async def trash(session: AsyncSession, attachment: Attachment, role: Role) -> None:
+    if not role.at_least(Role.EDITOR):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This action requires the editor role")
+    attachment.trashed_at = func.now()
+    await session.flush()
+    await events.emit(
+        session,
+        "attachment.trash",
+        workspace_id=attachment.workspace_id,
+        target_type="attachment",
+        target_id=attachment.id,
+        metadata={"project_id": attachment.project_id},
+    )
+
+
+async def purge_trashed(session: AsyncSession, *, limit: int = 500) -> list[str]:
+    """Delete the rows of attachments trashed for longer than the retention.
+
+    Returns their storage keys: the caller deletes the blobs once the deletion is
+    committed, so a failure leaves an orphan blob rather than a row without content.
+    """
+    expired = (
+        select(Attachment.id)
+        .where(Attachment.trashed_at < func.now() - TRASH_RETENTION)
+        .limit(limit)
+        .scalar_subquery()
+    )
+    keys = await session.scalars(
+        delete(Attachment).where(Attachment.id.in_(expired)).returning(Attachment.storage_key)
+    )
+    return list(keys)
+
+
+async def usage(session: AsyncSession) -> StorageUsage:
+    row = (
+        await session.execute(
+            select(
+                func.count(Attachment.id),
+                func.coalesce(func.sum(Attachment.size_bytes), 0),
+                func.coalesce(
+                    func.sum(Attachment.size_bytes).filter(Attachment.trashed_at.is_not(None)), 0
+                ),
+            )
+        )
+    ).one()
+    disk = await get_storage().disk_usage()
+    return StorageUsage(
+        attachments=row[0],
+        bytes=row[1],
+        trashed_bytes=row[2],
+        disk_total_bytes=disk.total_bytes if disk else None,
+        disk_free_bytes=disk.free_bytes if disk else None,
+    )

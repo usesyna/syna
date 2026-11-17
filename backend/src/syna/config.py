@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     invite_lifetime_days: int = Field(default=7, gt=0)
     cors_origins: Annotated[list[str], NoDecode] = []
     embedding_dimensions: int = Field(default=1536, gt=0)
+    # Blob store of the local storage backend (attachments and files).
+    storage_dir: Path = ROOT_DIR / "data" / "storage"
+    upload_max_mb: int = Field(default=25, gt=0)
 
     @field_validator("cors_origins", mode="before")
     @classmethod

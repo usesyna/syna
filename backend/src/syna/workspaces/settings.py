@@ -5,6 +5,9 @@ A module that needs a workspace setting adds a field with its default to
 the value must be checked against the workspace. No migration is needed.
 """
 
+from typing import Literal
+
+from fastapi import HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +17,17 @@ from syna.workspaces import service
 from syna.workspaces.models import Workspace
 
 
+class ModelOverride(BaseModel):
+    """A model slot configured for this workspace instead of the instance default.
+
+    Its API key is not part of the settings: ``syna.llm`` stores it encrypted.
+    """
+
+    provider: Literal["anthropic", "openai_compatible"]
+    model: str = Field(min_length=1, max_length=128)
+    base_url: str | None = Field(default=None, max_length=500)
+
+
 class WorkspaceSettings(BaseModel):
     external_processing_max_rank: int | None = Field(
         default=None,
@@ -21,6 +35,13 @@ class WorkspaceSettings(BaseModel):
         description=(
             "Highest confidentiality level that may be sent to an external model provider. "
             "Null: no ceiling."
+        ),
+    )
+    models: dict[Literal["chat", "fast", "embedding"], ModelOverride] = Field(
+        default_factory=dict,
+        description=(
+            "Model slots configured for this workspace. Read-only here: they are changed "
+            "through /workspaces/{workspace_id}/models, which also manages their keys."
         ),
     )
 
@@ -33,6 +54,11 @@ async def update_settings(
     session: AsyncSession, actor: WorkspaceAccess, workspace: Workspace, patch: WorkspaceSettings
 ) -> WorkspaceSettings:
     """Apply the fields set in ``patch``; the others keep their value."""
+    if "models" in patch.model_fields_set:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Model settings are changed through /workspaces/{workspace_id}/models",
+        )
     current = get_settings(workspace)
     changes = {
         name: {"from": getattr(current, name), "to": value}

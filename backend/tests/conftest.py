@@ -52,7 +52,11 @@ from syna import security  # noqa: E402
 from syna.auth.principal import Principal  # noqa: E402
 from syna.auth.throttle import login_throttle  # noqa: E402
 from syna.db import Base, SessionLocal, engine  # noqa: E402
+from syna.llm import config as llm_config  # noqa: E402
 from syna.main import app  # noqa: E402
+
+# Model providers come from each test, never from the developer's environment.
+llm_config.get_environment = lambda: llm_config.ModelEnvironment.model_construct()
 
 # Cheap argon2 parameters: the default cost would dominate the run time.
 security._hasher = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
@@ -82,7 +86,10 @@ def _database() -> None:
 async def _clean_state() -> AsyncIterator[None]:
     yield
     login_throttle.clear()
-    tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
+    tables = ", ".join(
+        [table.name for table in Base.metadata.sorted_tables]
+        + ["procrastinate_jobs", "procrastinate_periodic_defers", "procrastinate_workers"]
+    )
     async with engine.begin() as conn:
         await conn.execute(text(f"TRUNCATE {tables} CASCADE"))
 

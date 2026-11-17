@@ -3,6 +3,8 @@
     syna admin setup-token [--rotate]    print the first-time setup token
     syna admin reset-password <email>    set a new password and end the user's sessions
     syna admin promote <email>           make a user an instance admin
+    syna worker [--concurrency N] [--queue NAME ...]
+                                         run background jobs until stopped
 
 Commands talk to the database of ``SYNA_DATABASE_URL`` and record what they do
 in the audit log with ``"via": "cli"``.
@@ -11,6 +13,7 @@ in the audit log with ``"via": "cli"``.
 import argparse
 import asyncio
 import getpass
+import logging
 import sys
 from collections.abc import Awaitable, Callable, Sequence
 
@@ -20,9 +23,11 @@ from syna import events
 from syna.auth import service as auth
 from syna.auth.models import User
 from syna.config import get_settings
+from syna.crypto import SecretKeyMismatch
 from syna.db import SessionLocal, engine
 from syna.extensions import load_extensions
 from syna.instance import setup, users
+from syna.jobs import worker
 
 MIN_PASSWORD_LENGTH = 8
 
@@ -96,6 +101,14 @@ def _parser() -> argparse.ArgumentParser:
 
     promote_parser = commands.add_parser("promote", help="make a user an instance admin")
     promote_parser.add_argument("email")
+
+    worker_parser = groups.add_parser("worker", help="run background jobs until stopped")
+    worker_parser.add_argument(
+        "--concurrency", type=int, default=4, help="jobs run at the same time (default 4)"
+    )
+    worker_parser.add_argument(
+        "--queue", action="append", dest="queues", help="only this queue (repeatable)"
+    )
     return parser
 
 
@@ -120,6 +133,16 @@ async def _run(command: Callable[[AsyncSession], Awaitable[str]]) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.group == "worker":
+        logging.basicConfig(
+            level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
+        )
+        try:
+            asyncio.run(worker.run(concurrency=args.concurrency, queues=args.queues))
+        except SecretKeyMismatch as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
+        return 0
     try:
         load_extensions()
         print(asyncio.run(_run(_command(args))))

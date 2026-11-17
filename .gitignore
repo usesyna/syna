@@ -25,6 +25,9 @@ htmlcov/
 node_modules/
 *.tsbuildinfo
 
+# local blob store (SYNA_STORAGE_DIR default)
+/data/
+
 # misc
 .DS_Store
 *.log

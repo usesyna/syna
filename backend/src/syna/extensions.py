@@ -26,6 +26,10 @@ Public API
   - ``add_scope_policy(policy)``: a ``syna.permissions.ScopePolicy``, AND-ed
     to the base check of every content query.
   - ``add_capability(name)``: reported by ``GET /api/v1/instance``.
+  - ``add_task(func, name=..., cron=None, queue="default", retries=5)``: a
+    background task (see ``syna.jobs``), periodic when ``cron`` is set.
+  - ``add_llm_middleware(middleware)``: a ``syna.llm.middleware.Middleware``
+    run around every model call, after the external processing ceiling.
 
 The registry only holds what extensions add: the core works with all of it
 empty, and never imports extension code. Core modules read these lists where
@@ -35,18 +39,29 @@ introduce a new kind of pluggable piece add their own ``add_*`` method here.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from importlib.metadata import entry_points
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from fastapi import APIRouter
 
     from syna.auth.providers import AuthProvider
     from syna.events import AuditSink
+    from syna.llm.middleware import Middleware as LlmMiddleware
     from syna.permissions import ScopePolicy
 
 ENTRY_POINT_GROUP = "syna.extensions"
+
+
+@dataclass(frozen=True, slots=True)
+class TaskRegistration:
+    func: Callable[..., Awaitable[Any]]
+    name: str
+    cron: str | None = None
+    queue: str = "default"
+    retries: int = 5
 
 
 @dataclass
@@ -56,6 +71,8 @@ class Registry:
     audit_sinks: list[AuditSink] = field(default_factory=list)
     scope_policies: list[ScopePolicy] = field(default_factory=list)
     capabilities: list[str] = field(default_factory=list)
+    tasks: list[TaskRegistration] = field(default_factory=list)
+    llm_middlewares: list[LlmMiddleware] = field(default_factory=list)
 
     def add_router(self, router: APIRouter) -> None:
         self.routers.append(router)
@@ -71,6 +88,20 @@ class Registry:
 
     def add_capability(self, name: str) -> None:
         self.capabilities.append(name)
+
+    def add_task(
+        self,
+        func: Callable[..., Awaitable[Any]],
+        *,
+        name: str,
+        cron: str | None = None,
+        queue: str = "default",
+        retries: int = 5,
+    ) -> None:
+        self.tasks.append(TaskRegistration(func, name, cron, queue, retries))
+
+    def add_llm_middleware(self, middleware: LlmMiddleware) -> None:
+        self.llm_middlewares.append(middleware)
 
 
 registry = Registry()

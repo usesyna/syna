@@ -37,9 +37,12 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
         "auth_providers": [{"key": "local", "label": "Email and password", "kind": "password"}],
         "capabilities": [
             "access_overview",
+            "attachments",
             "audit_log",
             "instance_admin",
+            "instance_status",
             "invites",
+            "models",
             "personal_access_tokens",
             "workspace_settings",
         ],

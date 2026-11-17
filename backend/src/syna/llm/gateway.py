@@ -1,0 +1,174 @@
+"""The gateway: every completion and embedding call of Syna goes through here."""
+
+import uuid
+from collections.abc import AsyncGenerator
+from typing import Any
+
+from syna.db import SessionLocal
+from syna.llm import config, middleware, providers
+from syna.llm.providers import CompletionRequest
+from syna.llm.settings import resolve
+from syna.llm.types import (
+    Completion,
+    Embeddings,
+    LlmCall,
+    Message,
+    ModelConfig,
+    Operation,
+    Slot,
+    Usage,
+)
+from syna.workspaces.models import Workspace
+from syna.workspaces.settings import get_settings
+
+
+async def _prepare(
+    operation: Operation,
+    slot: Slot,
+    *,
+    feature: str,
+    max_level_rank: int,
+    workspace_id: uuid.UUID | None,
+    user_id: uuid.UUID | None,
+) -> tuple[LlmCall, ModelConfig]:
+    async with SessionLocal() as session:
+        workspace = await session.get(Workspace, workspace_id) if workspace_id else None
+        if workspace_id is not None and workspace is None:
+            raise ValueError(f"Unknown workspace {workspace_id}")
+        model_config = await resolve(session, workspace, slot)
+    call = LlmCall(
+        operation=operation,
+        slot=slot,
+        feature=feature,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        max_level_rank=max_level_rank,
+        provider=model_config.provider,
+        model=model_config.model,
+        ceiling_rank=(get_settings(workspace).external_processing_max_rank if workspace else None),
+    )
+    for item in middleware.chain():
+        await item.before(call)
+    return call, model_config
+
+
+async def _finish(call: LlmCall, usage: Usage) -> None:
+    for item in reversed(middleware.chain()):
+        await item.after(call, usage)
+
+
+async def complete(
+    messages: list[Message],
+    *,
+    feature: str,
+    max_level_rank: int,
+    workspace_id: uuid.UUID | None = None,
+    user_id: uuid.UUID | None = None,
+    slot: Slot = "chat",
+    system: str | None = None,
+    max_tokens: int | None = None,
+    json_schema: dict[str, Any] | None = None,
+) -> Completion:
+    call, model_config = await _prepare(
+        "completion",
+        slot,
+        feature=feature,
+        max_level_rank=max_level_rank,
+        workspace_id=workspace_id,
+        user_id=user_id,
+    )
+    completion = await providers.complete(
+        model_config, CompletionRequest(messages, system, max_tokens, json_schema)
+    )
+    await _finish(call, Usage(completion.model, completion.input_tokens, completion.output_tokens))
+    return completion
+
+
+class CompletionStream:
+    """Async iterator of text deltas; :attr:`completion` is set once it is exhausted."""
+
+    def __init__(self, events: AsyncGenerator[str | Completion]) -> None:
+        self._events = events
+        self.completion: Completion | None = None
+
+    def __aiter__(self) -> "CompletionStream":
+        return self
+
+    async def __anext__(self) -> str:
+        while True:
+            event = await anext(self._events)
+            if isinstance(event, Completion):
+                self.completion = event
+                continue
+            return event
+
+    async def aclose(self) -> None:
+        await self._events.aclose()
+
+
+async def _stream_events(
+    call: LlmCall, model_config: ModelConfig, request: CompletionRequest
+) -> AsyncGenerator[str | Completion]:
+    parts: list[str] = []
+    async for event in providers.stream(model_config, request):
+        if isinstance(event, Completion):
+            completion = Completion(
+                "".join(parts),
+                event.model,
+                event.input_tokens,
+                event.output_tokens,
+                event.stop_reason,
+            )
+            await _finish(call, Usage(event.model, event.input_tokens, event.output_tokens))
+            yield completion
+        else:
+            parts.append(event)
+            yield event
+
+
+async def stream(
+    messages: list[Message],
+    *,
+    feature: str,
+    max_level_rank: int,
+    workspace_id: uuid.UUID | None = None,
+    user_id: uuid.UUID | None = None,
+    slot: Slot = "chat",
+    system: str | None = None,
+    max_tokens: int | None = None,
+) -> CompletionStream:
+    """Check the call (configuration, ceiling, middlewares) now, then stream the answer."""
+    call, model_config = await _prepare(
+        "completion",
+        slot,
+        feature=feature,
+        max_level_rank=max_level_rank,
+        workspace_id=workspace_id,
+        user_id=user_id,
+    )
+    request = CompletionRequest(messages, system, max_tokens)
+    return CompletionStream(_stream_events(call, model_config, request))
+
+
+async def embed(
+    texts: list[str],
+    *,
+    feature: str,
+    max_level_rank: int,
+    workspace_id: uuid.UUID | None = None,
+    user_id: uuid.UUID | None = None,
+) -> Embeddings:
+    dimensions = config.embedding_dimensions()
+    call, model_config = await _prepare(
+        "embedding",
+        "embedding",
+        feature=feature,
+        max_level_rank=max_level_rank,
+        workspace_id=workspace_id,
+        user_id=user_id,
+    )
+    if not texts:
+        return Embeddings([], model_config.model, dimensions, 0)
+    vectors, tokens = await providers.embed(model_config, texts, dimensions)
+    await _finish(call, Usage(model_config.model, tokens, 0))
+    return Embeddings(vectors, model_config.model, dimensions, tokens)
