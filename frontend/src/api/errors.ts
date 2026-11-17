@@ -55,6 +55,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'two_step.not_enabled': 'twoStepNotEnabled',
   'settings.two_step_not_set_up': 'requireNeedsOwnTwoStep',
   'session.not_found': 'sessionGone',
+  'auth.reconfirmation_required': 'reconfirmationRequired',
+  'two_step.reset_own_account': 'resetOwnTwoStep',
+  'auth.cross_site_request': 'crossSite',
 }
 
 type ErrorKey =
@@ -108,6 +111,9 @@ type ErrorKey =
   | 'twoStepNotEnabled'
   | 'requireNeedsOwnTwoStep'
   | 'sessionGone'
+  | 'reconfirmationRequired'
+  | 'resetOwnTwoStep'
+  | 'crossSite'
   | 'withDetail'
 
 function keyForStatus(status: number): ErrorKey {

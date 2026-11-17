@@ -224,6 +224,9 @@
     "twoStepNotEnabled": "Two-step verification is already off for this account. Reload the page.",
     "requireNeedsOwnTwoStep": "Turn on two-step verification for your own account first, otherwise you would lose access to this workspace.",
     "sessionGone": "This session has already ended.",
+    "reconfirmationRequired": "Enter your own password to confirm this change.",
+    "resetOwnTwoStep": "You can't reset your own two-step verification here. Turn it off from Security in your account, with your password and a code.",
+    "crossSite": "Syna refused this change because the page wasn't opened from Syna's own address. Open Syna from its usual address and try again; if it keeps happening, tell whoever runs it.",
     "withDetail": "The server refused this: {{detail}}"
   },
   "load": {

@@ -224,6 +224,9 @@
     "twoStepNotEnabled": "La verifica in due passaggi è già disattivata per questo account. Ricarica la pagina.",
     "requireNeedsOwnTwoStep": "Attiva prima la verifica in due passaggi sul tuo account, altrimenti perderesti l'accesso a questo spazio di lavoro.",
     "sessionGone": "Questa sessione è già terminata.",
+    "reconfirmationRequired": "Inserisci la tua password per confermare questa modifica.",
+    "resetOwnTwoStep": "Qui non puoi reimpostare la tua verifica in due passaggi. Disattivala da Sicurezza nel tuo account, con la password e un codice.",
+    "crossSite": "Syna ha rifiutato questa modifica perché la pagina non è stata aperta dall'indirizzo di Syna. Apri Syna dal suo indirizzo abituale e riprova; se continua, avvisa chi la gestisce.",
     "withDetail": "Il server ha rifiutato la richiesta: {{detail}}"
   },
   "load": {
