@@ -128,6 +128,28 @@ async def test_what_bots_and_integrations_write_is_stored_content_like_any_other
     assert bodies.count(ORDER) == 2
 
 
+async def test_a_rule_made_for_conversations_still_runs_on_what_a_person_writes(
+    world: World, spaces: dict[str, dict]
+) -> None:
+    """Leaving conversations out is a choice of the default rules, and what a rule wrote
+    in a source is recognised by its connection: a message is never taken for that."""
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Outages",
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"source_types": ["messaging"], "text_contains": "outage"},
+        action={"type": "notify", "user_ids": [str(world.editor.id)]},
+    )
+    await post(world.editor, spaces["public"], "there is an outage in Milan")
+    await mirror_now(spaces["public"])
+    await run_due()
+
+    runs = await runs_of(rule["id"])
+    assert runs
+    assert all(run.status is RunStatus.SUCCEEDED for run in runs), [run.error for run in runs]
+
+
 # --- Pages written by rules -----------------------------------------------------
 
 
