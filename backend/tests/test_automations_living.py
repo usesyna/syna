@@ -12,6 +12,8 @@ from syna.audiences import service as audiences
 from syna.automations import living
 from syna.automations.models import AutomationPageBlock, AutomationRule, RunStatus
 from syna.db import SessionLocal
+from syna.llm import middleware
+from syna.llm.types import LlmCall
 from syna.pages import document
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
@@ -372,3 +374,44 @@ async def test_a_digest_page_never_cites_what_its_readers_cannot_read(
         assert binding.source_ids == [visible.id]
         assert await session.get(AutomationRule, uuid.UUID(rule["id"])) is not None
         assert (await session.get(Page, uuid.UUID(page["id"]))).title == "Weekly"
+
+
+async def test_a_living_block_sends_only_passages_within_the_ceiling(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[LlmCall] = []
+
+    class Recorder:
+        async def before(self, call: LlmCall) -> None:
+            calls.append(call)
+
+        async def after(self, call: LlmCall, usage) -> None:
+            return None
+
+    chain = middleware.chain
+    monkeypatch.setattr(middleware, "chain", lambda: [*chain(), Recorder()])
+    await only_defaults(world.acme)
+    ceiling = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert ceiling.status_code == 200, ceiling.text
+    page = await create(world.owner, world.general, "Board risks", level_rank=20)
+    sendable = {
+        await note(db, world.owner, world.general, "Lease", f"{INSTRUCTION}: lease", level_rank=0),
+        await note(db, world.owner, world.general, "Audit", f"{INSTRUCTION}: audit", level_rank=10),
+    }
+    held = await note(
+        db, world.owner, world.general, "Merger", f"{INSTRUCTION}: merger talks", level_rank=20
+    )
+    rule = await add_block(world.owner, page)
+
+    await run_due()
+
+    [run] = await runs_of(rule["id"])
+    assert run.status is RunStatus.SUCCEEDED, run.error
+    [body] = model.bodies
+    assert set(FakeModel.source_ids(body)) == {str(item.id) for item in sendable}
+    assert "merger talks" not in json.dumps(body) and str(held.id) not in json.dumps(body)
+    [call] = [call for call in calls if call.feature == "automation.living_block"]
+    assert call.max_level_rank == max(item.level_rank for item in sendable) == 10
+    assert call.ceiling_rank == 10

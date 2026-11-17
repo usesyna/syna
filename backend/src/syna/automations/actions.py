@@ -618,7 +618,8 @@ async def living_block(ctx: RunContext) -> None:
         workspace_ids=[ctx.workspace.id],
         project_ids=list(projects),
         k=LIVING_PASSAGES,
-        within_ceiling=False,
+        # Only what may reach the model: content above the ceiling takes no place.
+        within_ceiling=True,
     )
     items = {
         item.id: item
