@@ -164,7 +164,7 @@ function About({
 
   return (
     <div className="grid gap-5">
-      <section className="grid gap-2 rounded-md border border-border bg-subtle px-3 py-2.5 text-sm">
+      <section className="grid gap-2 rounded-md border border-glass-divider bg-glass-hover px-3 py-2.5 text-sm">
         <h3 className="flex items-center gap-2 font-semibold">
           <ShieldCheck aria-hidden className="size-4 text-secondary-text" />
           {t('details.whoReads')}
@@ -247,7 +247,7 @@ function About({
       </p>
 
       {manage ? (
-        <section className="grid gap-2 border-t border-border pt-4">
+        <section className="grid gap-2 border-t border-glass-divider pt-4">
           <h3 className="text-sm font-semibold">
             {conversation.archived_at ? t('details.unarchiveTitle') : t('details.archiveTitle')}
           </h3>
@@ -401,7 +401,7 @@ function Members({
           </Button>
         ) : null}
       </div>
-      <ul className="divide-y divide-border rounded-md border border-border">
+      <ul className="divide-y divide-glass-divider rounded-md border border-glass-divider">
         {members.data.map((member) => {
           const name = people.name(member.user_id) ?? t('people.formerMember')
           const self = member.user_id === people.me
@@ -551,7 +551,7 @@ function Access({
           aria-live="polite"
           className={cn(
             'grid gap-1.5 rounded-md border px-3 py-2.5 text-sm',
-            widening ? 'border-warning bg-warning-soft' : 'border-border bg-subtle',
+            widening ? 'border-warning bg-warning-soft' : 'border-glass-divider bg-glass-hover',
           )}
         >
           {preview.isPending ? (
@@ -604,7 +604,7 @@ function Access({
           {t('access.apply')}
         </Button>
       </div>
-      <section className="grid gap-2 border-t border-border pt-4">
+      <section className="grid gap-2 border-t border-glass-divider pt-4">
         <Switch
           checked={!memoryOff}
           onCheckedChange={(value) => {

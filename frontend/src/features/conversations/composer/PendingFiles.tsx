@@ -25,8 +25,8 @@ export function PendingFiles({
         <li
           key={file.localId}
           className={cn(
-            'group/file relative flex h-14 max-w-60 items-center gap-2.5 overflow-hidden rounded-md border bg-subtle pr-8',
-            file.state === 'failed' ? 'border-danger' : 'border-border',
+            'group/file relative flex h-14 max-w-60 items-center gap-2.5 overflow-hidden rounded-md border bg-glass-hover pr-8',
+            file.state === 'failed' ? 'border-danger' : 'border-glass-divider',
             file.preview ? 'pl-0' : 'pl-3',
           )}
         >

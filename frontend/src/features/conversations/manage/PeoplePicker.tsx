@@ -75,7 +75,7 @@ export function PeoplePicker({
         role="listbox"
         aria-multiselectable
         aria-label={label}
-        className="max-h-64 overflow-y-auto rounded-md border border-border p-1"
+        className="max-h-64 overflow-y-auto rounded-md border border-glass-divider p-1"
       >
         {shown.length === 0 ? (
           <li className="px-2 py-3 text-sm text-fg-subtle">{t('picker.nobody')}</li>
@@ -94,7 +94,7 @@ export function PeoplePicker({
               onClick={() => (reason ? null : onToggle(person.user_id))}
               className={cn(
                 'flex min-h-10 cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1',
-                index === active && 'bg-muted',
+                index === active && 'bg-glass-accent',
                 reason && 'cursor-not-allowed text-fg-disabled',
               )}
             >

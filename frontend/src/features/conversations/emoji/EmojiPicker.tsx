@@ -98,7 +98,7 @@ function EmojiGrid({ onPick }: { onPick: (value: string) => void }) {
   let index = 0
   return (
     <div onKeyDown={move}>
-      <div className="border-b border-border p-2">
+      <div className="border-b border-glass-divider p-2">
         <SearchField
           autoFocus
           label={t('emoji.search')}
@@ -153,7 +153,7 @@ function EmojiGrid({ onPick }: { onPick: (value: string) => void }) {
           </div>
         ))}
       </div>
-      <div className="flex h-9 items-center gap-2 border-t border-border px-3 text-sm text-fg-muted">
+      <div className="flex h-9 items-center gap-2 border-t border-glass-divider px-3 text-sm text-fg-muted">
         {current ? (
           <>
             <span aria-hidden className="text-lg leading-none">
@@ -203,7 +203,7 @@ function EmojiButton({
       onPointerEnter={onHover}
       className={cn(
         'grid size-9 cursor-pointer place-items-center rounded-sm text-xl leading-none',
-        active ? 'bg-muted' : 'hover:bg-subtle',
+        active ? 'bg-glass-accent' : 'hover:bg-glass-hover',
       )}
     >
       {entry.image ? (

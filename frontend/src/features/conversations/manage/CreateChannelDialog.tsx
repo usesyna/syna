@@ -156,7 +156,7 @@ export function CreateChannelDialog({
             {audience ? (
               <p
                 aria-live="polite"
-                className="flex items-start gap-2 rounded-md border border-border bg-subtle px-3 py-2.5 text-sm text-fg-muted"
+                className="flex items-start gap-2 rounded-md border border-glass-divider bg-glass-hover px-3 py-2.5 text-sm text-fg-muted"
               >
                 <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-secondary-text" />
                 {audience}.

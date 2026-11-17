@@ -7,6 +7,8 @@ import { useNavigate } from 'react-router'
 import type { Workspace } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
 import { Count } from '@/components/ui/Badge'
+import { veilClasses } from '@/components/ui/Dialog'
+import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useConversations } from '../api'
 import { conversationTitle } from '../names'
@@ -39,14 +41,17 @@ export function SwitcherDialog({
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => (open ? null : onClose())}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay" />
+        <DialogPrimitive.Overlay className={veilClasses} />
         <DialogPrimitive.Content
           aria-describedby={undefined}
-          className="fixed top-[12vh] left-1/2 z-50 w-140 max-w-[calc(100vw-2rem)] -translate-x-1/2 overflow-hidden rounded-lg border border-border-strong bg-raised shadow-dialog"
+          className={cn(
+            'glass-modal fixed top-[12vh] left-1/2 z-(--z-modal) w-140 max-w-[calc(100vw-2rem)] -translate-x-1/2 overflow-hidden rounded-xl text-sm text-fg outline-none',
+            'data-[state=open]:anim-rise data-[state=closed]:anim-exit',
+          )}
         >
           <DialogPrimitive.Title className="sr-only">{t('palette.switch')}</DialogPrimitive.Title>
           <Command label={t('palette.switch')}>
-            <div className="flex items-center gap-2 border-b border-border px-4">
+            <div className="flex items-center gap-2 border-b border-glass-divider px-4">
               <Search aria-hidden className="text-fg-subtle" />
               <Command.Input
                 autoFocus
@@ -69,7 +74,7 @@ export function SwitcherDialog({
                       onClose()
                       void navigate(paths.conversation(workspace.slug, conversation.id))
                     }}
-                    className="flex h-9 cursor-pointer items-center gap-2.5 rounded-sm px-2.5 text-sm data-[selected=true]:bg-muted"
+                    className="flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-sm data-[selected=true]:bg-glass-accent"
                   >
                     {conversation.kind !== 'channel' ? (
                       <Avatar name={title} size="xs" decorative />

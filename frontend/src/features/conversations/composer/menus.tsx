@@ -68,7 +68,8 @@ function MenuList({
       id="bn-suggestion-menu"
       role="listbox"
       aria-label={label}
-      className="w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-md border border-border-strong bg-raised text-sm text-fg shadow-pop"
+      // Opaque on purpose: it opens inside the glass composer, whose own blur would flatten a second one.
+      className="w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg bg-raised text-sm text-fg shadow-pop ring-1 ring-border-strong"
     >
       <div className="max-h-72 overflow-y-auto p-1">
         {items.map((item, index) => {

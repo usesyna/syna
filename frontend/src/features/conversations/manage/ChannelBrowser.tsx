@@ -124,7 +124,7 @@ export function ChannelBrowser({
                 }
               />
             ) : (
-              <ul className="divide-y divide-border rounded-md border border-border">
+              <ul className="divide-y divide-glass-divider rounded-md border border-glass-divider">
                 {shown.map((channel) => {
                   const level = levels.find((item) => item.rank === channel.level_rank)
                   const projectName = projects.find((item) => item.id === channel.project_id)?.name
