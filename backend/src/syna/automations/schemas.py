@@ -138,27 +138,58 @@ class RuleClassifyAction(_Shape):
 
 
 class RuleDigestAction(_Shape):
-    """Write what changed in the scope since the last run into a page, with citations.
+    """Write what changed in the scope since the last run, with citations, into a page
+    (``target`` ``page``) or post it in a channel (``target`` ``channel``).
 
-    ``target`` is ``page`` for now; posting to a conversation is a later target.
-    With ``per_project`` a workspace-wide rule keeps one page per project.
+    With ``per_project`` a workspace-wide rule keeps one page per project. In a
+    channel the digest is a message of the rule (``author_kind`` ``integration``)
+    built only from what every reader of the channel can read; nothing is posted
+    when nothing changed.
     """
 
     type: Literal["digest"] = "digest"
-    target: Literal["page"] = "page"
+    target: Literal["page", "channel"] = "page"
     page_id: uuid.UUID | None = Field(
         default=None, description="Null: the rule creates its page on the first run."
+    )
+    conversation_id: uuid.UUID | None = Field(
+        default=None, description="The channel of a `channel` digest."
     )
     per_project: bool = False
     title: Name = "Weekly digest"
     max_items: int = Field(default=40, ge=1, le=200)
 
+    @model_validator(mode="after")
+    def _target(self) -> "RuleDigestAction":
+        if self.target == "channel":
+            if self.conversation_id is None:
+                raise ValueError("A digest posted in a channel needs conversation_id")
+            if self.page_id is not None or self.per_project:
+                raise ValueError("A digest posted in a channel has no page and no per_project")
+        elif self.conversation_id is not None:
+            raise ValueError("conversation_id is for a digest posted in a channel")
+        return self
+
 
 class RuleNotifyAction(_Shape):
-    """Emit a notification for these people (those who can read the item) when the rule matches."""
+    """When the rule matches, emit a notification for these people (those who can read the
+    item) and, with ``conversation_id``, post a reference to the item in that channel.
+
+    The message is the rule's (``author_kind`` ``integration``) and carries the item's
+    id only; it is posted only when every reader of the channel can read the item.
+    """
 
     type: Literal["notify"] = "notify"
-    user_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
+    user_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
+    conversation_id: uuid.UUID | None = Field(
+        default=None, description="Also post in this channel."
+    )
+
+    @model_validator(mode="after")
+    def _someone(self) -> "RuleNotifyAction":
+        if not self.user_ids and self.conversation_id is None:
+            raise ValueError("A notification needs recipients or a channel")
+        return self
 
 
 # Fields of an item a connection action may interpolate, and the ones a model wrote.
@@ -332,9 +363,11 @@ class AutomationRunOut(BaseModel):
     written_count: int
     skipped: dict[str, int] = Field(
         description=(
-            "Reason to count: confidentiality (above the external processing ceiling), "
+            "Reason to count: confidentiality (above the external processing ceiling, or not "
+            "readable by every reader of the target channel), "
             "no_access, conditions, unchanged, duplicate, rejected_output, too_short, "
-            "budget, waiting_for_model, page_unavailable, connection_paused."
+            "budget, waiting_for_model, page_unavailable, channel_unavailable, "
+            "connection_paused."
         )
     )
     model_calls: int

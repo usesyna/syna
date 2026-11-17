@@ -1,0 +1,172 @@
+"""Rules that speak in a channel: a notification or a digest posted as the rule, only with what
+every reader of the channel can read, refused at configuration when that can never hold, and
+never mirrored back into the memory where it would trigger rules again."""
+
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.automations.models import RunStatus
+from syna.memory.models import MemoryItem
+from syna.messaging.models import Message
+
+from .automation_support import create_rule, run_due, runs_of
+from .conftest import Api, World
+from .messaging import create_channel, open_direct, post
+from .search_support import note
+from .test_guests import invite_guest
+
+
+async def rule_messages(db: AsyncSession, channel: dict) -> list[Message]:
+    found = list(
+        await db.scalars(
+            select(Message)
+            .where(
+                Message.conversation_id == uuid.UUID(channel["id"]),
+                Message.author_kind == "integration",
+            )
+            .order_by(Message.seq)
+        )
+    )
+    await db.commit()
+    return found
+
+
+async def test_a_notification_posts_the_item_where_every_reader_can_read_it(
+    world: World, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.admin, world.general, "outages", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Outages",
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "OUTAGE"},
+        action={"type": "notify", "conversation_id": channel["id"]},
+    )
+    item = await note(db, world.editor, world.general, "Status", "Outage in Milan.", level_rank=10)
+    # Above the channel's level, and in a project its readers do not reach.
+    await note(db, world.admin, world.general, "Board", "Outage of the board.", level_rank=20)
+    await note(db, world.owner, world.secret, "Plan", "Outage plan.", level_rank=0)
+    await run_due()
+
+    [message] = await rule_messages(db, channel)
+    assert message.body == f"[[memory:{item.id}]]"
+    assert message.integration["name"] == "Outages"
+    assert message.integration["source"] == f"automation:{rule['id']}"
+    runs = await runs_of(rule["id"])
+    assert [run.status for run in runs] == [RunStatus.SUCCEEDED] * 3
+    assert sum(run.written_count for run in runs) == 1
+    assert sum(run.skipped.get("confidentiality", 0) for run in runs) == 2
+
+
+async def test_what_a_rule_posts_is_not_mirrored_and_triggers_no_rule(
+    world: World, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.admin, world.general, "deploys", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Echo",
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"source_types": ["messaging"]},
+        action={"type": "notify", "conversation_id": channel["id"]},
+    )
+    await post(world.editor, channel, "deployed build 42")
+    await run_due()
+    await run_due()
+
+    assert len(await rule_messages(db, channel)) == 1
+    assert len(await runs_of(rule["id"])) == 1
+    bodies = list(
+        await db.scalars(
+            select(MemoryItem.body).where(MemoryItem.connection_id == uuid.UUID(channel["id"]))
+        )
+    )
+    await db.commit()
+    assert any("deployed build 42" in body for body in bodies)
+    assert not any("[[memory:" in body or "Echo" in body for body in bodies)
+
+
+async def test_a_digest_in_a_channel_carries_only_what_its_readers_can_read(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.admin, world.general, "weekly", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly",
+        trigger={"type": "manual"},
+        action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
+    )
+    visible = await note(db, world.editor, world.general, "Roadmap", "Q3.", level_rank=0)
+    await note(db, world.owner, world.general, "Layoffs", "Plan.", level_rank=30)
+    await note(db, world.owner, world.secret, "Acquisition", "Target.", level_rank=0)
+    assert (await world.admin.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+
+    [message] = await rule_messages(db, channel)
+    assert "Roadmap" in message.body
+    assert f"[[memory:{visible.id}]]" in message.body
+    assert "Layoffs" not in message.body
+    assert "Acquisition" not in message.body
+
+    # A guest reads the channel and nothing of the memory: the next digest is not posted.
+    await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    await note(db, world.editor, world.general, "Launch", "Friday.", level_rank=0)
+    assert (await world.admin.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+    assert len(await rule_messages(db, channel)) == 1
+    last = (await runs_of(rule["id"]))[-1]
+    assert last.written_count == 0
+    assert last.skipped == {"confidentiality": 1}
+
+
+async def test_a_channel_that_can_never_receive_the_rule_is_refused(api: Api, world: World) -> None:
+    channel = await create_channel(world.owner, world.general, "general-news", level_rank=10)
+    hidden = await create_channel(world.owner, world.general, "board", is_private=True)
+    direct = await open_direct(world.owner, world.acme, world.editor)
+
+    async def attempt(project_id: str | None, action: dict, **fields) -> dict:
+        response = await world.owner.client.post(
+            f"/workspaces/{world.acme}/automation-rules",
+            json={
+                "name": "Rule",
+                "project_id": project_id,
+                "trigger": {"type": "memory_item"},
+                "action": action,
+                **fields,
+            },
+        )
+        assert response.status_code in (404, 422), response.text
+        return response.json()
+
+    notify = {"type": "notify", "conversation_id": channel["id"]}
+    # The Secret project is read by fewer people than the channel.
+    refused = await attempt(world.secret, notify)
+    assert refused["code"] == "automation_rule.channel_audience"
+    refused = await attempt(None, notify, conditions={"min_level_rank": 20})
+    assert refused["code"] == "automation_rule.channel_audience"
+    refused = await attempt(None, {"type": "notify", "conversation_id": direct["id"]})
+    assert refused["code"] == "automation_rule.channel_target"
+
+    # A channel the author does not read answers like one that does not exist.
+    unreadable = await world.admin.client.post(
+        f"/workspaces/{world.acme}/automation-rules",
+        json={
+            "name": "Rule",
+            "trigger": {"type": "memory_item"},
+            "action": {"type": "notify", "conversation_id": hidden["id"]},
+        },
+    )
+    missing = await world.admin.client.post(
+        f"/workspaces/{world.acme}/automation-rules",
+        json={
+            "name": "Rule",
+            "trigger": {"type": "memory_item"},
+            "action": {"type": "notify", "conversation_id": str(uuid.uuid4())},
+        },
+    )
+    assert unreadable.status_code == missing.status_code == 404
+    assert unreadable.json() == missing.json()

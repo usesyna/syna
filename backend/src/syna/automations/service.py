@@ -44,6 +44,8 @@ from syna.automations.schemas import (
 from syna.connections import service as connections
 from syna.errors import ApiError
 from syna.memory.access import ReferenceState, resolve_references
+from syna.messaging import access as conversation_access
+from syna.messaging.models import Conversation, ConversationKind
 from syna.pages import service as pages
 from syna.pages.models import PageKind
 from syna.permissions import Principal, Role, WorkspaceAccess
@@ -68,6 +70,11 @@ def _conflict(code: str, detail: str) -> ApiError:
 def _page_of(rule: AutomationRule) -> uuid.UUID | None:
     page_id = rule.action.get("page_id")
     return uuid.UUID(page_id) if page_id else None
+
+
+def _channel_of(rule: AutomationRule) -> uuid.UUID | None:
+    conversation_id = rule.action.get("conversation_id")
+    return uuid.UUID(conversation_id) if conversation_id else None
 
 
 # --- Seeing and changing ------------------------------------------------------
@@ -101,6 +108,11 @@ class _Reach:
 
     async def sees(self, session: AsyncSession, principal: Principal, rule: AutomationRule) -> bool:
         if rule.project_id is not None and rule.project_id not in self.projects:
+            return False
+        channel_id = _channel_of(rule)
+        if channel_id is not None and (
+            await conversation_access.get_access(session, principal, channel_id) is None
+        ):
             return False
         page_id = _page_of(rule)
         return page_id is None or await pages.find_page(session, principal, page_id) is not None
@@ -236,6 +248,8 @@ async def _check_references(
             raise _invalid("digest_page", "The digest page must be a doc page of this workspace")
         if project_id is not None and found.page.project_id != project_id:
             raise _invalid("digest_page", "The digest page must be in the rule's project")
+    if action.type in ("notify", "digest") and action.conversation_id is not None:
+        await _check_channel(session, principal, workspace_id, project_id, definition)
     if action.type == "notify":
         members = set(
             await session.scalars(
@@ -271,6 +285,48 @@ async def _check_references(
             raise _invalid(
                 "unknown_action", "This connection has no such action", action=action.action
             )
+
+
+async def _check_channel(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID | None,
+    definition: RuleDefinition,
+) -> None:
+    """A rule posts in a channel of the workspace its author reads, and only when what it
+    may post can be read by every reader of the channel."""
+    action = definition.action
+    found = await conversation_access.get_access(session, principal, action.conversation_id)
+    if found is None:
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND, "conversation.not_found", "Conversation not found"
+        )
+    channel: Conversation = found.conversation
+    if (
+        channel.kind is not ConversationKind.CHANNEL
+        or channel.workspace_id != workspace_id
+        or channel.archived_at is not None
+    ):
+        raise _invalid("channel_target", "Rules post in the open channels of their workspace")
+    assert channel.project_id is not None
+    assert channel.level_rank is not None
+    sources = {project_id} if project_id else set()
+    sources.update(definition.conditions.project_ids)
+    low = definition.conditions.min_level_rank
+    for source in sources:
+        if not await actions.within_connection_audience(session, channel.project_id, source):
+            raise _invalid(
+                "channel_audience",
+                "The channel is read by people who cannot read this project: choose a channel "
+                "of the same project",
+            )
+    if low is not None and low > channel.level_rank:
+        raise _invalid(
+            "channel_audience",
+            "The channel's level is below every item this rule matches: choose a channel at "
+            "a higher level",
+        )
 
 
 async def _time_zone(session: AsyncSession, workspace_id: uuid.UUID) -> str:

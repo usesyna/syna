@@ -34,6 +34,9 @@ keeps the last :data:`LOG_SIZE` requests: time, outcome, size, never content.
 For other domains
 -----------------
 :func:`post_integration_message` posts in a channel as a named integration.
+Posts of automation rules (source ``automation:<rule id>``,
+``models.RULE_SOURCE_PREFIX``) are left out of the memory (``mirror``): what a rule
+says comes from the memory already, and so nothing it posts triggers a rule.
 """
 
 import hashlib

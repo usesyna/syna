@@ -55,6 +55,9 @@ from syna.memory import service as memory
 from syna.memory.access import get_readable, readable_items
 from syna.memory.errors import ItemNotFound
 from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind
+from syna.messaging import access as conversation_access
+from syna.messaging import hooks as conversation_hooks
+from syna.messaging.models import RULE_SOURCE_PREFIX, Conversation, ConversationKind
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, Role
@@ -464,7 +467,8 @@ async def classify(ctx: RunContext, item: MemoryItem) -> None:
 
 
 async def notify(ctx: RunContext, item: MemoryItem) -> None:
-    """A notification event with ids only, for the chosen people who can read the item."""
+    """A notification event with ids only, for the chosen people who can read the item, and
+    a message with the item's id in the chosen channel when all its readers can read it."""
     action: RuleNotifyAction = ctx.action
     ctx.read += 1
     recipients = []
@@ -477,21 +481,100 @@ async def notify(ctx: RunContext, item: MemoryItem) -> None:
             continue
         recipients.append(user_id)
     ctx.preview["recipient_ids"] = recipients
-    if not recipients:
+    channel = None
+    if action.conversation_id is not None:
+        channel = await _channel(ctx, action.conversation_id)
+        if channel is not None and not await within_channel_audience(ctx.session, channel, item):
+            ctx.skip("confidentiality")
+            channel = None
+        ctx.preview["conversation_id"] = channel.id if channel is not None else None
+    if not recipients and channel is None:
         return
     if not ctx.dry_run:
         with rule_writes():
-            await events.emit(
-                ctx.session,
-                "automation.notify",
-                workspace_id=ctx.workspace.id,
-                target_type="memory_item",
-                target_id=item.id,
-                metadata={"rule_id": ctx.rule.id, "recipient_ids": recipients},
-                payload={"rule_id": ctx.rule.id, "item_id": item.id, "recipient_ids": recipients},
-                audit=False,
-            )
+            if recipients:
+                await events.emit(
+                    ctx.session,
+                    "automation.notify",
+                    workspace_id=ctx.workspace.id,
+                    target_type="memory_item",
+                    target_id=item.id,
+                    metadata={"rule_id": ctx.rule.id, "recipient_ids": recipients},
+                    payload={
+                        "rule_id": ctx.rule.id,
+                        "item_id": item.id,
+                        "recipient_ids": recipients,
+                    },
+                    audit=False,
+                )
+            if channel is not None:
+                await _post(ctx, channel, f"[[memory:{item.id}]]")
     ctx.written += 1
+
+
+# --- Channels -------------------------------------------------------------------
+
+
+async def _channel(ctx: RunContext, conversation_id: uuid.UUID) -> Conversation | None:
+    """The channel a rule posts in, while its owner (and the caller of a dry run) reads it."""
+    readers = [ctx.principal] if ctx.caller is None else [ctx.principal, ctx.caller]
+    for reader in readers:
+        found = await conversation_access.get_access(ctx.session, reader, conversation_id)
+        if found is None:
+            ctx.skip("channel_unavailable")
+            return None
+    channel = found.conversation
+    if (
+        channel.kind is not ConversationKind.CHANNEL
+        or channel.workspace_id != ctx.workspace.id
+        or channel.archived_at is not None
+    ):
+        ctx.skip("channel_unavailable")
+        return None
+    return channel
+
+
+async def channel_has_guests(session: AsyncSession, channel: Conversation) -> bool:
+    """Guests read the channel but nothing of the memory."""
+    members = await conversation_access.member_ids(session, channel.id)
+    assert channel.level_rank is not None
+    return bool(
+        await permissions.guests_with_access(
+            session, channel.workspace_id, channel.level_rank, members
+        )
+    )
+
+
+async def within_channel_audience(
+    session: AsyncSession, channel: Conversation, item: MemoryItem
+) -> bool:
+    """Whether every reader of the channel reads the item, as for a connection: the channel's
+    project or one the whole workspace reads, at or below the channel's level, no other
+    private audience, and no guest among the readers."""
+    assert channel.project_id is not None
+    assert channel.level_rank is not None
+    audience = channel.audience_id if channel.is_private else None
+    return (
+        item.workspace_id == channel.workspace_id
+        and item.level_rank <= channel.level_rank
+        and item.audience_id in (None, audience)
+        and await within_connection_audience(session, channel.project_id, item.project_id)
+        and not await channel_has_guests(session, channel)
+    )
+
+
+async def _post(ctx: RunContext, channel: Conversation, body: str) -> None:
+    """Post as the rule: an integration message, which the memory leaves out."""
+    try:
+        await conversation_hooks.post_integration_message(
+            ctx.session,
+            channel,
+            name=ctx.rule.name,
+            body=body,
+            source=f"{RULE_SOURCE_PREFIX}{ctx.rule.id}",
+        )
+    except ApiError as refused:
+        raise ActionFailed(f"The message could not be posted: {refused.detail}") from None
 
 
 def _field(item: MemoryItem, name: str) -> str:
@@ -1009,9 +1092,88 @@ async def _since(ctx: RunContext) -> datetime:
     return last or datetime.now(UTC) - DIGEST_WINDOW
 
 
+async def _digest_channel(ctx: RunContext, since: datetime) -> None:
+    """A digest posted in a channel, from what every reader of the channel can read."""
+    action: RuleDigestAction = ctx.action
+    assert action.conversation_id is not None
+    channel = await _channel(ctx, action.conversation_id)
+    if channel is None:
+        return
+    assert channel.project_id is not None
+    assert channel.level_rank is not None
+    if await channel_has_guests(ctx.session, channel):
+        ctx.skip("confidentiality")
+        return
+    scope = await page_scope(
+        ctx.session, ctx.workspace.id, channel.project_id, channel.level_rank, uuid.uuid4()
+    )
+    projects = (
+        scope.project_ids & {ctx.rule.project_id} if ctx.rule.project_id else scope.project_ids
+    )
+    changed = list(
+        await ctx.session.scalars(
+            readable_items(ctx.principal, workspace_id=ctx.workspace.id)
+            .where(
+                MemoryItem.project_id.in_(projects),
+                MemoryItem.level_rank <= channel.level_rank,
+                MemoryItem.audience_id.is_(None),
+                MemoryItem.updated_at >= since,
+            )
+            .order_by(MemoryItem.updated_at.desc())
+            .limit(action.max_items)
+        )
+    )
+    changed = await _caller_reads(ctx, changed)
+    ctx.read += len(changed)
+    statements = await _digest_statements(ctx, changed)
+    ctx.preview["statements"] = statements
+    ctx.preview["conversation_id"] = channel.id
+    if not statements:
+        ctx.skip("unchanged")
+        return
+    if not ctx.dry_run:
+        lines = [
+            f"- {text} " + " ".join(f"[[memory:{item_id}]]" for item_id in item_ids)
+            for text, item_ids in statements
+        ]
+        with rule_writes():
+            await _post(ctx, channel, f"**{action.title}**\n\n" + "\n".join(lines))
+    ctx.written += 1
+
+
+async def _digest_statements(
+    ctx: RunContext, changed: list[MemoryItem]
+) -> list[tuple[str, list[uuid.UUID]]]:
+    """What a digest says of the changed items: a model's statements, or a list without one."""
+    sendable = [item for item in changed if ctx.within_ceiling(item.level_rank)]
+    if changed and ctx.model_ready and sendable:
+        ctx.skip("confidentiality", len(changed) - len(sendable))
+        task = (
+            "Write a digest of what changed, for the readers of a project page: at most "
+            "ten short, plain statements grouping related changes. Each statement cites "
+            "in source_ids the ids of the sources it is about."
+        )
+        data = await ask(
+            ctx,
+            feature="automation.digest",
+            task=task,
+            sources=[_source(item) for item in sendable],
+            schema=STATEMENTS_SCHEMA,
+        )
+        return parse_statements(ctx, data, [item.id for item in sendable], 10)
+    # Without a model the digest lists what changed.
+    return [
+        (f"{item.title or item.item_type.capitalize()} ({item.item_type})", [item.id])
+        for item in changed
+    ]
+
+
 async def digest(ctx: RunContext) -> None:
     action: RuleDigestAction = ctx.action
     since = await _since(ctx)
+    if action.target == "channel":
+        await _digest_channel(ctx, since)
+        return
     for project_id, existing in await _digest_targets(ctx):
         binding: AutomationPageBlock | None = None
         page: Page | None = None
@@ -1069,30 +1231,7 @@ async def digest(ctx: RunContext) -> None:
         )
         changed = await _caller_reads(ctx, changed)
         ctx.read += len(changed)
-        statements: list[tuple[str, list[uuid.UUID]]] = []
-        sendable = [item for item in changed if ctx.within_ceiling(item.level_rank)]
-        if changed and ctx.model_ready and sendable:
-            ctx.skip("confidentiality", len(changed) - len(sendable))
-            if sendable:
-                task = (
-                    "Write a digest of what changed, for the readers of a project page: at most "
-                    "ten short, plain statements grouping related changes. Each statement cites "
-                    "in source_ids the ids of the sources it is about."
-                )
-                data = await ask(
-                    ctx,
-                    feature="automation.digest",
-                    task=task,
-                    sources=[_source(item) for item in sendable],
-                    schema=STATEMENTS_SCHEMA,
-                )
-                statements = parse_statements(ctx, data, [item.id for item in sendable], 10)
-        elif changed:
-            # Without a model the digest lists what changed.
-            statements = [
-                (f"{item.title or item.item_type.capitalize()} ({item.item_type})", [item.id])
-                for item in changed
-            ]
+        statements = await _digest_statements(ctx, changed)
         ctx.preview.setdefault("statements", []).extend(statements)
         if ctx.dry_run or binding is None:
             ctx.written += 1
