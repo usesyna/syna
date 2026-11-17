@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
+import { useMemberSomewhere } from '@/api/hooks'
 import { useConfirmed } from '@/features/account/confirmation'
 
 export type Capture = Schemas['CaptureOut']
@@ -25,6 +26,7 @@ export function useCaptureInbox(options: { poll?: boolean } = {}) {
   return useQuery({
     queryKey: captureKeys.inbox,
     queryFn: () => unwrap(api.GET('/api/v1/capture/inbox')),
+    enabled: useMemberSomewhere(),
     refetchInterval: (query) =>
       query.state.data?.some(isReading) ? 2500 : options.poll ? 60_000 : false,
   })

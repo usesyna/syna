@@ -61,6 +61,21 @@ export function personalWorkspace(workspaces: Workspace[]): Workspace | undefine
   return workspaces.find((workspace) => workspace.kind === 'personal')
 }
 
+/**
+ * Whether the person reads this workspace's projects, levels, bots and sources: every member
+ * does, a guest only takes part in the conversations they were added to.
+ */
+export function useReadsWorkspace(workspaceId: string | undefined): boolean {
+  const workspace = useWorkspaces().find((item) => item.id === workspaceId)
+  return Boolean(workspaceId) && workspace?.role !== 'guest'
+}
+
+/** Whether the person is a member of some workspace: an account that is only a guest has no captures. */
+export function useMemberSomewhere(): boolean {
+  const workspaces = useWorkspaces()
+  return workspaces.length === 0 || workspaces.some((item) => item.role !== 'guest')
+}
+
 /** The name every workspace's first project is created with. */
 const DEFAULT_PROJECT_NAME = 'General'
 
@@ -86,7 +101,7 @@ export function useProjects(workspaceId: string | undefined) {
         }),
       ),
     select,
-    enabled: Boolean(workspaceId),
+    enabled: useReadsWorkspace(workspaceId),
   })
 }
 
@@ -107,7 +122,7 @@ export function useLevels(workspaceId: string | undefined) {
       )
       return [...levels].sort((a, b) => a.rank - b.rank)
     },
-    enabled: Boolean(workspaceId),
+    enabled: useReadsWorkspace(workspaceId),
     staleTime: 60_000,
   })
 }

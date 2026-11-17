@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
+import { useReadsWorkspace } from '@/api/hooks'
 
 export type Bot = Schemas['BotOut']
 
@@ -19,9 +20,9 @@ export function useBots(workspaceId: string | undefined) {
           params: { path: { workspace_id: workspaceId! } },
         }),
       ),
-    enabled: Boolean(workspaceId),
-    staleTime: 5 * 60_000,
     // A guest may not list them: names then fall back to the plain label.
+    enabled: useReadsWorkspace(workspaceId),
+    staleTime: 5 * 60_000,
     retry: false,
   })
 }
