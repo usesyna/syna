@@ -248,6 +248,11 @@
   font-size: var(--text-md);
   line-height: var(--leading-normal);
 }
+/* On a full-width page a table takes the width of the page, as the text does
+   (BlockNote sets its own width with !important). */
+[data-wide] .syna-editor [data-content-type='table'] table {
+  width: 100% !important;
+}
 .syna-editor [data-content-type='table'] :is(th, td) {
   border: 1px solid var(--color-border);
   padding: var(--space-1-5) var(--space-3);
