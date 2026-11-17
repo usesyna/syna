@@ -346,6 +346,25 @@ def test_the_public_sanitiser_drops_a_column_list_left_empty_and_odd_widths() ->
     assert "red" not in json.dumps(public)
 
 
+def test_a_column_left_with_only_emptied_blocks_is_dropped_from_a_public_page() -> None:
+    """A block of a type the public may not receive keeps an empty container; in a column
+    that container alone would hold an empty column open."""
+    _, snapshot = document.derive(
+        loaded(
+            columns(
+                [paragraph("Kept")],
+                [block({"type": "iframe", "attrs": {"src": "https://evil.example.com"}})],
+                [paragraph("Also kept")],
+            )
+        )
+    )
+
+    public = sharing.sanitize(snapshot, token="t", pages=set(), attachments=set(), names={})
+
+    assert column_texts(public) == [["Kept"], ["Also kept"]]
+    assert "evil" not in json.dumps(public)
+
+
 async def test_a_public_link_serves_columns_without_anything_embedded_or_generated(
     world: World, anonymous: AsyncClient
 ) -> None:

@@ -24,9 +24,9 @@ what is served.
   the page's signed-in readers can open, never for anonymous readers. An
   embedded whiteboard or database is left out with its block: no id, title,
   preview or rows. Columns keep their layout and are made safe like the rest:
-  a column left with nothing (it held only blocks that are left out) is
-  dropped, a column list left without columns too, and a width that is not a
-  positive number is removed. A link or
+  a column left with nothing (it held only blocks that are left out or
+  emptied) is dropped, a column list left without columns too, and a width
+  that is not a positive number is removed. A link or
   a media address goes through only with an ``http``, ``https`` or ``mailto``
   scheme (a link mark keeps nothing but its ``href``); any other address is
   emptied and a link without a safe address keeps only its text.
@@ -316,7 +316,17 @@ def _node(node: Json, context: _Context) -> Json | None:
 
 
 def _layout(node: Json) -> Json | None:
-    """A column or a column list as the public may read it, or None when nothing is left in it."""
+    """A column or a column list as the public may read it, or None when nothing is left in it.
+
+    In a column, a container left empty (it held a block the public may not receive) is
+    dropped too: it shows nothing and would keep an empty column open.
+    """
+    if node.get("type") == document.COLUMN:
+        kept = [child for child in node.get("content") or [] if child.get("content")]
+        if kept:
+            node["content"] = kept
+        else:
+            node.pop("content", None)
     if not node.get("content"):
         return None
     width = (node.get("attrs") or {}).pop(document.COLUMN_WIDTH_ATTRIBUTE, None)
