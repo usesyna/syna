@@ -10,8 +10,9 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy import CTE, ColumnElement, Select, and_, func, or_, select
+from sqlalchemy import CTE, ColumnElement, Select, and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna import permissions
 from syna.audiences.models import AudienceMember
@@ -21,13 +22,44 @@ from syna.permissions import Principal, ProjectAccess, Role
 
 EDITOR_ROLES = tuple(role for role in Role if role.at_least(Role.EDITOR))
 
+# Source items that mirror a conversation (``syna.messaging.mirror``).
+CONVERSATION_SOURCE_TYPE = "messaging"
+
+
+def within_conversations_option(
+    principal: Principal, item: type[MemoryItem] = MemoryItem
+) -> ColumnElement[bool]:
+    """Nothing a conversation contributes to the memory, for a credential that receives
+    no conversation text (``permissions.reaches_conversations``).
+
+    That is what mirrors a conversation, whoever can read the channel, and a
+    fact whose evidence is only that.
+    """
+    if permissions.reaches_conversations(principal):
+        return true()
+    evidence = aliased(MemoryItem)
+    only_conversations = (
+        select(
+            func.coalesce(func.bool_and(evidence.source_type == CONVERSATION_SOURCE_TYPE), False)
+        )
+        .join(FactEvidence, FactEvidence.source_id == evidence.id)
+        .where(FactEvidence.fact_id == item.id)
+        .correlate(item)
+        .scalar_subquery()
+    )
+    return and_(item.source_type != CONVERSATION_SOURCE_TYPE, ~only_conversations)
+
 
 def reachable(
     principal: Principal, scope: CTE, item: type[MemoryItem] = MemoryItem
 ) -> ColumnElement[bool]:
-    """The access check of an item: its project, its level and, when it has one, its audience."""
-    return permissions.content_visible(
-        principal, scope, item.project_id, item.level_rank, audience_id=item.audience_id
+    """The access check of an item: its project, its level, its audience when it has one
+    and, for a token, the conversations option."""
+    return and_(
+        permissions.content_visible(
+            principal, scope, item.project_id, item.level_rank, audience_id=item.audience_id
+        ),
+        within_conversations_option(principal, item),
     )
 
 

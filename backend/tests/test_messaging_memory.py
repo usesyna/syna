@@ -123,13 +123,14 @@ async def test_the_audience_of_a_private_conversation_is_its_members(
     assert await audience(private) == {world.editor.id, world.admin.id}
 
 
-async def test_tokens_find_private_conversations_only_with_their_option(
+async def test_tokens_find_conversations_only_with_their_option(
     api: Api, world: World, spaces: dict[str, dict]
 ) -> None:
     plain, _ = await api.token(world.editor)
     allowed, _ = await api.token(world.editor, include_conversations=True)
 
-    assert await found(plain) == ["#Launch"]
+    # Without it not even what a public channel contributes to the memory.
+    assert await found(plain) == []
     assert await found(allowed) == ["#Launch", "#Reorg", "Direct conversation"]
     # As in the messaging API: a token limited by project or by level keeps the private
     # channels within its limits and never reaches direct conversations.

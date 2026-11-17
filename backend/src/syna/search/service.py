@@ -1027,6 +1027,7 @@ async def _shared_visibility(
     for principal in principals:
         # ... and every reader is part of it (and, through a token, may read conversations).
         predicates.append(permissions.audience_visible(principal, item.audience_id))
+        predicates.append(access.within_conversations_option(principal, item))
         target = permissions.ContentTarget(
             principal, scope, item.project_id, item.level_rank, item.audience_id
         )
