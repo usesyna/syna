@@ -255,6 +255,7 @@ async def test_resources_out_of_reach_are_not_found(api: Api, world: World, corp
 # Every tool the server may list, by what it touches. None reaches an external
 # system: the README rules that external systems are never modified through MCP.
 INTERNAL_TOOLS = {
+    "ask",
     "list_workspaces",
     "list_projects",
     "search",
