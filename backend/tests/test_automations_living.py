@@ -411,7 +411,8 @@ async def test_a_living_block_sends_only_passages_within_the_ceiling(
     assert run.status is RunStatus.SUCCEEDED, run.error
     [body] = model.bodies
     assert set(FakeModel.source_ids(body)) == {str(item.id) for item in sendable}
-    assert "merger talks" not in json.dumps(body) and str(held.id) not in json.dumps(body)
+    assert "merger talks" not in json.dumps(body)
+    assert str(held.id) not in json.dumps(body)
     [call] = [call for call in calls if call.feature == "automation.living_block"]
     assert call.max_level_rank == max(item.level_rank for item in sendable) == 10
     assert call.ceiling_rank == 10
