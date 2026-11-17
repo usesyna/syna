@@ -270,7 +270,7 @@ async def test_a_copied_file_keeps_its_source_and_a_file_that_outgrew_the_limit_
     assert result.deletes == [file_id("docs/b.md"), file_id("docs/blob.md")]
 
 
-@pytest.mark.parametrize("how", ["missing", "rewritten", "invalid", "too_many"])
+@pytest.mark.parametrize("how", ["missing", "rewritten", "invalid"])
 async def test_when_commits_cannot_be_compared_everything_is_read_again(how):
     first = await files_run(
         repository_with_files(C1, {"README.md": "# App", "docs/gone.md": "# Gone"})
@@ -284,16 +284,43 @@ async def test_when_commits_cannot_be_compared_everything_is_read_again(how):
         source.add("GET", url, status=422, json={"message": "No common ancestor"})
     elif how == "rewritten":
         add_compare(source, C1, C2, [change("README.md", "x", "modified")], status="diverged")
-    else:
-        for page in (1, 2, 3):
-            files = [change(f"docs/f{page}-{n}.md", "x") for n in range(100)]
-            source.add("GET", url, params={"page": page}, json={"status": "ahead", "files": files})
     result = await files_run(source).pull(first.cursor)
 
     # Deleting the parent removes the files that disappeared; the rest comes back.
     assert result.events[0] == ItemDelete(SCOPE)
     assert ids(result) == [file_id("README.md")]
     assert result.upserts[0].title == "App 2"
+    assert result.cursor["repositories"]["octo/app"]["files"]["head"] == C2
+
+
+@pytest.mark.parametrize("changed", [300, 301])
+async def test_a_comparison_cut_at_300_files_is_not_trusted_and_everything_is_read_again(changed):
+    first = await files_run(
+        repository_with_files(C1, {"README.md": "# App", "docs/gone.md": "# Gone"})
+    ).pull()
+
+    source = repository_with_files(C2, {"README.md": "# App 2"})
+    # As GitHub answers: at most 300 files, listed on the first page only; later pages
+    # carry more commits and no files.
+    files = [change(f"docs/f{n:03}.md", "x") for n in range(changed)][:300]
+    url = f"{API}/repos/octo/app/compare/{C1}...{C2}"
+    source.add("GET", url, json={"status": "ahead", "files": files})
+    for page in (2, 3):
+        source.add("GET", url, params={"page": page}, json={"status": "ahead", "files": []})
+    result = await files_run(source).pull(first.cursor)
+
+    assert result.events[0] == ItemDelete(SCOPE)
+    assert ids(result) == [file_id("README.md")]
+    assert result.cursor["repositories"]["octo/app"]["files"]["head"] == C2
+    assert len([path for path in paths(source) if "/compare/" in path]) == 1
+
+
+async def test_a_comparison_under_300_files_is_applied():
+    first = await files_run(repository_with_files(C1, {"README.md": "# App"})).pull()
+    source = repository_with_files(C2, {})
+    add_compare(source, C1, C2, [change(f"src/f{n:03}.py", "x") for n in range(299)])
+    result = await files_run(source).pull(first.cursor)
+    assert (result.upserts, result.deletes) == ([], [])
     assert result.cursor["repositories"]["octo/app"]["files"]["head"] == C2
 
 

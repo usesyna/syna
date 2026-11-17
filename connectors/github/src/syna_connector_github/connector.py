@@ -56,8 +56,9 @@ from .webhook import is_imported, webhook_events
 PER_PAGE = 100
 #: Files read between two checkpoints of a full sync.
 BATCH = 25
-#: GitHub lists at most 300 files in a comparison of two commits.
-COMPARE_PAGES = 3
+#: GitHub lists at most 300 files in a comparison of two commits, all on its first page:
+#: further pages only carry more commits. A list this long may be cut short.
+COMPARE_FILES = 300
 NO_TOKEN_LIMIT = (
     "Without an access token only public repositories can be read, and GitHub allows just 60 "
     "requests per hour. Add an access token in the connection secrets to raise the limit "
@@ -670,24 +671,21 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         That is the case when the base commit is gone, when the history was rewritten so that
         ``head`` does not descend from it, and when more files changed than GitHub lists.
         """
-        changes: list[dict[str, Any]] = []
-        for page in range(1, COMPARE_PAGES + 1):
-            response = await self._request(
-                ctx,
-                "GET",
-                f"/repos/{repository.full_name}/compare/{base}...{head}",
-                params={"per_page": PER_PAGE, "page": page},
-                allow=(404, 422),
-            )
-            if response.status_code != 200:
-                return None
-            comparison = response.json()
-            if comparison["status"] not in ("ahead", "identical"):
-                return None
-            changes += comparison.get("files", [])
-            if len(comparison.get("files", [])) < PER_PAGE:
-                return changes
-        return None
+        response = await self._request(
+            ctx,
+            "GET",
+            f"/repos/{repository.full_name}/compare/{base}...{head}",
+            allow=(404, 422),
+        )
+        if response.status_code != 200:
+            return None
+        comparison = response.json()
+        if comparison["status"] not in ("ahead", "identical"):
+            return None
+        changes = comparison.get("files", [])
+        if len(changes) >= COMPARE_FILES:
+            return None
+        return changes
 
     async def _push_events(self, ctx: GitHubContext, payload: dict[str, Any]) -> list[ItemEvent]:
         """Files changed by a push to the branch in use. The next sync fixes whatever is missed."""
