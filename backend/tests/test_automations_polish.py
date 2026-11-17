@@ -16,6 +16,7 @@ from syna.db import SessionLocal
 from syna.main import app
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
+from syna.messaging import tasks as messaging_tasks
 from syna.permissions import Principal
 
 from .automation_support import (
@@ -28,6 +29,7 @@ from .automation_support import (
     runs_of,
 )
 from .conftest import Api, World
+from .messaging import create_channel, post
 from .search_support import imported, note
 from .test_pages import create, write
 
@@ -306,6 +308,50 @@ async def test_examples_hold_only_what_both_the_owner_and_the_caller_can_read(
     }
     refused = await token.post(f"/workspaces/{world.acme}/automation-rules/matches", json=body)
     assert (refused.status_code, refused.json()["code"]) == (403, "auth.session_required")
+
+
+async def test_examples_and_unsaved_previews_follow_the_conversations_option_of_a_token(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    """Examples read memory: a token without the conversations option receives nothing a
+    conversation contributed, and a rule that is not saved yet is never tried with a token."""
+    await only_defaults(world.acme)
+    await note(db, world.editor, world.general, "Plan", "OUTAGE drill planned.")
+    channel = await create_channel(world.editor, world.general, "incidents")
+    await post(world.editor, channel, "OUTAGE in the launch pipeline")
+    await messaging_tasks.sync_memory.func(conversation_id=channel["id"])
+    definition = {
+        "project_id": world.general,
+        "trigger": {"type": "manual"},
+        "conditions": {"text_contains": "OUTAGE"},
+        "action": {"type": "classify", "labels": ["incident"]},
+    }
+    saved = await create_rule(world.editor, world.acme, name="Outages", **definition)
+    url = f"/automation-rules/{saved['id']}/matches"
+
+    def sources(response) -> set[str]:
+        assert response.status_code == 200, response.text
+        return {item["source_type"] for item in response.json()["items"]}
+
+    session = await world.editor.client.get(url)
+    assert "messaging" in sources(session)
+    assert len(session.json()["items"]) == 2
+    without, _ = await api.token(world.editor)
+    plain = await without.get(url)
+    assert "messaging" not in sources(plain)
+    assert [item["title"] for item in plain.json()["items"]] == ["Plan"]
+    assert "launch pipeline" not in plain.text
+    opted, _ = await api.token(world.editor, include_conversations=True)
+    assert "messaging" in sources(await opted.get(url))
+
+    unsaved = f"/workspaces/{world.acme}/automation-rules"
+    for token in (without, opted):
+        for path, body in (("matches", definition), ("dry-run", definition)):
+            refused = await token.post(f"{unsaved}/{path}", json=body)
+            assert (refused.status_code, refused.json()["code"]) == (
+                403,
+                "auth.session_required",
+            ), refused.text
 
 
 async def test_a_page_trigger_matches_the_mirrors_of_its_pages(
