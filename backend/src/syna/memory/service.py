@@ -74,6 +74,7 @@ __all__ = [
     "review_fact",
     "set_audience",
     "set_extracted_text",
+    "set_labels",
     "set_summary",
     "set_verified",
     "sweep_connection",
@@ -939,6 +940,28 @@ async def set_summary(session: AsyncSession, item_id: uuid.UUID, summary: str | 
         item.summary = summary
         await session.flush()
         await _emit(session, "update", item, changed=["summary"])
+    return item
+
+
+async def set_labels(
+    session: AsyncSession, item_id: uuid.UUID, *, add: Iterable[str], remove: Iterable[str] = ()
+) -> MemoryItem:
+    """Labels an automation assigns: they live on the item, with its project, level and audience.
+
+    The content hash is left alone: the labels are not what the source says, so
+    a sync of an unchanged item keeps them and facts derived from the item are
+    not flagged. The next change of the item in its source replaces them.
+    """
+    item = await session.get(MemoryItem, item_id, with_for_update=True)
+    if item is None:
+        raise ItemNotFound()
+    removed = set(remove) - set(add)
+    labels = [label for label in item.labels if label not in removed]
+    labels += [label for label in dict.fromkeys(add) if label not in labels]
+    if labels != item.labels:
+        item.labels = labels
+        await session.flush()
+        await _emit(session, "update", item, changed=["labels"])
     return item
 
 
