@@ -494,7 +494,7 @@ class Room:
             if await self.merge_stored(session):
                 state = self.doc.get_update()
             dirty = self.dirty
-            for guard in document_guards:
+            for guard in document_guards if self.kind in DOCUMENT_KINDS else ():
                 if await guard(session, self.page_id, self.doc):
                     state = self.doc.get_update()
             # What a guard put back is stored now: it leaves nothing new to store.
