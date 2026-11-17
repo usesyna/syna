@@ -4,13 +4,13 @@ import hashlib
 import re
 import unicodedata
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from datetime import timedelta
 from typing import Protocol
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -175,6 +175,32 @@ async def trash(session: AsyncSession, attachment: Attachment, role: Role) -> No
         target_type="attachment",
         target_id=attachment.id,
         metadata={"project_id": attachment.project_id},
+    )
+
+
+async def align_attachments(
+    session: AsyncSession,
+    attachment_ids: Collection[uuid.UUID],
+    *,
+    project_id: uuid.UUID,
+    level_rank: int,
+) -> None:
+    """Put attachments in a project, at least as confidential as ``level_rank``.
+
+    For content that owns its attachments (a whiteboard): they follow it when it
+    moves to another project of the workspace or its level is raised. A level is
+    never lowered here.
+    """
+    if not attachment_ids:
+        return
+    await session.execute(
+        update(Attachment)
+        .where(Attachment.id.in_(attachment_ids))
+        .values(
+            project_id=project_id,
+            level_rank=func.greatest(Attachment.level_rank, level_rank),
+        )
+        .execution_options(synchronize_session=False)
     )
 
 
