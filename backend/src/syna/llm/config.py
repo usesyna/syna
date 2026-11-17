@@ -1,0 +1,89 @@
+"""Instance defaults of the model slots, from environment variables (see ``.env.example``)."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from syna.config import ROOT_DIR, get_settings
+from syna.llm.types import ModelConfig, ProviderName, Slot
+
+OPENAI_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_MODELS: dict[ProviderName, dict[Slot, str]] = {
+    "anthropic": {"chat": "claude-opus-5-5", "fast": "claude-haiku-5-5"},
+    "openai_compatible": {
+        "chat": "gpt-5.5",
+        "fast": "gpt-5.4-mini",
+        "embedding": "text-embedding-3-small",
+    },
+}
+
+
+class ModelEnvironment(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=ROOT_DIR / ".env",
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+        extra="ignore",
+    )
+
+    openai_api_key: SecretStr | None = Field(default=None, alias="OPENAI_API_KEY")
+    anthropic_api_key: SecretStr | None = Field(default=None, alias="ANTHROPIC_API_KEY")
+    llm_provider: Literal["anthropic", "openai_compatible"] | None = Field(
+        default=None, alias="SYNA_LLM_PROVIDER"
+    )
+    llm_base_url: str | None = Field(default=None, alias="SYNA_LLM_BASE_URL")
+    llm_api_key: SecretStr | None = Field(default=None, alias="SYNA_LLM_API_KEY")
+    llm_chat_model: str | None = Field(default=None, alias="SYNA_LLM_CHAT_MODEL")
+    llm_fast_model: str | None = Field(default=None, alias="SYNA_LLM_FAST_MODEL")
+    embedding_base_url: str = Field(default=OPENAI_BASE_URL, alias="SYNA_EMBEDDING_BASE_URL")
+    embedding_api_key: SecretStr | None = Field(default=None, alias="SYNA_EMBEDDING_API_KEY")
+    embedding_model: str = Field(
+        default=DEFAULT_MODELS["openai_compatible"]["embedding"], alias="SYNA_EMBEDDING_MODEL"
+    )
+
+
+@lru_cache
+def get_environment() -> ModelEnvironment:
+    return ModelEnvironment()
+
+
+def default_base_url(provider: ProviderName) -> str | None:
+    """None lets the Anthropic SDK use its own endpoint."""
+    return OPENAI_BASE_URL if provider == "openai_compatible" else None
+
+
+def _secret(value: SecretStr | None) -> str | None:
+    return value.get_secret_value() if value else None
+
+
+def instance_config(slot: Slot) -> ModelConfig | None:
+    """The instance default of a slot, or None when it lacks a provider or a key."""
+    env = get_environment()
+    if slot == "embedding":
+        key = _secret(env.embedding_api_key) or _secret(env.openai_api_key)
+        if key is None:
+            return None
+        return ModelConfig(
+            "openai_compatible", env.embedding_model, env.embedding_base_url, key, "instance"
+        )
+    provider = env.llm_provider
+    if provider is None:
+        provider = "anthropic" if env.anthropic_api_key else "openai_compatible"
+    provider_key = env.anthropic_api_key if provider == "anthropic" else env.openai_api_key
+    key = _secret(env.llm_api_key) or _secret(provider_key)
+    if key is None:
+        return None
+    model = env.llm_chat_model if slot == "chat" else env.llm_fast_model
+    return ModelConfig(
+        provider,
+        model or DEFAULT_MODELS[provider][slot],
+        env.llm_base_url or default_base_url(provider),
+        key,
+        "instance",
+    )
+
+
+def embedding_dimensions() -> int:
+    return get_settings().embedding_dimensions

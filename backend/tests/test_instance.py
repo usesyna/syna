@@ -41,6 +41,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
             "audit_log",
             "instance_admin",
             "invites",
+            "models",
             "personal_access_tokens",
             "workspace_settings",
         ],

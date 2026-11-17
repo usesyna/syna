@@ -1,0 +1,76 @@
+"""The model gateway: the only way Syna calls a model provider.
+
+Public API
+----------
+Calls (each resolves the slot for the workspace, runs the middleware chain and
+records the usage):
+
+* :func:`complete`: ``await complete([Message("user", "...")], feature="chat.answer",
+  max_level_rank=rank, workspace_id=..., user_id=..., slot="chat", system=...,
+  max_tokens=..., json_schema=...)`` returns a :class:`Completion` (``text``,
+  ``model``, tokens, ``stop_reason``; ``data`` holds the parsed JSON when a
+  JSON schema was given; with Anthropic the schema must close every object
+  with ``additionalProperties: false``).
+* :func:`stream`: same arguments without ``json_schema``; checks the call when
+  awaited, then returns a :class:`CompletionStream`: ``async for text in
+  stream`` yields text deltas and ``stream.completion`` is set at the end.
+* :func:`embed`: ``await embed(texts, feature=..., max_level_rank=...,
+  workspace_id=...)`` returns :class:`Embeddings`: one vector of
+  ``SYNA_EMBEDDING_DIMENSIONS`` per text, in order, and the ``model`` that
+  produced them; store it with the vectors and compare only same-model vectors.
+
+``feature`` names what the call is for (``chat.answer``, ``memory.embed``,
+``automation.summary``); usage is reported per feature. ``max_level_rank`` is
+the highest confidentiality rank of the content in the call: callers filter out
+content above the workspace's external processing ceiling first, and the
+gateway refuses the call with :class:`CeilingExceeded` if they did not.
+``workspace_id=None`` is for instance-level calls, without ceiling.
+
+Errors, all :class:`LlmError` with a message fit for an administrator:
+:class:`NotConfigured` (the slot has no model: show the degraded state),
+:class:`CeilingExceeded`, :class:`ProviderError` (``retryable`` tells whether
+a job should try again).
+
+Slots: ``chat`` (answers), ``fast`` (automations), ``embedding``. Instance
+defaults come from the environment (``syna.llm.config``); a workspace can
+override a slot (``syna.llm.settings``, ``/workspaces/{id}/models``).
+
+Extensions add middlewares with ``registry.add_llm_middleware`` (see
+``syna.llm.middleware``).
+"""
+
+from syna.instance import services
+from syna.llm.config import instance_config
+from syna.llm.gateway import CompletionStream, complete, embed, stream
+from syna.llm.types import (
+    SLOTS,
+    CeilingExceeded,
+    Completion,
+    Embeddings,
+    LlmError,
+    Message,
+    NotConfigured,
+    ProviderError,
+    Slot,
+)
+
+__all__ = [
+    "SLOTS",
+    "CeilingExceeded",
+    "Completion",
+    "CompletionStream",
+    "Embeddings",
+    "LlmError",
+    "Message",
+    "NotConfigured",
+    "ProviderError",
+    "Slot",
+    "complete",
+    "embed",
+    "stream",
+]
+
+CAPABILITIES = ("models",)
+
+for _slot in SLOTS:
+    services.register(f"{_slot}_model", lambda slot=_slot: instance_config(slot) is not None)

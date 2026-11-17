@@ -52,7 +52,11 @@ from syna import security  # noqa: E402
 from syna.auth.principal import Principal  # noqa: E402
 from syna.auth.throttle import login_throttle  # noqa: E402
 from syna.db import Base, SessionLocal, engine  # noqa: E402
+from syna.llm import config as llm_config  # noqa: E402
 from syna.main import app  # noqa: E402
+
+# Model providers come from each test, never from the developer's environment.
+llm_config.get_environment = lambda: llm_config.ModelEnvironment.model_construct()
 
 # Cheap argon2 parameters: the default cost would dominate the run time.
 security._hasher = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
