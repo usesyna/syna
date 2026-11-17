@@ -7,7 +7,8 @@ see what happens inside workspaces they do not belong to.
 A domain whose objects are confidential beyond the role of the reader (a
 conversation, restricted to who can read it) registers them with
 :func:`restrict_to_readers`: the events about one are shown only to an admin
-who can read it at that moment.
+who can read it at that moment. Content that events can refer to from any target
+(pages, databases and their rows, whiteboards) registers without a target type.
 """
 
 import uuid
@@ -38,11 +39,12 @@ router = APIRouter(tags=["audit"])
 # targets of a type the reader may see.
 Visible = Callable[[AsyncSession, Principal, uuid.UUID], Awaitable[ColumnElement[bool]]]
 
-_restricted: list[tuple[str, Visible]] = []
+_restricted: list[tuple[str | None, Visible]] = []
 
 
-def restrict_to_readers(target_type: str, visible: Visible) -> None:
-    """Show the events about targets of this type only when ``visible`` holds for them."""
+def restrict_to_readers(target_type: str | None, visible: Visible) -> None:
+    """Show the events about targets of this type only when ``visible`` holds for them;
+    every event when ``target_type`` is None."""
     _restricted.append((target_type, visible))
 
 
@@ -104,10 +106,10 @@ async def list_events(
     )
     if reader is not None and workspace_id is not None:
         for target_type, visible in _restricted:
-            in_log = in_log & or_(
-                AuditEvent.target_type.is_distinct_from(target_type),
-                await visible(session, reader, workspace_id),
-            )
+            condition = await visible(session, reader, workspace_id)
+            if target_type is not None:
+                condition = or_(AuditEvent.target_type.is_distinct_from(target_type), condition)
+            in_log = in_log & condition
     stmt = stmt.where(in_log)
     if filters.action is not None:
         stmt = stmt.where(AuditEvent.action == filters.action)
@@ -163,8 +165,9 @@ async def list_workspace_audit_events(
     principal: PrincipalDep,
     session: SessionDep,
 ) -> AuditPage:
-    """The audit log of the workspace, newest first. The events about a conversation are
-    listed only for who can read it."""
+    """The audit log of the workspace, newest first. The events about a conversation, or
+    about or referring to content the reader cannot read, are listed only for who can read
+    it."""
     return await list_events(session, access.workspace_id, filters, principal)
 
 

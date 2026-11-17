@@ -53353,7 +53353,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/audit": {
       "get": {
-        "description": "The audit log of the workspace, newest first. The events about a conversation are\nlisted only for who can read it.",
+        "description": "The audit log of the workspace, newest first. The events about a conversation, or\nabout or referring to content the reader cannot read, are listed only for who can read\nit.",
         "operationId": "list_workspace_audit_events",
         "parameters": [
           {
@@ -56619,7 +56619,7 @@
         ]
       },
       "post": {
-        "description": "Invite an email to the workspace. The response carries the invitation link, shown once.\n\nInviting an admin or owner, above the lowest clearance or into projects needs a\nbrowser session.",
+        "description": "Invite an email to the workspace. The response carries the invitation link, shown once.\n\nAny invitation adds a reader of the workspace, so it needs a browser session.",
         "operationId": "create_invite",
         "parameters": [
           {
@@ -56907,7 +56907,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/invites/{invite_id}/regenerate": {
       "post": {
-        "description": "Replace the link of a pending invite, for example when it was lost.\n\nThe previous link stops working; the new one is shown once and the invite\ngets a new expiry. A new link of an invite beyond the minimum needs a\nbrowser session, like creating it.",
+        "description": "Replace the link of a pending invite, for example when it was lost.\n\nThe previous link stops working; the new one is shown once and the invite\ngets a new expiry. It needs a browser session, like creating it.",
         "operationId": "regenerate_invite_link",
         "parameters": [
           {

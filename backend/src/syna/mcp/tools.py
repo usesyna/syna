@@ -22,18 +22,18 @@ from typing import Annotated, Any, Literal
 
 from pycrdt import Doc
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import func, or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.ask import router as ask_router
 from syna.ask import service as ask_service
-from syna.auth.models import PersonalAccessToken, User
 from syna.auth.principal import still_valid
 from syna.databases import access as database_access
 from syna.databases import rows as database_rows
 from syna.databases.properties import Schema
 from syna.mcp import content
+from syna.mcp.authorization import Authorization
 from syna.memory import access as memory_access
 from syna.memory import service as memory
 from syna.memory.access import ReferenceState
@@ -66,6 +66,8 @@ class Call:
     principal: Principal
     client_name: str | None
     tool: str
+    # What the call was allowed when it started (``syna.mcp.authorization``).
+    authorization: Authorization = field(default_factory=Authorization, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,37 +287,33 @@ async def _readable_pages(
     return {row.Page.id: row.Page for row in rows}
 
 
-async def still_authorized(call: Call, *, writes: bool = False) -> None:
-    """Read the token again right before a tool writes or returns content.
+async def start(call: Call) -> None:
+    """Note what the token allows as the call starts; refused when it no longer authenticates."""
+    if await call.authorization.start(call.session, call.principal) is not None:
+        raise ToolError("auth.token_revoked", "This token no longer authenticates.")
+
+
+async def still_authorized(call: Call, *, writes: bool = False, content: bool = True) -> None:
+    """Check again, right before a tool writes or returns content, that the call is still
+    allowed what it was allowed when it started (``syna.mcp.authorization``).
 
     A call may outlast the moment its request was authenticated: a token revoked or
-    expired meanwhile, an owner deactivated, gets a ``auth.token_revoked`` tool error
-    and what it wrote is rolled back. For a write the token's row stays locked until
-    the commit, so a revocation either comes first and is seen, or waits for the write.
+    expired meanwhile, an owner deactivated, suspended, moved to a lower clearance or out
+    of a project or a channel gets a ``auth.token_revoked`` tool error; content it loaded
+    that moved, changed level or audience or went to the trash answers like a target that
+    does not exist. What it wrote is rolled back. For a write the person's memberships and
+    the token's row stay locked until the commit, so a change of access either comes first
+    and is seen, or waits for the write. Without ``content`` only the token and the person
+    are checked (a refusal, after its rollback).
     """
-    principal = call.principal
-    stmt = (
-        select(PersonalAccessToken.read_only, PersonalAccessToken.include_conversations)
-        .join(User, User.id == PersonalAccessToken.user_id)
-        .where(
-            PersonalAccessToken.id == principal.token_id,
-            PersonalAccessToken.user_id == principal.user_id,
-            or_(
-                PersonalAccessToken.expires_at.is_(None),
-                PersonalAccessToken.expires_at > func.now(),
-            ),
-            User.is_active,
-        )
+    refusal = await call.authorization.verify(
+        call.session, call.principal, lock=writes, content=content
     )
-    if writes:
-        stmt = stmt.with_for_update(key_share=True, of=PersonalAccessToken)
-    row = (await call.session.execute(stmt)).one_or_none()
-    if (
-        row is None
-        or (writes and row.read_only)
-        or (principal.include_conversations and not row.include_conversations)
-    ):
+    if refusal == "revoked":
         raise ToolError("auth.token_revoked", "This token no longer authenticates.")
+    if refusal == "changed":
+        target = TOOLS[call.tool].target if call.tool in TOOLS else "item"
+        raise ToolError(f"{target}.not_found", f"{target.replace('_', ' ').capitalize()} not found")
 
 
 async def _audit_write(
@@ -532,6 +530,10 @@ async def search(call: Call, args: Search) -> Outcome:
     names = await Names.load(call.session, {hit.workspace_id for hit in results.hits})
     hits, lines = [], []
     for number, hit in enumerate(results.hits, start=1):
+        # A hit is not loaded as an object: it is followed with what the search read.
+        call.authorization.follow(
+            MemoryItem, hit.item_id, project_id=hit.project_id, level_rank=hit.level_rank
+        )
         level = names.level(hit.workspace_id, hit.level_rank)
         snippet = _snippet(hit.snippet)
         hits.append(
@@ -1180,8 +1182,10 @@ async def ask(call: Call, args: Ask) -> Outcome:
         project_ids=[project_id] if project_id else None,
     )
     # The model took a while: the token and every item the answer was written from,
-    # cited or not, are read again, as they are now.
+    # cited or not, are read again, as they are now. What changed is withheld here, so
+    # the items read before are no longer what the answer depends on.
     call.session.expire_all()
+    call.authorization.rebase()
     if not await still_valid(call.session, call.principal):
         raise ToolError("auth.invalid_token", "This access token is no longer valid")
     depended = await _readable_items(
@@ -1468,9 +1472,6 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
             "page.not_text", f"This is a {found.page.kind} page: only doc pages and rows hold text"
         )
     found = await pages.lock_for_content(call.session, found)
-    # The room stores the content in a transaction of its own, which the rollback of this
-    # call does not undo: the token is read again before it, under the lock.
-    await still_authorized(call, writes=True)
     page_content = content.from_markdown(args.markdown)
 
     def write(doc: Doc) -> bool:
@@ -1486,6 +1487,10 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
             write,
             base_version=args.base_version,
             editor_id=found.access.user_id,
+            # The room stores the content in a transaction of its own, which the rollback
+            # of this call does not undo: the call is checked again inside the room's
+            # critical section, after every wait, and the token stays locked until the end.
+            authorize=lambda: still_authorized(call, writes=True),
         )
     except VersionConflict as conflict:
         raise ToolError(

@@ -366,6 +366,10 @@ async def restore_page_revision(
             revision_id=revision_id,
             editor_id=found.access.user_id,
         )
+    except realtime.DocumentTooLarge as too_large:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, f"The page would be too large: {too_large}"
+        ) from too_large
     except realtime.PageGone as gone:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Page not found") from gone
     restored = await session.scalar(

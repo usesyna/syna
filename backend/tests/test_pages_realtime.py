@@ -29,7 +29,7 @@ from pycrdt import (
     read_message,
     write_var_uint,
 )
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
@@ -1146,3 +1146,99 @@ async def test_two_processes_replacing_from_the_same_version_conflict(
     assert (stored, len(conflicts)) == ([version + 1], 1), outcomes
     text = await db.scalar(select(Page.content_text).where(Page.id == page_id))
     assert text in {"First", "Second"}
+
+
+# --- Several processes ------------------------------------------------------
+
+
+def appended(text: str) -> Callable[[Doc], bool]:
+    def add(doc: Doc) -> bool:
+        document.append_content(doc, document.from_text(text))
+        return True
+
+    return add
+
+
+async def test_a_state_stored_elsewhere_reaches_a_reader_only_once_access_is_checked_again(
+    world: World, server: Server, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another process raises the page out of the editor's reach, then writes into it."""
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    page = await create(world.owner, world.general, "Shared", level_rank=0)
+    page_id = uuid.UUID(page["id"])
+    editor = await Collaborator.join(server, world.editor, page)
+    await editor.synced.wait()
+
+    # Committed by the other process, which has no room of this page to check.
+    await db.execute(update(Page).where(Page.id == page_id).values(level_rank=20))
+    await db.commit()
+    await realtime.RoomManager().write(page_id, appended("Confidential figures"))
+
+    assert await editor.closed() == 4403
+    assert "Confidential" not in editor.text
+
+
+async def test_a_change_of_access_made_elsewhere_reaches_the_rooms_here(
+    world: World, server: Server, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    raised = await create(world.owner, world.general, "Raised", level_rank=0)
+    internal = await create(world.owner, world.general, "Internal", level_rank=10)
+    on_raised = await Collaborator.join(server, world.editor, raised)
+    on_internal = await Collaborator.join(server, world.editor, internal)
+    await on_raised.synced.wait()
+    await on_internal.synced.wait()
+
+    # A page raised by another process: its manager has no room of it, ours is told.
+    await db.execute(update(Page).where(Page.id == uuid.UUID(raised["id"])).values(level_rank=20))
+    await db.commit()
+    realtime.RoomManager().recheck([uuid.UUID(raised["id"])])
+    assert await on_raised.closed() == 4403
+
+    # A clearance lowered through another process: none of the rooms here is reached directly.
+    monkeypatch.setattr(realtime, "_managers", [])
+    lowered = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"clearance_rank": 0}
+    )
+    assert lowered.status_code == 200, lowered.text
+    assert await on_internal.closed() == 4403
+
+
+async def test_what_another_process_stored_counts_toward_the_limit_of_the_room_here(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "realtime_max_document_bytes", 4000)
+    page = await create(world.owner, world.general, "Shared")
+    page_id = uuid.UUID(page["id"])
+
+    # The page is open here, its room still small, while another process fills it.
+    async with rooms.open(page_id):
+        await realtime.RoomManager().write(page_id, appended("x" * 2500))
+        with pytest.raises(realtime.DocumentTooLarge):
+            await rooms.write(page_id, appended("y" * 2000))
+
+    state = await db.scalar(select(Page.state).where(Page.id == page_id))
+    assert len(state) <= 4000
+
+
+async def test_edits_here_that_overflow_with_what_another_process_stored_are_not_kept(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "realtime_max_document_bytes", 4000)
+    page = await create(world.owner, world.general, "Shared")
+    page_id = uuid.UUID(page["id"])
+
+    async with rooms.open(page_id) as room:
+        # An edit not stored yet here, while another process fills the stored document.
+        room.apply_measured(appended("y" * 2000))
+        room.dirty = True
+        await realtime.RoomManager().write(page_id, appended("x" * 2500))
+        await rooms.pull(page_id)
+
+        # Neither applied nor sent here: the room is dropped with what it could not store.
+        assert "x" * 2500 not in document.plain_text(room.doc)
+        assert page_id not in rooms.open_pages
+
+    state = await db.scalar(select(Page.state).where(Page.id == page_id))
+    assert len(state) <= 4000
+    assert document.plain_text(document.load(state)) == "x" * 2500
