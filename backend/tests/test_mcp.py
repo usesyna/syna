@@ -586,6 +586,27 @@ async def test_update_page_merges_what_another_process_wrote(
     assert text.split("\n") == ["One", "Two", "Three"]
 
 
+async def test_repeated_appends_cannot_grow_a_page_past_its_limit(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "realtime_max_document_bytes", 4_000)
+    async with connect(await token(api, world.editor)) as client:
+        page = (
+            await ok(client, "create_page", project_id=world.general, title="Log", markdown="One")
+        ).data["page"]
+        results = [
+            await call(client, "update_page", id=page["id"], markdown="word " * 150, mode="append")
+            for _ in range(8)
+        ]
+
+    refused = [result for result in results if result.is_error]
+    assert refused
+    assert {result.error["code"] for result in refused} == {"page.too_large"}
+    await rooms.flush(uuid.UUID(page["id"]))
+    state = await db.scalar(select(Page.state).where(Page.id == uuid.UUID(page["id"])))
+    assert len(state) <= 4_000
+
+
 async def test_update_page_keeps_the_document_within_its_limit(
     api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
