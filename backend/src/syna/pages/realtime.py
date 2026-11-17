@@ -516,13 +516,36 @@ class RoomManager:
         Raises `VersionConflict` when the content is no longer at ``base_version``,
         which includes edits made by connected editors in the meantime.
         """
+        return await self.update_content(
+            page_id, document.from_text(text), base_version=base_version, editor_id=editor_id
+        )
+
+    async def update_content(
+        self,
+        page_id: uuid.UUID,
+        content: dict[str, Any],
+        *,
+        base_version: int | None,
+        editor_id: uuid.UUID,
+        append: bool = False,
+    ) -> int:
+        """Replace the content of a doc page with ProseMirror JSON, or add it at the end.
+
+        Returns the new version. Raises `VersionConflict` when ``base_version`` is
+        given and the content is no longer at it, which includes edits made by
+        connected editors in the meantime. Connected editors receive the change
+        as an ordinary edit.
+        """
         async with self.open(page_id) as room, room.lock:
             # Until nothing is pending: an edit can arrive while the previous ones are stored.
             while room.dirty:
                 await room.store()
-            if room.version != base_version:
+            if base_version is not None and room.version != base_version:
                 raise VersionConflict(room.version)
-            document.replace_content(room.doc, document.from_text(text))
+            if append:
+                document.append_content(room.doc, content)
+            else:
+                document.replace_content(room.doc, content)
             room.last_editor_id = editor_id
             room.dirty = True
             return await room.store()

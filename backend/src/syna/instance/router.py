@@ -24,6 +24,7 @@ from syna.extensions import registry
 from syna.instance import services, setup, users
 from syna.instance import settings as instance_settings
 from syna.instance.settings import InstanceSettings
+from syna.mcp.server import mcp_url
 from syna.permissions import Principal, require_instance_admin
 
 router = APIRouter(prefix="/instance", tags=["instance"])
@@ -44,6 +45,9 @@ class InstanceInfo(BaseModel):
     setup_required: bool
     auth_providers: list[AuthProviderOut]
     capabilities: list[str] = Field(description="Features available on this instance.")
+    mcp_url: str | None = Field(
+        description="Where agents connect to the MCP server; null when it is switched off."
+    )
     version: str | None = Field(description="Only for authenticated callers.")
     services: dict[str, bool] | None = Field(
         description="Optional services and whether they are configured. Only when authenticated."
@@ -85,6 +89,10 @@ async def _can_create_workspace(session: AsyncSession, principal: Principal) -> 
 async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> InstanceInfo:
     """Public. The frontend shows or hides screens from this."""
     authenticated = principal is not None
+    settings = await instance_settings.get_settings(session)
+    capabilities = {*domains.capabilities(), *registry.capabilities}
+    if not settings.mcp_enabled:
+        capabilities.discard("mcp")
     return InstanceInfo(
         edition="community",
         setup_required=await setup.setup_required(session),
@@ -92,7 +100,8 @@ async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> 
             AuthProviderOut.model_validate(provider)
             for provider in await available_providers(session)
         ],
-        capabilities=sorted({*domains.capabilities(), *registry.capabilities}),
+        capabilities=sorted(capabilities),
+        mcp_url=mcp_url() if settings.mcp_enabled else None,
         version=version("syna") if authenticated else None,
         services=services.configured() if authenticated else None,
         can_create_workspace=(

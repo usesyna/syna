@@ -802,8 +802,12 @@ async def create_note(
     url: str | None = None,
     labels: Sequence[str] = (),
     client_name: str | None = None,
+    source_type: str = MANUAL_SOURCE_TYPE,
 ) -> MemoryItem:
-    """A note written by hand: a source item of type ``note`` (editor role)."""
+    """A note: a source item of type ``note`` (editor role).
+
+    ``source_type`` says how it was written: ``manual`` by hand, ``mcp`` by an agent.
+    """
     access = await permissions.require_project_access(session, principal, project_id, Role.EDITOR)
     project = await _project(session, project_id)
     note = MemoryItem(
@@ -811,7 +815,7 @@ async def create_note(
         workspace_id=project.workspace_id,
         project_id=project.id,
         level_rank=await _level_for_new_item(session, project, level_rank, access),
-        source_type=MANUAL_SOURCE_TYPE,
+        source_type=source_type,
         item_type="note",
         title=title,
         body=body,

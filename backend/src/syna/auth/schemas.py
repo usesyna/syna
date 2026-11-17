@@ -187,6 +187,7 @@ class TokenOut(BaseModel):
     )
     expires_at: datetime | None
     last_used_at: datetime | None
+    mcp_calls: int = Field(description="Tool calls made through the MCP server with this token.")
     created_at: datetime
 
 
