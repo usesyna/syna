@@ -2,7 +2,8 @@
 
 An invite is created by an owner or admin for an email, with the role, the
 clearance and optionally the projects the person gets on acceptance. Its token
-is returned once and stored hashed. The public endpoints that inspect and
+is returned once, with the invitation link ``<public base URL>/invite/<token>``,
+and stored hashed. The public endpoints that inspect and
 accept an invite live in ``syna.auth.router``; this module holds the logic and
 the endpoints that manage the invites of a workspace.
 """
@@ -43,6 +44,11 @@ from syna.workspaces.schemas import (
 )
 
 _PENDING = (Invite.accepted_at.is_(None), Invite.expires_at > func.now())
+
+
+def invite_link(token: str) -> str:
+    """The page where the invited person accepts: ``<public base URL>/invite/<token>``."""
+    return f"{get_settings().public_base_url.rstrip('/')}/invite/{token}"
 
 
 def _already_member() -> ApiError:
@@ -161,7 +167,11 @@ async def create_invites(
             },
         )
         result.invites.append(
-            InviteCreated(**_invite_out(invite, inviter_name).model_dump(), token=token)
+            InviteCreated(
+                **_invite_out(invite, inviter_name).model_dump(),
+                token=token,
+                link=invite_link(token),
+            )
         )
     return result
 
@@ -291,7 +301,7 @@ async def list_invites(access: AsAdmin, session: SessionDep) -> list[InviteOut]:
 async def create_invite(
     payload: InviteCreate, access: AsAdmin, session: SessionDep
 ) -> InviteCreated:
-    """Invite an email to the workspace. The token in the response is the invitation link secret."""
+    """Invite an email to the workspace. The response carries the invitation link, shown once."""
     result = await create_invites(
         session,
         access,

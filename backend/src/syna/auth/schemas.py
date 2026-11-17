@@ -69,10 +69,21 @@ class Me(BaseModel):
     )
 
 
+class InviteInfoProject(BaseModel):
+    id: uuid.UUID
+    name: str
+    role: Role | None = Field(description="Null: the workspace role applies in the project.")
+
+
 class InviteInfo(BaseModel):
+    workspace_id: uuid.UUID
+    workspace_slug: str
     workspace_name: str
     email: str
     role: Role
+    projects: list[InviteInfoProject] = Field(
+        description="Projects the invite adds the person to. Deleted ones are left out."
+    )
     invited_by_name: str | None
     expires_at: datetime
     account_exists: bool = Field(

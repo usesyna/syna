@@ -792,6 +792,20 @@ async def test_invite_projects_must_belong_to_the_workspace(world: World) -> Non
     assert (await invite({"project_id": world.secret, "role": "admin"})).status_code == 201
 
 
+async def test_created_invites_carry_their_link(world: World) -> None:
+    single = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={"email": "a@example.com", "role": "viewer", "clearance_rank": 0},
+    )
+    bulk = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites/bulk",
+        json={"emails": ["b@example.com"], "role": "viewer", "clearance_rank": 0},
+    )
+
+    for invite in (single.json(), bulk.json()["invites"][0]):
+        assert invite["link"] == f"http://localhost:5180/invite/{invite['token']}"
+
+
 # --- Concurrent requests ----------------------------------------------------
 
 

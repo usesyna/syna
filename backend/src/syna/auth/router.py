@@ -20,6 +20,7 @@ from syna.auth.schemas import (
     AuthStatus,
     InviteAccept,
     InviteInfo,
+    InviteInfoProject,
     LoginRequest,
     Me,
     PasswordChange,
@@ -39,7 +40,8 @@ from syna.instance import setup as instance_setup
 from syna.security import hash_token
 from syna.workspaces import invites
 from syna.workspaces import service as workspaces
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Project, Workspace
+from syna.workspaces.schemas import InviteProject
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -314,10 +316,29 @@ async def inspect_invite(token: str, session: SessionDep) -> InviteInfo:
     invite = await invites.get_pending_invite(session, token)
     workspace = await session.get_one(Workspace, invite.workspace_id)
     inviter = await session.get(User, invite.invited_by_id) if invite.invited_by_id else None
+    # Projects deleted since the invite was sent are left out.
+    granted = [InviteProject.model_validate(entry) for entry in invite.project_memberships]
+    names = dict(
+        (
+            await session.execute(
+                select(Project.id, Project.name).where(
+                    Project.workspace_id == invite.workspace_id,
+                    Project.id.in_([entry.project_id for entry in granted]),
+                )
+            )
+        ).all()
+    )
     return InviteInfo(
+        workspace_id=workspace.id,
+        workspace_slug=workspace.slug,
         workspace_name=workspace.name,
         email=invite.email,
         role=invite.role,
+        projects=[
+            InviteInfoProject(id=entry.project_id, name=names[entry.project_id], role=entry.role)
+            for entry in granted
+            if entry.project_id in names
+        ],
         invited_by_name=inviter.name if inviter else None,
         expires_at=invite.expires_at,
         account_exists=await service.get_user_by_email(session, invite.email) is not None,

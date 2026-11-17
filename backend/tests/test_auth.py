@@ -22,7 +22,7 @@ from syna.permissions import UNLIMITED_CLEARANCE, Role
 from syna.security import hash_token
 from syna.workspaces import invites
 from syna.workspaces import service as workspaces_service
-from syna.workspaces.models import Invite
+from syna.workspaces.models import Invite, Project
 
 from .conftest import PASSWORD, SETUP_TOKEN, Api, World, wait_until_blocked
 
@@ -192,9 +192,12 @@ async def test_invited_person_creates_an_account_and_joins(
     info = await anonymous.get(f"/auth/invites/{token}")
     assert info.status_code == 200
     assert info.json() == {
+        "workspace_id": acme["id"],
+        "workspace_slug": "acme",
         "workspace_name": "Acme",
         "email": "new.person@example.com",
         "role": "editor",
+        "projects": [],
         "invited_by_name": "Olivia Owner",
         "expires_at": info.json()["expires_at"],
         "account_exists": False,
@@ -366,6 +369,38 @@ async def test_personal_workspace_cannot_have_other_members(api: Api) -> None:
     )
 
     assert response.status_code == 409
+
+
+async def test_invite_describes_the_workspace_and_projects_it_grants(
+    api: Api, anonymous: AsyncClient, db: AsyncSession, world: World
+) -> None:
+    removed = await api.create_project(world.owner, world.acme, "Gone")
+    created = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={
+            "email": world.outsider.email,
+            "role": "viewer",
+            "clearance_rank": 0,
+            "projects": [
+                {"project_id": world.secret, "role": "editor"},
+                {"project_id": removed["id"]},
+            ],
+        },
+    )
+    token = created.json()["token"]
+    assert created.json()["link"] == f"http://localhost:5180/invite/{token}"
+    await db.delete(await db.get_one(Project, uuid.UUID(removed["id"])))
+    await db.commit()
+
+    info = (await anonymous.get(f"/auth/invites/{token}")).json()
+
+    assert (info["workspace_id"], info["workspace_slug"], info["workspace_name"]) == (
+        world.acme,
+        "acme",
+        "Acme",
+    )
+    assert info["projects"] == [{"id": world.secret, "name": "Secret", "role": "editor"}]
+    assert info["account_exists"] is True
 
 
 async def test_invite_errors_have_codes(api: Api, anonymous: AsyncClient, world: World) -> None:
