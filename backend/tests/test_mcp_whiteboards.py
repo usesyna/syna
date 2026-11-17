@@ -17,7 +17,7 @@ from syna.mcp.server import rate_limit
 from syna.memory.models import MemoryItem
 from syna.whiteboards import document, service
 from syna.whiteboards.models import Whiteboard
-from syna.whiteboards.realtime import rooms
+from syna.whiteboards.realtime import WhiteboardRoomManager, rooms
 
 from .conftest import Actor, Api, World
 from .mcp_support import Result, call, connect, ok
@@ -808,6 +808,38 @@ async def test_an_agent_and_a_person_draw_at_the_same_time(
     assert live["mine"]["boundElements"] == [
         {"id": added.data["created"][1]["id"], "type": "arrow"}
     ]
+
+
+async def test_drawing_keeps_what_another_api_process_stored(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    """Any API process answers an agent: the one that does merges what another stored for
+    the board, even while it holds the board open with an older document."""
+    board = await drawn_board(world.editor, world.general)
+    board_id = uuid.UUID(board["id"])
+
+    def elsewhere(doc: Doc) -> bool:
+        draw(doc, element("theirs", "ellipse", x=900), start=20)
+        return True
+
+    async with connect(await token(api, world.editor)) as client, rooms.open(board_id):
+        await WhiteboardRoomManager().write(board_id, elsewhere)
+        added = await ok(
+            client,
+            "add_whiteboard_elements",
+            id=board["id"],
+            elements=[{"kind": "arrow", "from": "r1", "to": "theirs"}],
+        )
+        missing = await call(
+            client,
+            "update_whiteboard_elements",
+            id=board["id"],
+            changes=[{"id": "theirs", "fill": "red"}, {"id": "gone", "x": 1}],
+        )
+    assert missing.error["code"] == "whiteboard.element_not_found"
+    doc = await stored(db, board["id"])
+    live = check_scene(doc, written={added.data["created"][0]["id"]})
+    assert {"r1", "theirs", added.data["created"][0]["id"]} <= set(live)
 
 
 async def test_the_memory_mirror_carries_the_agent_labels_at_the_board_level(

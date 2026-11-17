@@ -461,17 +461,21 @@ class Room:
         self.version = version
         return version
 
+    async def _stored(self, session: AsyncSession) -> Any:
+        """The stored ``state`` and ``version``, the row locked until the transaction ends."""
+        return (
+            await session.execute(
+                select(Page.state, Page.version).where(Page.id == self.page_id).with_for_update()
+            )
+        ).one_or_none()
+
     async def merge_stored(self, session: AsyncSession) -> bool:
         """Apply what another process stored since this room last did (an automation's write).
 
         Yjs updates merge, so nothing of either side is lost; connected clients
         receive the difference as an ordinary edit. Call with the lock held.
         """
-        row = (
-            await session.execute(
-                select(Page.state, Page.version).where(Page.id == self.page_id).with_for_update()
-            )
-        ).one_or_none()
+        row = await self._stored(session)
         if row is None or row.version == self.version or not row.state:
             return False
         dirty = self.dirty
@@ -697,7 +701,10 @@ class RoomManager:
             await room.merge_stored(session)
 
     def listen(self) -> None:
-        """Pull the pages other processes announce (see :func:`announce_stored`); idempotent."""
+        """Pull what other processes announce (see :func:`announce_stored`); idempotent.
+
+        Every manager listens for itself and pulls the rooms it holds.
+        """
         if self._listener is None or self._listener.done():
             self._listener = asyncio.create_task(self._listen())
 
@@ -731,8 +738,9 @@ class RoomManager:
 
 rooms = RoomManager()
 
-# Another process (the worker) that stored the document of a page announces it here,
-# so that the process holding the open room merges it at once.
+# Another process (the worker, another API process) that stored the document of a page or
+# of a whiteboard announces it here, so that the process holding the open room merges it
+# at once.
 STORED_CHANNEL = "syna_page_stored"
 
 
@@ -888,8 +896,7 @@ async def serve(
     """
     manager = manager or rooms
     authorize = authorize or _authorize
-    if manager is rooms:
-        rooms.listen()
+    manager.listen()
     if not _origin_allowed(websocket):
         await websocket.close(status.WS_1008_POLICY_VIOLATION)
         return
