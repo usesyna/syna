@@ -4,15 +4,17 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, status
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, status
 from sqlalchemy import select
 
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
-from syna.pages import document, realtime, service
+from syna.memory.access import get_readable
+from syna.pages import document, realtime, references, service
 from syna.pages.models import Page, PageKind, PageRevision, PageRevisionKind
 from syna.pages.realtime import rooms
 from syna.pages.schemas import (
+    PageBacklink,
     PageContent,
     PageContentUpdate,
     PageCreate,
@@ -21,10 +23,12 @@ from syna.pages.schemas import (
     PageMove,
     PageNode,
     PageOut,
+    PageReferences,
     PageRevisionCreate,
     PageRevisionDetail,
     PageRevisionOut,
     PageUpdate,
+    ReferenceCandidate,
     TrashedPage,
 )
 from syna.pages.service import PageAccess
@@ -310,6 +314,72 @@ async def restore_page_revision(
         .limit(1)
     )
     return service.revision_out(*await service.get_revision(session, found.page.id, restored))
+
+
+# --- References -------------------------------------------------------------
+
+
+def _backlink(page: Page) -> PageBacklink:
+    return PageBacklink(
+        id=page.id,
+        project_id=page.project_id,
+        kind=page.kind,
+        title=page.title,
+        icon=page.icon,
+        level_rank=page.level_rank,
+        updated_at=page.updated_at,
+    )
+
+
+@router.get("/pages/{page_id}/references")
+async def get_page_references(
+    found: Readable, principal: PrincipalDep, session: SessionDep
+) -> PageReferences:
+    """What the page cites and links to, as the caller may see it.
+
+    A cited item the caller cannot read is a placeholder without title or
+    excerpt, and so is a page they cannot open. Editors of the page also get
+    how many of the page's readers can read each cited item. References follow
+    the content with a delay of a few seconds.
+    """
+    return await references.resolve(session, principal, found)
+
+
+@router.get("/pages/{page_id}/backlinks")
+async def list_page_backlinks(
+    found: Readable, principal: PrincipalDep, session: SessionDep
+) -> list[PageBacklink]:
+    """The pages that link to this one and that the caller can open."""
+    pages = await references.backlinks_of(session, principal, found.page)
+    return [_backlink(page) for page in pages]
+
+
+@router.get("/memory/items/{item_id}/backlinks")
+async def list_memory_item_backlinks(
+    item_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> list[PageBacklink]:
+    """The pages that cite a memory item and that the caller can open."""
+    item = await get_readable(session, principal, item_id)
+    return [_backlink(page) for page in await references.backlinks_of(session, principal, item)]
+
+
+@router.get("/references/lookup")
+async def lookup_reference_targets(
+    principal: PrincipalDep,
+    session: SessionDep,
+    q: Annotated[str, Query(min_length=1, max_length=200, description="Part of a title.")],
+    workspace_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=25)] = 10,
+) -> list[ReferenceCandidate]:
+    """Memory items and pages whose title contains the text, to insert a citation or a mention.
+
+    Only what the caller can read, titles starting with the text first. Without
+    `workspace_id` or `project_id` it spans every workspace of the caller.
+    """
+    return await references.lookup(
+        session, principal, q, workspace_id=workspace_id, project_id=project_id, limit=limit
+    )
 
 
 # --- Realtime ---------------------------------------------------------------
