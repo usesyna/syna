@@ -45963,7 +45963,7 @@
         ]
       },
       "patch": {
-        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices: a\nbrowser session only (403 `auth.session_required` for an access token). A change of\n`paused_until` is shown to the people who see the caller (`status.changed`) and counts\ntowards the changes of status (429 `status.rate_limited`).",
+        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices, and\n`paused_until` who is interrupted: a browser session only (403 `auth.session_required`\nfor an access token). A change of `paused_until` is shown to the people who see the\ncaller (`status.changed`) and counts towards the changes of status (429\n`status.rate_limited`).",
         "operationId": "update_notification_settings",
         "requestBody": {
           "content": {

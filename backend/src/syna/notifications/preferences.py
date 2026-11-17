@@ -90,8 +90,9 @@ async def get_preferences(session: AsyncSession, user_id: uuid.UUID) -> Notifica
     return NotificationPreferences.model_validate(row, from_attributes=True)
 
 
-# What decides whether text leaves the server towards a device: a person at a browser only.
-SESSION_ONLY = frozenset({"push_enabled", "message_text"})
+# A person at a browser only: what decides whether text leaves the server towards a
+# device, and the pause, which decides who is interrupted and is shown to others.
+SESSION_ONLY = frozenset({"push_enabled", "message_text", "paused_until"})
 
 
 async def update_preferences(

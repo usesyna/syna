@@ -128,16 +128,31 @@ async def test_away_by_hand_shows_as_away_while_connected(world: World, db: Asyn
     assert (await presence(world.owner, world.acme))[str(world.editor.id)]["presence"] == "online"
 
 
-async def test_only_a_browser_session_changes_status_or_away(api: Api, world: World) -> None:
+async def test_only_a_browser_session_changes_status_away_or_the_pause(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # One change allowed: a refused attempt must not use it.
+    monkeypatch.setattr(throttle, "status_changes", RateLimiter(limit=1, window=60.0))
     client, _ = await api.token(world.editor)
+    until = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
     for method, path, body in (
         ("PUT", "/auth/me/status", {"text": "Lunch"}),
         ("DELETE", "/auth/me/status", None),
         ("PUT", "/auth/me/away", {"away": True}),
+        ("PATCH", "/notifications/settings", {"paused_until": until}),
+        ("PATCH", "/notifications/settings", {"paused_until": None, "email_enabled": True}),
     ):
         refused = await client.request(method, path, json=body)
         assert (refused.status_code, refused.json()["code"]) == (403, "auth.session_required")
-    assert (await my_status(world.editor))["status"] is None
+    shown = await my_status(world.editor)
+    assert (shown["status"], shown["notifications_paused_until"]) == (None, None)
+    # Other settings stay open to a token; the person still pauses from the browser.
+    other = await client.patch("/notifications/settings", json={"email_delay_minutes": 30})
+    assert other.status_code == 200, other.text
+    paused = await world.editor.client.patch(
+        "/notifications/settings", json={"paused_until": until}
+    )
+    assert paused.status_code == 200, paused.text
 
 
 async def test_pausing_notifications_is_shown_to_the_people_who_see_the_person(
