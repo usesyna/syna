@@ -13,7 +13,9 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
+from syna.imports import archive as archive_module
 from syna.imports import tasks
+from syna.imports.archive import ArchiveRejected, Limits, read_archive
 from syna.imports.models import Import, ImportState
 from syna.storage import tasks as storage_tasks
 from syna.storage.models import Attachment
@@ -592,6 +594,16 @@ def _bomb() -> bytes:
         (b"not a zip at all", "This file is not a ZIP archive"),
         (_bomb(), "compressed suspiciously"),
         (make_zip({f"n{i}.md": "x" for i in range(6)}), "more than 5 files"),
+        (make_zip({**{f"d{i}/": "" for i in range(2000)}, "Note.md": "x"}), "more than 5 files"),
+        (
+            make_zip(
+                {
+                    "Part-1.zip": make_zip({f"d{i}/": "" for i in range(3)}),
+                    "Part-2.zip": make_zip({f"e{i}/": "" for i in range(3)}),
+                }
+            ),
+            "more than 5 files",
+        ),
     ],
 )
 async def test_dangerous_archives_are_refused(
@@ -604,6 +616,34 @@ async def test_dangerous_archives_are_refused(
     assert message in response.json()["detail"]
     assert await db.scalar(select(Import.id)) is None
     assert await db.scalar(select(Attachment.id)) is None
+
+
+def test_the_table_of_contents_is_bounded_before_the_archive_is_opened(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    many = make_zip({f"d{i}/": "" for i in range(50)})
+    long_names = make_zip({f"{'n' * 2000}{i}.md": "x" for i in range(3)})
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("the archive was opened")
+
+    monkeypatch.setattr(archive_module.zipfile, "ZipFile", refuse)
+    with pytest.raises(ArchiveRejected, match="more than 5 files"):
+        read_archive(many, Limits(max_files=5, max_unpacked_bytes=2**20))
+    with pytest.raises(ArchiveRejected, match="list of files is too large"):
+        read_archive(long_names, Limits(max_files=5, max_unpacked_bytes=2**20))
+
+
+def test_entries_with_a_very_long_path_are_skipped() -> None:
+    name = "n" * 2000 + ".md"
+    result = read_archive(
+        make_zip({name: "x", "Note.md": "y"}), Limits(max_files=10, max_unpacked_bytes=2**20)
+    )
+
+    assert list(result.entries) == ["Note.md"]
+    [issue] = result.skipped
+    assert issue.reason == "The path is too long"
+    assert len(issue.path) <= 256
 
 
 async def test_an_archive_over_the_size_limit_is_refused(

@@ -10,9 +10,11 @@ import csv
 import enum
 import io
 import re
+import struct
 import zipfile
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from typing import IO
 
 import docx
 from docx.table import Table
@@ -135,6 +137,38 @@ def _is_docx(data: bytes, file_name: str) -> bool:
     except (zipfile.BadZipFile, OSError, EOFError):
         # Only the beginning of the file: trust the name until extraction.
         return _extension(file_name) == "docx"
+
+
+_END = struct.Struct("<4s4H2LH")
+_ZIP64_LOCATOR = struct.Struct("<4sLQL")
+_ZIP64_END = struct.Struct("<4sQ2H2L4Q")
+
+
+def zip_directory(source: IO[bytes]) -> tuple[int, int] | None:
+    """How many records a ZIP file declares, and how many bytes its list of files takes.
+
+    Read from the end record alone, before ``zipfile`` reads the whole list
+    and makes an object for every record. None when there is no end record.
+    The position of ``source`` is put back at the start.
+    """
+    source.seek(0, io.SEEK_END)
+    end = source.tell()
+    tail_size = min(end, _END.size + 0xFFFF)
+    source.seek(end - tail_size)
+    tail = source.read(tail_size)
+    source.seek(0)
+    at = tail.rfind(b"PK\x05\x06")
+    if at < 0 or len(tail) - at < _END.size:
+        return None
+    *_, records, size, _, _ = _END.unpack_from(tail, at)
+    # A ZIP64 locator right before the end record wins, as in ``zipfile``.
+    locator = at - _ZIP64_LOCATOR.size
+    start = locator - _ZIP64_END.size
+    if locator >= 0 and tail[locator : locator + 4] == b"PK\x06\x07":
+        if start < 0 or tail[start : start + 4] != b"PK\x06\x06":
+            return None
+        *_, records, size, _ = _ZIP64_END.unpack_from(tail, start)
+    return records, size
 
 
 def decode(data: bytes) -> str:
