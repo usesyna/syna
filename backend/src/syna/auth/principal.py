@@ -227,6 +227,41 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
     )
 
 
+async def still_valid(session: AsyncSession, principal: Principal) -> bool:
+    """Whether the credential of a principal still authenticates, read again now.
+
+    For work that outlasts the moment its request was authenticated (a model
+    answering): a revoked token, an ended session or a deactivated account
+    stops it before it hands anything further out.
+    """
+    if principal.token_id is not None:
+        stmt = (
+            select(PersonalAccessToken.id)
+            .join(User, User.id == PersonalAccessToken.user_id)
+            .where(
+                PersonalAccessToken.id == principal.token_id,
+                PersonalAccessToken.user_id == principal.user_id,
+                or_(
+                    PersonalAccessToken.expires_at.is_(None),
+                    PersonalAccessToken.expires_at > func.now(),
+                ),
+            )
+        )
+    elif principal.session_id is not None:
+        stmt = (
+            select(UserSession.id)
+            .join(User, User.id == UserSession.user_id)
+            .where(
+                UserSession.id == principal.session_id,
+                UserSession.user_id == principal.user_id,
+                UserSession.expires_at > func.now(),
+            )
+        )
+    else:
+        stmt = select(User.id).where(User.id == principal.user_id)
+    return await session.scalar(stmt.where(User.is_active)) is not None
+
+
 @declares(401, writes=(403,))
 async def optional_principal(
     request: Request,

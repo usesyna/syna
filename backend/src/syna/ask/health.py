@@ -11,7 +11,11 @@ A question typed by one person may itself be sensitive, so:
 * a person can switch logging off for themselves (``log_questions``);
 * entries are visible only to the workspace owners and admins, and to the
   editors of the project a question was asked in (a question asked of the
-  whole workspace: owners and admins only).
+  whole workspace: owners and admins only);
+* an answer voted down keeps the restrictions of what it relied on
+  (:class:`Restrictions`): its highest level, its projects and its private
+  audiences. Only those who can read all of it see the entry, whatever their
+  role. Entries of the same question merge their restrictions.
 
 Entries are deduplicated per workspace, project and kind by their normalised
 text, with a counter. An entry marked as addressed opens again when the
@@ -20,16 +24,19 @@ question comes back; a dismissed one stays dismissed and keeps counting.
 
 import re
 import uuid
+from collections.abc import Collection
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from fastapi import status
-from sqlalchemy import ColumnElement, case, func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import ColumnElement, Uuid, case, cast, func, literal, literal_column, or_, select
+from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.ask.models import AskPreference, AskUnanswered
+from syna.ask.models import AskPreference, AskTurn, AskUnanswered
 from syna.errors import ApiError
+from syna.memory.models import MemoryItem
 from syna.pages import service as pages
 from syna.permissions import Principal, Role
 from syna.search.text import fold
@@ -65,6 +72,40 @@ async def set_preference(session: AsyncSession, user_id: uuid.UUID, log_question
     )
 
 
+@dataclass(frozen=True, slots=True)
+class Restrictions:
+    """Who may see an entry beyond the feed's own rule: whoever reads all an answer relied on."""
+
+    level_rank: int = 0
+    project_ids: frozenset[uuid.UUID] = field(default_factory=frozenset)
+    audience_ids: frozenset[uuid.UUID] = field(default_factory=frozenset)
+
+
+async def restrictions_of(session: AsyncSession, turn: AskTurn) -> Restrictions | None:
+    """The restrictions of what an answer relied on; None when some of it no longer exists."""
+    item_ids = {*turn.item_ids, *(uuid.UUID(source["item_id"]) for source in turn.sources)}
+    rows = (
+        await session.execute(
+            select(MemoryItem.project_id, MemoryItem.level_rank, MemoryItem.audience_id).where(
+                MemoryItem.id.in_(item_ids)
+            )
+        )
+    ).all()
+    if len(rows) < len(item_ids):
+        return None
+    return Restrictions(
+        level_rank=max([turn.level_rank or 0, *(row.level_rank for row in rows)]),
+        project_ids=frozenset(row.project_id for row in rows),
+        audience_ids=frozenset(row.audience_id for row in rows if row.audience_id is not None),
+    )
+
+
+def _union(column: str) -> ColumnElement:
+    return literal_column(
+        f"ARRAY(SELECT DISTINCT unnest(ask_unanswered.{column} || excluded.{column}))"
+    )
+
+
 async def log(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -74,6 +115,7 @@ async def log(
     kind: str,
     question: str,
     reason: str | None = None,
+    restrictions: Restrictions = Restrictions(),
 ) -> uuid.UUID | None:
     """Count a question in the feed of its scope, unless it must not be logged."""
     normalized = normalize(question)
@@ -91,6 +133,9 @@ async def log(
         last_asked_at=hour,
         created_at=hour,
         last_reason=reason,
+        level_rank=restrictions.level_rank,
+        project_ids=sorted(restrictions.project_ids),
+        audience_ids=sorted(restrictions.audience_ids),
     )
     entry_id = await session.scalar(
         upsert.on_conflict_do_update(
@@ -106,6 +151,10 @@ async def log(
                 "question": upsert.excluded.question,
                 "last_reason": func.coalesce(upsert.excluded.last_reason, table.c.last_reason),
                 "status": case((table.c.status == "addressed", "open"), else_=table.c.status),
+                # The same question from elsewhere: whoever sees it must read both.
+                "level_rank": func.greatest(table.c.level_rank, upsert.excluded.level_rank),
+                "project_ids": _union("project_ids"),
+                "audience_ids": _union("audience_ids"),
             },
         ).returning(table.c.id)
     )
@@ -124,21 +173,28 @@ async def log(
 # --- Reading and reviewing ------------------------------------------------------
 
 
+def _within(column: ColumnElement, values: Collection[uuid.UUID]) -> ColumnElement[bool]:
+    return column.contained_by(cast(literal(sorted(values), ARRAY(Uuid)), ARRAY(Uuid)))
+
+
 async def _visible(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
 ) -> ColumnElement[bool]:
     """Which entries of the workspace the caller may see; raises 403 when none."""
     workspace = await permissions.require_workspace_access(session, principal, workspace_id)
-    condition = AskUnanswered.workspace_id == workspace_id
+    projects = await permissions.list_project_access(session, principal, workspace_id=workspace_id)
+    reachable = {project.project_id for project in projects}
+    audiences = set(await session.scalars(permissions.audiences_reached(principal)))
+    condition = (
+        (AskUnanswered.workspace_id == workspace_id)
+        & or_(AskUnanswered.project_id.is_(None), AskUnanswered.project_id.in_(reachable))
+        & (AskUnanswered.level_rank <= workspace.clearance_rank)
+        & _within(AskUnanswered.project_ids, reachable)
+        & _within(AskUnanswered.audience_ids, audiences)
+    )
     if workspace.role.at_least(Role.ADMIN):
         return condition
-    editable = [
-        project.project_id
-        for project in await permissions.list_project_access(
-            session, principal, workspace_id=workspace_id
-        )
-        if project.role.at_least(Role.EDITOR)
-    ]
+    editable = [project.project_id for project in projects if project.role.at_least(Role.EDITOR)]
     if not editable:
         raise ApiError(
             status.HTTP_403_FORBIDDEN,
@@ -146,7 +202,7 @@ async def _visible(
             "Knowledge health is for workspace admins and project editors",
             params={"role": Role.EDITOR.value},
         )
-    return condition & AskUnanswered.project_id.in_(editable)
+    return condition & ~AskUnanswered.admins_only & AskUnanswered.project_id.in_(editable)
 
 
 async def list_entries(
