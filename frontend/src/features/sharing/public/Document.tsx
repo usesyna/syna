@@ -79,6 +79,8 @@ export function columnWidth(column: DocNode): number {
 
 function Columns({ node, context }: { node: DocNode; context: RenderContext }) {
   const columns = (node.content ?? []).filter((child) => child.type === 'column')
+  // What is left when the others held only what a public page leaves out: the full width.
+  if (columns.length === 1) return <>{renderGroup(columns[0]!, context)}</>
   return (
     <div className="columns">
       {columns.map((column, index) => (

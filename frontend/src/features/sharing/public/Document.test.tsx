@@ -120,6 +120,33 @@ describe('PublicDocument', () => {
     expect(container.textContent).toBe('AboveLeftRightMore')
   })
 
+  it('gives a lone column the full width', () => {
+    const { container } = renderDoc({
+      type: 'doc',
+      content: [
+        {
+          type: 'blockGroup',
+          content: [
+            {
+              type: 'columnList',
+              content: [
+                {
+                  type: 'column',
+                  attrs: { width: 0.5 },
+                  content: [
+                    block({ type: 'paragraph', content: [{ type: 'text', text: 'Alone' }] }),
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    expect(container.querySelector('.columns')).toBeNull()
+    expect(container.textContent).toBe('Alone')
+  })
+
   it('reads a width that is not a positive number as an even share', () => {
     for (const width of [undefined, 0, -1, 'wide', Number.NaN, Infinity]) {
       expect(columnWidth({ type: 'column', attrs: { width } })).toBe(1)
