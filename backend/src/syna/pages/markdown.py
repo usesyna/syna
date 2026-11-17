@@ -330,7 +330,8 @@ def _image_block(url: str, name: str) -> Json:
     return {
         "type": "image",
         "attrs": {
-            **_BLOCK_ATTRIBUTES,
+            "backgroundColor": "default",
+            "textAlignment": "left",
             "url": url,
             "name": name,
             "caption": "",
