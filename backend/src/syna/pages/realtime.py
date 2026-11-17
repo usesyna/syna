@@ -525,8 +525,11 @@ class RoomManager:
     async def flush(self, page_id: uuid.UUID) -> None:
         """Store the pending edits of a page, so that the database holds what editors see."""
         room = self._rooms.get(page_id)
-        while room is not None and room.dirty:
-            async with room.lock:
+        if room is None:
+            return
+        # Under the lock: an autosave in progress has cleared ``dirty`` before it is stored.
+        async with room.lock:
+            while room.dirty:
                 await room.store()
 
     def recheck(self, page_ids: list[uuid.UUID]) -> None:
