@@ -45,6 +45,9 @@ WRITE_TOOLS = {
     "update_property",
     "delete_property",
     "restore_property",
+    "create_view",
+    "update_view",
+    "delete_view",
 }
 READ_TOOLS = {
     "ask",
@@ -273,6 +276,7 @@ async def test_no_tool_reaches_a_privilege_path(
         database = await create_database(world.owner, world.general, "Pumps", level_rank=0)
         row = await create_row(world.owner, database, "Pump A")
         database_id, row_id = database["id"], row["id"]
+        view_id = database["views"][0]["id"]
         calls = {
             "list_workspaces": {},
             "list_projects": {"workspace_id": world.acme},
@@ -302,6 +306,9 @@ async def test_no_tool_reaches_a_privilege_path(
             "update_property": {"database_id": database_id, "property": "Flow", "type": "number"},
             "delete_property": {"database_id": database_id, "property": "Flow"},
             "restore_property": {"database_id": database_id, "property": "Flow"},
+            "create_view": {"database_id": database_id, "name": "Board", "layout": "board"},
+            "update_view": {"database_id": database_id, "view_id": view_id, "name": "All"},
+            "delete_view": {"database_id": database_id, "view_id": view_id},
         }
         assert listed == set(calls) | {"create_page"}
         for name, arguments in calls.items():

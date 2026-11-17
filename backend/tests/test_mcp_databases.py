@@ -842,3 +842,110 @@ async def test_structure_writes_refuse_like_the_api(api: Api, world: World, task
     for name, response in rest.items():
         assert response.status_code == 403, (name, response.text)
         assert tools[name].error["code"] == response.json()["code"], name
+
+
+async def test_views_are_saved_changed_and_deleted(api: Api, world: World, tasks: dict) -> None:
+    database_id = tasks["database"]["id"]
+    hidden_view = (await world.owner.client.get(f"/databases/{tasks['hidden']['id']}/views")).json()
+    async with connect(await token(api, world.editor)) as client:
+        board = await ok(
+            client,
+            "create_view",
+            database_id=database_id,
+            name="Big ones",
+            layout="board",
+            config={
+                "group_by": "status",
+                "filter": {"property": "Points", "operator": "greater_than", "value": 4},
+                "sorts": [{"property": "Points", "direction": "descending"}],
+                "calculations": {"Points": "sum"},
+                "visible_properties": ["Status", "Points"],
+            },
+        )
+        view_id = board.data["view"]["id"]
+        rows_of_view = await ok(client, "query_database", database_id=database_id, view_id=view_id)
+        sums = await ok(client, "calculate_database", database_id=database_id, view_id=view_id)
+        changed = await ok(
+            client,
+            "update_view",
+            database_id=database_id,
+            view_id=view_id,
+            name="Large",
+            config={"card_size": "large"},
+            move_before_view_id=board.data["views"][0]["id"],
+        )
+        table_id = changed.data["views"][1]["id"]
+        invalid = await call(
+            client,
+            "update_view",
+            database_id=database_id,
+            view_id=view_id,
+            config={"group_by": "Points"},
+        )
+        missing_view = await call(
+            client, "update_view", database_id=database_id, view_id=str(uuid.uuid4()), name="x"
+        )
+        foreign_view = await call(
+            client, "update_view", database_id=database_id, view_id=hidden_view[0]["id"], name="x"
+        )
+        missing_database = await call(
+            client, "delete_view", database_id=str(uuid.uuid4()), view_id=hidden_view[0]["id"]
+        )
+        hidden_database = await call(
+            client,
+            "delete_view",
+            database_id=tasks["hidden"]["id"],
+            view_id=hidden_view[0]["id"],
+        )
+        deleted = await ok(client, "delete_view", database_id=database_id, view_id=table_id)
+        last = await call(client, "delete_view", database_id=database_id, view_id=view_id)
+
+    config = board.data["view"]["config"]
+    assert config["group_by"] == tasks["status"]["id"]
+    assert config["filter"]["property"] == tasks["points"]["id"]
+    assert config["sorts"] == [{"property": tasks["points"]["id"], "direction": "descending"}]
+    assert config["calculations"] == {tasks["points"]["id"]: "sum"}
+    assert config["visible_properties"] == [tasks["status"]["id"], tasks["points"]["id"]]
+    assert [row["title"] for row in rows_of_view.data["rows"]] == ["Ship"]
+    assert rows_of_view.data["groups"] is not None
+    assert [(r["name"], r["value"]) for r in sums.data["results"]] == [("Points", 5)]
+    assert [view["name"] for view in changed.data["views"]] == ["Large", "Table"]
+    assert changed.data["view"]["config"]["card_size"] == "large"
+    assert changed.data["view"]["config"]["group_by"] == tasks["status"]["id"]
+    assert invalid.error["code"] == "database.invalid"
+    assert missing_view.error["code"] == "database_view.not_found"
+    same_refusal(foreign_view, missing_view)
+    assert missing_database.error["code"] == "database.not_found"
+    same_refusal(hidden_database, missing_database)
+    assert [view["name"] for view in deleted.data["views"]] == ["Large"]
+    assert last.error["code"] == "database.conflict"
+    [created] = await mcp_writes(api, world, "create_view")
+    assert (created["target_type"], created["target_id"]) == ("database_view", view_id)
+
+
+async def test_view_writes_refuse_like_the_api(api: Api, world: World, tasks: dict) -> None:
+    database_id = tasks["database"]["id"]
+    [table] = (await world.editor.client.get(f"/databases/{database_id}/views")).json()
+    rest_client, created = await api.token(world.viewer)
+    rest = {
+        "create_view": await rest_client.post(
+            f"/databases/{database_id}/views", json={"name": "x"}
+        ),
+        "update_view": await rest_client.patch(
+            f"/database-views/{table['id']}", json={"name": "x"}
+        ),
+        "delete_view": await rest_client.delete(f"/database-views/{table['id']}"),
+    }
+    async with connect(created["token"]) as client:
+        tools = {
+            "create_view": await call(client, "create_view", database_id=database_id, name="x"),
+            "update_view": await call(
+                client, "update_view", database_id=database_id, view_id=table["id"], name="x"
+            ),
+            "delete_view": await call(
+                client, "delete_view", database_id=database_id, view_id=table["id"]
+            ),
+        }
+    for name, response in rest.items():
+        assert response.status_code == 403, (name, response.text)
+        assert tools[name].error["code"] == response.json()["code"], name

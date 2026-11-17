@@ -285,6 +285,9 @@ INTERNAL_TOOLS = {
     "update_property",
     "delete_property",
     "restore_property",
+    "create_view",
+    "update_view",
+    "delete_view",
     # Syna's own team conversations, with the conversations option.
     "list_conversations",
     "read_conversation",

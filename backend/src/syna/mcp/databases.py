@@ -26,7 +26,7 @@ from syna import permissions
 from syna.databases import calculations, rows, service, views
 from syna.databases.access import DatabaseAccess, get_database, load_database
 from syna.databases.access import get_row as get_row_access
-from syna.databases.models import DatabaseView
+from syna.databases.models import DatabaseView, DatabaseViewLayout
 from syna.databases.properties import OPTION_TYPES, Property, PropertyType, Schema
 from syna.databases.query import MAX_FILTER_DEPTH, MAX_SORTS, QuerySpec, query
 from syna.db import after_outer_commit
@@ -1253,3 +1253,180 @@ async def restore_property(call: Call, args: PropertyTarget) -> Outcome:
         property_id=prop.id,
     )
     return await _property_outcome(call, found, prop.id, "Restored")
+
+
+# --- Views ------------------------------------------------------------------
+
+VIEW_CONFIG_HELP = (
+    "Only the keys given change. visible_properties: properties in display order, or null for "
+    'all; filter: as in query_database; sorts: [{"property", "direction"}]; group_by: a '
+    "select, multi-select, status or person property (boards are grouped by it); "
+    "group_order and hidden_groups: group keys; hide_empty_groups: true or false; "
+    "date_property: the date of calendars and timelines; cover: what a gallery card shows "
+    '("body" or a files property); card_size: small, medium or large; wrap_cells: true or '
+    "false; property_widths: {property: pixels}; calculations: {property: function} as in "
+    "calculate_database (replaces them all). Properties by id or name."
+)
+
+
+def _view_config(config: Mapping[str, Any], schema: Schema) -> dict[str, Any]:
+    """A view configuration with its properties named by id; the service checks it."""
+    out = dict(config)
+    for key in ("group_by", "date_property", "cover"):
+        if isinstance(out.get(key), str) and out[key] != "body":
+            out[key] = _property_id(schema, out[key])
+    if isinstance(out.get("visible_properties"), list):
+        out["visible_properties"] = [_property_id(schema, p) for p in out["visible_properties"]]
+    for key in ("property_widths", "calculations"):
+        if isinstance(out.get(key), Mapping):
+            out[key] = {_property_id(schema, k): v for k, v in out[key].items()}
+    if isinstance(out.get("sorts"), list):
+        out["sorts"] = [
+            {**sort, "property": _property_id(schema, sort.get("property"))}
+            if isinstance(sort, Mapping)
+            else sort
+            for sort in out["sorts"]
+        ]
+    if out.get("filter"):
+        out["filter"] = _filter(out["filter"], schema)
+    return out
+
+
+async def _view_outcome(
+    call: Call, found: DatabaseAccess, view: DatabaseView, verb: str
+) -> Outcome:
+    saved = await views.list_views(call.session, found.id)
+    schema = Schema(found.database.properties)
+    return Outcome(
+        {"database_id": found.id, "view": _view(view), "views": [_view(v) for v in saved]},
+        "\n".join(
+            [
+                f"{verb} the view:",
+                _view_line(view, schema),
+                "Views of the database, the first opens by default:",
+                *(_view_line(v, schema) for v in saved),
+            ]
+        ),
+    )
+
+
+ViewName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class CreateView(Arguments):
+    database_id: Id
+    name: ViewName
+    layout: DatabaseViewLayout = DatabaseViewLayout.TABLE
+    config: dict[str, Any] = Field(
+        default_factory=dict, max_length=20, description=VIEW_CONFIG_HELP
+    )
+
+
+@tool(
+    "create_view",
+    CreateView,
+    target="database",
+    writes=True,
+    description=(
+        "Save a new view of a database you can edit, after the others: a table, board, "
+        "list, calendar, gallery or timeline with its own filter, sorts, grouping, visible "
+        "properties and calculations. Everyone who opens the database sees it."
+    ),
+)
+async def create_view(call: Call, args: CreateView) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    schema = Schema(found.database.properties)
+    view = await views.create_view(
+        call.session,
+        found,
+        name=args.name,
+        layout=args.layout,
+        config=_view_config(args.config, schema),
+    )
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database_view",
+        target_id=view.id,
+        database_id=str(found.id),
+    )
+    return await _view_outcome(call, found, view, "Created")
+
+
+class UpdateView(Arguments):
+    database_id: Id
+    view_id: Id
+    name: ViewName | None = None
+    layout: DatabaseViewLayout | None = None
+    config: dict[str, Any] | None = Field(default=None, max_length=20, description=VIEW_CONFIG_HELP)
+    move_before_view_id: Id | None = Field(
+        default=None,
+        description="Place it before this view; before the first one makes it the default.",
+    )
+
+
+@tool(
+    "update_view",
+    UpdateView,
+    target="database",
+    writes=True,
+    description=(
+        "Change a saved view of a database you can edit: its name, layout or configuration "
+        "(only the keys you give change), or its place among the views; the first view is "
+        "the one the database opens with."
+    ),
+)
+async def update_view(call: Call, args: UpdateView) -> Outcome:
+    changes = args.model_dump(include={"name", "layout", "config"}, exclude_none=True)
+    if not changes and args.move_before_view_id is None:
+        raise ToolError("request.invalid", "Give something to change")
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    view = await views.get_view(call.session, found, args.view_id)
+    if "config" in changes:
+        changes["config"] = _view_config(changes["config"], Schema(found.database.properties))
+    if changes:
+        await views.update_view(call.session, found, view, changes)
+    if args.move_before_view_id is not None:
+        await views.move_view(call.session, found, view, args.move_before_view_id)
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database_view",
+        target_id=view.id,
+        database_id=str(found.id),
+    )
+    return await _view_outcome(call, found, view, "Changed")
+
+
+class DeleteView(Arguments):
+    database_id: Id
+    view_id: Id
+
+
+@tool(
+    "delete_view",
+    DeleteView,
+    target="database",
+    writes=True,
+    description=(
+        "Delete a saved view of a database you can edit; its rows stay. A database keeps at "
+        "least one view."
+    ),
+)
+async def delete_view(call: Call, args: DeleteView) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    view = await views.get_view(call.session, found, args.view_id)
+    await views.delete_view(call.session, found, view)
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database_view",
+        target_id=args.view_id,
+        database_id=str(found.id),
+    )
+    remaining = await views.list_views(call.session, found.id)
+    schema = Schema(found.database.properties)
+    return Outcome(
+        {"database_id": found.id, "views": [_view(v) for v in remaining]},
+        "\n".join(["Deleted the view. Views left:", *(_view_line(v, schema) for v in remaining)]),
+    )
