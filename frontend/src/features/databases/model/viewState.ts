@@ -1,4 +1,4 @@
-import { toApiFilter } from './filters'
+import { leafFits, toApiFilter } from './filters'
 import type { FilterNode, GroupKey, Property, QueryGroup, Sort, ViewConfig } from './types'
 import { GROUPABLE_TYPES, NOT_SORTABLE } from './types'
 
@@ -97,7 +97,8 @@ export function querySpec(config: ViewConfig, properties: Property[], search: st
       return { and: node.and.map(prune).filter((child): child is FilterNode => !!child) }
     if ('or' in node)
       return { or: node.or.map(prune).filter((child): child is FilterNode => !!child) }
-    return known.has(node.property) ? node : null
+    // A condition that no longer fits its property is left out, as the server does.
+    return leafFits(known.get(node.property), node) ? node : null
   }
   const groupProp = config.group_by ? known.get(config.group_by) : undefined
   return {

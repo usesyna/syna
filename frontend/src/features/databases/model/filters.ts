@@ -364,3 +364,57 @@ export function quickFilter(prop: Property, value: unknown, exclude = false): Fi
       return null
   }
 }
+
+const UUID = /^[0-9a-f]{8}-?([0-9a-f]{4}-?){3}[0-9a-f]{12}$/i
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+
+function isDay(value: unknown): boolean {
+  return (
+    typeof value === 'string' &&
+    ((RELATIVE_DATES as readonly string[]).includes(value) || DAY.test(value))
+  )
+}
+
+/**
+ * Whether a condition still fits its property: the operator exists for the
+ * type and the value has the expected shape. The server ignores a saved
+ * condition that does not fit (after a change of type, an option removed),
+ * so the builder shows it as needing attention instead of pretending.
+ */
+export function leafFits(prop: Property | undefined, leaf: FilterLeaf): boolean {
+  if (!prop) return false
+  if (!OPERATORS[prop.type].includes(leaf.operator)) return false
+  if (!isComplete(leaf)) return true
+  const value = leaf.value
+  const optionIds = new Set(
+    ((prop.config as { options?: { id: string; name: string }[] }).options ?? []).flatMap(
+      (option) => [option.id, option.name.toLocaleLowerCase()],
+    ),
+  )
+  const isOption = (item: unknown) =>
+    typeof item === 'string' && (optionIds.has(item) || optionIds.has(item.toLocaleLowerCase()))
+  switch (valueKind(prop.type, leaf.operator)) {
+    case 'none':
+      return true
+    case 'text':
+      return typeof value === 'string'
+    case 'number':
+      return typeof value === 'number'
+    case 'option':
+      return isOption(value)
+    case 'options':
+      return Array.isArray(value) && value.every(isOption)
+    case 'person':
+      return value === 'me' || (typeof value === 'string' && UUID.test(value))
+    case 'relation':
+      return typeof value === 'string' && UUID.test(value)
+    case 'checkbox':
+      return typeof value === 'boolean'
+    case 'date':
+      return isDay(value)
+    case 'dateRange':
+      return Array.isArray(value) && value.length === 2 && value.every(isDay)
+    default:
+      return ['string', 'number', 'boolean'].includes(typeof value)
+  }
+}

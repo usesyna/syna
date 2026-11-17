@@ -1,11 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { ListPlus, Plus, Trash2 } from 'lucide-react'
+import { ListPlus, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Input'
 import { cn } from '@/lib/cn'
 import { queryRows } from '../api'
-import { TypeIcon } from '../components/look'
 import { useDatabaseContext } from '../context'
 import {
   asRootGroup,
@@ -14,6 +13,7 @@ import {
   groupChildren,
   groupJoin,
   isGroup,
+  leafFits,
   makeGroup,
   OPERATORS,
   RELATIVE_DATES,
@@ -211,9 +211,11 @@ function Condition({
 }) {
   const { t } = useTranslation('databases')
   const prop = properties.find((item) => item.id === leaf.property)
+  const fits = leafFits(prop, leaf)
   if (!prop) {
     return (
-      <div className="flex items-center gap-2 text-sm text-fg-subtle">
+      <div className="flex items-center gap-2 rounded-sm bg-warning-soft px-2 py-1 text-sm text-warning-text">
+        <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
         {t('filter.deletedProperty')}
         <IconButton
           size="sm"
@@ -225,46 +227,51 @@ function Condition({
     )
   }
   return (
-    <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
-      <Select
-        aria-label={t('filter.property')}
-        value={prop.id}
-        onChange={(event) => {
-          const next = properties.find((item) => item.id === event.target.value)
-          if (next) onChange(defaultLeaf(next))
-        }}
-        className={cn(fieldClasses, 'w-36 shrink-0')}
-      >
-        {properties.map((item) => (
-          <option key={item.id} value={item.id}>
-            {item.name}
-          </option>
-        ))}
-      </Select>
-      <Select
-        aria-label={t('filter.operator')}
-        value={leaf.operator}
-        onChange={(event) => onChange(withOperator(prop, leaf, event.target.value))}
-        className={cn(fieldClasses, 'w-40 shrink-0')}
-      >
-        {OPERATORS[prop.type].map((operator) => (
-          <option key={operator} value={operator}>
-            {t(`operators.${operator}` as 'operators.equals')}
-          </option>
-        ))}
-      </Select>
-      <div className="min-w-32 flex-1">
-        <ValueField prop={prop} leaf={leaf} onChange={(value) => onChange({ ...leaf, value })} />
+    <div className={cn('grid gap-1', !fits && 'rounded-sm bg-warning-soft p-1.5')}>
+      {!fits ? (
+        <p className="flex items-center gap-1.5 text-xs font-medium text-warning-text">
+          <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
+          {t('filter.misfit')}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
+        <Select
+          aria-label={t('filter.property')}
+          value={prop.id}
+          onChange={(event) => {
+            const next = properties.find((item) => item.id === event.target.value)
+            if (next) onChange(defaultLeaf(next))
+          }}
+          className={cn(fieldClasses, 'w-36 shrink-0')}
+        >
+          {properties.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </Select>
+        <Select
+          aria-label={t('filter.operator')}
+          value={leaf.operator}
+          onChange={(event) => onChange(withOperator(prop, leaf, event.target.value))}
+          className={cn(fieldClasses, 'w-40 shrink-0')}
+        >
+          {OPERATORS[prop.type].map((operator) => (
+            <option key={operator} value={operator}>
+              {t(`operators.${operator}` as 'operators.equals')}
+            </option>
+          ))}
+        </Select>
+        <div className="min-w-32 flex-1">
+          <ValueField prop={prop} leaf={leaf} onChange={(value) => onChange({ ...leaf, value })} />
+        </div>
+        <IconButton
+          size="sm"
+          label={t('filter.remove')}
+          icon={<Trash2 aria-hidden className="size-3.5" />}
+          onClick={onRemove}
+        />
       </div>
-      <IconButton
-        size="sm"
-        label={t('filter.remove')}
-        icon={<Trash2 aria-hidden className="size-3.5" />}
-        onClick={onRemove}
-      />
-      <span className="sr-only">
-        <TypeIcon type={prop.type} />
-      </span>
     </div>
   )
 }
