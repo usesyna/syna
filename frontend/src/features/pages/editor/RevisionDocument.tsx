@@ -6,7 +6,8 @@ import '@blocknote/mantine/style.css'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import './editor.css'
-import { pageSchema } from './schema'
+import { withPlainAnchors } from '@/features/comments/anchor'
+import { pageExtensions, pageSchema } from './schema'
 import type { PageBlock } from './schema'
 import { editorTheme } from './theme'
 
@@ -25,7 +26,10 @@ export default function RevisionDocument({ content, text }: RevisionDocumentProp
     let blocks: PageBlock[] = []
     if (content) {
       try {
-        blocks = _prosemirrorJSONToBlocks(BlockNoteEditor.create({ schema: pageSchema }), content)
+        blocks = _prosemirrorJSONToBlocks(
+          BlockNoteEditor.create({ schema: pageSchema, extensions: pageExtensions }),
+          withPlainAnchors(content),
+        )
       } catch {
         // A block this version of the editor does not know: fall back to the text.
         blocks = []
@@ -36,6 +40,7 @@ export default function RevisionDocument({ content, text }: RevisionDocumentProp
     }
     return BlockNoteEditor.create({
       schema: pageSchema,
+      extensions: pageExtensions,
       dictionary: language === 'it' ? it : en,
       initialContent: blocks.length ? blocks : undefined,
     })

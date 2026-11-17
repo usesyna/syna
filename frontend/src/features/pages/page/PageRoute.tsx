@@ -20,9 +20,15 @@ import {
 import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { CommentRail } from '@/features/comments/CommentRail'
+import { CommentsButton } from '@/features/comments/CommentsButton'
+import { CommentsProvider, RAIL_ARTICLE_CLASS } from '@/features/comments/CommentsContext'
+import { CommentsPanel } from '@/features/comments/CommentsPanel'
 import { useMembers } from '@/features/people/api'
+import { ShareControl } from '@/features/sharing/ShareControl'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { usePage, useRestorePage, useUpdatePage } from '../api'
@@ -227,7 +233,13 @@ function PageView({
     : ''
 
   return (
-    <>
+    <CommentsProvider
+      workspace={workspace}
+      page={page}
+      canAnchor={canEdit && !closed}
+      textReady={status.kind !== 'loading'}
+      initialThreadId={new URLSearchParams(location.search).get('thread')}
+    >
       {isPersonal ? null : (
         <TopBarSlot slot="level">
           <LevelControl workspace={workspace} page={page} canChange={canEdit} />
@@ -243,6 +255,8 @@ function PageView({
         </TopBarSlot>
       ) : null}
       <TopBarSlot slot="actions">
+        {trashed ? null : <ShareControl workspace={workspace} page={page} />}
+        <CommentsButton />
         <IconButton
           label={t('versions.title')}
           icon={<History aria-hidden />}
@@ -275,7 +289,12 @@ function PageView({
         ) : null}
       </TopBarSlot>
 
-      <article className="mx-auto max-w-[calc(var(--measure)+var(--space-12)*2)] px-5 pt-8 pb-24 text-lg leading-relaxed sm:px-12 sm:pt-12">
+      <article
+        className={cn(
+          'relative mx-auto max-w-[calc(var(--measure)+var(--space-12)*2)] px-5 pt-8 pb-24 text-lg leading-relaxed sm:px-12 sm:pt-12',
+          RAIL_ARTICLE_CLASS,
+        )}
+      >
         <div className="group/header relative">
           {page.icon ? (
             canEdit && !closed ? (
@@ -387,6 +406,7 @@ function PageView({
           </div>
         </PageReferencesProvider>
         <PageBacklinks workspace={workspace} pageId={page.id} />
+        <CommentRail />
       </article>
 
       <VersionsPanel
@@ -403,7 +423,8 @@ function PageView({
           onClose={() => setMoving(false)}
         />
       ) : null}
-    </>
+      <CommentsPanel />
+    </CommentsProvider>
   )
 }
 

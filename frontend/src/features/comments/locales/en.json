@@ -1,0 +1,117 @@
+{
+  "add": "Comment on the selection",
+  "commentAction": "Comment",
+  "cancel": "Cancel",
+  "undo": "Undo",
+  "button": {
+    "label": "Comments",
+    "labelCount_one": "Comments: {{count}} open thread",
+    "labelCount_other": "Comments: {{count}} open threads"
+  },
+  "new": {
+    "label": "New comment",
+    "placeholder": "Add a comment, @ to mention",
+    "send": "Comment"
+  },
+  "page": {
+    "label": "Comment on the whole page",
+    "placeholder": "Comment on the whole page…"
+  },
+  "reply": {
+    "label": "Reply",
+    "placeholder": "Reply…",
+    "reopen": "Reply to reopen…",
+    "send": "Send reply"
+  },
+  "rail": {
+    "label": "Comments beside the text",
+    "thread": "Thread started by {{name}}"
+  },
+  "panel": {
+    "title": "Comments",
+    "close": "Close comments",
+    "status": "Show threads",
+    "open": "Open",
+    "resolved": "Resolved",
+    "mine": "Mine",
+    "sortLabel": "Sort: {{sort}}",
+    "sortPosition": "By position in the page",
+    "sortRecent": "Most recent first",
+    "onPage": "On the whole page",
+    "inText": "In the text",
+    "loading": "Loading comments",
+    "emptyOpen": "No open comments",
+    "emptyOpenHint": "Select some text and press {{shortcut}}, or write about the whole page above.",
+    "emptyOpenHintReader": "Write about the whole page above. Replies and reactions work on every thread.",
+    "emptyResolved": "Nothing resolved yet",
+    "emptyResolvedHint": "Resolved threads land here, ready to be reopened.",
+    "emptyMine": "None of these involve you",
+    "allMine": "All the threads you take part in"
+  },
+  "thread": {
+    "orphaned": "Its text was deleted",
+    "showInText": "Show in the text",
+    "replies_one": "{{count}} reply",
+    "replies_other": "{{count}} replies",
+    "count_one": "{{count}} comment",
+    "count_other": "{{count}} comments",
+    "more": "Older comments are not shown.",
+    "resolve": "Resolve",
+    "reopen": "Reopen",
+    "resolved": "Resolved",
+    "resolvedBy": "Resolved by {{name}} {{time}}",
+    "resolvedToast": "Thread resolved",
+    "resolveFailed": "The thread could not be resolved",
+    "reopenFailed": "The thread could not be reopened",
+    "copyLink": "Copy link to thread",
+    "linkCopied": "Link copied",
+    "linkFailed": "The link could not be copied"
+  },
+  "comment": {
+    "by": "Comment by {{name}}",
+    "edited": "edited",
+    "edit": "Edit",
+    "editLabel": "Edit comment",
+    "save": "Save",
+    "delete": "Delete comment",
+    "deleteThread": "Delete thread",
+    "deleted": "Comment deleted",
+    "more": "More actions"
+  },
+  "delete": {
+    "done": "Comment deleted",
+    "failed": "The comment could not be deleted"
+  },
+  "reaction": {
+    "add": "Add reaction",
+    "label_one": "{{emoji}}, {{count}} reaction",
+    "label_other": "{{emoji}}, {{count}} reactions"
+  },
+  "mention": {
+    "label": "People, pages and memories",
+    "searching": "Searching…",
+    "empty": "No match",
+    "cannotRead": "Can't open this page",
+    "flagged_one": "{{names}} can't open this page and won't be notified.",
+    "flagged_other": "{{names}} can't open this page and won't be notified.",
+    "notNotified_one": "{{names}} was not notified",
+    "notNotified_other": "{{names}} were not notified",
+    "notNotifiedBody": "They can't open this page. Share it with them first, then mention them again."
+  },
+  "body": {
+    "someone": "someone",
+    "untitled": "Untitled",
+    "formerMember": "Former member",
+    "restrictedPage": "Page you can't open",
+    "removedPage": "Deleted page",
+    "restrictedMemory": "Memory you can't open",
+    "removedMemory": "Deleted memory"
+  },
+  "mine": {
+    "title": "My comments",
+    "lead": "Open threads you started, replied to or were mentioned in, latest first.",
+    "empty": "Nothing waiting for you",
+    "emptyHint": "Threads you start, reply to or are mentioned in show up here until they are resolved.",
+    "mentioned": "Mentioned you"
+  }
+}

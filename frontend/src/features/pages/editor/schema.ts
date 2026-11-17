@@ -1,4 +1,5 @@
 import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs } from '@blocknote/core'
+import { commentAnchors } from '@/features/comments/anchor'
 import { calloutBlock } from './CalloutBlock'
 import { memoryCitation, pageMention } from './ReferenceChips'
 
@@ -46,3 +47,6 @@ export const pageSchema = BlockNoteSchema.create({
 
 export type PageEditor = typeof pageSchema.BlockNoteEditor
 export type PageBlock = typeof pageSchema.PartialBlock
+
+/** Editor extensions every editor of a page needs, such as the marks of its shared document. */
+export const pageExtensions = [commentAnchors]

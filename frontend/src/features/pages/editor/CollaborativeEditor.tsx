@@ -7,6 +7,7 @@ import { SuggestionMenuController, useCreateBlockNote } from '@blocknote/react'
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { identityFor } from '@/components/ui/Avatar'
+import { CommentsInEditor } from '@/features/comments/CommentsInEditor'
 import { initialSnapshot, SETTLE_MS, syncStatus } from '../page/syncStatus'
 import type { SyncSnapshot } from '../page/syncStatus'
 import './editor.css'
@@ -14,7 +15,7 @@ import { BlockSideMenu } from './BlockMenu'
 import { getSession, holdSession } from './realtimeSession'
 import type { RealtimeSession } from './realtimeSession'
 import { ReferenceMenu } from './ReferenceMenu'
-import { pageSchema } from './schema'
+import { pageExtensions, pageSchema } from './schema'
 import { slashMenuItems, suggestionMenus } from './suggestionMenus'
 import { editorTheme } from './theme'
 import type { CollaborativeEditorProps, PagePerson } from './types'
@@ -64,6 +65,7 @@ function BoundEditor({
   const editor = useCreateBlockNote(
     withCollaboration({
       schema: pageSchema,
+      extensions: pageExtensions,
       dictionary: language === 'it' ? it : en,
       uploadFile,
       collaboration: {
@@ -185,9 +187,11 @@ function BoundEditor({
       theme={editorTheme}
       slashMenu={false}
       sideMenu={false}
+      formattingToolbar={false}
       className="syna-editor"
     >
       <BlockSideMenu />
+      <CommentsInEditor />
       <SuggestionMenuController
         triggerCharacter="/"
         getItems={async (query) => filterSuggestionItems(slashMenuItems(editor, t), query)}

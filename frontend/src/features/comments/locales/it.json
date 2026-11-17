@@ -1,0 +1,117 @@
+{
+  "add": "Commenta la selezione",
+  "commentAction": "Commenta",
+  "cancel": "Annulla",
+  "undo": "Annulla",
+  "button": {
+    "label": "Commenti",
+    "labelCount_one": "Commenti: {{count}} discussione aperta",
+    "labelCount_other": "Commenti: {{count}} discussioni aperte"
+  },
+  "new": {
+    "label": "Nuovo commento",
+    "placeholder": "Scrivi un commento, @ per menzionare",
+    "send": "Commenta"
+  },
+  "page": {
+    "label": "Commenta tutta la pagina",
+    "placeholder": "Commenta tutta la pagina…"
+  },
+  "reply": {
+    "label": "Rispondi",
+    "placeholder": "Rispondi…",
+    "reopen": "Rispondi per riaprire…",
+    "send": "Invia risposta"
+  },
+  "rail": {
+    "label": "Commenti accanto al testo",
+    "thread": "Discussione aperta da {{name}}"
+  },
+  "panel": {
+    "title": "Commenti",
+    "close": "Chiudi i commenti",
+    "status": "Mostra le discussioni",
+    "open": "Aperte",
+    "resolved": "Risolte",
+    "mine": "Mie",
+    "sortLabel": "Ordine: {{sort}}",
+    "sortPosition": "Per posizione nella pagina",
+    "sortRecent": "Più recenti prima",
+    "onPage": "Su tutta la pagina",
+    "inText": "Nel testo",
+    "loading": "Caricamento dei commenti",
+    "emptyOpen": "Nessun commento aperto",
+    "emptyOpenHint": "Seleziona del testo e premi {{shortcut}}, oppure scrivi qui sopra un commento su tutta la pagina.",
+    "emptyOpenHintReader": "Scrivi qui sopra un commento su tutta la pagina. Risposte e reazioni funzionano su ogni discussione.",
+    "emptyResolved": "Ancora niente di risolto",
+    "emptyResolvedHint": "Le discussioni risolte finiscono qui, pronte per essere riaperte.",
+    "emptyMine": "Nessuna di queste ti riguarda",
+    "allMine": "Tutte le discussioni a cui partecipi"
+  },
+  "thread": {
+    "orphaned": "Il testo è stato cancellato",
+    "showInText": "Mostra nel testo",
+    "replies_one": "{{count}} risposta",
+    "replies_other": "{{count}} risposte",
+    "count_one": "{{count}} commento",
+    "count_other": "{{count}} commenti",
+    "more": "I commenti più vecchi non sono mostrati.",
+    "resolve": "Risolvi",
+    "reopen": "Riapri",
+    "resolved": "Risolta",
+    "resolvedBy": "Risolta da {{name}} {{time}}",
+    "resolvedToast": "Discussione risolta",
+    "resolveFailed": "Non è stato possibile risolvere la discussione",
+    "reopenFailed": "Non è stato possibile riaprire la discussione",
+    "copyLink": "Copia il link alla discussione",
+    "linkCopied": "Link copiato",
+    "linkFailed": "Non è stato possibile copiare il link"
+  },
+  "comment": {
+    "by": "Commento di {{name}}",
+    "edited": "modificato",
+    "edit": "Modifica",
+    "editLabel": "Modifica il commento",
+    "save": "Salva",
+    "delete": "Elimina il commento",
+    "deleteThread": "Elimina la discussione",
+    "deleted": "Commento eliminato",
+    "more": "Altre azioni"
+  },
+  "delete": {
+    "done": "Commento eliminato",
+    "failed": "Non è stato possibile eliminare il commento"
+  },
+  "reaction": {
+    "add": "Aggiungi una reazione",
+    "label_one": "{{emoji}}, {{count}} reazione",
+    "label_other": "{{emoji}}, {{count}} reazioni"
+  },
+  "mention": {
+    "label": "Persone, pagine e memorie",
+    "searching": "Ricerca in corso…",
+    "empty": "Nessun risultato",
+    "cannotRead": "Non può aprire la pagina",
+    "flagged_one": "{{names}} non può aprire questa pagina e non riceverà la notifica.",
+    "flagged_other": "{{names}} non possono aprire questa pagina e non riceveranno la notifica.",
+    "notNotified_one": "{{names}} non ha ricevuto la notifica",
+    "notNotified_other": "{{names}} non hanno ricevuto la notifica",
+    "notNotifiedBody": "Non possono aprire questa pagina. Dagli prima l'accesso, poi menzionali di nuovo."
+  },
+  "body": {
+    "someone": "qualcuno",
+    "untitled": "Senza titolo",
+    "formerMember": "Ex membro",
+    "restrictedPage": "Pagina a cui non hai accesso",
+    "removedPage": "Pagina eliminata",
+    "restrictedMemory": "Memoria a cui non hai accesso",
+    "removedMemory": "Memoria eliminata"
+  },
+  "mine": {
+    "title": "I miei commenti",
+    "lead": "Le discussioni aperte che hai iniziato, a cui hai risposto o in cui ti hanno menzionato, dalle più recenti.",
+    "empty": "Niente che ti aspetta",
+    "emptyHint": "Le discussioni che inizi, a cui rispondi o in cui ti menzionano compaiono qui finché non vengono risolte.",
+    "mentioned": "Ti ha menzionato"
+  }
+}

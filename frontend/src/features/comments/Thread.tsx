@@ -1,0 +1,339 @@
+import { Check, Ellipsis, Link2, Pencil, RotateCcw, SmilePlus, Trash2, Unlink } from 'lucide-react'
+import { useState } from 'react'
+import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Avatar } from '@/components/ui/Avatar'
+import { IconButton } from '@/components/ui/Button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
+import { iconXs } from '@/components/ui/icon'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
+import { fullDate, timeAgo } from '@/features/pages/time'
+import { cn } from '@/lib/cn'
+import { useToast } from '@/lib/toast'
+import type { Comment, CommentThread } from './api'
+import { CommentBody } from './CommentBody'
+import { useComments } from './CommentsContext'
+import { Composer } from './Composer'
+
+export const REACTIONS = ['👍', '❤️', '🎉', '😄', '👀', '🙏', '✅', '🤔']
+// In the margin, a thread that is not active shows its first comment and a count.
+const RAIL_PREVIEW = 1
+
+interface ThreadViewProps {
+  thread: CommentThread
+  /** In the margin beside the text, or in the list of the panel. */
+  variant: 'rail' | 'panel'
+  active: boolean
+}
+
+/** One conversation: its comments, a reply box, resolve and reopen. */
+export function ThreadView({ thread, variant, active }: ThreadViewProps) {
+  const { t, i18n } = useTranslation('comments')
+  const comments = useComments()!
+  const notify = useToast()
+  const orphaned = comments.isOrphaned(thread)
+  const resolved = thread.status === 'resolved'
+  const collapsed = variant === 'rail' && !active
+  const shown = collapsed ? thread.comments.slice(0, RAIL_PREVIEW) : thread.comments
+  const hiddenReplies = thread.comments.length - shown.length
+  const focusReply = comments.replyRequest?.id === thread.id ? comments.replyRequest.at : undefined
+
+  function copyLink() {
+    const url = new URL(window.location.href)
+    url.searchParams.set('thread', thread.id)
+    void navigator.clipboard
+      .writeText(url.toString())
+      .then(() => notify({ title: t('thread.linkCopied') }))
+      .catch(() => notify({ tone: 'error', title: t('thread.linkFailed') }))
+  }
+
+  return (
+    <div className="grid gap-3">
+      {variant === 'panel' && thread.anchored ? (
+        <div className="flex items-start gap-2">
+          {orphaned ? (
+            <p className="min-w-0 flex-1 border-l-2 border-border-strong pl-2 text-sm text-fg-subtle">
+              <span className="mb-0.5 flex items-center gap-1 text-xs font-semibold">
+                <Unlink aria-hidden className={iconXs} />
+                {t('thread.orphaned')}
+              </span>
+              <span className="line-clamp-2 line-through decoration-fg-disabled">
+                {thread.quote}
+              </span>
+            </p>
+          ) : (
+            <button
+              type="button"
+              onClick={() => comments.backToText(thread.id)}
+              className="min-w-0 flex-1 cursor-pointer rounded-xs border-l-2 border-warning pl-2 text-left text-sm text-fg-muted hover:text-fg"
+              title={t('thread.showInText')}
+            >
+              <span className="line-clamp-2">{thread.quote}</span>
+            </button>
+          )}
+        </div>
+      ) : null}
+
+      {shown.map((comment, index) => (
+        <CommentItem
+          key={comment.id}
+          comment={comment}
+          first={index === 0}
+          thread={thread}
+          actions={!collapsed}
+          onCopyLink={index === 0 ? copyLink : undefined}
+          resolveControl={
+            index === 0 && !collapsed && thread.can_resolve ? (
+              resolved ? (
+                <IconButton
+                  size="xs"
+                  label={t('thread.reopen')}
+                  icon={<RotateCcw aria-hidden />}
+                  onClick={() => comments.resolve(thread, false)}
+                />
+              ) : (
+                <IconButton
+                  size="xs"
+                  label={t('thread.resolve')}
+                  icon={<Check aria-hidden />}
+                  onClick={() => comments.resolve(thread, true)}
+                  className="hover:not-disabled:bg-success-soft hover:not-disabled:text-success-text"
+                />
+              )
+            ) : undefined
+          }
+        />
+      ))}
+
+      {collapsed && hiddenReplies > 0 ? (
+        <p className="-mt-1 pl-8 text-xs font-medium text-fg-subtle">
+          {t('thread.replies', { count: hiddenReplies })}
+        </p>
+      ) : null}
+      {!collapsed && thread.more_comments ? (
+        <p className="pl-8 text-xs text-fg-subtle">{t('thread.more')}</p>
+      ) : null}
+
+      {resolved && !collapsed ? (
+        <p className="flex items-center gap-1.5 pl-8 text-xs text-fg-subtle">
+          <Check aria-hidden className={iconXs} />
+          {thread.resolved_by
+            ? t('thread.resolvedBy', {
+                name: thread.resolved_by.name,
+                time: thread.resolved_at ? timeAgo(thread.resolved_at, i18n.language) : '',
+              })
+            : t('thread.resolved')}
+        </p>
+      ) : null}
+
+      {!collapsed ? (
+        <div className="flex flex-wrap items-start gap-2 pl-8">
+          <Composer
+            compact
+            className="min-w-0 flex-1 basis-48"
+            label={t('reply.label')}
+            placeholder={resolved ? t('reply.reopen') : t('reply.placeholder')}
+            submitLabel={t('reply.send')}
+            focusRequest={focusReply}
+            onSubmit={(body) => comments.reply(thread.id, body)}
+            onCancel={
+              thread.anchored && !orphaned && comments.editor
+                ? () => comments.backToText(thread.id)
+                : undefined
+            }
+          />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function CommentItem({
+  comment,
+  first,
+  thread,
+  actions,
+  onCopyLink,
+  resolveControl,
+}: {
+  comment: Comment
+  first: boolean
+  thread: CommentThread
+  actions: boolean
+  onCopyLink?: () => void
+  /** Resolve or reopen, on the first comment: always in view. */
+  resolveControl?: ReactNode
+}) {
+  const { t, i18n } = useTranslation('comments')
+  const comments = useComments()!
+  const [editing, setEditing] = useState(false)
+  const name = comment.author?.name ?? t('body.formerMember')
+
+  if (comment.deleted) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-fg-subtle italic">
+        <span aria-hidden className="inline-block size-6 shrink-0 rounded-full bg-muted" />
+        {t('comment.deleted')}
+      </p>
+    )
+  }
+
+  return (
+    <article
+      aria-label={t('comment.by', { name })}
+      className="group/comment relative grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2"
+    >
+      <Avatar name={name} size="md" decorative className="mt-px" />
+      <div className="min-w-0">
+        <header
+          className={cn(
+            'flex min-h-6 items-baseline gap-1.5 text-sm leading-snug',
+            resolveControl ? 'pr-20' : 'pr-14',
+          )}
+        >
+          <span className="truncate font-semibold text-fg">{name}</span>
+          <time
+            dateTime={comment.created_at}
+            title={fullDate(comment.created_at, i18n.language)}
+            className="shrink-0 text-xs text-fg-subtle"
+          >
+            {timeAgo(comment.created_at, i18n.language)}
+          </time>
+          {comment.edited_at ? (
+            <span
+              className="shrink-0 text-xs text-fg-subtle"
+              title={fullDate(comment.edited_at, i18n.language)}
+            >
+              {t('comment.edited')}
+            </span>
+          ) : null}
+        </header>
+        {editing ? (
+          <Composer
+            autoFocus
+            className="mt-1"
+            label={t('comment.editLabel')}
+            placeholder={t('reply.placeholder')}
+            submitLabel={t('comment.save')}
+            initial={comment.body ?? []}
+            onSubmit={async (body) => {
+              await comments.edit(comment.id, body)
+              setEditing(false)
+            }}
+            onCancel={() => setEditing(false)}
+          />
+        ) : (
+          <CommentBody
+            body={comment.body ?? []}
+            references={comments.references}
+            workspace={comments.workspace}
+            className="text-md leading-normal text-fg"
+          />
+        )}
+        {comment.reactions.length ? (
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {comment.reactions.map((reaction) => (
+              <button
+                key={reaction.emoji}
+                type="button"
+                aria-pressed={reaction.mine}
+                aria-label={t('reaction.label', { emoji: reaction.emoji, count: reaction.count })}
+                onClick={() => comments.react(comment, reaction.emoji)}
+                className={cn(
+                  'inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border px-1.5 text-xs tabular-nums',
+                  'transition-colors duration-(--duration-fast) ease-out',
+                  reaction.mine
+                    ? 'border-secondary/40 bg-secondary-soft font-semibold text-secondary-text'
+                    : 'border-border bg-surface text-fg-muted hover:bg-subtle',
+                )}
+              >
+                <span aria-hidden>{reaction.emoji}</span>
+                {reaction.count}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      {actions && !editing ? (
+        <div className="absolute -top-1 right-0 flex items-center gap-0.5">
+          <div
+            className={cn(
+              'flex items-center gap-0.5 rounded-sm',
+              'opacity-0 transition-opacity duration-(--duration-fast) group-focus-within/comment:opacity-100 group-hover/comment:opacity-100 pointer-coarse:opacity-100',
+              'has-[[data-state=open]]:opacity-100',
+            )}
+          >
+            <ReactionPicker onPick={(emoji) => comments.react(comment, emoji)} />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton size="xs" label={t('comment.more')} icon={<Ellipsis aria-hidden />} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {onCopyLink ? (
+                  <DropdownMenuItem icon={<Link2 aria-hidden />} onSelect={onCopyLink}>
+                    {t('thread.copyLink')}
+                  </DropdownMenuItem>
+                ) : null}
+                {comment.can_edit ? (
+                  <DropdownMenuItem icon={<Pencil aria-hidden />} onSelect={() => setEditing(true)}>
+                    {t('comment.edit')}
+                  </DropdownMenuItem>
+                ) : null}
+                {comment.can_delete ? (
+                  <>
+                    {onCopyLink || comment.can_edit ? <DropdownMenuSeparator /> : null}
+                    <DropdownMenuItem
+                      icon={<Trash2 aria-hidden />}
+                      onSelect={() => comments.remove(comment)}
+                    >
+                      {first && thread.comments.length === 1
+                        ? t('comment.deleteThread')
+                        : t('comment.delete')}
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          {resolveControl}
+        </div>
+      ) : null}
+    </article>
+  )
+}
+
+function ReactionPicker({ onPick }: { onPick: (emoji: string) => void }) {
+  const { t } = useTranslation('comments')
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <IconButton size="xs" label={t('reaction.add')} icon={<SmilePlus aria-hidden />} />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-auto p-1">
+        <div role="group" aria-label={t('reaction.add')} className="grid grid-cols-4 gap-0.5">
+          {REACTIONS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              aria-label={emoji}
+              onClick={() => {
+                onPick(emoji)
+                setOpen(false)
+              }}
+              className="grid size-8 cursor-pointer place-items-center rounded-sm text-lg hover:bg-muted"
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
