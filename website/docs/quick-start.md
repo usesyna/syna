@@ -41,7 +41,8 @@ The first run builds the images, then applies the database migrations and starts
 ## 3. Load the sample company
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production exec api syna demo seed --force
+docker compose -f docker-compose.prod.yml --env-file .env.production \
+  exec api syna demo seed --force
 ```
 
 The command creates the sample workspace and one account per kind of person, all at `demo.example`, and prints a table with their passwords. Copy it: the passwords are shown only once. It also prints a read-only agent token, limited to the sample workspace and to the Internal level.
@@ -96,7 +97,8 @@ make up
 
 ```bash
 # Deactivate the demo accounts and remove the sample workspace.
-docker compose -f docker-compose.prod.yml --env-file .env.production exec api syna demo remove --force
+docker compose -f docker-compose.prod.yml --env-file .env.production \
+  exec api syna demo remove --force
 
 # Stop the stack. The data is kept in Docker volumes.
 make down

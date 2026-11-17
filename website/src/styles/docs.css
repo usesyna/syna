@@ -155,3 +155,4 @@
   .pager { grid-template-columns: 1fr; }
   .pager__next { text-align: left; }
 }
+.is-docs .bar__inner { max-width: 1360px; }
