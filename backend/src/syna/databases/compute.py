@@ -19,8 +19,13 @@ Rollups over rollups can multiply: twenty rows related to each other, listing
 the list of the level below, grow twenty times at every level. A rollup reads
 at most :data:`MAX_ROLLUP_VALUES` values, and a :class:`Computer` (one request,
 one export, one indexing job) spends at most :data:`EVALUATION_BUDGET` units of
-work on rollups and formulas, counted before the values are gathered. Past
-either limit a cell is the error ``too_large``, and so is every cell reading it.
+work on rollups and formulas, counted before the values are gathered. Few
+values can still be much text: twenty related rows of 10,000 characters, listed
+through three rollups, are 160,000 values but 1.6 GB. So what rollups and
+formulas produce is also measured, as it is produced (characters of text, one
+per other value or list item), against :data:`MAX_OUTPUT`: nothing formats,
+sorts or serialises a value before it was charged. Past any limit a cell is the
+error ``too_large``, and so is every cell reading it.
 """
 
 import uuid
@@ -57,6 +62,8 @@ MAX_CHAIN = 12
 MAX_ROLLUP_VALUES = 50_000
 # Work for one Computer: one unit per related row read and per value gathered or passed on.
 EVALUATION_BUDGET = 1_000_000
+# What the rollups and formulas of one Computer produce, measured by :func:`output_size`.
+MAX_OUTPUT = 10_000_000
 TOO_LARGE = "too_large"
 # A row that exists but that the reader cannot read.
 HIDDEN = object()
@@ -215,6 +222,16 @@ def aggregate(function: str, values: list[Any]) -> formula.Value:
     return min(numbers) if function == "min" else max(numbers)
 
 
+def output_size(value: Any) -> int:
+    """What a value weighs once written out: its characters, or one per other value,
+    and a list the weight of its items plus one per item."""
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, list):
+        return len(value) + sum(output_size(item) for item in value)
+    return 1
+
+
 def _too_large() -> FormulaError:
     return FormulaError("Too large to compute", code=TOO_LARGE)
 
@@ -235,6 +252,7 @@ class Computer:
         self.results: dict[tuple[uuid.UUID, str], tuple[bool, Any]] = {}
         self.parsed: dict[str, formula.Node | FormulaError] = {}
         self.budget = EVALUATION_BUDGET
+        self.output = 0
 
     # --- Loading ----------------------------------------------------------
 
@@ -437,6 +455,12 @@ class Computer:
         if self.budget < 0:
             raise _too_large()
 
+    def _produce(self, value: Any) -> None:
+        """Charge what a rollup gathers or a formula returns, before anything reads it."""
+        self.output += output_size(value)
+        if self.output > MAX_OUTPUT:
+            raise _too_large()
+
     def _parse(self, expression: str) -> formula.Node:
         if expression not in self.parsed:
             try:
@@ -501,7 +525,9 @@ class Computer:
                 message = error.message
                 env[name] = Failed(message if message.startswith(name) else f"{name}: {message}")
         self._spend(1 + sum(len(value) for value in env.values() if isinstance(value, list)))
-        return formula.evaluate(node, env, now=self.now)
+        result = formula.evaluate(node, env, now=self.now)
+        self._produce(result)
+        return result
 
     async def _rollup(
         self,
@@ -532,6 +558,7 @@ class Computer:
             if size > MAX_ROLLUP_VALUES:
                 raise _too_large()
             self._spend(count)
+            self._produce(value)
             values.append(value)
         return aggregate(prop.config.get("function", "count"), values)
 
