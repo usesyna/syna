@@ -282,6 +282,10 @@ INTERNAL_TOOLS = {
     "move_whiteboard",
     "trash_whiteboard",
     "restore_whiteboard",
+    "add_whiteboard_elements",
+    "update_whiteboard_elements",
+    "delete_whiteboard_elements",
+    "add_whiteboard_diagram",
 }
 
 

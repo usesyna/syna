@@ -23,9 +23,11 @@ never Excalidraw JSON: no images, links or embedded content.
 """
 
 import uuid
-from typing import Annotated, Any, Literal
+from collections.abc import Callable
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import Field, StringConstraints
+from pycrdt import Doc
+from pydantic import Field, StringConstraints, model_validator
 from sqlalchemy import select
 
 from syna import permissions
@@ -34,8 +36,14 @@ from syna.mcp import content
 from syna.mcp.drawing import (
     FILLS,
     STROKES,
+    TEXT_SIZES,
+    Board,
+    Node,
+    Spec,
     describe,
     describe_line,
+    layout,
+    new_id,
 )
 from syna.mcp.tools import (
     Arguments,
@@ -45,14 +53,17 @@ from syna.mcp.tools import (
     Names,
     Outcome,
     Title,
+    ToolError,
     _audit_write,
     _lines,
     tool,
 )
+from syna.pages.realtime import DocumentTooLarge, PageGone
 from syna.permissions import Role
 from syna.whiteboards import service
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.realtime import rooms
+from syna.whiteboards.service import WhiteboardAccess
 
 type Json = dict[str, Any]
 
@@ -493,3 +504,469 @@ async def restore_whiteboard(call: Call, args: WhiteboardRef) -> Outcome:
     board = await _fresh(call, args.id)
     names = await _names(call, board)
     return Outcome({"whiteboard": _summary(board, names)}, f"Restored: {_line(board, names)}")
+
+
+# --- Drawing ---------------------------------------------------------------------
+
+
+async def _draw[T](call: Call, whiteboard_id: uuid.UUID, change: Callable[[Board], T]) -> Json:
+    """Change the elements of a board through its room, as one edit; returns what to report.
+
+    ``change`` runs on the document as it is at that moment, under the room's lock: what it
+    checks still holds when the change is written. A refusal leaves the board as it was.
+    """
+    found: WhiteboardAccess = await service.get_whiteboard(
+        call.session, call.principal, whiteboard_id, Role.EDITOR, in_trash=False
+    )
+    found = await service.lock_for_content(call.session, found)
+    result: dict[str, Any] = {}
+
+    def write(doc: Doc) -> bool:
+        board = Board(doc)
+        result["value"] = change(board)
+        result["written"] = board.save()
+        return bool(result["written"])
+
+    try:
+        version = await rooms.write(found.whiteboard.id, write, editor_id=found.access.user_id)
+    except DocumentTooLarge as too_large:
+        raise ToolError(
+            "whiteboard.too_large", f"The whiteboard would be too large: {too_large}"
+        ) from None
+    except PageGone:
+        raise ToolError("whiteboard.not_found", "Whiteboard not found") from None
+    await _audit_write(
+        call,
+        workspace_id=found.whiteboard.workspace_id,
+        target_type="whiteboard",
+        target_id=found.whiteboard.id,
+        elements=len(result.get("written") or ()),
+    )
+    names = await _names(call, found.whiteboard)
+    summary = {**_summary(found.whiteboard, names), "version": version}
+    return {"whiteboard": summary, "value": result["value"]}
+
+
+ELEMENT_KIND_HELP = (
+    "rectangle, ellipse, diamond: a shape with an optional label (text). sticky: a coloured "
+    "note with text. text: words on the board. arrow, line: from and to an element or a point; "
+    "an arrow stays attached to the elements it connects and may have a label. frame: a "
+    "titled region (text) holding elements."
+)
+
+
+class NewElement(Arguments):
+    kind: Literal["rectangle", "ellipse", "diamond", "text", "sticky", "arrow", "line", "frame"]
+    ref: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description="Your name for it in this call, to point arrows at it or put it in a frame "
+        "added in the same call.",
+    )
+    x: Coordinate | None = Field(
+        default=None,
+        description="Left edge. Required except for arrows, lines and frames "
+        "drawn around what they contain.",
+    )
+    y: Coordinate | None = Field(default=None, description="Top edge (y grows downwards).")
+    width: Size | None = Field(default=None, description="Omit to fit the text.")
+    height: Size | None = None
+    text: ElementText | None = Field(
+        default=None,
+        description="A text's words, the label of a shape, sticky or arrow, a frame's title.",
+    )
+    stroke: Stroke | None = None
+    fill: Fill | None = Field(default=None, description="Shapes and stickies (default yellow).")
+    text_size: Literal[tuple(TEXT_SIZES)] | None = Field(  # type: ignore[valid-type]
+        default=None, description="Texts only."
+    )
+    from_: Endpoint | None = Field(default=None, alias="from")
+    to: Endpoint | None = None
+    frame: ElementId | None = Field(
+        default=None, description="A frame (id, or ref of one added in the same call) to put it in."
+    )
+    contains: list[ElementId] = Field(
+        default_factory=list,
+        max_length=MAX_NEW_ELEMENTS,
+        description="Frames: the elements (ids or refs) to put inside it.",
+    )
+
+    @model_validator(mode="after")
+    def _fits_its_kind(self) -> Self:
+        given = {name for name in self.model_fields_set if getattr(self, name) not in (None, [])}
+        linear = self.kind in ("arrow", "line")
+        allowed = {"kind", "ref", "stroke", "frame"}
+        if linear:
+            allowed |= {"from_", "to"} | ({"text"} if self.kind == "arrow" else set())
+        elif self.kind == "text":
+            allowed |= {"x", "y", "text", "text_size"}
+        elif self.kind == "frame":
+            allowed = {"kind", "ref", "x", "y", "width", "height", "text", "contains"}
+        else:
+            allowed |= {"x", "y", "width", "height", "text", "fill"}
+        extra = given - allowed
+        if extra:
+            fields = ", ".join(sorted("from" if name == "from_" else name for name in extra))
+            raise ValueError(f"a {self.kind} does not take {fields}")
+        if linear and (self.from_ is None or self.to is None):
+            raise ValueError(f"a {self.kind} needs from and to")
+        if self.kind == "text" and not (self.text or "").strip():
+            raise ValueError("a text needs text")
+        if not linear and self.kind != "frame" and (self.x is None or self.y is None):
+            raise ValueError(f"a {self.kind} needs x and y")
+        return self
+
+
+class AddElements(Arguments):
+    id: Id
+    elements: list[NewElement] = Field(
+        min_length=1, max_length=MAX_NEW_ELEMENTS, description=ELEMENT_KIND_HELP
+    )
+
+
+@tool(
+    "add_whiteboard_elements",
+    AddElements,
+    target="whiteboard",
+    writes=True,
+    description=(
+        "Draw elements on a whiteboard you can edit, on top of what is there, in one change "
+        "that people looking at the board see at once. "
+        + ELEMENT_KIND_HELP
+        + " "
+        + COLOURS_HELP
+        + " Returns the id of each element (with your ref)."
+    ),
+)
+async def add_whiteboard_elements(call: Call, args: AddElements) -> Outcome:
+    refs = [element.ref for element in args.elements if element.ref]
+    if len(set(refs)) != len(refs):
+        raise ToolError("request.invalid", "Each ref names one element of the call")
+
+    def change(board: Board) -> list[Json]:
+        ids = {element.ref: new_id() for element in args.elements if element.ref}
+
+        def resolve(value: Any) -> Any:
+            value = _point(value)
+            return ids.get(value, value) if isinstance(value, str) else value
+
+        created: list[tuple[NewElement, Json]] = []
+        # Frames lowest, then shapes and texts, then what connects them.
+        layer = {"frame": 0, "arrow": 2, "line": 2}
+        for element in sorted(args.elements, key=lambda item: layer.get(item.kind, 1)):
+            spec = Spec(
+                kind=element.kind,
+                x=element.x,
+                y=element.y,
+                width=element.width,
+                height=element.height,
+                text=element.text,
+                stroke=element.stroke,
+                fill=element.fill,
+                size=element.text_size,
+                start=resolve(element.from_),
+                end=resolve(element.to),
+            )
+            element_id = ids.get(element.ref) if element.ref else new_id()
+            if element.kind in ("arrow", "line"):
+                created.append((element, board.add_line(spec, element_id)))
+            else:
+                created.append((element, board.add(spec, element_id)))
+        _frame(board, created, resolve)
+        # In the order the agent gave them.
+        made_for = {id(element): made for element, made in created}
+        return [
+            {
+                "id": made_for[id(element)]["id"],
+                "kind": element.kind,
+                **({"ref": element.ref} if element.ref else {}),
+            }
+            for element in args.elements
+        ]
+
+    drawn = await _draw(call, args.id, change)
+    lines = [
+        f"- {item['id']} {item['kind']}" + (f" (ref {item['ref']})" if "ref" in item else "")
+        for item in drawn["value"]
+    ]
+    return Outcome(
+        {"whiteboard": drawn["whiteboard"], "created": drawn["value"]},
+        _lines(
+            f"Added to the whiteboard {content.whiteboard_uri(args.id)} "
+            f"(now version {drawn['whiteboard']['version']}):",
+            lines,
+            "Nothing was added.",
+        ),
+    )
+
+
+def _frame(board: Board, created: list[tuple[NewElement, Json]], resolve: Callable) -> None:
+    """Put the new elements in their frames; a frame without a size is drawn around them."""
+    members: dict[str, list[Json]] = {}
+    for element, made in created:
+        if element.frame is not None:
+            members.setdefault(resolve(element.frame), []).append(made)
+        if element.kind == "frame" and element.contains:
+            contained = board.require(resolve(value) for value in element.contains)
+            members.setdefault(made["id"], []).extend(contained)
+    for frame_id, inside in members.items():
+        [frame] = board.require([frame_id])
+        if board.kind(frame) != "frame":
+            raise ToolError(
+                "whiteboard.invalid_frame", f"{frame_id} is not a frame", ids=[frame_id]
+            )
+        board.put_in_frame(frame, inside)
+    for element, made in created:
+        if element.kind != "frame" or (element.width and element.height):
+            continue
+        inside = board.children_of(made["id"])
+        if inside:
+            board.fit_frame(made, inside)
+        elif element.x is None or element.y is None:
+            raise ToolError(
+                "request.invalid",
+                "A frame needs x and y, or elements to hold (contains, or frame on them)",
+            )
+
+
+class ElementChange(Arguments):
+    id: ElementId
+    x: Coordinate | None = Field(default=None, description="Move it (shapes, texts, frames).")
+    y: Coordinate | None = None
+    width: Size | None = Field(default=None, description="Resize it (shapes, frames).")
+    height: Size | None = None
+    text: ElementText | None = Field(
+        default=None,
+        description="New words: a text's, a label (empty removes it), a frame's title.",
+    )
+    stroke: Stroke | None = None
+    fill: Fill | None = None
+    from_: Endpoint | None = Field(default=None, alias="from", description="Arrows and lines.")
+    to: Endpoint | None = None
+
+
+class UpdateElements(Arguments):
+    id: Id
+    changes: list[ElementChange] = Field(min_length=1, max_length=MAX_CHANGES)
+
+
+def _change(board: Board, element: Json, change: ElementChange) -> None:
+    kind = board.kind(element)
+    asked = {
+        "move": change.x is not None or change.y is not None,
+        "resize": change.width is not None or change.height is not None,
+        "connect": change.from_ is not None or change.to is not None,
+    }
+    can = {
+        "move": kind not in ("arrow", "line"),
+        "resize": kind not in ("arrow", "line", "text"),
+        "connect": kind in ("arrow", "line"),
+    }
+    refused = [action for action, wanted in asked.items() if wanted and not can[action]]
+    if refused:
+        hint = " (point it with from and to)" if kind in ("arrow", "line") else ""
+        raise ToolError(
+            "whiteboard.invalid_change",
+            f"A {kind} cannot {' or '.join(refused)}{hint}: {element['id']}",
+            ids=[element["id"]],
+        )
+    if change.stroke is not None or change.fill is not None:
+        board.set_colours(element, change.stroke, change.fill)
+    if change.text is not None:
+        board.set_text(element, change.text)
+    if asked["resize"]:
+        board.resize(element, change.width, change.height)
+    if asked["move"]:
+        board.move(element, change.x, change.y)
+    if asked["connect"]:
+        board.connect(element, _point(change.from_), _point(change.to))
+
+
+@tool(
+    "update_whiteboard_elements",
+    UpdateElements,
+    target="whiteboard",
+    writes=True,
+    description=(
+        "Change elements of a whiteboard you can edit: move or resize them, change their text "
+        "or colours, point an arrow or a line elsewhere; labels and attached arrows follow. "
+        "Only the fields you give change, on the elements as they are now. If one of them was "
+        "deleted meanwhile nothing is changed (whiteboard.element_not_found): read the board "
+        "again. " + COLOURS_HELP
+    ),
+)
+async def update_whiteboard_elements(call: Call, args: UpdateElements) -> Outcome:
+    def change(board: Board) -> list[str]:
+        board.require(item.id for item in args.changes)
+        for item in args.changes:
+            element = board.live(item.id)
+            if element is None:
+                raise ToolError(
+                    "whiteboard.element_not_found",
+                    f"Not on the whiteboard: {item.id}",
+                    ids=[item.id],
+                )
+            _change(board, element, item)
+        return list(dict.fromkeys(item.id for item in args.changes))
+
+    drawn = await _draw(call, args.id, change)
+    return Outcome(
+        {"whiteboard": drawn["whiteboard"], "changed": drawn["value"]},
+        f"Changed {len(drawn['value'])} element(s) of the whiteboard "
+        f"{content.whiteboard_uri(args.id)} (now version {drawn['whiteboard']['version']}).",
+    )
+
+
+class DeleteElements(Arguments):
+    id: Id
+    element_ids: list[ElementId] = Field(min_length=1, max_length=MAX_DELETIONS)
+
+
+@tool(
+    "delete_whiteboard_elements",
+    DeleteElements,
+    target="whiteboard",
+    writes=True,
+    description=(
+        "Delete elements of a whiteboard you can edit, with their labels. Arrows attached to a "
+        "deleted element stay where they are; what a deleted frame held stays on the board. "
+        "If one of them is already gone nothing is deleted (whiteboard.element_not_found)."
+    ),
+)
+async def delete_whiteboard_elements(call: Call, args: DeleteElements) -> Outcome:
+    def change(board: Board) -> list[str]:
+        for element in board.require(args.element_ids):
+            if board.live(element["id"]) is not None:
+                board.remove(element)
+        return list(dict.fromkeys(args.element_ids))
+
+    drawn = await _draw(call, args.id, change)
+    return Outcome(
+        {"whiteboard": drawn["whiteboard"], "deleted": drawn["value"]},
+        f"Deleted {len(drawn['value'])} element(s) of the whiteboard "
+        f"{content.whiteboard_uri(args.id)} (now version {drawn['whiteboard']['version']}).",
+    )
+
+
+class DiagramNode(Arguments):
+    id: str = Field(
+        min_length=1, max_length=64, description="Your name for the node, used by the edges."
+    )
+    label: ElementText = Field(min_length=1)
+    kind: Literal["rectangle", "ellipse", "diamond", "sticky"] = "rectangle"
+    color: NodeColour | None = Field(
+        default=None,
+        description="Fills the node with the light shade and draws it with the strong one.",
+    )
+
+
+class DiagramEdge(Arguments):
+    from_: str = Field(alias="from", min_length=1, max_length=64)
+    to: str = Field(min_length=1, max_length=64)
+    label: Annotated[str, StringConstraints(max_length=200)] | None = None
+
+
+class AddDiagram(Arguments):
+    id: Id
+    nodes: list[DiagramNode] = Field(min_length=1, max_length=MAX_DIAGRAM_NODES)
+    edges: list[DiagramEdge] = Field(default_factory=list, max_length=MAX_DIAGRAM_EDGES)
+    direction: Literal["down", "right"] = Field(
+        default="down", description="down: layers top to bottom. right: left to right."
+    )
+    at: PointArg | None = Field(default=None, description="Put its top-left corner here.")
+    next_to: ElementId | None = Field(
+        default=None, description="Put it to the right of this element."
+    )
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        keys = [node.id for node in self.nodes]
+        if len(set(keys)) != len(keys):
+            raise ValueError("node ids must be unique")
+        for edge in self.edges:
+            if edge.from_ not in keys or edge.to not in keys:
+                raise ValueError(
+                    f"the edge {edge.from_} -> {edge.to} names a node that is not given"
+                )
+            if edge.from_ == edge.to:
+                raise ValueError(f"the edge {edge.from_} -> {edge.to} goes nowhere")
+        if self.at is not None and self.next_to is not None:
+            raise ValueError("give at or next_to, not both")
+        return self
+
+
+@tool(
+    "add_whiteboard_diagram",
+    AddDiagram,
+    target="whiteboard",
+    writes=True,
+    description=(
+        "Draw a diagram on a whiteboard you can edit from nodes and edges: the server lays it "
+        "out in layers (top-down or left-right), sizes the nodes to their labels and draws "
+        "arrows that stay attached to them, in one change. By default it goes below everything "
+        "already drawn; at puts it at a point, next_to to the right of an element. Returns the "
+        "element id of every node and edge."
+    ),
+)
+async def add_whiteboard_diagram(call: Call, args: AddDiagram) -> Outcome:
+    nodes = [Node(node.id, node.label, node.kind) for node in args.nodes]
+    placed = layout(nodes, [(edge.from_, edge.to) for edge in args.edges], args.direction)
+
+    def change(board: Board) -> Json:
+        if args.at is not None:
+            origin = (args.at.x, args.at.y)
+        elif args.next_to is not None:
+            anchor = board.live(args.next_to)
+            if anchor is None:
+                raise ToolError(
+                    "whiteboard.element_not_found",
+                    f"Not on the whiteboard: {args.next_to}",
+                    ids=[args.next_to],
+                )
+            origin = (
+                float(anchor.get("x") or 0) + abs(float(anchor.get("width") or 0)) + 120,
+                float(anchor.get("y") or 0),
+            )
+        else:
+            bounds = board.bounds()
+            origin = (bounds[0], bounds[3] + 120) if bounds else (0.0, 0.0)
+        made: dict[str, str] = {}
+        for node in args.nodes:
+            x, y, width, height = placed[node.id]
+            element = board.add(
+                Spec(
+                    kind=node.kind,
+                    x=origin[0] + x,
+                    y=origin[1] + y,
+                    width=width,
+                    height=height,
+                    text=node.label,
+                    stroke=node.color,
+                    fill=node.color,
+                ),
+                new_id(),
+            )
+            made[node.id] = element["id"]
+        edges = []
+        for edge in args.edges:
+            arrow = board.add_line(
+                Spec(kind="arrow", start=made[edge.from_], end=made[edge.to], text=edge.label),
+                new_id(),
+            )
+            edges.append({"id": arrow["id"], "from": edge.from_, "to": edge.to})
+        return {"nodes": made, "edges": edges}
+
+    drawn = await _draw(call, args.id, change)
+    value = drawn["value"]
+    lines = [f"- node {key}: {element_id}" for key, element_id in value["nodes"].items()]
+    lines += [f"- edge {edge['from']} -> {edge['to']}: {edge['id']}" for edge in value["edges"]]
+    return Outcome(
+        {"whiteboard": drawn["whiteboard"], **value},
+        _lines(
+            f"Drew the diagram on the whiteboard {content.whiteboard_uri(args.id)} "
+            f"(now version {drawn['whiteboard']['version']}):",
+            lines,
+            "Nothing was drawn.",
+        ),
+    )

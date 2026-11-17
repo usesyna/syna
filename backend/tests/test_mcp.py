@@ -38,6 +38,10 @@ WRITE_TOOLS = {
     "move_whiteboard",
     "trash_whiteboard",
     "restore_whiteboard",
+    "add_whiteboard_elements",
+    "update_whiteboard_elements",
+    "delete_whiteboard_elements",
+    "add_whiteboard_diagram",
 }
 READ_TOOLS = {
     "ask",
@@ -284,6 +288,13 @@ async def test_no_tool_reaches_a_privilege_path(
             "move_whiteboard": {"id": board_id, "project_id": world.secret},
             "trash_whiteboard": {"id": board_id},
             "restore_whiteboard": {"id": board_id},
+            "add_whiteboard_elements": {
+                "id": board_id,
+                "elements": [{"kind": "rectangle", "ref": "r", "x": 0, "y": 0}],
+            },
+            "update_whiteboard_elements": {"id": board_id, "changes": [{"id": "x", "x": 1}]},
+            "delete_whiteboard_elements": {"id": board_id, "element_ids": ["x"]},
+            "add_whiteboard_diagram": {"id": board_id, "nodes": [{"id": "a", "label": "A"}]},
         }
         assert listed == set(calls) | {"create_page"}
         for name, arguments in calls.items():

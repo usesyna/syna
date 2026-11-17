@@ -53,6 +53,7 @@ fields the server reads have their type, and every value is one a document
 and PostgreSQL can hold.
 """
 
+import contextlib
 import math
 from typing import Any
 
@@ -241,6 +242,24 @@ def fractional_keys(count: int) -> list[str]:
         keys.append(key)
         key = _increment(key)
     return keys
+
+
+def key_after(key: str | None) -> str:
+    """A fractional index above ``key``: the next integer key, as ``fractional-indexing``
+    makes one after the last element (``a5V`` -> ``a6``).
+
+    A key written by a client that is not an integer key of that library gets a
+    character appended instead, as the frontend does.
+    """
+    if not key or key < "a0":
+        return "a0"
+    head = key[0]
+    if "a" <= head <= "z":
+        integer = key[: ord(head) - ord("a") + 2]
+        if len(integer) > 1 and all(digit in _FRACTIONAL_DIGITS for digit in integer[1:]):
+            with contextlib.suppress(ValueError):
+                return _increment(integer)
+    return f"{key}V"
 
 
 def _increment(key: str) -> str:
