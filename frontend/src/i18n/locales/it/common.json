@@ -211,6 +211,8 @@
     "inviteProjects": "Uno dei progetti scelti non esiste più. Ricarica la pagina e scegli di nuovo i progetti.",
     "instanceAdminRequired": "Solo un amministratore dell'istanza può farlo.",
     "tooLarge": "Questo file è troppo grande per essere caricato.",
+    "tooLargeLimit": "Questo file è troppo grande per essere caricato: il limite è {{limit}} MB.",
+    "endpointBlocked": "Syna non può collegarsi a questo indirizzo. Usa un indirizzo https pubblico, oppure chiedi a un amministratore dell'istanza di consentirlo.",
     "withDetail": "Il server ha rifiutato la richiesta: {{detail}}"
   },
   "load": {

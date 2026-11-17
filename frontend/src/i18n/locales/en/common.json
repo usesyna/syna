@@ -211,6 +211,8 @@
     "inviteProjects": "One of the chosen projects no longer exists. Reload the page and pick the projects again.",
     "instanceAdminRequired": "Only an instance admin can do this.",
     "tooLarge": "This file is too large to upload.",
+    "tooLargeLimit": "This file is too large to upload: the limit is {{limit}} MB.",
+    "endpointBlocked": "Syna can't connect to this address. Use a public https address, or ask an instance admin to allow it.",
     "withDetail": "The server refused this: {{detail}}"
   },
   "load": {

@@ -58,6 +58,14 @@ describe('errorMessage', () => {
     expect(errorMessage(error, t)).toBe('The server refused this: A new rule applies')
   })
 
+  it('names the upload limit when the server gives it', () => {
+    const error = new ApiError(413, { code: 'request.too_large', params: { limit_mb: 25 } })
+    expect(errorMessage(error, t)).toBe('This file is too large to upload: the limit is 25 MB.')
+    expect(errorMessage(new ApiError(413, { code: 'attachment.too_large' }), t)).toBe(
+      'This file is too large to upload.',
+    )
+  })
+
   it('falls back on the status code', () => {
     expect(errorKey(new ApiError(404))).toBe('notFound')
     expect(errorKey(new ApiError(503, { code: 'http.service_unavailable', detail: 'Down' }))).toBe(

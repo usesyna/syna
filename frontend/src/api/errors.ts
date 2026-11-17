@@ -44,6 +44,8 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'models.embedding_provider': 'embeddingProvider',
   'job.not_found': 'jobNotFailed',
   'attachment.too_large': 'tooLarge',
+  'request.too_large': 'tooLarge',
+  'models.endpoint_blocked': 'endpointBlocked',
 }
 
 type ErrorKey =
@@ -87,6 +89,7 @@ type ErrorKey =
   | 'inviteProjects'
   | 'instanceAdminRequired'
   | 'tooLarge'
+  | 'endpointBlocked'
   | 'withDetail'
 
 function keyForStatus(status: number): ErrorKey {
@@ -124,6 +127,10 @@ export function errorMessage(error: unknown, t: TFunction<'common'> = i18n.t): s
     if (seconds) {
       return t('errors.throttledFor', { count: Math.max(1, Math.ceil(seconds / 60)) })
     }
+  }
+  if (key === 'tooLarge' && error instanceof ApiError) {
+    const limit = Number(error.params.limit_mb)
+    if (Number.isFinite(limit) && limit > 0) return t('errors.tooLargeLimit', { limit })
   }
   if (key === 'withDetail' && error instanceof ApiError) {
     return t('errors.withDetail', { detail: error.detail ?? '' })
