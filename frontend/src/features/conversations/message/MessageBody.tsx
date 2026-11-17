@@ -17,6 +17,7 @@ import { paths } from '@/lib/paths'
 import { useCustomEmoji, withCustomEmoji } from '../emoji/custom'
 import { usePeopleDirectory } from '../people'
 import { useChannelName } from '../names'
+import { SourceMarker } from '../assistant/SourceMarker'
 
 /*
  * The text of a message: Markdown, with references written `[[user:<id>]]`,
@@ -107,6 +108,8 @@ function makeComponents(me: string, emojiById: Map<string, { url: string }>): Co
         if (kind === 'memory' && id) return <MemoryCitationView itemId={id} />
         if (kind === 'everyone' || kind === 'here') return <Mention>@{kind}</Mention>
         if (kind === 'syna') return <Mention>@Syna</Mention>
+        // A numbered citation of an answer of Syna (assistant/replies.ts).
+        if (kind === 'source' && id) return <SourceMarker itemId={id} number={children} />
         if (kind === 'emoji' && id) {
           const emoji = emojiById.get(id)
           return emoji ? (
