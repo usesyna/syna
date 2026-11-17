@@ -172,6 +172,7 @@
     "done": "“{{title}}” eliminata definitivamente"
   },
   "editor": {
+    "blocks": "Blocchi",
     "callout": "Riquadro",
     "calloutHelp": "Una nota, una decisione o un avviso da non perdere",
     "calloutTone": "Riquadro: {{tone}}. Cambia il tipo",

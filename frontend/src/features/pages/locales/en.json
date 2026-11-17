@@ -172,6 +172,7 @@
     "done": "“{{title}}” deleted for good"
   },
   "editor": {
+    "blocks": "Blocks",
     "callout": "Callout",
     "calloutHelp": "A note, a decision or a warning that must not be missed",
     "calloutTone": "Callout: {{tone}}. Change the type",
