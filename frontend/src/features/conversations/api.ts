@@ -35,7 +35,6 @@ export const conversationKeys = {
   saved: (workspaceId: string) => ['messaging', 'saved', workspaceId] as const,
   revisions: (messageId: string) => ['messaging', 'revisions', messageId] as const,
   presence: (workspaceId: string) => ['messaging', 'presence', workspaceId] as const,
-  status: ['messaging', 'status'] as const,
   people: (workspaceId: string) => ['messaging', 'people', workspaceId] as const,
   search: (workspaceId: string, q: string, conversationId: string | null) =>
     ['messaging', 'search', workspaceId, q, conversationId] as const,
@@ -585,27 +584,5 @@ export function usePresence(workspaceId: string | undefined) {
     // Events keep it current; a slow refresh catches statuses that expired.
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
-  })
-}
-
-export function useMyStatus() {
-  return useQuery({
-    queryKey: conversationKeys.status,
-    queryFn: () => unwrap(api.GET('/api/v1/messaging/status')),
-    staleTime: 60_000,
-  })
-}
-
-export function useSetStatus() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (body: Schemas['StatusUpdate'] | null) =>
-      body
-        ? unwrap(api.PUT('/api/v1/messaging/status', { body }))
-        : unwrap(api.DELETE('/api/v1/messaging/status')).then(() => null),
-    onSuccess: (status) => {
-      queryClient.setQueryData(conversationKeys.status, status ?? null)
-      void queryClient.invalidateQueries({ queryKey: ['messaging', 'presence'] })
-    },
   })
 }

@@ -433,7 +433,7 @@ async def test_a_read_only_token_reads_conversations_and_changes_nothing(
         client.put(f"/messages/{message['id']}/reactions/👍"),
         client.put(f"/messages/{message['id']}/saved"),
         client.delete(f"/messages/{message['id']}"),
-        client.put("/messaging/status", json={"text": "x"}),
+        client.put("/auth/me/status", json={"text": "x"}),
         client.post("/messaging/notifications/read", json={}),
     ]
     assert {(await request).status_code for request in writes} == {403}

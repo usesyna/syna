@@ -42,7 +42,8 @@ them may see.
 Presence:
 
 * :func:`presence_of`: ``online``, ``away`` or ``offline`` for some users,
-  derived from the live connections of every process.
+  derived from the live connections of every process and from who set
+  themselves as away by hand (:func:`set_away`).
 
 Messages from clients:
 
@@ -75,7 +76,7 @@ Server frames besides the events of the domains:
   "code", "params"}``: the type of the client message and the fields of an API
   error body (``syna.errors``).
 * ``presence.changed`` (ephemeral): ``{"user_id", "presence"}``, to the people
-  sharing a workspace with the user.
+  who see the user in each of their workspaces (:func:`to_person`).
 * ``access.changed`` (ephemeral): ``{"workspace_id"}``: what the person reaches
   in the workspace changed, lists should be loaded again.
 
@@ -112,12 +113,13 @@ replay running meanwhile resolves its recipients again.
 """
 
 from syna.realtime.hub import Hub, client_message, hub
-from syna.realtime.presence import HEARTBEAT_INTERVAL, Presence, presence_of
+from syna.realtime.presence import HEARTBEAT_INTERVAL, Presence, presence_of, set_away
 from syna.realtime.publishing import EVENT_RETENTION, forget, publish, publish_ephemeral
 from syna.realtime.recipients import (
     Recipients,
     register_recipients,
     resolve,
+    to_person,
     to_project,
     to_recipients,
     to_users,
@@ -138,6 +140,8 @@ __all__ = [
     "publish_ephemeral",
     "register_recipients",
     "resolve",
+    "set_away",
+    "to_person",
     "to_project",
     "to_recipients",
     "to_users",

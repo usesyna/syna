@@ -19,6 +19,7 @@ import type { Language } from '@/i18n'
 import { useTheme } from '@/lib/theme'
 import type { ThemePreference } from '@/lib/theme'
 import { useToast } from '@/lib/toast'
+import { useChooseLanguage } from './language'
 import { AccountSection } from './Section'
 
 export function ProfilePage() {
@@ -112,25 +113,14 @@ function ProfileForm({ user }: { user: User }) {
 function LanguageChoice({ user }: { user: User }) {
   const { t, i18n } = useTranslation('account')
   const { t: tCommon } = useTranslation()
-  const queryClient = useQueryClient()
-  const notify = useToast()
-  const save = useMutation({
-    mutationFn: (language: Language) =>
-      unwrap(api.PATCH('/api/v1/auth/me', { body: { language } })),
-    onSuccess: (me) => queryClient.setQueryData(queryKeys.me, me),
-    onError: (error) =>
-      notify({ tone: 'error', title: t('language.notSaved'), description: errorMessage(error) }),
-  })
+  const choose = useChooseLanguage()
   const current = (user.language ?? i18n.resolvedLanguage ?? 'en') as Language
 
   return (
     <SegmentedControl<Language>
       label={t('language.title')}
       value={SUPPORTED_LANGUAGES.includes(current) ? current : 'en'}
-      onValueChange={(language) => {
-        void i18n.changeLanguage(language)
-        save.mutate(language)
-      }}
+      onValueChange={choose}
       options={SUPPORTED_LANGUAGES.map((value) => ({
         value,
         label: <span lang={value}>{tCommon(`language.${value}`)}</span>,

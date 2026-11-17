@@ -11,7 +11,6 @@ import {
   MessagesSquare,
   PenLine,
   Plus,
-  Smile,
   SquarePen,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -45,7 +44,7 @@ import {
 import { useSidebarArrangement } from '@/features/sidebar/context'
 import { useArrangeSlot } from '@/features/sidebar/slot'
 import { useSortable } from '@/features/sidebar/sortable'
-import { useConversations, useMyStatus } from '../api'
+import { useConversations } from '../api'
 import type { Conversation } from '../api'
 import { draftKey, useDrafts } from '../composer/drafts'
 import { isGuest } from '@/features/guests/access'
@@ -54,6 +53,7 @@ import { useConversationDialogs } from '../manage/dialogs'
 import { conversationTitle, othersOf } from '../names'
 import { usePeopleDirectory } from '../people'
 import { PresenceDot } from '../presence/PresenceDot'
+import { StatusEmoji } from '@/features/account/status/PersonStatus'
 import { useCollapsedSections } from '../recent'
 import { prefetchTimeline } from '../view/useTimeline'
 import { LOOSE_GROUP, conversationGroups, unreadOf } from './groups'
@@ -80,7 +80,6 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
   const tGuests = useTranslation('guests').t
   const guest = isGuest(workspace)
   const canCreate = workspace.role !== 'viewer' && !guest
-  const status = useMyStatus().data
 
   const arranging = useSidebarArrangement()
   const slot = useArrangeSlot()
@@ -173,6 +172,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
           <Avatar name={title} size="xs" decorative />
           <PresenceDot
             presence={people.presence(others[0]!)}
+            paused={Boolean(people.paused(others[0]!))}
             className="absolute -right-0.5 -bottom-0.5 size-1.75"
           />
         </span>
@@ -189,11 +189,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
       icon,
       title,
       group,
-      status?.emoji ? (
-        <span aria-hidden className="text-xs">
-          {status.emoji}
-        </span>
-      ) : undefined,
+      status ? <StatusEmoji status={status} className="text-xs" /> : undefined,
     )
   }
 
@@ -249,22 +245,6 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
         </DropdownMenu>
       </div>
       <nav aria-label={t('nav.title')} className="grid gap-px">
-        <button
-          type="button"
-          onClick={() => dialogs.open('status')}
-          className={cn(rowClasses, 'w-full cursor-pointer text-left')}
-        >
-          {status?.emoji ? (
-            <span aria-hidden className="grid w-4 place-items-center text-sm">
-              {status.emoji}
-            </span>
-          ) : (
-            <Smile aria-hidden />
-          )}
-          <span className={cn('min-w-0 flex-1 truncate', !status && 'text-fg-subtle')}>
-            {status?.text || t('status.title')}
-          </span>
-        </button>
         <Link
           to={viewHref('threads')}
           aria-current={pathname === viewHref('threads') ? 'page' : undefined}

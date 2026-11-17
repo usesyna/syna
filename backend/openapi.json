@@ -2989,6 +2989,20 @@
         "title": "AutomationRunQueued",
         "type": "object"
       },
+      "AwayUpdate": {
+        "properties": {
+          "away": {
+            "description": "Shown as away while connected, until set back to false.",
+            "title": "Away",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "away"
+        ],
+        "title": "AwayUpdate",
+        "type": "object"
+      },
       "Body_add_custom_emoji": {
         "properties": {
           "image": {
@@ -6510,6 +6524,18 @@
             "title": "Name",
             "type": "string"
           },
+          "notifications_paused_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notifications Paused Until"
+          },
           "presence": {
             "enum": [
               "online",
@@ -6540,7 +6566,8 @@
           "name",
           "is_guest",
           "presence",
-          "status"
+          "status",
+          "notifications_paused_until"
         ],
         "title": "Contact",
         "type": "object"
@@ -14925,6 +14952,46 @@
         "title": "MyCommentThreadPage",
         "type": "object"
       },
+      "MyStatus": {
+        "description": "What the caller shows the people who see them.",
+        "properties": {
+          "away": {
+            "description": "Set as away by hand.",
+            "title": "Away",
+            "type": "boolean"
+          },
+          "notifications_paused_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Notifications paused until then (``PATCH /notifications/settings``).",
+            "title": "Notifications Paused Until"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "away",
+          "notifications_paused_until"
+        ],
+        "title": "MyStatus",
+        "type": "object"
+      },
       "NodeType": {
         "enum": [
           "page",
@@ -17035,6 +17102,19 @@
       },
       "PresenceOut": {
         "properties": {
+          "notifications_paused_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While set, the person receives no push and no e-mail right away.",
+            "title": "Notifications Paused Until"
+          },
           "presence": {
             "enum": [
               "online",
@@ -17063,7 +17143,8 @@
         "required": [
           "user_id",
           "presence",
-          "status"
+          "status",
+          "notifications_paused_until"
         ],
         "title": "PresenceOut",
         "type": "object"
@@ -21691,8 +21772,9 @@
       "StatusUpdate": {
         "properties": {
           "emoji": {
-            "maxLength": 64,
-            "pattern": "^\\S*$",
+            "description": "One standard emoji; the custom emoji of a workspace cannot be used.",
+            "maxLength": 16,
+            "pattern": "^[^\\sA-Za-z:]*$",
             "title": "Emoji",
             "type": "string"
           },
@@ -25985,6 +26067,87 @@
         ]
       }
     },
+    "/api/v1/auth/me/away": {
+      "put": {
+        "description": "Show the caller as away even while connected, or as active again.",
+        "operationId": "set_my_away",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AwayUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set My Away",
+        "tags": [
+          "messaging",
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/me/password": {
       "post": {
         "description": "Replace the password of the caller and end their other sessions.\n\nThe current password is checked and throttled like a sign-in. With two-step\nverification on, a second step must have been confirmed recently\n(``POST /auth/two-step/confirm``).\n\nAn account created through single sign-on has no password: its owner sets\none without ``current_password``, from a session opened in the last ten\nminutes (otherwise 403 ``auth.recent_sign_in_required``).",
@@ -26054,6 +26217,184 @@
         ],
         "summary": "Change Password",
         "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me/status": {
+      "delete": {
+        "operationId": "clear_my_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Clear My Status",
+        "tags": [
+          "messaging",
+          "auth"
+        ]
+      },
+      "get": {
+        "description": "What the caller shows the people who see them: status, away, notifications paused.",
+        "operationId": "get_my_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get My Status",
+        "tags": [
+          "messaging",
+          "auth"
+        ]
+      },
+      "put": {
+        "description": "Set the status shown next to the caller's name; an empty one clears it.",
+        "operationId": "set_my_status",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set My Status",
+        "tags": [
+          "messaging",
           "auth"
         ]
       }
@@ -44735,169 +45076,6 @@
         ]
       }
     },
-    "/api/v1/messaging/status": {
-      "delete": {
-        "operationId": "clear_my_status",
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the credential is invalid or expired."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The caller is not allowed to do this."
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          },
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "Clear My Status",
-        "tags": [
-          "messaging"
-        ]
-      },
-      "get": {
-        "operationId": "get_my_status",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/StatusOut"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "title": "Response Get My Status"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the credential is invalid or expired."
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          },
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "Get My Status",
-        "tags": [
-          "messaging"
-        ]
-      },
-      "put": {
-        "description": "Set the status shown next to the caller's name; an empty one clears it.",
-        "operationId": "set_my_status",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StatusUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/StatusOut"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "title": "Response Set My Status"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the credential is invalid or expired."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The caller is not allowed to do this."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request is not valid."
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          },
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "Set My Status",
-        "tags": [
-          "messaging"
-        ]
-      }
-    },
     "/api/v1/notifications": {
       "get": {
         "description": "The caller's notifications, newest first, as they may read them now.",
@@ -45583,7 +45761,7 @@
         ]
       },
       "patch": {
-        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices: a\nbrowser session only (403 `auth.session_required` for an access token).",
+        "description": "Change the settings present in the body; the others keep their value.\n\n`push_enabled` and `message_text` decide what leaves the server towards devices: a\nbrowser session only (403 `auth.session_required` for an access token). A change of\n`paused_until` is shown to the people who see the caller (`status.changed`) and counts\ntowards the changes of status (429 `status.rate_limited`).",
         "operationId": "update_notification_settings",
         "requestBody": {
           "content": {
@@ -45635,6 +45813,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
           }
         },
         "security": [

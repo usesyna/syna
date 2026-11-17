@@ -194,7 +194,8 @@ async def test_a_guest_sees_neither_public_channels_nor_the_directory(
     assert (await guest.client.get(f"/workspaces/{world.acme}/members")).status_code == 403
     contacts = (await guest.client.get(f"/workspaces/{world.acme}/contacts")).json()
     assert {c["user_id"] for c in contacts} == {str(world.editor.id), str(guest.id)}
-    assert all(set(c) == {"user_id", "name", "is_guest", "presence", "status"} for c in contacts)
+    shape = {"user_id", "name", "is_guest", "presence", "status", "notifications_paused_until"}
+    assert all(set(c) == shape for c in contacts)
 
 
 async def test_who_invites_guests_follows_the_workspace_setting(

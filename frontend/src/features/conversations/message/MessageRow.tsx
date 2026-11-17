@@ -28,7 +28,6 @@ import {
 import { iconXs } from '@/components/ui/icon'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { Tooltip } from '@/components/ui/Tooltip'
 import { errorMessage } from '@/api/errors'
 import { cn } from '@/lib/cn'
 import type { MessageActions } from '../actions'
@@ -40,6 +39,7 @@ import { EmojiPicker } from '../emoji/EmojiPicker'
 import { QUICK_REACTIONS } from '../emoji/data'
 import type { PeopleDirectory } from '../people'
 import { PresenceDot } from '../presence/PresenceDot'
+import { PersonName } from '@/features/account/status/PersonStatus'
 import { formatTime, fullMoment } from '../time'
 import type { TimelineMessage } from '../timeline'
 import { GuestTag } from '@/features/guests/GuestTag'
@@ -297,6 +297,7 @@ export const MessageRow = memo(function MessageRow({
           {writer.kind === 'person' && message.author_id && !compact ? (
             <PresenceDot
               presence={people.presence(message.author_id)}
+              paused={Boolean(people.paused(message.author_id))}
               className="absolute -right-0.5 -bottom-0.5 [--dot-ring:var(--color-surface)]"
             />
           ) : null}
@@ -311,16 +312,18 @@ export const MessageRow = memo(function MessageRow({
         ) : null}
         {grouped ? null : (
           <div className="flex items-baseline gap-2 leading-snug">
-            <span className="truncate font-semibold text-fg">{author}</span>
+            <PersonName
+              name={author}
+              status={
+                writer.kind === 'person' && message.author_id
+                  ? people.status(message.author_id)
+                  : null
+              }
+              className="self-center"
+              nameClassName="font-semibold text-fg"
+            />
             <AuthorTag kind={writer.kind} className="self-center" />
             {writer.guest ? <GuestTag className="self-center" /> : null}
-            {writer.kind === 'person' &&
-            message.author_id &&
-            people.status(message.author_id)?.emoji ? (
-              <Tooltip content={people.status(message.author_id)?.text || author}>
-                <span className="text-xs">{people.status(message.author_id)?.emoji}</span>
-              </Tooltip>
-            ) : null}
             <time
               dateTime={message.created_at}
               title={fullMoment(message.created_at, i18n.language)}

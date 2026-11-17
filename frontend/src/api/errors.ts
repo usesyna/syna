@@ -62,6 +62,8 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'two_step.reset_admin_needs_two_step': 'resetAdminNeedsTwoStep',
   'database.conversion_needs_full_access': 'conversionNeedsFullAccess',
   'database.conflict': 'databaseConflict',
+  'status.expiry_in_past': 'expiryInPast',
+  'status.rate_limited': 'statusTooOften',
 }
 
 type ErrorKey =
@@ -74,6 +76,7 @@ type ErrorKey =
   | 'server'
   | 'unknown'
   | 'invalidCredentials'
+  | 'statusTooOften'
   | 'throttled'
   | 'invalidSetupToken'
   | 'alreadySetUp'

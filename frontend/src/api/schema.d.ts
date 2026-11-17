@@ -309,6 +309,26 @@ export interface paths {
     patch: operations['update_profile']
     trace?: never
   }
+  '/api/v1/auth/me/away': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Set My Away
+     * @description Show the caller as away even while connected, or as active again.
+     */
+    put: operations['set_my_away']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/auth/me/password': {
     parameters: {
       query?: never
@@ -332,6 +352,31 @@ export interface paths {
      */
     post: operations['change_password']
     delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/me/status': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get My Status
+     * @description What the caller shows the people who see them: status, away, notifications paused.
+     */
+    get: operations['get_my_status']
+    /**
+     * Set My Status
+     * @description Set the status shown next to the caller's name; an empty one clears it.
+     */
+    put: operations['set_my_status']
+    post?: never
+    /** Clear My Status */
+    delete: operations['clear_my_status']
     options?: never
     head?: never
     patch?: never
@@ -4110,28 +4155,6 @@ export interface paths {
     patch: operations['update_notification']
     trace?: never
   }
-  '/api/v1/messaging/status': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /** Get My Status */
-    get: operations['get_my_status']
-    /**
-     * Set My Status
-     * @description Set the status shown next to the caller's name; an empty one clears it.
-     */
-    put: operations['set_my_status']
-    post?: never
-    /** Clear My Status */
-    delete: operations['clear_my_status']
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
   '/api/v1/notifications': {
     parameters: {
       query?: never
@@ -4314,7 +4337,9 @@ export interface paths {
      * @description Change the settings present in the body; the others keep their value.
      *
      *     `push_enabled` and `message_text` decide what leaves the server towards devices: a
-     *     browser session only (403 `auth.session_required` for an access token).
+     *     browser session only (403 `auth.session_required` for an access token). A change of
+     *     `paused_until` is shown to the people who see the caller (`status.changed`) and counts
+     *     towards the changes of status (429 `status.rate_limited`).
      */
     patch: operations['update_notification_settings']
     trace?: never
@@ -7931,6 +7956,14 @@ export interface components {
        */
       rule_id: string
     }
+    /** AwayUpdate */
+    AwayUpdate: {
+      /**
+       * Away
+       * @description Shown as away while connected, until set back to false.
+       */
+      away: boolean
+    }
     /** Body_add_custom_emoji */
     Body_add_custom_emoji: {
       /**
@@ -9451,6 +9484,8 @@ export interface components {
       is_guest: boolean
       /** Name */
       name: string
+      /** Notifications Paused Until */
+      notifications_paused_until: string | null
       /**
        * Presence
        * @enum {string}
@@ -12937,6 +12972,23 @@ export interface components {
       unread_count: number
     }
     /**
+     * MyStatus
+     * @description What the caller shows the people who see them.
+     */
+    MyStatus: {
+      /**
+       * Away
+       * @description Set as away by hand.
+       */
+      away: boolean
+      /**
+       * Notifications Paused Until
+       * @description Notifications paused until then (``PATCH /notifications/settings``).
+       */
+      notifications_paused_until: string | null
+      status: components['schemas']['StatusOut'] | null
+    }
+    /**
      * NodeType
      * @enum {string}
      */
@@ -13836,6 +13888,11 @@ export interface components {
     }
     /** PresenceOut */
     PresenceOut: {
+      /**
+       * Notifications Paused Until
+       * @description While set, the person receives no push and no e-mail right away.
+       */
+      notifications_paused_until: string | null
       /**
        * Presence
        * @enum {string}
@@ -15863,7 +15920,10 @@ export interface components {
     }
     /** StatusUpdate */
     StatusUpdate: {
-      /** Emoji */
+      /**
+       * Emoji
+       * @description One standard emoji; the custom emoji of a workspace cannot be used.
+       */
       emoji?: string
       /**
        * Expires At
@@ -18242,6 +18302,66 @@ export interface operations {
       }
     }
   }
+  set_my_away: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AwayUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MyStatus']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   change_password: {
     parameters: {
       query?: never
@@ -18282,6 +18402,142 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_my_status: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MyStatus']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  set_my_status: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StatusUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MyStatus']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  clear_my_status: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MyStatus']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }
@@ -30634,122 +30890,6 @@ export interface operations {
       }
     }
   }
-  get_my_status: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['StatusOut'] | null
-        }
-      }
-      /** @description Not signed in, or the credential is invalid or expired. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-    }
-  }
-  set_my_status: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['StatusUpdate']
-      }
-    }
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['StatusOut'] | null
-        }
-      }
-      /** @description Not signed in, or the credential is invalid or expired. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-      /** @description The caller is not allowed to do this. */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-      /** @description The request is not valid. */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-    }
-  }
-  clear_my_status: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Successful Response */
-      204: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Not signed in, or the credential is invalid or expired. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-      /** @description The caller is not allowed to do this. */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-    }
-  }
   list_notification_centre: {
     parameters: {
       query?: {
@@ -31265,6 +31405,15 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }

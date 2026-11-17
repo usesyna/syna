@@ -224,7 +224,8 @@
     "nobody": "Nobody or nothing by that name",
     "noChannel": "No channel by that name",
     "searching": "Searching",
-    "insert": "to insert"
+    "insert": "to insert",
+    "pausedHint": "{{name}} has paused notifications. They'll see your message when they're back."
   },
   "references": {
     "privateChannel": "private channel"
@@ -393,32 +394,8 @@
   "presence": {
     "online": "Online",
     "away": "Away",
-    "offline": "Offline"
-  },
-  "status": {
-    "title": "Set a status",
-    "text": "Status",
-    "emoji": "Choose an emoji",
-    "placeholder": "In a workshop until 3",
-    "clearAfter": "Clear after",
-    "save": "Save status",
-    "saved": "Status set",
-    "clear": "Clear status",
-    "cleared": "Status cleared",
-    "suggestions": {
-      "meeting": "In a meeting",
-      "focus": "Focusing",
-      "sick": "Off sick",
-      "vacation": "On holiday"
-    },
-    "until": {
-      "30m": "30 minutes",
-      "1h": "1 hour",
-      "4h": "4 hours",
-      "today": "Today",
-      "week": "This week",
-      "never": "Don't clear"
-    }
+    "offline": "Offline",
+    "notificationsPaused": "notifications paused"
   },
   "emoji": {
     "label": "Emoji",

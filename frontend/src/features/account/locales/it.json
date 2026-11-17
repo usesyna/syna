@@ -280,5 +280,87 @@
     "start": "Attiva la verifica in due passaggi",
     "elsewhere": "Vai al mio spazio di lavoro",
     "others": "Intanto gli altri tuoi spazi di lavoro continuano a funzionare."
+  },
+  "until": {
+    "time": "fino alle {{time}}",
+    "endOfToday": "fino a fine giornata",
+    "tomorrow": "fino a domani alle {{time}}",
+    "endOfDay": "fino alla fine di {{day}}",
+    "date": "fino a {{date}}"
+  },
+  "status": {
+    "title": "Imposta uno stato",
+    "editTitle": "Aggiorna il tuo stato",
+    "text": "Stato",
+    "emoji": "Scegli un'emoji",
+    "emojiChosen": "Emoji {{emoji}}, scegline un'altra",
+    "placeholder": "Qual è il tuo stato?",
+    "empty": "Svuota lo stato",
+    "suggestionsLabel": "Suggerimenti",
+    "suggestions": {
+      "meeting": "In riunione",
+      "focusing": "In concentrazione",
+      "sick": "In malattia",
+      "holiday": "In ferie",
+      "remote": "Lavoro da remoto"
+    },
+    "clearAfterLabel": "Cancella dopo",
+    "clearAfter": {
+      "never": "Non cancellare",
+      "30m": "30 minuti",
+      "1h": "1 ora",
+      "2h": "2 ore",
+      "4h": "4 ore",
+      "today": "Oggi",
+      "week": "Questa settimana",
+      "custom": "Scegli data e ora"
+    },
+    "clearAt": "Cancella il",
+    "clearAtPast": "Scegli un momento nel futuro.",
+    "pauseToo": "Sospendi le notifiche fino ad allora",
+    "save": "Salva",
+    "saved": "Stato impostato",
+    "savedAndPaused": "Stato impostato, notifiche sospese",
+    "clear": "Cancella lo stato",
+    "cleared": "Stato cancellato",
+    "clearFailed": "Non è stato possibile cancellare lo stato"
+  },
+  "menu": {
+    "label": "Menu dell'account: {{details}}",
+    "title": "Il tuo account",
+    "active": "Attivo",
+    "away": "Assente",
+    "statusSet": "Stato impostato",
+    "updateStatus": "Aggiorna il tuo stato",
+    "setAway": "Imposta come assente",
+    "setActive": "Imposta come attivo",
+    "nowAway": "Ora risulti assente",
+    "nowActive": "Ora risulti attivo",
+    "awayFailed": "Non è stato possibile cambiare come appari",
+    "pause": "Sospendi le notifiche",
+    "paused": "Notifiche sospese",
+    "pausedUntil": "Sospese {{until}}",
+    "resume": "Riattiva le notifiche",
+    "pauseInstead": "Oppure sospendi",
+    "pauseFor": {
+      "30m": "Per 30 minuti",
+      "1h": "Per 1 ora",
+      "2h": "Per 2 ore",
+      "tomorrow": "Fino a domani mattina",
+      "nextWeek": "Fino alla prossima settimana",
+      "custom": "Personalizza…"
+    },
+    "notificationSettings": "Impostazioni delle notifiche",
+    "pausedToast": "Notifiche sospese {{until}}",
+    "resumedToast": "Notifiche riattivate",
+    "pauseFailed": "Non è stato possibile cambiare le notifiche",
+    "profile": "Profilo",
+    "administration": "Amministrazione"
+  },
+  "pause": {
+    "title": "Sospendi le notifiche",
+    "lead": "Fino ad allora non arriva nulla sui tuoi dispositivi né per e-mail. In Syna trovi comunque tutto.",
+    "until": "Fino a",
+    "save": "Sospendi"
   }
 }

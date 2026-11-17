@@ -178,14 +178,19 @@ export function ComposerMenus({
         .slice(0, 8)
         .map((person) => ({
           key: `user-${person.user_id}`,
-          title:
+          title: [
             person.user_id === people.me ? t('composer.you', { name: person.name }) : person.name,
+            people.status(person.user_id)?.emoji,
+          ]
+            .filter(Boolean)
+            .join(' '),
           group,
           icon: (
             <span className="relative">
               <Avatar name={person.name} size="sm" decorative />
               <PresenceDot
                 presence={people.presence(person.user_id)}
+                paused={Boolean(people.paused(person.user_id))}
                 className="absolute -right-0.5 -bottom-0.5"
               />
             </span>

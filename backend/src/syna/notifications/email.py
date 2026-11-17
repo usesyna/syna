@@ -252,7 +252,7 @@ async def _send(
     if due > now or held is not None:
         await _enqueue(session, user_id, source_type, source_id, max(due, held or due) - now)
         return 0
-    if (await realtime.presence_of(session, [user_id]))[user_id] == "online":
+    if (await realtime.presence_of(session, [user_id], by_hand=False))[user_id] == "online":
         # They are in the app: the notification is there for them.
         await close(pending)
         return 0

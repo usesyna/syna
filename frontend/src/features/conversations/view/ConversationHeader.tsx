@@ -43,6 +43,9 @@ import { MessageBody } from '../message/MessageBody'
 import { AuthorName } from '../message/author'
 import type { PeopleDirectory } from '../people'
 import { formatTime } from '../time'
+import { othersOf } from '../names'
+import { PresenceDot } from '../presence/PresenceDot'
+import { StatusEmoji, untilText } from '@/features/account/status/PersonStatus'
 
 interface HeaderProps {
   conversation: Conversation
@@ -76,6 +79,8 @@ export function ConversationHeader({
   const leave = useLeaveConversation(conversation)
   const membership = conversation.membership
   const showLevel = conversation.kind === 'channel' && level
+  const others = othersOf(conversation, people.me)
+  const peer = conversation.kind === 'direct' && others.length === 1 ? others[0]! : null
 
   const memberPeople = (members ?? []).slice(0, 3).map((member) => ({
     name: people.name(member.user_id) ?? t('people.someone'),
@@ -118,6 +123,7 @@ export function ConversationHeader({
         ) : null}
       </TopBarSlot>
       <TopBarSlot slot="presence">
+        {peer ? <PeerPresence people={people} userId={peer} /> : null}
         {conversation.kind !== 'direct' && members ? (
           <button
             type="button"
@@ -281,5 +287,32 @@ function PinsButton({
         </div>
       </PopoverContent>
     </Popover>
+  )
+}
+
+/** The other person of a direct conversation: how they show, their status, their pause. */
+function PeerPresence({ people, userId }: { people: PeopleDirectory; userId: string }) {
+  const { t } = useTranslation('conversations')
+  const { t: tAccount, i18n } = useTranslation('account')
+  const presence = people.presence(userId)
+  const status = people.status(userId)
+  const paused = people.paused(userId)
+  return (
+    <span className="hidden min-w-0 items-center gap-1.5 text-xs text-fg-subtle sm:inline-flex">
+      <PresenceDot presence={presence} paused={Boolean(paused)} />
+      <span className="shrink-0">{t(`presence.${presence}`)}</span>
+      {status ? (
+        <>
+          <span aria-hidden>·</span>
+          <StatusEmoji status={status} />
+          {status.text ? <span className="min-w-0 truncate">{status.text}</span> : null}
+        </>
+      ) : null}
+      {paused ? (
+        <span className="shrink-0">
+          · {tAccount('menu.pausedUntil', { until: untilText(tAccount, paused, i18n.language) })}
+        </span>
+      ) : null}
+    </span>
   )
 }
