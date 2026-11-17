@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/DropdownMenu'
 import { iconSm } from '@/components/ui/icon'
 import { BacklinkList } from '@/features/pages/Backlinks'
+import { ItemResults } from '@/features/automations/ItemResults'
 import { useCurrentWorkspace, useIsPersonal } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatDate, formatDateTime, formatRelative } from '@/lib/format'
@@ -371,6 +372,7 @@ function DetailBody({
           </Notice>
         ) : null}
 
+        <ItemResults workspace={workspace} item={item} />
         {item.body.trim() ? (
           item.body_format === 'markdown' ? (
             <Markdown>{item.body}</Markdown>
