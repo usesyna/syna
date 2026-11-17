@@ -346,12 +346,19 @@ async def _raw_edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> _
     page, item = NodeType.PAGE, NodeType.ITEM
     targets = r.item_targets()
     known_people = list(r.people)
-    readable_reference = and_(
-        PageReference.target_type == ReferenceTarget.PAGE,
-        PageReference.target_id.in_(r.pages()),
-    ) | and_(
-        PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
-        PageReference.target_id.in_(targets),
+    readable_reference = (
+        and_(
+            PageReference.target_type == ReferenceTarget.PAGE,
+            PageReference.target_id.in_(r.pages()),
+        )
+        | and_(
+            PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
+            PageReference.target_id.in_(targets),
+        )
+        | and_(
+            PageReference.target_type == ReferenceTarget.WHITEBOARD,
+            PageReference.target_id.in_(r.whiteboards()),
+        )
     )
     if pages:
         mirrors = select(MemoryItem.id).where(
@@ -412,6 +419,16 @@ async def _raw_edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> _
             .order_by(Page.position, Page.id),
             lambda row: Edge((page, row.id), (page, row.parent_id), EdgeType.PARENT),
         )
+        # The whiteboards kept under these pages.
+        await raw.add(
+            session,
+            select(Whiteboard.id, Whiteboard.parent_page_id)
+            .where(Whiteboard.parent_page_id.in_(pages), Whiteboard.id.in_(r.whiteboards()))
+            .order_by(Whiteboard.position, Whiteboard.id),
+            lambda row: Edge(
+                (NodeType.WHITEBOARD, row.id), (page, row.parent_page_id), EdgeType.PARENT
+            ),
+        )
     if boards:
         board_mirrors = select(MemoryItem.id).where(
             MemoryItem.kind == MemoryKind.PAGE,
@@ -421,12 +438,27 @@ async def _raw_edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> _
             session,
             select(PageReference.page_id, PageReference.target_type, PageReference.target_id)
             .where(
-                PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
-                PageReference.target_id.in_(board_mirrors),
+                and_(
+                    PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
+                    PageReference.target_id.in_(board_mirrors),
+                )
+                | and_(
+                    PageReference.target_type == ReferenceTarget.WHITEBOARD,
+                    PageReference.target_id.in_(boards),
+                ),
                 PageReference.page_id.in_(r.pages()),
             )
             .order_by(PageReference.id),
             lambda row: _reference(row),
+        )
+        await raw.add(
+            session,
+            select(Whiteboard.id, Whiteboard.parent_page_id).where(
+                Whiteboard.id.in_(boards), Whiteboard.parent_page_id.in_(r.pages())
+            ),
+            lambda row: Edge(
+                (NodeType.WHITEBOARD, row.id), (page, row.parent_page_id), EdgeType.PARENT
+            ),
         )
         await raw.add(
             session,
@@ -544,6 +576,8 @@ def _reference(row) -> Edge:
     source = (NodeType.PAGE, row.page_id)
     if row.target_type is ReferenceTarget.PAGE:
         return Edge(source, (NodeType.PAGE, row.target_id), EdgeType.LINKS)
+    if row.target_type is ReferenceTarget.WHITEBOARD:
+        return Edge(source, (NodeType.WHITEBOARD, row.target_id), EdgeType.LINKS)
     return Edge(source, (NodeType.ITEM, row.target_id), EdgeType.CITES)
 
 
@@ -738,6 +772,14 @@ def _edge_sql(r: _Reader) -> CTE:
         .where(
             PageReference.target_type == ReferenceTarget.MEMORY_ITEM,
             PageReference.page_id.in_(pages),
+        ),
+        _edge(page, PageReference.page_id, board, PageReference.target_id, EdgeType.LINKS).where(
+            PageReference.target_type == ReferenceTarget.WHITEBOARD,
+            PageReference.page_id.in_(pages),
+            PageReference.target_id.in_(r.whiteboards()),
+        ),
+        _edge(board, Whiteboard.id, page, Whiteboard.parent_page_id, EdgeType.PARENT).where(
+            Whiteboard.id.in_(r.whiteboards()), Whiteboard.parent_page_id.in_(pages)
         ),
         _edge(item, FactEvidence.fact_id, board, boards.c.board_id, EdgeType.EVIDENCE)
         .join(boards, boards.c.item_id == FactEvidence.source_id)

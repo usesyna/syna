@@ -6,7 +6,8 @@ the mirror of a page or a whiteboard is that page or whiteboard), ``project``,
 ``connection`` and ``person`` (a member of the workspace). Edges are ``cites``
 (page to item), ``links`` (page to page or whiteboard), ``evidence`` (fact to
 the item, page or whiteboard it comes from), ``parent`` (item to its parent
-item, row to its database), ``imported_by`` (item to its connection) and
+item, row to its database, whiteboard to the page it is kept under),
+``imported_by`` (item to its connection) and
 ``authored_by`` (page, item or whiteboard to a member). Relations between rows
 and comments are not part of the graph.
 
