@@ -9,8 +9,22 @@
 .docs__side { position: sticky; top: 76px; display: grid; gap: var(--space-3); max-height: calc(100vh - 92px); }
 .docs__nav { overflow-y: auto; padding: var(--space-3) var(--space-2); border-radius: var(--radius-lg); min-height: 0; }
 .docs__menu { display: none; }
-.nav__section + .nav__section { margin-top: var(--space-4); }
-.nav__section h2 { padding: 0 var(--space-2-5) var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--color-fg-subtle); letter-spacing: 0.01em; }
+.nav__section + .nav__section { margin-top: var(--space-1); }
+.nav__section summary {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  padding: 5px var(--space-2-5); border-radius: var(--radius-sm); cursor: pointer; list-style: none;
+  font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--color-fg-subtle); letter-spacing: 0.01em;
+}
+.nav__section summary::-webkit-details-marker { display: none; }
+.nav__section summary::after {
+  content: ""; width: 6px; height: 6px; margin-right: 2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg); transition: transform var(--duration-fast) var(--ease-out);
+}
+.nav__section details[open] > summary::after { transform: rotate(45deg); }
+.nav__section summary:hover { color: var(--color-fg); }
+.nav__section summary:focus-visible { outline: 2px solid var(--color-focus, currentColor); outline-offset: 1px; }
+.nav__section details[open] > ul { margin-bottom: var(--space-2); }
+@media (prefers-reduced-motion: reduce) { .nav__section summary::after { transition: none; } }
 .nav ul, .nav { list-style: none; margin: 0; padding: 0; }
 .nav a {
   display: block; padding: 5px var(--space-2-5); border-radius: var(--radius-sm);

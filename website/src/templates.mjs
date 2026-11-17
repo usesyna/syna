@@ -115,7 +115,9 @@ function sidebar(nav, pages, current) {
           return `<li><a href="${page.url}"${here}>${escape(page.nav || page.title)}</a></li>`;
         })
         .join('');
-      return `<li class="nav__section"><h2>${escape(section.title)}</h2><ul>${items}</ul></li>`;
+      // Each section folds; the one holding the current page starts open.
+      const open = section.pages.includes(current) ? ' open' : '';
+      return `<li class="nav__section"><details${open}><summary>${escape(section.title)}</summary><ul>${items}</ul></details></li>`;
     })
     .join('');
   return `<ul class="nav">${sections}</ul>`;
