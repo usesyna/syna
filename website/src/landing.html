@@ -3,16 +3,24 @@
 <section class="hero" aria-labelledby="hero-title">
   <div class="hero__text">
     <h1 id="hero-title">A second brain for your company that cites its sources.</h1>
-    <p class="hero__lead">Syna keeps your pages, databases and the memory imported from the tools you already use in one workspace, on your own server. Ask it a question and the answer comes only from what you are allowed to read, with a source behind every statement. When the sources do not cover it, it says so.</p>
+    <p class="hero__lead">Syna is a workspace for a team or for one person, on your own server: pages, databases, whiteboards and team conversations, with a shared memory fed by the tools you already use. Ask it a question and the answer comes only from what you are allowed to read, with a source behind every statement. When the sources do not cover it, it says so.</p>
     <div class="hero__actions">
-      <a class="btn btn--accent" href="#try">Try the sample workspace</a>
+      <a class="btn btn--accent" href="/docs/quick-start/">Try the sample workspace</a>
       <a class="btn btn--secondary" href="/docs/">Read the documentation</a>
     </div>
     <p class="hero__note">Self-hosted with Docker. In early development.</p>
   </div>
 
+  <div class="hero__try paper">
+    <p class="hero__try-title">Try it on your machine</p>
+    <p>Put two secrets in <code>.env.production</code>, then build and start the whole stack with one command:</p>
+    <div class="code"><pre><code>make up BUILD=1</code></pre></div>
+    <p>One more command, <code>syna demo seed</code>, fills it with Larchwood, a small fictional company with an account for each kind of person.</p>
+    <a class="more" href="/docs/quick-start/">Quick start, about ten minutes{{icon:chev-r icon--sm}}</a>
+  </div>
+
   <figure class="hero__figure">
-    {{screen:page-citation "A page of the sample workspace with a citation open, seen by a reader with Internal clearance"}}
+    {{screen:page-citation "The page Dispatch 3.0 launch plan seen by Priya Raman, a viewer with Internal clearance, with the preview of a citation open"}}
     <div class="window glass glass--chrome" aria-hidden="true">
       <div class="window__bar">
         <span class="crumbs"><span>Dispatch 3.0 launch</span><span class="crumbs__sep">/</span><b>Dispatch 3.0 launch plan</b></span>
@@ -38,7 +46,7 @@
       </div>
     </div>
     {{/screen}}
-    <figcaption>A page cites memory by reference. Priya can open the call note behind the rollout order. The pricing page is above her clearance, so the link to it shows no title.</figcaption>
+    <figcaption>A page cites memory by reference. Priya can open the call note behind the rollout order. The pricing page is above her clearance, so its link shows no title, only that it is not available to her.</figcaption>
   </figure>
 </section>
 
@@ -62,7 +70,7 @@
     <a class="more" href="/docs/use/ask/">How asking works{{icon:chev-r icon--sm}}</a>
   </div>
   <figure class="point__figure">
-    {{screen:ask-answer "Ask Syna answering a question with two numbered sources, and a question the workspace does not cover"}}
+    {{screen:ask-answer "A saved conversation of Ask Syna: when Dispatch 3.0 is generally available, answered with two numbered sources"}}
     <div class="ask glass glass--chrome" aria-hidden="true">
       <p class="ask__head"><b>Ask Syna</b><span>in Larchwood</span></p>
       <p class="ask-q">When is Dispatch 3.0 generally available?</p>
@@ -79,7 +87,7 @@
       </div>
     </div>
     {{/screen}}
-    <figcaption>Two questions in the sample workspace. The first answer stands on a fact and a chat message. The second question has nothing to stand on, and the answer says so.</figcaption>
+    <figcaption>A question in the sample workspace. The answer stands on a fact and a chat message, numbered in the text and listed with their level. When nothing covers a question, the answer says so instead.</figcaption>
   </figure>
 </section>
 
@@ -114,7 +122,7 @@
       </div>
     </div>
     {{/screen}}
-    <figcaption>The same search by two people of the sample company. Priya's list is shorter, and nothing tells her by how much.</figcaption>
+    <figcaption>The same search by two people of the sample company: Daniel, an editor with Restricted clearance, then Priya, a viewer with Internal clearance. Priya's list is shorter, and nothing tells her by how much.</figcaption>
   </figure>
 </section>
 
@@ -126,7 +134,7 @@
     <a class="more" href="/docs/concepts/access/">Roles, levels and projects{{icon:chev-r icon--sm}}</a>
   </div>
   <figure class="point__figure">
-    {{screen:levels "The levels of a workspace and who can read each one"}}
+    {{screen:levels "The confidentiality levels of a workspace, with how many members can see each one"}}
     <div class="ladder paper">
       <table>
         <caption class="sr-only">Which level each person and the demo agent token can read</caption>
@@ -161,7 +169,7 @@
       <p class="ladder__rule">Visible when <code>level ≤ clearance</code> and the project is open to the person. Owners have no upper limit. A token can only narrow what its owner reads.</p>
     </div>
     {{/screen}}
-    <figcaption>The sample company's levels, with one page at each. The agent token of the sample is read-only and stops at Internal.</figcaption>
+    <figcaption>The sample company's four levels. A higher level means fewer readers: two of its four people read Restricted, only the owner reads Confidential.</figcaption>
   </figure>
 </section>
 
@@ -173,7 +181,7 @@
     <a class="more" href="/docs/concepts/what-leaves/">What leaves the instance{{icon:chev-r icon--sm}}</a>
   </div>
   <figure class="point__figure">
-    {{screen:ceiling "The model settings of a workspace with the external processing ceiling"}}
+    {{screen:ceiling "The external processing limit of a workspace set to Internal: Restricted and Confidential content stays on the server"}}
     <div class="boundary" aria-hidden="true">
       <div class="boundary__inside paper">
         <p class="boundary__label">Your instance</p>
@@ -193,7 +201,7 @@
       </div>
     </div>
     {{/screen}}
-    <figcaption>One gateway makes every model call. It applies the ceiling before anything leaves and records what each call cost.</figcaption>
+    <figcaption>The limit in a workspace's settings. One gateway makes every model call: it applies the limit before anything leaves and records what each call cost.</figcaption>
   </figure>
 </section>
 
@@ -204,7 +212,7 @@
     <a class="more" href="/docs/connectors/">All connectors{{icon:chev-r icon--sm}}</a>
   </div>
   <figure class="point__figure">
-    {{screen:connection-health "The sources of a workspace with the health of each connection"}}
+    {{screen:connection-health "The sources of a workspace: each connection with its project, level, state and what it imported"}}
     <div class="health paper" aria-hidden="true">
       <div class="health__row">
         <span class="health__icon src-webhook">{{icon:webhook}}</span>
@@ -223,7 +231,7 @@
       </div>
     </div>
     {{/screen}}
-    <figcaption>Connection health as an admin reads it. The sentence comes from the state of the connection and from the connector's own explanation, fix included.</figcaption>
+    <figcaption>The sources of the sample company as its owner sees them. A connection that fails says why in plain words, with the fix. Personal sources are counted, never shown.</figcaption>
   </figure>
   <dl class="connectors">
     <div><dt><a href="/docs/connectors/github/">GitHub</a></dt><dd>Issues, pull requests, comments, documentation, releases and the source files you choose. Creates issues and comments.</dd></div>
