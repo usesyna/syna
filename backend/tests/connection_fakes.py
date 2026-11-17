@@ -99,6 +99,9 @@ class Scenario:
     # Set while a pull is under way; the pull waits for ``release`` when given.
     started: asyncio.Event = field(default_factory=asyncio.Event)
     release: asyncio.Event | None = None
+    # The pull waits for the event before reading the given page, after setting ``holding``.
+    hold_at: dict[int, asyncio.Event] = field(default_factory=dict)
+    holding: asyncio.Event = field(default_factory=asyncio.Event)
     cursors: list[dict] = field(default_factory=list)
     actions_run: list[str] = field(default_factory=list)
 
@@ -147,6 +150,9 @@ class FakeConnector(Connector[FakeConfig, FakeSecrets]):
             await scenario.release.wait()
         start = ctx.cursor.get("page", 0)
         for index in range(start, len(scenario.pages)):
+            if index in scenario.hold_at:
+                scenario.holding.set()
+                await scenario.hold_at.pop(index).wait()
             if index in scenario.fail_at:
                 raise scenario.fail_at.pop(index)
             for position, entry in enumerate(scenario.pages[index]):

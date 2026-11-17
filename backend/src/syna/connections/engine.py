@@ -463,10 +463,7 @@ async def _checkpoint(
     )
     if connection is None or connection.lease_token != run.token:
         await session.rollback()
-        raise _Stop(
-            RunStatus.INTERRUPTED,
-            "Stopped because another import of this connection took over.",
-        )
+        raise _lost(connection.lease_token if connection else None)
     if connection.state is not ConnectionState.ACTIVE:
         await session.rollback()
         raise _Stop(RunStatus.CANCELLED, "Stopped because the connection was paused.")
@@ -476,6 +473,41 @@ async def _checkpoint(
         update(ConnectionRun).where(ConnectionRun.id == run.id).values(**_run_counts(counts))
     )
     await session.commit()
+
+
+def _lost(token: uuid.UUID | None) -> _Stop:
+    """Why a run no longer owns its connection: new settings (see ``release_lease``) or a
+    run that took over after its lease expired."""
+    if token is None:
+        return _Stop(
+            RunStatus.INTERRUPTED,
+            "Stopped because the settings of the connection changed. "
+            "A new import starts with them.",
+        )
+    return _Stop(
+        RunStatus.INTERRUPTED, "Stopped because another import of this connection took over."
+    )
+
+
+async def _ensure_lease(session: AsyncSession, run: _Run) -> None:
+    """Before a write: stop early when the connection changed hands or settings.
+
+    Not under a lock: the checkpoint checks again under one before anything is committed.
+    """
+    token = await session.scalar(
+        select(Connection.lease_token).where(Connection.id == run.connection.id)
+    )
+    if token != run.token:
+        await session.rollback()
+        raise _lost(token)
+
+
+def release_lease(connection: Connection) -> bool:
+    """New settings or target: a running sync stops at its next write or checkpoint and
+    its pending items are rolled back. Returns whether a sync was running."""
+    running = connection.lease_token is not None
+    connection.lease_token = connection.lease_until = None
+    return running
 
 
 def _run_counts(counts: Counts) -> dict[str, Any]:
@@ -527,6 +559,7 @@ async def run_sync(
                         cursor = event.cursor
                         committed = writer.counts.copy()
                     else:
+                        await _ensure_lease(session, run)
                         await writer.apply(session, event)
             # Items after the last checkpoint are kept; the cursor stays where it was.
             await _checkpoint(session, run, cursor, writer.counts)

@@ -210,6 +210,67 @@ async def test_two_runs_of_a_connection_never_overlap(
     assert len(scenario.cursors) == 1
 
 
+async def _held(world: World, monkeypatch, db: AsyncSession) -> tuple:
+    """A sync of two pages, held before its second page; returns what drives it."""
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)], [item(2)]]))
+    connection_id = await connect(db, world)
+    resume = asyncio.Event()
+    scenario.hold_at[1] = resume
+    running = asyncio.create_task(engine.run_sync(connection_id, force=True))
+    await asyncio.wait_for(scenario.holding.wait(), 5)
+    return scenario, connection_id, resume, running
+
+
+async def test_a_new_target_stops_the_running_sync_before_its_next_write(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario, connection_id, resume, running = await _held(world, monkeypatch, db)
+
+    response = await world.admin.client.patch(
+        f"/connections/{connection_id}", json={"level_rank": 20}
+    )
+    assert response.status_code == 200
+    resume.set()
+    run_id = await running
+
+    async with engine.SessionLocal() as session:
+        stopped = await session.get(ConnectionRun, run_id)
+    assert stopped.status is RunStatus.INTERRUPTED
+    assert stopped.message.startswith("Stopped because the settings of the connection changed")
+    stored = await items_of(db, connection_id)
+    assert {key: entry.level_rank for key, entry in stored.items()} == {"1": 10}
+    connection = await load(db, connection_id)
+    assert connection.cursor == {"page": 1}
+    # Due at once: the next sync goes on with the new target.
+    assert connection.next_sync_at <= datetime.now(UTC)
+    async with engine.SessionLocal() as session:
+        assert connection_id in await engine.due_connections(session)
+
+    await sync(connection_id)
+    assert scenario.cursors[-1] == {"page": 1}
+    stored = await items_of(db, connection_id)
+    assert {key: entry.level_rank for key, entry in stored.items()} == {"1": 10, "2": 20}
+
+
+async def test_new_settings_are_not_overwritten_by_the_checkpoint_of_a_running_sync(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario, connection_id, resume, running = await _held(world, monkeypatch, db)
+
+    response = await world.admin.client.patch(
+        f"/connections/{connection_id}", json={"config": {"collections": ["a"]}}
+    )
+    assert response.status_code == 200
+    resume.set()
+    await running
+
+    assert set(await items_of(db, connection_id)) == {"1"}
+    connection = await load(db, connection_id)
+    assert (connection.cursor, connection.lease_token) == ({}, None)
+    await sync(connection_id)
+    assert scenario.cursors[-1] == {}
+
+
 async def test_items_that_cannot_be_stored_are_counted_and_others_go_on(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:

@@ -407,6 +407,8 @@ async def update_connection(
     field to value, None clears), ``project_id``, ``level_rank``, ``private``.
     New settings make the next sync a full one. A new target applies to what is
     imported from then on; it is audited with the audience before and after.
+    Either stops a running sync before its next write: what it had not committed
+    yet is imported again by the sync that follows, with the new settings.
     """
     connection = await get_connection(session, principal, connection_id, manage=True, lock=True)
     if connection.state is ConnectionState.DISABLED:
@@ -425,6 +427,7 @@ async def update_connection(
             connection.config = config
             connection.cursor = {}
             connection.full_sync_started_at = None
+            engine.release_lease(connection)
             changed.append("config")
             if connection.state is ConnectionState.ACTIVE:
                 await _schedule_now(session, connection, RunTrigger.MANUAL)
@@ -480,6 +483,9 @@ async def _retarget(
         "gained": after.total - before.total,
     }
     connection.project_id, connection.level_rank = project_id, level_rank
+    if engine.release_lease(connection) and connection.state is ConnectionState.ACTIVE:
+        # The sync that was running stops; another goes on with the new target.
+        await _schedule_now(session, connection, RunTrigger.MANUAL)
     await session.flush()
     await _emit(session, "retarget", connection, **metadata)
 
