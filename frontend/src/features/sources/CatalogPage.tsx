@@ -3,7 +3,6 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { LoadError } from '@/components/LoadError'
-import { Page } from '@/components/Page'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { iconXs } from '@/components/ui/icon'
 import { SearchField } from '@/components/ui/Input'
@@ -14,7 +13,13 @@ import { paths } from '@/lib/paths'
 import { hasCapability, useConnectors } from './api'
 import type { Connector } from './api'
 import { creatableScopes } from './access'
-import { ConnectorGlyph, useConnectorDescription, useConnectorName } from './parts'
+import {
+  ConnectorGlyph,
+  SourcesFrame,
+  gutter,
+  useConnectorDescription,
+  useConnectorName,
+} from './parts'
 import { sourcePaths } from './paths'
 
 export function CatalogPage() {
@@ -23,20 +28,24 @@ export function CatalogPage() {
   usePageTitle({ label: t('title'), href: paths.sources(workspace.slug) }, t('catalogue.title'))
   if (creatableScopes(workspace).length === 0) {
     return (
-      <Page title={t('catalogue.title')}>
-        <EmptyState
-          icon={Lock}
-          titleAs="h2"
-          title={t('catalogue.noAccessTitle')}
-          description={t('catalogue.noAccessBody')}
-        />
-      </Page>
+      <SourcesFrame title={t('catalogue.title')}>
+        <div className={gutter}>
+          <EmptyState
+            icon={Lock}
+            titleAs="h2"
+            title={t('catalogue.noAccessTitle')}
+            description={t('catalogue.noAccessBody')}
+          />
+        </div>
+      </SourcesFrame>
     )
   }
   return (
-    <Page title={t('catalogue.title')} lead={t('catalogue.lead')}>
-      <Catalogue />
-    </Page>
+    <SourcesFrame title={t('catalogue.title')} lead={t('catalogue.lead')}>
+      <div className={gutter}>
+        <Catalogue />
+      </div>
+    </SourcesFrame>
   )
 }
 
@@ -54,10 +63,10 @@ export function Catalogue({ compact = false }: { compact?: boolean }) {
 
   if (connectors.isPending) {
     return (
-      <div aria-busy className="grid gap-3 sm:grid-cols-2">
+      <div aria-busy className="grid gap-x-2 gap-y-1 sm:grid-cols-2">
         {[0, 1, 2, 3].map((index) => (
-          <div key={index} className="flex gap-3 rounded-md border border-border p-4">
-            <Skeleton className="size-10 rounded-sm" />
+          <div key={index} className="flex gap-3 px-0 py-2.5">
+            <Skeleton className="size-8 rounded-sm" />
             <div className="grid flex-1 gap-2.5 pt-1">
               <Skeleton className="w-1/3" />
               <Skeleton className="w-5/6" />
@@ -82,7 +91,7 @@ export function Catalogue({ compact = false }: { compact?: boolean }) {
   )
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {compact ? (
           <h2 className="font-display text-lg font-semibold tracking-heading">
@@ -96,7 +105,7 @@ export function Catalogue({ compact = false }: { compact?: boolean }) {
           value={query}
           onValueChange={setQuery}
           shortcut="/"
-          className={compact ? 'w-full sm:w-64' : 'w-full sm:w-80'}
+          className="w-full sm:w-72"
           onKeyDown={(event) => {
             if (event.key === 'Enter' && shown.length === 1) {
               void navigate(sourcePaths.setup(workspace.slug, shown[0]!.key))
@@ -107,7 +116,7 @@ export function Catalogue({ compact = false }: { compact?: boolean }) {
       {shown.length === 0 ? (
         <p className="py-6 text-sm text-fg-subtle">{t('catalogue.noMatch', { query })}</p>
       ) : (
-        <ul className="grid gap-3 sm:grid-cols-2">
+        <ul className="-mx-3 grid gap-x-2 gap-y-1 sm:grid-cols-2">
           {shown.map((connector) => (
             <ConnectorCard key={connector.key} connector={connector} />
           ))}
@@ -127,10 +136,10 @@ function ConnectorCard({ connector }: { connector: Connector }) {
     <li>
       <Link
         to={sourcePaths.setup(workspace.slug, connector.key)}
-        className="group/card flex h-full gap-3 rounded-md border border-border bg-surface p-4 transition-[border-color,background-color] duration-(--duration-fast) ease-out hover:border-border-strong hover:bg-subtle"
+        className="group/card flex h-full gap-3 rounded-md px-3 py-2.5 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:bg-subtle focus-visible:shadow-focus focus-visible:outline-none"
       >
-        <ConnectorGlyph connector={connector.key} size="lg" />
-        <span className="grid min-w-0 flex-1 content-start gap-1">
+        <ConnectorGlyph connector={connector.key} className="mt-0.5" />
+        <span className="grid min-w-0 flex-1 content-start gap-0.5">
           <span className="font-semibold text-fg">{name}</span>
           <span className="text-sm leading-snug text-fg-muted">{description}</span>
           {imports ? (
@@ -138,7 +147,7 @@ function ConnectorCard({ connector }: { connector: Connector }) {
               {t('catalogue.imports', { what: imports })}
             </span>
           ) : null}
-          <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-fg-subtle">
+          <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-fg-subtle empty:hidden">
             {hasCapability(connector, 'webhook') ? (
               <span className="inline-flex items-center gap-1">
                 <Radio aria-hidden className={iconXs} />
