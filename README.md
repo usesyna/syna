@@ -126,7 +126,7 @@ Team conversations live next to the knowledge they are about.
 - **Bots and integrations:**
   - _Syna in a conversation:_ mentioning @Syna gets an answer in the thread with cited sources. It uses only memory that every person able to read that conversation can access, so an answer never reveals restricted content.
   - _Incoming webhooks:_ a URL and a secret per channel let external systems and connections post messages.
-  - _Bots:_ bot accounts with their own tokens join conversations, receive events (signed outgoing webhooks or the realtime stream), post, reply, react and register slash commands. A bot is installed by a workspace admin and reaches only the conversations it was added to, through the messaging API: no pages, memory, search or member lists. Messages of bots and webhooks are labelled as such everywhere and treated as untrusted text.
+  - _Bots:_ bot accounts with their own tokens join conversations, receive events (signed outgoing webhooks or the realtime stream), post, reply, react and register slash commands. A bot is installed by a workspace admin and reaches only the conversations it was added to, through the messaging API: no pages, memory, search or member lists. It can read the display name of a member of one of its conversations, and of nobody else. Messages of bots and webhooks are labelled as such everywhere and treated as untrusted text.
   - _Link previews:_ only the title, description and site name of external pages on public addresses, cached for a day; no remote image is shown or proxied. Links posted by bots and webhooks get no preview unless the workspace allows it.
   - _MCP:_ tokens created with the conversations option can list channels, read history and post.
 

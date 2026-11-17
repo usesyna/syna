@@ -266,6 +266,30 @@ async def test_reactivating_a_bot_needs_a_browser_session(
     assert reactivated.json()["active"] is True
 
 
+async def test_a_bot_names_only_the_members_of_its_conversations(
+    api: Api, world: World, bot: dict, peer: Actor
+) -> None:
+    client, _ = await bot_token(api, world.admin, bot)
+    channel = await create_channel(world.editor, world.general, "deploys")
+    assert (await add_bot(world.editor, channel, bot)).status_code == 200
+    # The peer is in a private channel without the bot, and in no conversation with it.
+    elsewhere = await create_channel(world.admin, world.general, "board", is_private=True)
+    assert (await add_member(world.admin, elsewhere, peer)).status_code == 200
+
+    named = await client.get(f"/bots/me/users/{world.editor.id}")
+    assert named.status_code == 200, named.text
+    assert named.json() == {"id": str(world.editor.id), "name": "Editor"}
+    unknown = [
+        await client.get(f"/bots/me/users/{user_id}")
+        for user_id in (peer.id, world.outsider.id, uuid.uuid4(), bot["user_id"])
+    ]
+    assert {response.status_code for response in unknown} == {404}
+    assert len({response.text for response in unknown}) == 1
+    assert unknown[0].json()["code"] == "user.not_found"
+    # People call it as themselves: they are not a bot.
+    assert (await world.editor.client.get(f"/bots/me/users/{world.editor.id}")).status_code == 404
+
+
 async def test_a_bot_is_not_a_member_of_the_workspace(world: World, bot: dict, anonymous) -> None:
     members = await world.admin.client.get(f"/workspaces/{world.acme}/members")
     assert bot["user_id"] not in str(members.json())
