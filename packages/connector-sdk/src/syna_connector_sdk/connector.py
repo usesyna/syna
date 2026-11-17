@@ -66,17 +66,19 @@ class Target:
 
     Syna looks for the imported item it names and runs the action only for a caller who can
     read that item. Give its ``external_id`` when the input carries it, otherwise ``metadata``
-    values the item has (all of them must match), with its ``type`` when other items of the
-    connection carry the same values.
+    values the item has (all of them must match) or its ``title``, with its ``type`` when
+    other items of the connection carry the same values. Text other than the external id is
+    compared without regard to case.
     """
 
     external_id: str | None = None
     metadata: Mapping[str, Any] | None = None
+    title: str | None = None
     type: str | None = None
 
     def __post_init__(self) -> None:
-        if self.external_id is None and not self.metadata:
-            raise ValueError("A target needs an external id or metadata to match")
+        if self.external_id is None and not self.metadata and self.title is None:
+            raise ValueError("A target needs an external id, metadata or a title to match")
 
 
 #: Reads the input of an action and returns the object it changes, several equivalent ways

@@ -132,7 +132,7 @@ def test_an_action_on_an_existing_object_names_it_from_its_input():
     assert actions["pin"].targets(payload) == (Target(external_id="7"),)
     assert actions["star"].targets(payload) == (Target(metadata={"slug": "7"}, type="note"),)
     assert actions["rename_note"].targets(payload) == ()
-    with pytest.raises(ValueError, match="external id or metadata"):
+    with pytest.raises(ValueError, match="external id, metadata or a title"):
         Target(type="note")
 
 
