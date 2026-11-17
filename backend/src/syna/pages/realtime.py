@@ -66,6 +66,8 @@ OUTBOX_LIMIT = 1024
 # Close codes a client can tell apart from a network failure, to stop reconnecting.
 CLOSE_UNAUTHENTICATED = 4401
 CLOSE_FORBIDDEN = 4403
+# An update, or the document it would produce, is over the size limit of the room.
+CLOSE_TOO_LARGE = 4413
 
 _QUERY_AWARENESS = 3
 _EMPTY_UPDATE = b"\x00\x00"
@@ -73,6 +75,14 @@ _EMPTY_UPDATE = b"\x00\x00"
 
 class PageGone(LookupError):
     """The page does not exist (any more)."""
+
+
+class UpdateRejected(Exception):
+    """A client sent an update its room refuses. The connection closes with the reason."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 class VersionConflict(Exception):
@@ -127,8 +137,14 @@ class Room:
     """The live document of a page and the clients connected to it.
 
     Other kinds of content (see ``syna.whiteboards``) subclass it and override
-    :meth:`persist`; the manager that owns the room is set when it opens.
+    :meth:`persist`; the manager that owns the room is set when it opens. A
+    subclass can also set a size limit: updates over ``max_update_bytes``, or
+    that would make the stored document exceed ``max_document_bytes``, are
+    refused and their sender is disconnected.
     """
+
+    max_update_bytes: int | None = None
+    max_document_bytes: int | None = None
 
     def __init__(self, page_id: uuid.UUID, kind: PageKind, state: bytes | None, version: int):
         self.page_id = page_id
@@ -146,6 +162,8 @@ class Room:
         self._dirty_since = 0.0
         self._autosave: asyncio.Task[None] | None = None
         self.manager: RoomManager = rooms
+        # An estimate of the size of the stored document, exact when checked.
+        self._size = len(state or b"")
         self.awareness = Awareness(self.doc)
         # The server is not a participant.
         self.awareness.set_local_state(None)
@@ -180,11 +198,30 @@ class Room:
     def _apply(self, connection: Connection, update: bytes) -> None:
         if update == _EMPTY_UPDATE:
             return
+        self._check_size(update)
         self._origin = connection
         try:
             self.doc.apply_update(update)
         finally:
             self._origin = None
+
+    def _check_size(self, update: bytes) -> None:
+        """Refuse an update that is too large, or that would make the document too large.
+
+        The document is measured only when the sum of the updates accepted so
+        far reaches the limit, since those overlap (edits replace content).
+        """
+        if self.max_update_bytes is not None and len(update) > self.max_update_bytes:
+            raise UpdateRejected(f"Update too large: the limit is {self.max_update_bytes} bytes")
+        if self.max_document_bytes is None:
+            return
+        if self._size + len(update) > self.max_document_bytes:
+            self._size = len(self.doc.get_update())
+            if self._size + len(update) > self.max_document_bytes:
+                raise UpdateRejected(
+                    f"Document too large: the limit is {self.max_document_bytes} bytes"
+                )
+        self._size += len(update)
 
     def _on_update(self, event: TransactionEvent) -> None:
         update = event.update
@@ -449,6 +486,9 @@ async def _receive(connection: Connection, room: Room) -> None:
             continue
         try:
             room.receive(connection, data)
+        except UpdateRejected as rejected:
+            connection.close(CLOSE_TOO_LARGE, rejected.reason)
+            return
         except Exception:
             log.warning("Malformed message on page %s", room.page_id, exc_info=True)
             connection.close(status.WS_1007_INVALID_FRAME_PAYLOAD_DATA)
