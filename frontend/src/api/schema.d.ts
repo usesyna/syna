@@ -15686,6 +15686,11 @@ export interface components {
        */
       chunk_id: string
       /**
+       * Icon
+       * @description The emoji of the page the item mirrors, when it has one.
+       */
+      icon: string | null
+      /**
        * Item Id
        * Format: uuid
        */
@@ -16145,6 +16150,11 @@ export interface components {
     }
     /** SuggestionOut */
     SuggestionOut: {
+      /**
+       * Icon
+       * @description The emoji of the page the item mirrors, when it has one.
+       */
+      icon: string | null
       /**
        * Item Id
        * Format: uuid
