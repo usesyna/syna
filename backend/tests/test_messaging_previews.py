@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import net
 from syna.messaging import previews
 from syna.messaging.integration_models import LinkPreviewCache
+from syna.messaging.models import Message
 from syna.realtime.models import RealtimeEvent
 
 from .bot_support import add_bot, bot_post, bot_token, install_bot
@@ -228,3 +229,27 @@ async def test_posting_enqueues_the_previews_and_the_update_reaches_clients(
         .limit(1)
     )
     assert updated["message"]["link_previews"][0]["title"] == "Quarterly & plan"
+
+
+async def test_previews_go_with_the_text_they_came_from(
+    world: World, site: Site, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "links")
+    message = await post(
+        world.editor, channel, "https://example.com/old and https://example.com/kept"
+    )
+    await refresh(message)
+    assert [p["url"] for p in await shown(world, message)] == [
+        "https://example.com/old",
+        "https://example.com/kept",
+    ]
+    edited = await world.editor.client.patch(
+        f"/messages/{message['id']}", json={"body": "only https://example.com/kept now"}
+    )
+    assert [p["url"] for p in edited.json()["link_previews"]] == ["https://example.com/kept"]
+    await world.editor.client.delete(f"/messages/{message['id']}")
+    stored = await db.scalar(
+        select(Message.link_previews).where(Message.id == uuid.UUID(message["id"]))
+    )
+    await db.commit()
+    assert stored == []

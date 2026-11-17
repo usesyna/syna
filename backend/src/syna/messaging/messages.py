@@ -631,6 +631,12 @@ async def edit_message(
     message.body = body
     message.mentions = await _mentions(session, conversation, body)
     message.edited_at = datetime.now(UTC)
+    # Previews of links the text no longer has go with the earlier text; new links get
+    # theirs after the edit (``syna.messaging.previews``).
+    from syna.messaging.previews import external_links
+
+    kept = set(external_links(body))
+    message.link_previews = [entry for entry in message.link_previews if entry["url"] in kept]
     await session.flush()
     notified = await notifications.notify_mentions(
         session, conversation, message, mentioned_users(message.mentions) - already_mentioned
@@ -677,6 +683,7 @@ async def delete_message(
     message.deleted_at = datetime.now(UTC)
     message.body = ""
     message.mentions = []
+    message.link_previews = []
     message.pinned_at = None
     message.pinned_by_id = None
     await session.flush()
