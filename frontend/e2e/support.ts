@@ -59,6 +59,8 @@ export async function addMember(
     data: { name: person.name, password: person.password },
   })
   expect(accepted.ok()).toBe(true)
+  // Accepting opens a session; leave none behind, so a person starts with the sessions they open.
+  await context.request.post('/api/v1/auth/logout')
   await context.close()
 }
 
