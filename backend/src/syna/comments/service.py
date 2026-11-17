@@ -28,7 +28,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from syna import events
+from syna import events, realtime
 from syna.auth.models import User
 from syna.comments import targets
 from syna.comments.models import Comment, CommentReaction, CommentThread
@@ -578,6 +578,32 @@ async def _announce(
     return sorted((users[user_id] for user_id in hidden if user_id in users), key=lambda u: u.name)
 
 
+async def _publish(
+    session: AsyncSession,
+    type: str,
+    target: Target,
+    thread_id: uuid.UUID,
+    comment_id: uuid.UUID | None,
+) -> None:
+    """Tell the readers of the target that a thread changed, so that they load it again.
+
+    Ids and the version of the target only, never text or titles. The last step of a
+    change: nothing is written after it.
+    """
+    await realtime.publish(
+        session,
+        type,
+        {
+            "target_type": target.type,
+            "target_id": target.id,
+            "target_version": target.version,
+            "thread_id": thread_id,
+            "comment_id": comment_id,
+        },
+        targets.recipients(target),
+    )
+
+
 # --- Writing ----------------------------------------------------------------
 
 
@@ -641,6 +667,7 @@ async def create_thread(
         others=owner,
         new_mentions=mentioned,
     )
+    await _publish(session, "comment_thread.created", target, thread.id, comment.id)
     return thread, hidden
 
 
@@ -670,6 +697,7 @@ async def reply(
         others=participants,
         new_mentions=mentioned,
     )
+    await _publish(session, "comment.created", target, thread.id, comment.id)
     return comment, hidden
 
 
@@ -691,9 +719,11 @@ async def edit(
     comment.edited_at = datetime.now(UTC)
     await session.flush()
     await _notify(session, "comment.edit", target, thread, comment_id=comment.id, recipients=())
-    return await _announce(
+    hidden = await _announce(
         session, "", principal, target, thread, comment, others=set(), new_mentions=new_mentions
     )
+    await _publish(session, "comment.updated", target, thread.id, comment.id)
+    return hidden
 
 
 async def delete_comment(
@@ -750,6 +780,13 @@ async def delete_comment(
             "thread_deleted": thread_deleted,
         },
     )
+    await _publish(
+        session,
+        "comment_thread.deleted" if thread_deleted else "comment.deleted",
+        target,
+        thread.id,
+        comment.id,
+    )
 
 
 async def set_resolved(
@@ -781,6 +818,13 @@ async def set_resolved(
         thread,
         comment_id=None,
         recipients=can_read,
+    )
+    await _publish(
+        session,
+        "comment_thread.resolved" if resolved else "comment_thread.reopened",
+        target,
+        thread.id,
+        None,
     )
 
 

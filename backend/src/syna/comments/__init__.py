@@ -16,6 +16,15 @@ Events: ``comment_thread.create``, ``comment.reply``, ``comment.mention``,
 ``comment_thread.resolve``, ``comment_thread.reopen`` and ``comment.edit``
 (not audited; their payload has ids and ``recipient_ids`` for notifications,
 see ``syna.comments.service``), and ``comment.delete`` (audited).
+
+Realtime events (``syna.realtime``), to the people who can read the target when the
+event is delivered (the kind of recipients ``comment_target:<type>``, registered with
+each target type): ``comment_thread.created``, ``comment_thread.resolved``,
+``comment_thread.reopened``, ``comment_thread.deleted`` (its last comment was deleted),
+``comment.created`` (a reply), ``comment.updated`` and ``comment.deleted``. The data is
+``{"target_type", "target_id", "target_version", "thread_id", "comment_id"}``: ids and the
+version of the target (null for a memory item), never text. The web app loads the
+thread again. Reactions announce nothing.
 """
 
 CAPABILITIES = ("comments",)
