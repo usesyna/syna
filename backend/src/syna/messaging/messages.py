@@ -44,7 +44,10 @@ from syna.errors import ApiError
 from syna.messaging import conversations, notifications, throttle, unread
 from syna.messaging.access import (
     ConversationAccess,
+    deliverable_to_bots,
+    deliverable_to_bots_clause,
     get_access,
+    message_recipients,
     readable_conversations,
     readers_now,
     recipients,
@@ -250,12 +253,22 @@ async def readable_by_everyone(
 async def require_message(
     session: AsyncSession, principal: Principal, message_id: uuid.UUID
 ) -> tuple[Message, ConversationAccess]:
-    """A message of a conversation the caller can read; 404 otherwise."""
+    """A message of a conversation the caller can read; 404 otherwise (also for a bot and
+    what is not for bots)."""
     message = await session.get(Message, message_id)
     access = await get_access(session, principal, message.conversation_id) if message else None
     if message is None or access is None:
         raise _not_found()
+    if access.is_bot and not deliverable_to_bots(message):
+        raise _not_found()
     return message, access
+
+
+def _for(reader: Reader) -> list:
+    """What of a conversation the reader may list: a bot, nothing from the memory."""
+    if isinstance(reader, Principal) and reader.is_bot:
+        return [deliverable_to_bots_clause()]
+    return []
 
 
 def message_out(
@@ -444,7 +457,9 @@ async def history(
 ) -> MessagePage:
     """A page of the main timeline: the newest messages, or the ones before, after or
     around a message."""
-    base = select(Message).where(Message.conversation_id == conversation.id, IN_TIMELINE, _VISIBLE)
+    base = select(Message).where(
+        Message.conversation_id == conversation.id, IN_TIMELINE, _VISIBLE, *_for(reader)
+    )
     rows, has_older, has_newer = await _window(
         session,
         base,
@@ -474,7 +489,9 @@ async def thread(
         root = await session.get_one(Message, message.thread_root_id)
     if root.deleted_at is not None and root.reply_count == 0:
         raise _not_found()
-    base = select(Message).where(Message.thread_root_id == root.id, Message.deleted_at.is_(None))
+    base = select(Message).where(
+        Message.thread_root_id == root.id, Message.deleted_at.is_(None), *_for(reader)
+    )
     rows, has_older, has_newer = await _window(
         session,
         base,
@@ -629,8 +646,11 @@ async def _publish(
     data: dict[str, Any],
     *,
     subject: str | None = None,
+    about: Message | None = None,
 ) -> None:
-    await realtime.publish(session, type, data, recipients(conversation), subject=subject)
+    """``about``: the message the event is about, which may not be for bots."""
+    to = recipients(conversation) if about is None else message_recipients(conversation, about)
+    await realtime.publish(session, type, data, to, subject=subject)
 
 
 def _subject(message: Message) -> str:
@@ -654,7 +674,7 @@ async def _publish_message(
         session,
         type,
         data,
-        recipients(conversation) if to is None else to_readers(conversation, to),
+        message_recipients(conversation, message) if to is None else to_readers(conversation, to),
         subject=_subject(message),
     )
 
@@ -678,6 +698,7 @@ async def _publish_thread(session: AsyncSession, conversation: Conversation, roo
             "reply_user_ids": root.reply_user_ids,
             "last_reply_at": root.last_reply_at,
         },
+        about=root,
     )
 
 
@@ -995,6 +1016,7 @@ async def delete_message(
             "seq": message.seq,
             "thread_root_id": message.thread_root_id,
         },
+        about=message,
     )
     if root is not None:
         await _publish_thread(session, conversation, root)
@@ -1067,6 +1089,7 @@ async def set_reaction(
                 "custom_emoji_id": custom_emoji_id,
                 "user_id": access.user_id,
             },
+            about=message,
         )
 
 
@@ -1107,7 +1130,11 @@ async def list_pins(
     """The pinned messages of a conversation, the most recently pinned first."""
     rows = await session.scalars(
         select(Message)
-        .where(Message.conversation_id == conversation.id, Message.pinned_at.is_not(None))
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.pinned_at.is_not(None),
+            *_for(reader),
+        )
         .order_by(Message.pinned_at.desc())
     )
     return await serialize(session, list(rows), reader)

@@ -11,12 +11,13 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import net
 from syna.messaging import outgoing
 from syna.messaging.integration_models import Bot, BotDelivery
+from syna.messaging.models import Message
 
 from .bot_support import add_bot, bot_post, bot_token, install_bot
 from .conftest import Api, World
@@ -464,3 +465,83 @@ async def test_turning_the_events_off_drops_what_waits(
     assert (await test(f"/bots/{bot['id']}/events/test")).json()["code"] == (
         "bot.events_not_configured"
     )
+
+
+# --- What bots never receive ------------------------------------------------
+
+PEOPLE_AND_BOTS = {"person", "bot"}
+
+
+async def authors_until(stream, body: str) -> set[str]:
+    """The kinds of authors of the messages a stream receives until one with ``body``."""
+    authors = set()
+    while True:
+        frame = await stream.next()
+        if frame["type"] != "message.created":
+            continue
+        authors.add(frame["data"]["message"]["author_kind"])
+        if frame["data"]["message"]["body"] == body:
+            return authors
+
+
+async def test_a_bot_never_reads_what_comes_from_the_memory(
+    api: Api, world: World, bot: dict, receiver: Receiver, db: AsyncSession, streams
+) -> None:
+    from syna.messaging import assistant
+
+    from .automation_support import create_rule, run_due
+    from .bot_support import bot_stream
+    from .search_support import note
+    from .test_messaging_assistant import ASK, FakeResponder, Result, Source, answer_all
+
+    await configure(world, bot)
+    client, token = await bot_token(api, world.admin, bot)
+    channel = await create_channel(world.editor, world.general, "deploys", level_rank=0)
+    await add_bot(world.editor, channel, bot)
+    stream = await bot_stream(streams, token)
+    plan = await note(db, world.editor, world.general, "Plan", "Ship on FRIDAY", level_rank=0)
+    fake = FakeResponder()
+    fake.result = Result("answered", "We ship on Friday [1].", [Source(1, plan.id)])
+    previous = assistant.register_responder(fake)
+    assistant.person_limiter.clear()
+    assistant.conversation_limiter.clear()
+    try:
+        question = await post(world.editor, channel, ASK)
+        [request] = await answer_all(db)
+    finally:
+        assistant.register_responder(previous)
+    assert request.outcome == "answered"
+    await create_rule(
+        world.admin,
+        world.acme,
+        name="Plans",
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "FRIDAY"},
+        action={"type": "notify", "conversation_id": channel["id"]},
+    )
+    await note(db, world.editor, world.general, "Plan 2", "Ship FRIDAY again", level_rank=0)
+    await run_due()
+    rule_posts = await db.scalar(
+        select(func.count()).where(
+            Message.conversation_id == uuid.UUID(channel["id"]),
+            Message.author_kind == "integration",
+        )
+    )
+    await db.commit()
+    assert rule_posts == 1
+    await post(world.editor, channel, "a person writes")
+
+    # The history, a single read and a thread: only what people and bots wrote.
+    listed = (await client.get(f"/conversations/{channel['id']}/messages")).json()["items"]
+    assert {message["author_kind"] for message in listed} - {"system"} <= PEOPLE_AND_BOTS
+    assert (await client.get(f"/messages/{request.reply_id}")).status_code == 404
+    thread = (await client.get(f"/messages/{question['id']}/thread")).json()
+    assert thread["replies"] == []
+    # Its stream, a replay of it and its address get nothing of them either.
+    assert await authors_until(stream, "a person writes") - {"system"} <= PEOPLE_AND_BOTS
+    replayed = await bot_stream(streams, token, cursor=stream.hello["seq"])
+    assert await authors_until(replayed, "a person writes") - {"system"} <= PEOPLE_AND_BOTS
+    await deliver_all(db, bot)
+    sent = [body["data"]["message"] for body in receiver.bodies() if "message" in body["data"]]
+    assert {message["author_kind"] for message in sent} == {"person"}
+    assert "Friday" not in json.dumps(receiver.bodies())

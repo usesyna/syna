@@ -87,7 +87,7 @@ from syna.auth.models import User
 from syna.auth.principal import principal_of_user
 from syna.db import SessionLocal
 from syna.messaging import messages
-from syna.messaging.access import readers_now, recipients, to_readers
+from syna.messaging.access import people, readers_now, to_readers
 from syna.messaging.integration_models import AssistantRequest
 from syna.messaging.models import AuthorKind, Conversation, Message
 from syna.messaging.references import mentioned_users, parse_mentions, with_names
@@ -365,7 +365,7 @@ async def _start(request_id: uuid.UUID) -> bool:
                 "message_id": request.message_id,
                 "thread_root_id": request.thread_root_id,
             },
-            recipients(conversation),
+            people(conversation),
         )
         await session.commit()
     return True
@@ -392,7 +392,7 @@ async def _finish(
             "reply_id": request.reply_id,
             "outcome": outcome,
         },
-        recipients(conversation),
+        people(conversation),
     )
 
 

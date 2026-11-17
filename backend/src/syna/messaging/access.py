@@ -20,7 +20,10 @@ Everyone who can read a conversation can post in it.
 
 Bots are the exception to all of the above: a bot reads exactly the
 conversations it was added to (``syna.messaging.bots``), whatever their
-project, level or audience, and nothing else.
+project, level or audience, and nothing else. Even there it never reads what
+comes from the memory, which its readers may read and it may not: answers of
+the assistant and posts of rules (:func:`deliverable_to_bots`), in its
+history, its reads, its stream (replay included) and its outgoing events.
 
 Forward checks (what a caller reaches): :func:`readable_conversations`,
 :func:`get_access`, :func:`require_access`. Reverse lookup (who reaches a
@@ -33,7 +36,7 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, status
-from sqlalchemy import ColumnElement, Row, Select, and_, false, or_, select
+from sqlalchemy import ColumnElement, Row, Select, and_, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions, realtime
@@ -42,7 +45,14 @@ from syna.audit.models import AuditEvent
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
-from syna.messaging.models import Conversation, ConversationKind, ConversationMember
+from syna.messaging.models import (
+    RULE_SOURCE_PREFIX,
+    AuthorKind,
+    Conversation,
+    ConversationKind,
+    ConversationMember,
+    Message,
+)
 from syna.permissions import Principal, Role
 from syna.workspaces.models import WorkspaceMember
 
@@ -69,6 +79,25 @@ class ConversationAccess:
             return False
         is_manager = self.member is not None and self.member.is_manager
         return is_manager or (self.role is not None and self.role.at_least(Role.ADMIN))
+
+
+# Authors whose messages bots never receive.
+_NOT_FOR_BOTS = (AuthorKind.ASSISTANT,)
+
+
+def deliverable_to_bots(message: Message) -> bool:
+    """Whether a bot of the conversation may read this message: not what comes from the
+    memory (answers of the assistant, posts of rules)."""
+    source = (message.integration or {}).get("source") or ""
+    return message.author_kind not in _NOT_FOR_BOTS and not source.startswith(RULE_SOURCE_PREFIX)
+
+
+def deliverable_to_bots_clause() -> ColumnElement[bool]:
+    """:func:`deliverable_to_bots` as a condition on ``Message``."""
+    return and_(
+        Message.author_kind.not_in(_NOT_FOR_BOTS),
+        func.coalesce(Message.integration["source"].astext, "").not_like(f"{RULE_SOURCE_PREFIX}%"),
+    )
 
 
 def may_wake_assistant(principal: Principal) -> bool:
@@ -265,6 +294,20 @@ def recipients(conversation: Conversation) -> realtime.Recipients:
     )
 
 
+def people(conversation: Conversation) -> realtime.Recipients:
+    """The people who can read the conversation when an event is delivered, never its bots."""
+    return realtime.to_recipients(
+        "conversation_people", conversation.id, workspace_id=conversation.workspace_id
+    )
+
+
+def message_recipients(conversation: Conversation, message: Message) -> realtime.Recipients:
+    """Who receives an event about a message: its bots only when it is for them."""
+    if deliverable_to_bots(message):
+        return recipients(conversation)
+    return people(conversation)
+
+
 def to_readers(conversation: Conversation, user_ids: Collection[uuid.UUID]) -> realtime.Recipients:
     """These people, only while they can read the conversation when an event is delivered
     or replayed: for what is personal to them about it (read state, preferences)."""
@@ -351,7 +394,10 @@ async def _resolve_recipients(
     from syna.messaging.bots import bot_readers
 
     found = await readers(session, conversation, user_ids)
+    if target.kind == "conversation_people":
+        return found
     return found | await bot_readers(session, conversation.id, user_ids)
 
 
 realtime.register_recipients("conversation", _resolve_recipients)
+realtime.register_recipients("conversation_people", _resolve_recipients)
