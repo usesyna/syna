@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { House } from 'lucide-react'
 import type { ComponentProps } from 'react'
@@ -52,7 +53,12 @@ function renderSidebar(extra: Partial<ComponentProps<typeof Sidebar>> = {}) {
       ),
     },
   ])
-  return render(<RouterProvider router={router} />)
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
 }
 
 describe('Sidebar', () => {
@@ -62,24 +68,25 @@ describe('Sidebar', () => {
     await i18n.changeLanguage('en')
   })
 
-  it('switches between light and dark from the user footer', async () => {
+  it('switches between light and dark from the preferences of the user menu', async () => {
     const user = userEvent.setup()
     renderSidebar()
     expect(document.documentElement.dataset.theme).toBe('light')
 
-    await user.click(screen.getByRole('button', { name: 'Switch to dark theme' }))
+    await user.click(screen.getByRole('button', { name: /^Account menu: Gabriele/ }))
+    await user.click(screen.getByRole('menuitem', { name: 'Preferences' }))
+    // A submenu item, chosen without moving the pointer out of the submenu's path.
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Dark' }))
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(localStorage.getItem('syna.theme')).toBe('dark')
-
-    await user.click(screen.getByRole('button', { name: 'Switch to light theme' }))
-    expect(document.documentElement.dataset.theme).toBe('light')
   })
 
-  it('changes language from the preferences menu', async () => {
+  it('changes language from the preferences of the user menu', async () => {
     const user = userEvent.setup()
     renderSidebar()
-    await user.click(screen.getByRole('button', { name: 'Preferences' }))
-    await user.click(screen.getByRole('menuitemradio', { name: 'Italiano' }))
+    await user.click(screen.getByRole('button', { name: /^Account menu: Gabriele/ }))
+    await user.click(screen.getByRole('menuitem', { name: 'Preferences' }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Italiano' }))
     expect(i18n.resolvedLanguage).toBe('it')
     expect(await screen.findByRole('heading', { name: 'Progetti' })).toBeInTheDocument()
   })

@@ -3,18 +3,13 @@ import {
   ChevronRight,
   ChevronsUpDown,
   FileText,
-  LogOut,
-  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
   Plus,
   Presentation,
   Search,
-  Settings,
-  Sun,
   Table2,
-  UserRound,
 } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import type { DragEvent, ReactNode } from 'react'
@@ -40,7 +35,6 @@ import { MarkTile } from '@/components/ui/Mark'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { SOURCE_STYLES } from '@/components/ui/sources'
 import type { SourceKind } from '@/components/ui/sources'
-import { SUPPORTED_LANGUAGES } from '@/i18n'
 import {
   ArrangeMenu,
   roomForActions,
@@ -53,8 +47,7 @@ import type { SectionKey } from '@/features/sidebar/layout'
 import { ArrangeSlot } from '@/features/sidebar/slot'
 import { useSortable } from '@/features/sidebar/sortable'
 import { cn } from '@/lib/cn'
-import { useTheme } from '@/lib/theme'
-import type { ThemePreference, TransparencyPreference } from '@/lib/theme'
+import { UserMenu } from '@/features/account/status/UserMenu'
 import { useShell } from './ShellContext'
 
 export interface SidebarNavItem {
@@ -334,7 +327,7 @@ export function Sidebar({
         {conversationsOnly || arranging?.status === 'pending' ? null : more}
       </div>
 
-      <UserFooter
+      <UserMenu
         user={user}
         onOpenSettings={onOpenSettings}
         onOpenAccount={onOpenAccount}
@@ -710,100 +703,5 @@ function SourceRow({ source }: { source: SidebarSource }) {
         {label}
       </span>
     </Link>
-  )
-}
-
-function UserFooter({
-  user,
-  onOpenSettings,
-  onOpenAccount,
-  onSignOut,
-}: {
-  user: SidebarUser
-  onOpenSettings?: () => void
-  onOpenAccount?: () => void
-  onSignOut?: () => void
-}) {
-  const { t, i18n } = useTranslation()
-  const { theme, resolvedTheme, setTheme, transparency, setTransparency } = useTheme()
-  const next = resolvedTheme === 'dark' ? 'light' : 'dark'
-  return (
-    <div className="flex shrink-0 items-center gap-1 border-t border-glass-divider p-2 text-sm">
-      <div className="flex h-9 min-w-0 flex-1 items-center gap-2 px-1.5">
-        <Avatar name={user.name} identity={user.identity} decorative />
-        <div className="min-w-0 flex-1 leading-tight">
-          <b className="block truncate font-semibold">{user.name}</b>
-          <span className="block truncate text-xs text-fg-subtle">{user.role}</span>
-        </div>
-      </div>
-      <IconButton
-        label={next === 'dark' ? t('shell.switchToDark') : t('shell.switchToLight')}
-        icon={next === 'dark' ? <Moon aria-hidden /> : <Sun aria-hidden />}
-        onClick={() => setTheme(next)}
-        className={ghostOnCanvas}
-      />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <IconButton
-            label={t('shell.preferences')}
-            icon={<Settings aria-hidden />}
-            className={ghostOnCanvas}
-          />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="end">
-          <DropdownMenuLabel>{t('theme.label')}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={theme}
-            onValueChange={(value) => setTheme(value as ThemePreference)}
-          >
-            {(['light', 'dark', 'system'] as const).map((option) => (
-              <DropdownMenuRadioItem key={option} value={option}>
-                {t(`theme.${option}`)}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>{t('transparency.label')}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={transparency}
-            onValueChange={(value) => setTransparency(value as TransparencyPreference)}
-          >
-            {(['system', 'reduced'] as const).map((option) => (
-              <DropdownMenuRadioItem key={option} value={option}>
-                {t(`transparency.${option}`)}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>{t('language.label')}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={i18n.resolvedLanguage ?? 'en'}
-            onValueChange={(value) => void i18n.changeLanguage(value)}
-          >
-            {SUPPORTED_LANGUAGES.map((language) => (
-              <DropdownMenuRadioItem key={language} value={language} lang={language}>
-                {t(`language.${language}`)}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-          {onOpenSettings || onOpenAccount || onSignOut ? <DropdownMenuSeparator /> : null}
-          {onOpenAccount ? (
-            <DropdownMenuItem icon={<UserRound aria-hidden />} onSelect={onOpenAccount}>
-              {t('shell.account')}
-            </DropdownMenuItem>
-          ) : null}
-          {onOpenSettings ? (
-            <DropdownMenuItem icon={<Settings aria-hidden />} onSelect={onOpenSettings}>
-              {t('shell.settings')}
-            </DropdownMenuItem>
-          ) : null}
-          {onSignOut ? (
-            <DropdownMenuItem icon={<LogOut aria-hidden />} onSelect={onSignOut}>
-              {t('shell.signOut')}
-            </DropdownMenuItem>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
   )
 }
