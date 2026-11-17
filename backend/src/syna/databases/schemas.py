@@ -299,6 +299,51 @@ class DatabaseQueryResult(BaseModel):
     groups: list[DatabaseGroup] | None
 
 
+class DatabaseCalculationQuery(BaseModel):
+    """What to calculate over: a view and, on top of it, an ad-hoc filter, as in a query."""
+
+    view_id: uuid.UUID | None = None
+    filter: dict[str, Any] | None = Field(
+        default=None, description="AND-ed with the filter of the view (see filter_mode)."
+    )
+    filter_mode: Literal["and", "replace"] = "and"
+    search: str | None = Field(default=None, max_length=200, description="Matches titles.")
+    calculations: dict[str, str] | None = Field(
+        default=None,
+        description=(
+            "`{property id: function}` to use instead of the `calculations` of the view, "
+            "to try them before saving them. `none` leaves a property out."
+        ),
+    )
+
+
+class DatabaseCalculation(BaseModel):
+    property: str
+    function: str
+    value: float | int | str | None = Field(
+        description=(
+            "A number, an ISO date for `earliest` and `latest`, or null: no value to "
+            "calculate from, or `error` is set."
+        )
+    )
+    error: str | None = Field(
+        description="Why there is no value, in plain English; `code` tells it apart."
+    )
+    code: str | None = Field(
+        description=(
+            "`too_large` when computing it would take too much (never a partial number), "
+            "`not_applicable` when a formula or rollup gives values the function does not fit."
+        )
+    )
+
+
+class DatabaseCalculations(BaseModel):
+    total: int = Field(description="Matching rows the caller can read.")
+    results: list[DatabaseCalculation] = Field(
+        description="One per property with a calculation, in display order."
+    )
+
+
 class DatabaseViewCreate(BaseModel):
     name: Name
     layout: DatabaseViewLayout = DatabaseViewLayout.TABLE

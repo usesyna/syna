@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError
 
 from syna.auth.principal import PrincipalDep
-from syna.databases import csvio, formula, rows, service, views
+from syna.databases import calculations, csvio, formula, rows, service, views
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -27,6 +27,8 @@ from syna.databases.schemas import (
     DatabaseBulkRestore,
     DatabaseBulkTrash,
     DatabaseBulkUpdate,
+    DatabaseCalculationQuery,
+    DatabaseCalculations,
     DatabaseCreate,
     DatabaseFormulaCheck,
     DatabaseFormulaCheckResult,
@@ -476,6 +478,68 @@ async def query_database_by_get(
             "q is not a valid query",
         ) from error
     return await _run_query(payload, found, principal, session)
+
+
+async def _run_calculations(
+    payload: DatabaseCalculationQuery,
+    found: DatabaseAccess,
+    principal: Principal,
+    session: SessionDep,
+) -> DatabaseCalculations:
+    result = await calculations.calculate(
+        session,
+        principal,
+        found,
+        QuerySpec(
+            view_id=payload.view_id,
+            filter=payload.filter,
+            filter_mode=payload.filter_mode,
+            search=payload.search,
+        ),
+        payload.calculations,
+    )
+    return DatabaseCalculations(total=result.total, results=result.results)
+
+
+@router.post("/databases/{database_id}/calculations")
+async def calculate_database(
+    payload: DatabaseCalculationQuery,
+    found: LiveDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabaseCalculations:
+    """The calculations shown under the columns of a view, for the rows it matches.
+
+    Only rows and values the caller can read are used. A calculation that would
+    take too much has no value and the code `too_large`: never a partial number.
+    """
+    return await _run_calculations(payload, found, principal, session)
+
+
+@router.get("/databases/{database_id}/calculations")
+async def calculate_database_by_get(
+    found: LiveDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+    query_json: Annotated[
+        str | None,
+        Query(
+            alias="q",
+            max_length=20_000,
+            description="The body of the POST variant as JSON, for read-only tokens.",
+        ),
+    ] = None,
+) -> DatabaseCalculations:
+    """The same as the POST variant, for clients limited to reading (read-only tokens)."""
+    try:
+        payload = DatabaseCalculationQuery.model_validate_json(query_json or "{}")
+    except ValidationError as error:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "database.invalid_query",
+            "q is not a valid query",
+        ) from error
+    return await _run_calculations(payload, found, principal, session)
 
 
 # --- Rows -------------------------------------------------------------------
