@@ -392,6 +392,14 @@ async def test_widening_a_project_needs_a_preview_and_a_confirmation(
     assert narrowed.json()["visibility_change"]["gained_total"] == 0
     assert (await world.editor.client.get(url)).status_code == 404
 
+    # Widening is confirmed even when nobody is there yet to gain access.
+    for member in (world.editor, world.viewer):
+        removed = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{member.id}")
+        assert removed.status_code == 204
+    empty = await world.admin.client.patch(url, json={"visibility": "workspace"})
+    assert empty.status_code == 409
+    assert empty.json()["params"]["visibility_change"]["gained_total"] == 0
+
 
 async def test_project_slug_is_unique_per_workspace(api: Api, world: World) -> None:
     first = await api.create_project(world.owner, world.acme, "Docs")

@@ -714,7 +714,9 @@ async def update_project(
         )
     if dry_run:
         return project, change, False
-    if change is not None and change.gained_access and not confirm_widening:
+    # Even when nobody gains access now, everyone who joins the workspace later will.
+    widening = change is not None and change.to_visibility is ProjectVisibility.WORKSPACE
+    if widening and not confirm_widening:
         raise _conflict(
             "project.widening_confirmation_required",
             "Giving the project the workspace visibility lets more people in: preview it, "
