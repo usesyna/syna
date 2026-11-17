@@ -6,6 +6,7 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
+from procrastinate import periodic
 from procrastinate.worker import Worker
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -139,21 +140,30 @@ async def test_workers_of_tests_defer_periodic_tasks_only_when_asked(db: AsyncSe
     assert await overview.queue_depth(db) == []
 
 
-async def test_a_test_can_ask_for_the_periodic_tasks(db: AsyncSession, periodic_tasks) -> None:
-    # The deferrer of a worker, run on its own: a short worker run can end before its turn.
+async def test_a_test_can_ask_for_the_periodic_tasks(
+    db: AsyncSession, periodic_tasks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The deferrer of a worker, run on its own for one round: it defers what is due (tasks
+    # run every minute always are), then waits for the next tick, where it is stopped.
+    round_done = asyncio.Event()
+
+    async def stop_after_the_round(self: periodic.PeriodicDeferrer, next_tick: float) -> None:
+        round_done.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(periodic.PeriodicDeferrer, "wait", stop_after_the_round)
     jobs.load_tasks()
     async with jobs.app.open_async():
         deferrer = asyncio.create_task(Worker._periodic_deferrer(SimpleNamespace(app=jobs.app)))
+        waiting = asyncio.create_task(round_done.wait())
         try:
-            for _ in range(500):
-                if await _periodic_defers(db):
-                    break
-                await db.rollback()
-                await asyncio.sleep(0.01)
+            await asyncio.wait({deferrer, waiting}, return_when=asyncio.FIRST_COMPLETED)
+            assert round_done.is_set(), "the deferrer stopped before deferring anything"
         finally:
-            deferrer.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await deferrer
+            for task in (deferrer, waiting):
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
 
     assert await _periodic_defers(db) > 0
 
