@@ -451,6 +451,40 @@ async def test_a_nested_board_follows_its_page(api: Api, world: World) -> None:
     assert gone.error["code"] == "whiteboard.not_found"
 
 
+async def test_a_nested_board_is_listed_alike_among_pages_and_among_boards(
+    api: Api, world: World
+) -> None:
+    """A board kept under a page turns up in list_pages and in list_whiteboards for the
+    same tokens, and for no other."""
+    handbook = await page(world.editor, world.general, "Handbook", level_rank=0)
+    under = {"parent_page_id": handbook["id"]}
+    public = await create(world.editor, world.general, "Open sketch", level_rank=0, **under)
+    internal = await create(world.editor, world.general, "Inner sketch", level_rank=10, **under)
+
+    async def listed(actor: Actor, **fields) -> tuple[set[str], set[str]]:
+        async with connect(await token(api, actor, **fields)) as client:
+            pages = await ok(client, "list_pages", parent_id=handbook["id"])
+            boards = await ok(client, "list_whiteboards", project_id=world.general)
+        among_pages = {node["id"] for node in pages.data["pages"] if node["node"] == "whiteboard"}
+        among_boards = {
+            board["id"]
+            for board in boards.data["whiteboards"]
+            if board["parent_page_id"] == handbook["id"]
+        }
+        return among_pages, among_boards
+
+    both = {public["id"], internal["id"]}
+    assert await listed(world.editor) == (both, both)
+    assert await listed(world.editor, max_level_rank=0) == ({public["id"]}, {public["id"]})
+    assert await listed(world.viewer) == ({public["id"]}, {public["id"]})
+    async with connect(await token(api, world.outsider)) as client:
+        pages = await call(client, "list_pages", parent_id=handbook["id"])
+        boards = await call(client, "list_whiteboards", project_id=world.general)
+        missing = await call(client, "list_whiteboards", project_id=str(uuid.uuid4()))
+    assert pages.error["code"] == "page.not_found"
+    assert boards.error == missing.error
+
+
 async def test_a_move_that_widens_the_audience_is_left_to_a_person(api: Api, world: World) -> None:
     board = await drawn_board(world.owner, world.secret, "Payroll", level_rank=0)
     rest, created = await api.token(world.owner)
