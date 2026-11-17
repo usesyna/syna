@@ -34,19 +34,16 @@ from syna.permissions import (
 
 router = APIRouter(tags=["audit"])
 
-# (session, reader, workspace id, the target id column) -> whether the reader may see
-# the target.
-Visible = Callable[
-    [AsyncSession, Principal, uuid.UUID, ColumnElement[str | None]],
-    Awaitable[ColumnElement[bool]],
-]
+# (session, reader, workspace id) -> a condition on ``AuditEvent``: the events about
+# targets of a type the reader may see.
+Visible = Callable[[AsyncSession, Principal, uuid.UUID], Awaitable[ColumnElement[bool]]]
 
-_restricted: dict[str, Visible] = {}
+_restricted: list[tuple[str, Visible]] = []
 
 
 def restrict_to_readers(target_type: str, visible: Visible) -> None:
-    """Show the events about targets of this type only to who can read the target now."""
-    _restricted[target_type] = visible
+    """Show the events about targets of this type only when ``visible`` holds for them."""
+    _restricted.append((target_type, visible))
 
 
 class AuditActor(BaseModel):
@@ -106,10 +103,10 @@ async def list_events(
         else AuditEvent.workspace_id == workspace_id
     )
     if reader is not None and workspace_id is not None:
-        for target_type, visible in _restricted.items():
+        for target_type, visible in _restricted:
             in_log = in_log & or_(
                 AuditEvent.target_type.is_distinct_from(target_type),
-                await visible(session, reader, workspace_id, AuditEvent.target_id),
+                await visible(session, reader, workspace_id),
             )
     stmt = stmt.where(in_log)
     if filters.action is not None:

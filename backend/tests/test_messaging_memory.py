@@ -317,6 +317,32 @@ async def test_deleted_or_excluded_text_leaves_the_memory_without_waiting_for_a_
     assert await found(peer.client) == ["#Reorg"]
 
 
+async def test_the_audit_log_keeps_what_happens_to_a_mirror_with_its_conversation(
+    api: Api, world: World, peer: Actor, spaces: dict[str, dict], db: AsyncSession
+) -> None:
+    private = spaces["private"]
+    said = await post(world.editor, private, "the osprey is private too")
+    await mirror_now(private)
+    item = (await items(db, private))["day"]
+    await memory.create_fact(
+        db, world.editor.principal, body="Birds are kept close", evidence_ids=[item.id]
+    )
+    await db.commit()
+
+    deleted = await world.editor.client.delete(f"/messages/{said['id']}")
+    raised = await world.editor.client.patch(
+        f"/conversations/{spaces['public']['id']}", json={"level_rank": 10}
+    )
+    assert (deleted.status_code, raised.status_code) == (204, 200)
+
+    logged = await api.audit(world.owner, world.acme)
+    about_items = [event for event in logged if event["target_type"] == "memory_item"]
+    # The mirrors follow their conversations, whose own events say what changed; a fact in
+    # the audience of a private conversation is listed only to its members.
+    assert [e for e in about_items if e["metadata"]["source_type"] == "messaging"] == []
+    assert str(item.audience_id) not in str(about_items)
+
+
 # --- Settings ---------------------------------------------------------------
 
 
