@@ -249,13 +249,16 @@ async def test_access_lost_during_the_query_embedding_leaves_no_trace(
     assert response.json() == fresh
 
 
+@pytest.mark.parametrize("match", ["all", "any"])
 async def test_access_lost_at_the_last_lookup_leaves_no_count_label_or_cursor(
     db: AsyncSession,
     world: World,
     corpus: dict[str, uuid.UUID],
     monkeypatch: pytest.MonkeyPatch,
+    match: search_service.Match,
 ) -> None:
-    """Hits, totals, labels and the cursor all come from what the caller reads at the end."""
+    """Hits, totals, labels and the cursor all come from what the caller reads at the end,
+    for the search box and for a question alike."""
     revoked = False
     async with SessionLocal() as session:
         execute = session.execute
@@ -270,9 +273,13 @@ async def test_access_lost_at_the_last_lookup_leaves_no_count_label_or_cursor(
             return await execute(statement, *args, **kwargs)
 
         monkeypatch.setattr(session, "execute", raise_before_project_names)
-        raced = await search_service.search(session, world.editor.principal, "falcon", limit=3)
+        raced = await search_service.search(
+            session, world.editor.principal, "falcon", limit=3, match=match
+        )
     async with SessionLocal() as session:
-        fresh = await search_service.search(session, world.editor.principal, "falcon", limit=3)
+        fresh = await search_service.search(
+            session, world.editor.principal, "falcon", limit=3, match=match
+        )
 
     assert revoked
     assert {_code(hit.title) for hit in fresh.hits} == {"public", "dm", "other"}
