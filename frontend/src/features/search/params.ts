@@ -1,0 +1,94 @@
+/** What is searched and how it is narrowed, kept in the URL so a search can be shared. */
+import type { MemoryKind, SearchQuery } from './api'
+
+export const KINDS = ['page', 'source', 'fact'] as const satisfies readonly MemoryKind[]
+export const DATE_RANGES = ['week', 'month', 'year'] as const
+export type DateRange = (typeof DATE_RANGES)[number]
+
+export interface SearchState {
+  q: string
+  /** Every workspace of the person, not only the current one. */
+  all: boolean
+  kind?: MemoryKind
+  /** A source type, such as jira or page. */
+  source?: string
+  /** A project id. */
+  project?: string
+  /** A workspace id, when searching all of them. */
+  workspace?: string
+  date?: DateRange
+  verified: boolean
+}
+
+export type FilterName = 'kind' | 'source' | 'project' | 'workspace' | 'date' | 'verified'
+export const FILTERS: FilterName[] = ['kind', 'source', 'project', 'workspace', 'date', 'verified']
+
+const DAYS: Record<DateRange, number> = { week: 7, month: 31, year: 366 }
+
+export function readSearch(params: URLSearchParams): SearchState {
+  const kind = params.get('kind')
+  const date = params.get('date')
+  const all = params.get('scope') === 'all'
+  return {
+    q: params.get('q') ?? '',
+    all,
+    kind: KINDS.includes(kind as MemoryKind) ? (kind as MemoryKind) : undefined,
+    source: params.get('source') || undefined,
+    project: params.get('project') || undefined,
+    workspace: (all && params.get('workspace')) || undefined,
+    date: DATE_RANGES.includes(date as DateRange) ? (date as DateRange) : undefined,
+    verified: params.get('verified') === '1',
+  }
+}
+
+/** Writes the state into a copy of the params, leaving the other params alone. */
+export function writeSearch(params: URLSearchParams, state: SearchState): URLSearchParams {
+  const next = new URLSearchParams(params)
+  const values: Record<string, string | undefined> = {
+    q: state.q || undefined,
+    scope: state.all ? 'all' : undefined,
+    kind: state.kind,
+    source: state.source,
+    project: state.project,
+    workspace: state.all ? state.workspace : undefined,
+    date: state.date,
+    verified: state.verified ? '1' : undefined,
+  }
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) next.delete(key)
+    else next.set(key, value)
+  }
+  return next
+}
+
+export function activeFilters(state: SearchState): FilterName[] {
+  return FILTERS.filter((name) => Boolean(state[name]))
+}
+
+export function withoutFilters(state: SearchState): SearchState {
+  return { q: state.q, all: state.all, verified: false }
+}
+
+/** The request for the state; dates are rounded to the hour so the cache keeps working. */
+export function toQuery(
+  state: SearchState,
+  currentWorkspaceId: string,
+  now = Date.now(),
+): SearchQuery | null {
+  const q = state.q.trim()
+  if (!q) return null
+  const hour = 3_600_000
+  const since = state.date
+    ? new Date(Math.floor(now / hour) * hour - DAYS[state.date] * 86_400_000).toISOString()
+    : undefined
+  const workspace = state.all ? state.workspace : currentWorkspaceId
+  return {
+    q,
+    workspace_id: workspace ? [workspace] : undefined,
+    project_id: state.project ? [state.project] : undefined,
+    kind: state.kind ? [state.kind] : undefined,
+    source_type: state.source ? [state.source] : undefined,
+    since,
+    verified: state.verified || undefined,
+  }
+}

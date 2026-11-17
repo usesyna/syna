@@ -1,0 +1,95 @@
+{
+  "title": "Search",
+  "titleFor": "“{{query}}”",
+  "detail": "Memory",
+  "field": {
+    "label": "Search pages and memory",
+    "placeholder": "Search pages and memory",
+    "clear": "Clear the search",
+    "help": "Results appear as you type. Press the down arrow to move to them."
+  },
+  "scope": {
+    "label": "Where to search",
+    "here": "This workspace",
+    "all": "All my workspaces"
+  },
+  "filters": {
+    "label": "Narrow the results",
+    "kind": "Kind",
+    "source": "Source",
+    "project": "Project",
+    "workspace": "Workspace",
+    "date": "Date",
+    "verified": "Verified",
+    "thisOne": "Chosen earlier"
+  },
+  "kinds": {
+    "page": "Pages",
+    "source": "From sources",
+    "fact": "Facts"
+  },
+  "dates": {
+    "week": "Past week",
+    "month": "Past month",
+    "year": "Past year"
+  },
+  "results": {
+    "label": "Results",
+    "untitled": "Untitled",
+    "private": "Private conversation",
+    "privateHelp": "Only the people in this conversation can find it.",
+    "openInSource": "Open in {{source}}, in a new tab",
+    "openInSourceHint": "Open in {{source}} (o)",
+    "loadingMore": "Loading more results",
+    "loadMore": "Show more",
+    "end": "That's everything that matches.",
+    "count_one": "{{count}} result",
+    "count_other": "{{count}} results",
+    "announce_one": "{{count}} result",
+    "announce_other": "{{count}} results",
+    "access": "Results depend on what you can access."
+  },
+  "notice": {
+    "noModel": "Matching words only: search by meaning needs an embedding model, and none is set up.",
+    "providerError": "Matching words only for now: the embedding model could not be reached.",
+    "setUpModel": "Set up a model",
+    "checkModel": "Check the model settings"
+  },
+  "first": {
+    "recent": "Recent searches",
+    "forget": "Remove “{{query}}” from recent searches",
+    "title": "Find the answer or the document",
+    "body": "Search reads your pages and everything your sources bring in: issues, pull requests, notes and the facts drawn from them. Type a few words, or ask the way you'd ask a colleague.",
+    "example1": "signing keys",
+    "example2": "who decided on single sign-on",
+    "example3": "support hours",
+    "tips": "Ways to be precise"
+  },
+  "tips": {
+    "phraseExample": "\"release train\"",
+    "phrase": "These words, in this order",
+    "excludeExample": "okta -azure",
+    "exclude": "Leave out results with a word",
+    "eitherExample": "okta or azure",
+    "either": "Either word"
+  },
+  "empty": {
+    "title": "Nothing matches <q>{{query}}</q>",
+    "body": "Try fewer or different words, or a word you'd expect in the title.",
+    "withFilters_one": "One filter is narrowing the results. Remove it to see more.",
+    "withFilters_other": "{{count}} filters are narrowing the results. Remove them to see more.",
+    "clearFilters": "Remove all filters",
+    "searchAll": "Search all my workspaces",
+    "activeFilters": "Active filters",
+    "removeFilter": "(remove)",
+    "announce": "No results"
+  },
+  "palette": {
+    "pages": "Pages",
+    "memories": "Memories",
+    "search": "Search",
+    "everywhere": "Search everywhere for “{{query}}”",
+    "openSearch": "Search pages and memory",
+    "recentSearches": "Recent searches"
+  }
+}
