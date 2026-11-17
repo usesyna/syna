@@ -29,6 +29,9 @@ EMOJI_MAX_BYTES = 128 * 1024
 EMOJI_MAX_PIXELS = 128
 # Room for the multipart envelope and the form fields around an uploaded file.
 MULTIPART_ENVELOPE = 64 * 1024
+# Distinct targets of the cards of a whiteboard resolved in one read of its cards
+# (``GET /whiteboards/{id}/cards``); the ones beyond are left out and the answer says so.
+WHITEBOARD_CARDS_RESOLVED = 500
 # The body of a request to the incoming webhook of a channel (``syna.messaging.hooks``).
 INCOMING_WEBHOOK_MAX_BYTES = 256 * 1024
 
