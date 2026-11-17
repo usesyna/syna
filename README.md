@@ -82,6 +82,7 @@ These rules hold for every feature, including background jobs, chat and MCP.
 ### Authentication
 
 - Local accounts (email and password, argon2) and OIDC single sign-on.
+- Two-step verification for local accounts: time-based codes from an authenticator app plus recovery codes. A workspace can require it from its members.
 - The first account created on a fresh instance becomes the instance admin; setup is protected by a one-time setup token. After that, accounts are created by invitation (a link that can be copied, emailed only when SMTP is configured) or by OIDC just-in-time provisioning for allowed domains, which maps to a default workspace, role and clearance.
 - The instance admin is an operator: users, identity providers, instance defaults, jobs and backups. The role gives no access to workspace content; content is reached only through workspace membership.
 - Browser sessions use an httpOnly cookie backed by a server-side session row.
@@ -99,6 +100,15 @@ These rules hold for every feature, including background jobs, chat and MCP.
 - Pages cite memory items through an inline memory mention. Backlinks are kept in `page_memory_refs`.
 
 Facts carry `origin` (`auto` or `manual`), `review_status` (`approved`, `pending`, `rejected`) and `verified` (confirmed by a human). Each project chooses its `fact_review_mode`: `auto` (extracted facts are saved as approved and flagged as auto-extracted) or `queue` (they wait in the review inbox until a human approves them). Only approved facts are visible to search, chat and MCP.
+
+### Capture, import and living pages
+
+- **Files:** PDF, Word, Markdown and plain-text files can be uploaded to a project. Their text is extracted and becomes a source item, with the original kept as an attachment.
+- **Import:** a Notion export or an Obsidian folder becomes pages, with structure, links and attachments preserved as far as the format allows.
+- **Quick capture:** a bookmarklet and the share target of the installed web app save a web page or a selection into a personal inbox, to be filed into a project later.
+- **Living pages:** a page can be generated and kept up to date from memory ("everything we know about customer X", the status of a project). Every statement cites its sources, the page follows the derived-content rule, and it stays marked as automatic until a person verifies it.
+- **Knowledge graph:** a visual map of how pages, memory items, sources and people are linked, limited to what the viewer can access.
+- **Sample workspace:** a fresh instance offers a demo workspace with sample content, removable in one click, so that people see how Syna works before connecting anything.
 
 ### Messaging
 
@@ -176,6 +186,7 @@ Workspace owners and admins get:
 - **Models and usage:** provider settings with a test button, the external processing ceiling, and usage per feature and member.
 - **Audit log:** an append-only record of sign-ins, membership, role, clearance, level and visibility changes, connection and token changes, MCP writes and exports.
 - **Data:** trash and export.
+- **Knowledge health:** the questions Ask Syna could not answer and the pages nobody has updated for a long time, so that writers know what is missing.
 
 The instance admin gets users and identity providers, instance defaults, usage per workspace and a status page: worker heartbeat, queue depth, failed jobs with retry, embedding backlog, migration state and storage.
 
@@ -260,3 +271,5 @@ A schema change is a new revision: `uv run --directory backend alembic revision 
 8. More connectors: Confluence, Linear, Slack, Google Drive, Gmail, meeting transcripts.
 
 In parallel with the steps above: messaging (channels, direct messages, threads, bots and integrations).
+
+Also planned: file upload and import (Notion, Obsidian), quick capture, living pages, a sample workspace, two-step verification, knowledge health, a knowledge graph, and a public site with documentation (`website/`).
