@@ -267,6 +267,25 @@ async def test_the_sample_company_is_complete(seeded: demo.DemoResult, db: Async
     assert kinds == {"rectangle", "arrow", "text"}
 
 
+async def test_connection_history_is_shown_only_to_who_reads_everything(
+    seeded: demo.DemoResult, db: AsyncSession, clients: dict[str, AsyncClient]
+) -> None:
+    """Totals count items a persona below the top level may not know exist: none gets them."""
+    connections = list(
+        await db.scalars(select(Connection).where(Connection.workspace_id == seeded.workspace_id))
+    )
+    assert connections
+    for connection in connections:
+        for persona in ("writer", "reader", "support"):
+            for history in ("runs", "deliveries"):
+                refused = await clients[persona].get(f"/connections/{connection.id}/{history}")
+                assert refused.status_code in (403, 404), refused.text
+        runs = await clients["admin"].get(f"/connections/{connection.id}/runs")
+        assert all(run["created"] is not None for run in runs.json()["items"])
+        deliveries = await clients["admin"].get(f"/connections/{connection.id}/deliveries")
+        assert all(delivery["event_count"] is not None for delivery in deliveries.json())
+
+
 async def test_every_citation_and_mention_resolves(
     seeded: demo.DemoResult, db: AsyncSession
 ) -> None:
