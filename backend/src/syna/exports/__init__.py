@@ -35,8 +35,12 @@ removed. The build records what the file holds (the highest level, the
 projects, the private audiences: ``Export.contents``); seeing or downloading
 the export checks it against the requester's access of the moment, and answers
 404 as for an export that does not exist when any of it is out of reach. A person has at
-most two exports being prepared at a time, and an export is at most
-``SYNA_EXPORT_MAX_MB`` before compression. Requests and downloads are in the
+most two exports being prepared at a time, exports ready or being prepared
+are limited per person and per workspace (``SYNA_EXPORT_MAX_READY_PER_PERSON``,
+``SYNA_EXPORT_MAX_READY_PER_WORKSPACE``), and an export is at most
+``SYNA_EXPORT_MAX_MB`` before compression. The expiry job also removes the
+files of the exports folder that no export being prepared or ready refers to
+(left by a failed build or by a deleted workspace or account). Requests and downloads are in the
 audit log.
 """
 

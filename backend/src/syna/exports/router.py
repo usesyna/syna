@@ -88,7 +88,9 @@ async def request_export(
     It contains what you can read at your clearance when it is built: say so in
     the interface, whatever the workspace holds. At most two exports are prepared
     for a person at a time (409 `export.too_many`), one per workspace or project
-    (409 `export.in_progress`). Follow it with
+    (409 `export.in_progress`). Exports ready to download or being prepared are
+    limited per person (409 `export.too_many_ready`) and per workspace (409
+    `export.workspace_too_many_ready`), `params.limit` saying how many. Follow it with
     `GET /exports/{id}`; the file is kept for `SYNA_EXPORT_RETENTION_HOURS`.
     """
     export = await service.request_export(session, principal, workspace_id, payload.project_id)

@@ -362,6 +362,72 @@ async def test_a_person_prepares_two_exports_at_a_time(db: AsyncSession, world: 
     await request(world.owner, world.acme, project_id=world.secret)
 
 
+async def test_exports_kept_for_download_are_limited(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "export_max_ready_per_person", 2)
+    monkeypatch.setattr(get_settings(), "export_max_ready_per_workspace", 3)
+    first = await build(await request(world.owner, world.acme))
+    await build(await request(world.owner, world.acme, project_id=world.general))
+
+    held = await request(world.owner, world.acme, 409, project_id=world.secret)
+
+    assert (held["code"], held["params"]) == ("export.too_many_ready", {"limit": 2})
+    assert "2 exports" in held["detail"]
+    # Another workspace counts too: the limit is per person.
+    other = await request(world.owner, world.other, 409)
+    assert other["code"] == "export.too_many_ready"
+    # Once one has expired, there is room again.
+    await db.execute(
+        update(Export)
+        .where(Export.id == uuid.UUID(first["id"]))
+        .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    )
+    await db.commit()
+    await request(world.owner, world.acme, project_id=world.secret)
+
+    # Three exports of the workspace kept or being prepared: nobody adds a fourth.
+    await request(world.admin, world.acme)
+    full = await request(world.admin, world.acme, 409, project_id=world.general)
+    assert (full["code"], full["params"]) == ("export.workspace_too_many_ready", {"limit": 3})
+
+
+async def test_files_in_the_exports_folder_without_an_export_are_removed(
+    db: AsyncSession, world: World, storage_dir: Path, tmp_path: Path
+) -> None:
+    ready = await build(await request(world.admin, world.acme))
+    preparing = await request(world.owner, world.acme)
+    folder = storage_dir / "exports"
+    kept = folder / uuid.UUID(ready["id"]).hex
+    being_written = folder / uuid.UUID(preparing["id"]).hex
+    being_written.write_bytes(b"zip")
+    orphan = folder / uuid.uuid4().hex
+    orphan.write_bytes(b"left behind")
+    attachment = storage_dir / "attachments" / "a1"
+    attachment.parent.mkdir(parents=True)
+    attachment.write_bytes(b"not an export")
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"keep me")
+    linked = folder / uuid.uuid4().hex
+    linked.symlink_to(outside)
+    outside_folder = tmp_path / "elsewhere"
+    outside_folder.mkdir()
+    (outside_folder / uuid.uuid4().hex).write_bytes(b"keep me too")
+    (folder / "linked-folder").symlink_to(outside_folder, target_is_directory=True)
+
+    await tasks.expire_exports.func()
+
+    assert kept.exists()
+    assert being_written.exists()
+    assert attachment.exists()
+    assert not orphan.exists()
+    # A link is removed, never what it points to.
+    assert not linked.is_symlink()
+    assert outside.read_bytes() == b"keep me"
+    assert [path.read_bytes() for path in outside_folder.iterdir()] == [b"keep me too"]
+    await download(world.admin, ready)
+
+
 async def test_exports_expire_and_their_file_is_removed(
     db: AsyncSession, world: World, storage_dir: Path
 ) -> None:

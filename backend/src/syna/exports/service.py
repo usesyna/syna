@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import IO, Any
 
 from fastapi import status
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
@@ -52,6 +52,8 @@ _BATCH = 200
 _NAME_LENGTH = 100
 # Exports being prepared for one person at a time, across workspaces.
 MAX_UNFINISHED_PER_PERSON = 2
+# The files of exports in the blob store; nothing else is kept there.
+EXPORTS_FOLDER = "exports/"
 # Always the same, whatever the workspace holds: whether anything was left out is
 # itself something the requester may not know.
 ACCESS_NOTE = (
@@ -69,6 +71,10 @@ class ExportTooLarge(Exception):
 
 def _not_found() -> ApiError:
     return ApiError(status.HTTP_404_NOT_FOUND, "export.not_found", "Export not found")
+
+
+def storage_key(export_id: uuid.UUID) -> str:
+    return f"{EXPORTS_FOLDER}{export_id.hex}"
 
 
 def lifetime() -> timedelta:
@@ -135,6 +141,7 @@ async def request_export(
             "until one is ready",
             params={"limit": MAX_UNFINISHED_PER_PERSON},
         )
+    await _ensure_room_to_keep(session, principal, workspace_id)
     export = Export(
         workspace_id=workspace_id, project_id=project_id, requested_by_id=principal.user_id
     )
@@ -152,6 +159,50 @@ async def request_export(
         metadata={"project_id": project_id},
     )
     return export
+
+
+def _kept() -> ColumnElement[bool]:
+    """Exports that hold, or will hold, a file: being prepared, or ready and not expired."""
+    return or_(
+        Export.status.in_((ExportStatus.QUEUED, ExportStatus.RUNNING)),
+        and_(Export.status == ExportStatus.READY, Export.expires_at > func.now()),
+    )
+
+
+async def _ensure_room_to_keep(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> None:
+    """Exports kept for download are limited per person and per workspace (the settings
+    ``SYNA_EXPORT_MAX_READY_PER_PERSON`` and ``SYNA_EXPORT_MAX_READY_PER_WORKSPACE``)."""
+    settings = get_settings()
+    mine = await session.scalar(
+        select(func.count()).where(Export.requested_by_id == principal.user_id, _kept())
+    )
+    limit = settings.export_max_ready_per_person
+    if mine >= limit:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "export.too_many_ready",
+            f"You already have {limit} exports ready to download or being prepared: wait "
+            "until one expires",
+            params={"limit": limit},
+        )
+    # Requests of several people in one workspace: the count holds under concurrency.
+    await session.execute(
+        select(Workspace.id).where(Workspace.id == workspace_id).with_for_update()
+    )
+    held = await session.scalar(
+        select(func.count()).where(Export.workspace_id == workspace_id, _kept())
+    )
+    limit = settings.export_max_ready_per_workspace
+    if held >= limit:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "export.workspace_too_many_ready",
+            f"This workspace already has {limit} exports ready to download or being "
+            "prepared: wait until one expires",
+            params={"limit": limit},
+        )
 
 
 async def list_exports(
@@ -302,7 +353,36 @@ async def expire(session: AsyncSession, *, now: datetime | None = None) -> int:
             .where(Export.id == export_id)
             .values(status=ExportStatus.EXPIRED, storage_key=None)
         )
+    await _remove_orphans()
     return len(rows)
+
+
+async def _remove_orphans() -> None:
+    """Remove the files of the exports folder that no export may still serve.
+
+    A file is kept while its export is being prepared or ready. The keys are
+    listed before the exports are read, so a file written meanwhile belongs to
+    an export already there. Only keys of the blob store are removed: a link is
+    removed as a link, never what it points to.
+    """
+    storage = get_storage()
+    keys = [key async for key in storage.list_keys() if key.startswith(EXPORTS_FOLDER)]
+    if not keys:
+        return
+    async with SessionLocal() as session:
+        live = set(
+            await session.scalars(
+                select(Export.id).where(
+                    Export.status.in_(
+                        (ExportStatus.QUEUED, ExportStatus.RUNNING, ExportStatus.READY)
+                    )
+                )
+            )
+        )
+    kept = {storage_key(export_id) for export_id in live}
+    for key in keys:
+        if key not in kept:
+            await storage.delete(key)
 
 
 async def stale_builds(session: AsyncSession) -> list[uuid.UUID]:
@@ -951,8 +1031,8 @@ async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | N
             await progress("packing", 99)
             contents = _contents(content, attachments)
             size = archive.finish()
-            storage_key = f"exports/{export_id.hex}"
-            await get_storage().write(storage_key, archive.chunks())
+            key = storage_key(export_id)
+            await get_storage().write(key, archive.chunks())
         except ExportTooLarge as exc:
             limit = get_settings().export_max_mb
             await _fail(
@@ -981,7 +1061,7 @@ async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | N
         counts=counts,
         contents=contents,
         size_bytes=size,
-        storage_key=storage_key,
+        storage_key=key,
         finished_at=func.now(),
         expires_at=datetime.now(UTC) + lifetime(),
     )

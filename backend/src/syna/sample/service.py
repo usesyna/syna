@@ -24,6 +24,8 @@ from syna import events, jobs
 from syna.ask import conversations as ask_conversations
 from syna.auth.models import User, UserKind
 from syna.errors import ApiError, raise_on_unique
+from syna.exports import service as exports
+from syna.exports.models import Export
 from syna.messaging.integration_models import Bot
 from syna.sample import content, documents, memory
 from syna.sample.content import OWNER, SampleContext
@@ -219,6 +221,11 @@ async def remove_sample_workspace(session: AsyncSession, workspace_id: uuid.UUID
         select(Attachment.storage_key).where(Attachment.workspace_id == workspace_id)
     ):
         await storage.delete(key)
+    # Its exports, being prepared too: the file a running build writes is named already.
+    for export_id in await session.scalars(
+        select(Export.id).where(Export.workspace_id == workspace_id)
+    ):
+        await storage.delete(exports.storage_key(export_id))
     # Files of messages belong to no project: nothing cascades to their rows.
     await session.execute(
         delete(Attachment).where(
