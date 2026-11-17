@@ -33,6 +33,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 from urllib.parse import urlsplit
 
+import psycopg
 from fastapi import WebSocket, status
 from pycrdt import (
     Awareness,
@@ -49,7 +50,7 @@ from pycrdt import (
     read_message,
 )
 from sqlalchemy import event as sqlalchemy_event
-from sqlalchemy import select
+from sqlalchemy import func, make_url, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
@@ -410,11 +411,32 @@ class Room:
         self.version = version
         return version
 
+    async def merge_stored(self, session: AsyncSession) -> bool:
+        """Apply what another process stored since this room last did (an automation's write).
+
+        Yjs updates merge, so nothing of either side is lost; connected clients
+        receive the difference as an ordinary edit. Call with the lock held.
+        """
+        row = (
+            await session.execute(
+                select(Page.state, Page.version).where(Page.id == self.page_id).with_for_update()
+            )
+        ).one_or_none()
+        if row is None or row.version == self.version or not row.state:
+            return False
+        self.doc.apply_update(row.state)
+        self.version = row.version
+        return True
+
     async def persist(self, state: bytes, restored_from_id: uuid.UUID | None) -> int | None:
         """Write the document to the database; returns its new version, None when it is gone."""
-        # Other kinds of page lay out their document on their own: nothing to derive yet.
-        text, snapshot = document.derive(self.doc) if self.kind in DOCUMENT_KINDS else ("", None)
         async with SessionLocal() as session:
+            if await self.merge_stored(session):
+                state = self.doc.get_update()
+            # Other kinds of page lay out their document on their own: nothing to derive yet.
+            text, snapshot = (
+                document.derive(self.doc) if self.kind in DOCUMENT_KINDS else ("", None)
+            )
             version = await service.store_content(
                 session,
                 self.page_id,
@@ -445,6 +467,7 @@ class RoomManager:
     def __init__(self) -> None:
         self._rooms: dict[uuid.UUID, Room] = {}
         self._lock = asyncio.Lock()
+        self._listener: asyncio.Task[None] | None = None
         _managers.append(self)
 
     async def identify(self, user_id: uuid.UUID) -> dict[str, Any] | None:
@@ -566,8 +589,41 @@ class RoomManager:
             room.last_editor_id = editor_id
             return await room.store(restored_from_id=revision_id)
 
+    async def pull(self, page_id: uuid.UUID) -> None:
+        """Bring the open room of a page up to what another process stored, if any."""
+        room = self._rooms.get(page_id)
+        if room is None:
+            return
+        async with room.lock, SessionLocal() as session:
+            await room.merge_stored(session)
+
+    def listen(self) -> None:
+        """Pull the pages other processes announce (see :func:`announce_stored`); idempotent."""
+        if self._listener is None or self._listener.done():
+            self._listener = asyncio.create_task(self._listen())
+
+    async def _listen(self) -> None:
+        url = make_url(get_settings().database_url).set(drivername="postgresql")
+        while True:
+            try:
+                async with await psycopg.AsyncConnection.connect(
+                    url.render_as_string(hide_password=False), autocommit=True
+                ) as connection:
+                    await connection.execute(f"LISTEN {STORED_CHANNEL}")
+                    async for notice in connection.notifies():
+                        with contextlib.suppress(ValueError):
+                            await self.pull(uuid.UUID(notice.payload))
+            except (psycopg.Error, SQLAlchemyError, OSError):
+                log.warning("Lost the channel of stored pages; listening again", exc_info=True)
+                await asyncio.sleep(5)
+
     async def shutdown(self) -> None:
         """Disconnect every client and store every document."""
+        if self._listener is not None:
+            self._listener.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._listener
+            self._listener = None
         for room in list(self._rooms.values()):
             room.disconnect(status.WS_1012_SERVICE_RESTART)
             await room.settle()
@@ -575,6 +631,18 @@ class RoomManager:
 
 
 rooms = RoomManager()
+
+# Another process (the worker) that stored the document of a page announces it here,
+# so that the process holding the open room merges it at once.
+STORED_CHANNEL = "syna_page_stored"
+
+
+async def announce_stored(page_id: uuid.UUID) -> None:
+    """Tell the process that may hold the page open that its stored document changed."""
+    async with SessionLocal() as session:
+        await session.execute(select(func.pg_notify(STORED_CHANNEL, str(page_id))))
+        await session.commit()
+
 
 # Events after which somebody may have lost access to a room, or the right to write in it.
 # The pages and whiteboards services check the room of the content they change themselves.
@@ -719,6 +787,8 @@ async def serve(
     """
     manager = manager or rooms
     authorize = authorize or _authorize
+    if manager is rooms:
+        rooms.listen()
     if not _origin_allowed(websocket):
         await websocket.close(status.WS_1008_POLICY_VIOLATION)
         return

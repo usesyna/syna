@@ -1,0 +1,613 @@
+"""One run of a rule, from a job: access, limits, idempotency, the action, the history.
+
+A run
+-----
+1. The rule is read again: disabled or paused rules do nothing.
+2. The owner's access is checked now (:func:`owner_access`). An owner removed,
+   suspended or without the role the rule needs pauses the rule with a reason.
+3. A rule whose action needs a model waits while none is configured: nothing
+   is recorded, the rule shows ``waiting_for_model``.
+4. Rate limits (per rule and per workspace) put the job back for later; the
+   daily budget of model calls of the workspace makes the run ``skipped``.
+5. The run is claimed by its ``dedupe_key`` (``automation_runs``), committed
+   on its own: a second delivery of the same event finds it and stops, a retry
+   after a failure takes it over.
+6. The action reads through the owner's access and writes inside
+   ``origin.rule_writes`` so that nothing it writes triggers rules.
+7. The run is finished with its counts, cost and one audit event; a failure is
+   recorded with a plain reason, provider errors are retried with backoff, and
+   :data:`PAUSE_AFTER_FAILURES` failures in a row pause the rule.
+"""
+
+import logging
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, jobs, llm, permissions
+from syna.automations import actions
+from syna.automations.actions import ActionFailed, BlockRemoved, BudgetExhausted, RunContext
+from syna.automations.living import human_hash
+from syna.automations.models import AutomationRule, AutomationRun, RunStatus
+from syna.automations.schemas import (
+    ITEM_ACTIONS,
+    MODEL_ACTIONS,
+    AutomationDryRun,
+    AutomationDryRunFact,
+    AutomationDryRunStatement,
+    RuleConditions,
+    RuleDefinition,
+)
+from syna.db import SessionLocal
+from syna.errors import ApiError
+from syna.llm import settings as llm_settings
+from syna.memory.access import get_readable, readable_items
+from syna.memory.errors import ItemNotFound
+from syna.memory.models import MemoryItem, MemoryKind
+from syna.pages.models import Page
+from syna.permissions import Principal, Role
+from syna.workspaces.models import Workspace
+from syna.workspaces.settings import get_settings
+
+logger = logging.getLogger("syna.automations")
+
+RULE_RUNS_PER_HOUR = 120
+WORKSPACE_RUNS_PER_MINUTE = 120
+DAILY_MODEL_CALLS = 1000
+PAUSE_AFTER_FAILURES = 5
+RATE_LIMIT_DELAY = timedelta(minutes=5)
+BATCH_LIMIT = 50
+BATCH_WINDOW = timedelta(days=7)
+# A run left ``running`` this long belongs to a worker that died: it can be taken over.
+STALE_RUN = timedelta(minutes=30)
+
+RUN_TASK = "automations.run_rule"
+
+PAUSE_OWNER = "owner_lost_access"
+PAUSE_FAILURES = "repeated_failures"
+PAUSE_BLOCK = "block_removed"
+
+
+def definition_of(rule: AutomationRule) -> RuleDefinition:
+    return RuleDefinition.model_validate(
+        {"trigger": rule.trigger, "conditions": rule.conditions, "action": rule.action}
+    )
+
+
+# --- Owner, model, limits -----------------------------------------------------
+
+
+async def owner_access(session: AsyncSession, rule: AutomationRule) -> tuple[Principal | None, str]:
+    """The owner's principal when they may still run the rule, else why not."""
+    if rule.owner_id is None:
+        return None, "The owner of this rule no longer has an account: an admin can take it over."
+    principal = Principal(user_id=rule.owner_id, workspace_id=rule.workspace_id)
+    workspace = await permissions.get_workspace_access(session, principal, rule.workspace_id)
+    if workspace is None:
+        return None, (
+            "The owner of this rule no longer has access to this workspace: an admin can take "
+            "it over."
+        )
+    if rule.project_id is None:
+        if not workspace.role.at_least(Role.ADMIN):
+            return None, (
+                "The owner of this workspace-wide rule is no longer an admin: an admin can take "
+                "it over."
+            )
+        return principal, ""
+    project = await permissions.get_project_access(session, principal, rule.project_id)
+    if project is None or not project.role.at_least(Role.EDITOR):
+        return None, (
+            "The owner of this rule can no longer edit its project: an admin can take it over."
+        )
+    return principal, ""
+
+
+async def model_ready(session: AsyncSession, workspace: Workspace) -> bool:
+    try:
+        await llm_settings.resolve(session, workspace, "fast")
+    except llm.NotConfigured:
+        return False
+    return True
+
+
+async def pause(session: AsyncSession, rule: AutomationRule, code: str, reason: str) -> None:
+    rule.paused_at = datetime.now(UTC)
+    rule.pause_code = code
+    rule.pause_reason = reason
+    await session.flush()
+    await events.emit(
+        session,
+        "automation_rule.pause",
+        workspace_id=rule.workspace_id,
+        target_type="automation_rule",
+        target_id=rule.id,
+        metadata={"code": code},
+    )
+
+
+async def model_calls_today(session: AsyncSession, workspace_id: uuid.UUID) -> int:
+    used = await session.scalar(
+        select(func.coalesce(func.sum(AutomationRun.model_calls), 0)).where(
+            AutomationRun.workspace_id == workspace_id,
+            AutomationRun.created_at > func.now() - timedelta(days=1),
+        )
+    )
+    return int(used or 0)
+
+
+async def _rate_limited(session: AsyncSession, rule: AutomationRule) -> bool:
+    per_rule = await session.scalar(
+        select(func.count()).where(
+            AutomationRun.rule_id == rule.id,
+            AutomationRun.created_at > func.now() - timedelta(hours=1),
+        )
+    )
+    if per_rule >= RULE_RUNS_PER_HOUR:
+        return True
+    per_workspace = await session.scalar(
+        select(func.count()).where(
+            AutomationRun.workspace_id == rule.workspace_id,
+            AutomationRun.created_at > func.now() - timedelta(minutes=1),
+        )
+    )
+    return per_workspace >= WORKSPACE_RUNS_PER_MINUTE
+
+
+# --- Conditions ---------------------------------------------------------------
+
+
+def matches(rule: AutomationRule, conditions: RuleConditions, item: MemoryItem) -> bool:
+    """Whether the item passes the rule's scope and typed filters."""
+    if rule.project_id is not None and item.project_id != rule.project_id:
+        return False
+    if conditions.project_ids and item.project_id not in conditions.project_ids:
+        return False
+    if conditions.kinds and item.kind.value not in conditions.kinds:
+        return False
+    if conditions.source_types and item.source_type not in conditions.source_types:
+        return False
+    if item.source_type in conditions.exclude_source_types:
+        return False
+    if conditions.connection_ids and item.connection_id not in conditions.connection_ids:
+        return False
+    if conditions.min_level_rank is not None and item.level_rank < conditions.min_level_rank:
+        return False
+    if conditions.max_level_rank is not None and item.level_rank > conditions.max_level_rank:
+        return False
+    if conditions.labels and not set(conditions.labels) & set(item.labels):
+        return False
+    if conditions.text_contains:
+        needle = conditions.text_contains.casefold()
+        if needle not in f"{item.title or ''}\n{item.body or ''}".casefold():
+            return False
+    return True
+
+
+# --- Targets --------------------------------------------------------------------
+
+
+async def page_mirror(session: AsyncSession, page_id: uuid.UUID) -> MemoryItem | None:
+    return await session.scalar(
+        select(MemoryItem).where(
+            MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == str(page_id)
+        )
+    )
+
+
+async def _batch(ctx: RunContext) -> list[MemoryItem]:
+    """For a scheduled or manual run of an item rule: the items changed since its last run."""
+    last = await ctx.session.scalar(
+        select(func.max(AutomationRun.created_at)).where(
+            AutomationRun.rule_id == ctx.rule.id, AutomationRun.status == RunStatus.SUCCEEDED
+        )
+    )
+    since = last or datetime.now(UTC) - BATCH_WINDOW
+    stmt = (
+        readable_items(ctx.principal, workspace_id=ctx.workspace.id, project_id=ctx.rule.project_id)
+        .where(MemoryItem.updated_at >= since)
+        .order_by(MemoryItem.updated_at.desc())
+        .limit(BATCH_LIMIT)
+    )
+    return list(await ctx.session.scalars(stmt))
+
+
+# --- Running --------------------------------------------------------------------
+
+
+def job_key(
+    rule: AutomationRule,
+    trigger: str,
+    *,
+    item_id: uuid.UUID | None = None,
+    page_id: uuid.UUID | None = None,
+    key: str | None = None,
+) -> str:
+    """The idempotency key of a waiting job: one per rule and target."""
+    if trigger == "memory_item":
+        per_item = rule.action["type"] in ITEM_ACTIONS
+        return f"automation:{rule.id}:" + (f"item:{item_id}" if per_item else "refresh")
+    if trigger == "page":
+        return f"automation:{rule.id}:page:{page_id}"
+    if trigger == "schedule":
+        return f"automation:{rule.id}:schedule:{key}"
+    return f"automation:{rule.id}:manual"
+
+
+async def _claim(
+    session: AsyncSession,
+    rule: AutomationRule,
+    *,
+    trigger: str,
+    dedupe_key: str,
+    target_type: str | None,
+    target_id: uuid.UUID | None,
+) -> AutomationRun | None:
+    """The run to carry out, committed as running; None when it already happened."""
+    inserted = await session.scalar(
+        insert(AutomationRun)
+        .values(
+            rule_id=rule.id,
+            workspace_id=rule.workspace_id,
+            trigger=trigger,
+            dedupe_key=dedupe_key[:200],
+            status=RunStatus.RUNNING,
+            target_type=target_type,
+            target_id=target_id,
+        )
+        .on_conflict_do_nothing(index_elements=["rule_id", "dedupe_key"])
+        .returning(AutomationRun.id)
+    )
+    if inserted is None:
+        existing = await session.scalar(
+            select(AutomationRun)
+            .where(AutomationRun.rule_id == rule.id, AutomationRun.dedupe_key == dedupe_key[:200])
+            .with_for_update()
+        )
+        if existing is None:
+            return None
+        stale = (
+            existing.status is RunStatus.RUNNING
+            and existing.created_at < datetime.now(UTC) - STALE_RUN
+        )
+        if existing.status is not RunStatus.FAILED and not stale:
+            return None
+        existing.status = RunStatus.RUNNING
+        existing.attempts += 1
+        existing.error = None
+        run_id = existing.id
+    else:
+        run_id = inserted
+    await session.commit()
+    return await session.get(AutomationRun, run_id, populate_existing=True)
+
+
+def _describe(exc: BaseException) -> tuple[str, bool]:
+    """A plain reason for the run history, and whether to try again later."""
+    if isinstance(exc, llm.ProviderError):
+        return f"The model provider failed: {exc}", exc.retryable
+    if isinstance(exc, llm.CeilingExceeded):
+        return "The content is above what may be sent to the model provider.", False
+    if isinstance(exc, llm.NotConfigured):
+        return "No model is configured for automations.", False
+    if isinstance(exc, ActionFailed):
+        return str(exc), False
+    return "The rule failed unexpectedly; the details are in the server log.", False
+
+
+async def _finish(
+    session: AsyncSession, run: AutomationRun, ctx: RunContext, status: RunStatus, error: str | None
+) -> None:
+    run.status = status
+    run.read_count = ctx.read
+    run.written_count = ctx.written
+    run.skipped = dict(ctx.skipped)
+    run.model_calls = ctx.model_calls
+    run.input_tokens = ctx.input_tokens
+    run.output_tokens = ctx.output_tokens
+    run.cost_usd = ctx.cost
+    run.error = error
+    run.finished_at = datetime.now(UTC)
+    await session.flush()
+    await events.emit(
+        session,
+        "automation_rule.run",
+        workspace_id=run.workspace_id,
+        target_type="automation_rule",
+        target_id=run.rule_id,
+        outcome="failure" if status is RunStatus.FAILED else "success",
+        metadata={
+            "run_id": run.id,
+            "trigger": run.trigger,
+            "status": status,
+            "read": ctx.read,
+            "written": ctx.written,
+            "skipped": dict(ctx.skipped),
+            "model_calls": ctx.model_calls,
+        },
+    )
+
+
+class RetryLater(Exception):
+    """The run failed for a reason that may pass: the job is retried with backoff."""
+
+
+async def _context(
+    session: AsyncSession,
+    rule: AutomationRule,
+    principal: Principal,
+    workspace: Workspace,
+    *,
+    ready: bool,
+    dry_run: bool,
+) -> RunContext:
+    budget = DAILY_MODEL_CALLS - await model_calls_today(session, workspace.id)
+    return RunContext(
+        session=session,
+        rule=rule,
+        definition=definition_of(rule),
+        principal=principal,
+        workspace=workspace,
+        ceiling=get_settings(workspace).external_processing_max_rank,
+        model_ready=ready,
+        budget_left=max(budget, 0),
+        dry_run=dry_run,
+    )
+
+
+async def _act(ctx: RunContext, items: list[MemoryItem] | None, batch: bool) -> None:
+    """The action on each item (item rules) or on the rule's pages (page rules)."""
+    action = ctx.definition.action.type
+    if action not in ITEM_ACTIONS:
+        await actions.PAGE_ACTIONS[action](ctx)
+        return
+    for item in items or []:
+        try:
+            await get_readable(ctx.session, ctx.principal, item.id)
+        except (ItemNotFound, ApiError):
+            ctx.skip("no_access")
+            continue
+        if batch:
+            if not matches(ctx.rule, ctx.definition.conditions, item):
+                continue
+            reason = actions.precondition(ctx.definition, item)
+            if reason is not None:
+                ctx.skip(reason)
+                continue
+        await actions.ITEM_ACTIONS[action](ctx, item)
+
+
+async def run_rule(
+    *,
+    rule_id: uuid.UUID,
+    trigger: str,
+    item_id: uuid.UUID | None = None,
+    page_id: uuid.UUID | None = None,
+    key: str | None = None,
+) -> None:
+    """The job: run a rule once for an event, a scheduled time or a request."""
+    async with SessionLocal() as session:
+        rule = await session.get(AutomationRule, rule_id)
+        if rule is None or not rule.enabled or rule.paused_at is not None:
+            return
+        principal, reason = await owner_access(session, rule)
+        if principal is None:
+            await pause(session, rule, PAUSE_OWNER, reason)
+            await session.commit()
+            return
+        workspace = await session.get(Workspace, rule.workspace_id)
+        assert workspace is not None
+        definition = definition_of(rule)
+        action = definition.action.type
+        ready = await model_ready(session, workspace)
+        if action in MODEL_ACTIONS and not ready:
+            return  # Waiting for a model: shown on the rule, nothing recorded.
+
+        # What the run is about, and the key that makes it happen once.
+        item: MemoryItem | None = None
+        target_type, target_id = None, None
+        if trigger == "memory_item":
+            assert item_id is not None
+            item = await session.get(MemoryItem, item_id)
+            if item is None or item.trashed_at is not None:
+                return
+            dedupe_key = f"item:{item.id}:{item.content_hash}"
+            target_type, target_id = "memory_item", item.id
+        elif trigger == "page":
+            assert page_id is not None
+            page = await session.get(Page, page_id)
+            if page is None or page.trashed_at is not None:
+                return
+            snapshot = await session.scalar(select(Page.content_json).where(Page.id == page_id))
+            dedupe_key = f"page:{page_id}:{human_hash(snapshot)}"
+            target_type, target_id = "page", page_id
+            item = await page_mirror(session, page_id)
+            if item is None and action in ITEM_ACTIONS:
+                return
+        else:
+            dedupe_key = f"{trigger}:{key or uuid.uuid4()}"
+        if item is not None:
+            if not matches(rule, definition.conditions, item):
+                return
+            if action in ITEM_ACTIONS and actions.precondition(definition, item) is not None:
+                return
+
+        if await _rate_limited(session, rule):
+            await jobs.enqueue(
+                session,
+                RUN_TASK,
+                idempotency_key=job_key(rule, trigger, item_id=item_id, page_id=page_id, key=key),
+                delay=RATE_LIMIT_DELAY,
+                rule_id=rule.id,
+                trigger=trigger,
+                item_id=item_id,
+                page_id=page_id,
+                key=key,
+            )
+            await session.commit()
+            return
+
+        run = await _claim(
+            session,
+            rule,
+            trigger=trigger,
+            dedupe_key=dedupe_key,
+            target_type=target_type,
+            target_id=target_id,
+        )
+        if run is None:
+            return
+        run_id = run.id
+        rule = await session.get(AutomationRule, rule_id, populate_existing=True)
+        assert rule is not None
+        ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=False)
+        try:
+            if action in MODEL_ACTIONS and ctx.budget_left <= 0:
+                raise BudgetExhausted()
+            if action in ITEM_ACTIONS:
+                batch = item is None
+                items = [item] if item is not None else await _batch(ctx)
+            else:
+                batch, items = False, None
+            await _act(ctx, items, batch)
+        except BudgetExhausted:
+            ctx.skip("budget")
+        except BlockRemoved:
+            await session.rollback()
+            await _failed(
+                session, run_id, rule_id, ctx, "The block of this rule was removed from its page."
+            )
+            rule = await session.get(AutomationRule, rule_id, populate_existing=True)
+            assert rule is not None
+            await pause(
+                session,
+                rule,
+                PAUSE_BLOCK,
+                "The block this rule kept up to date was removed from its page.",
+            )
+            await session.commit()
+            return
+        except Exception as exc:
+            message, retry = _describe(exc)
+            if not isinstance(exc, ActionFailed | llm.LlmError):
+                logger.exception("Rule %s failed", rule_id)
+            await session.rollback()
+            paused = await _failed(session, run_id, rule_id, ctx, message)
+            await session.commit()
+            if retry and not paused:
+                raise RetryLater(message) from exc
+            return
+        status = (
+            RunStatus.SKIPPED
+            if ctx.skipped and not ctx.written and not ctx.read
+            else RunStatus.SUCCEEDED
+        )
+        run = await session.get(AutomationRun, run_id, populate_existing=True)
+        assert run is not None
+        rule.consecutive_failures = 0
+        await _finish(session, run, ctx, status, None)
+        await session.commit()
+
+
+async def _failed(
+    session: AsyncSession, run_id: uuid.UUID, rule_id: uuid.UUID, ctx: RunContext, message: str
+) -> bool:
+    """Record a failed run; returns whether the rule got paused for failing too often."""
+    run = await session.get(AutomationRun, run_id, populate_existing=True)
+    rule = await session.get(AutomationRule, rule_id, populate_existing=True, with_for_update=True)
+    assert run is not None
+    assert rule is not None
+    await _finish(session, run, ctx, RunStatus.FAILED, message)
+    rule.consecutive_failures += 1
+    if rule.consecutive_failures >= PAUSE_AFTER_FAILURES and rule.paused_at is None:
+        await pause(
+            session,
+            rule,
+            PAUSE_FAILURES,
+            f"Paused after {rule.consecutive_failures} failed runs in a row. Last error: {message}",
+        )
+        return True
+    return False
+
+
+# --- Dry run --------------------------------------------------------------------
+
+
+async def dry_run(
+    session: AsyncSession,
+    rule: AutomationRule,
+    caller: Principal,
+    item_id: uuid.UUID | None,
+) -> AutomationDryRun:
+    """What the rule would do now, on an item for item rules; nothing is saved."""
+    principal, reason = await owner_access(session, rule)
+    if principal is None:
+        raise ApiError(409, "automation_rule.owner_lost_access", reason)
+    workspace = await session.get(Workspace, rule.workspace_id)
+    assert workspace is not None
+    definition = definition_of(rule)
+    action = definition.action.type
+    ready = await model_ready(session, workspace)
+    if action in MODEL_ACTIONS and not ready:
+        raise ApiError(
+            409,
+            "automation_rule.waiting_for_model",
+            "This rule needs a model and none is configured for automations",
+        )
+    ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=True)
+    if action in ITEM_ACTIONS:
+        if item_id is None:
+            raise ApiError(
+                422, "automation_rule.item_required", "Choose an item to try the rule on"
+            )
+        # The caller sees the result: they must be able to read the item themselves.
+        try:
+            item = await get_readable(session, caller, item_id)
+        except ItemNotFound:
+            raise ApiError(404, "memory_item.not_found", "Item not found") from None
+        if not matches(rule, definition.conditions, item):
+            ctx.skip("conditions")
+        elif (why := actions.precondition(definition, item)) is not None:
+            ctx.skip(why)
+        else:
+            await _run_dry(ctx, [item])
+    else:
+        await _run_dry(ctx, None)
+    preview: dict[str, Any] = ctx.preview
+    status = "would_write" if ctx.written else ("skipped" if ctx.skipped else "nothing_to_do")
+    await session.rollback()
+    return AutomationDryRun(
+        action=action,
+        status=status,
+        skipped=dict(ctx.skipped),
+        summary=preview.get("summary"),
+        facts=[
+            AutomationDryRunFact(statement=text, evidence_ids=ids)
+            for text, ids in preview.get("facts", [])
+        ],
+        labels=preview.get("labels", []),
+        recipient_ids=preview.get("recipient_ids", []),
+        connection_inputs=preview.get("connection_inputs"),
+        statements=[
+            AutomationDryRunStatement(text=text, source_ids=ids)
+            for text, ids in preview.get("statements", [])
+        ],
+        model_calls=ctx.model_calls,
+    )
+
+
+async def _run_dry(ctx: RunContext, items: list[MemoryItem] | None) -> None:
+    try:
+        await _act(ctx, items, batch=False)
+    except BudgetExhausted:
+        ctx.skip("budget")
+    except llm.ProviderError as exc:
+        raise ApiError(
+            502, "automation_rule.provider_error", f"The model provider failed: {exc}"
+        ) from None
+    except ActionFailed as exc:
+        raise ApiError(409, "automation_rule.action_failed", str(exc)) from None

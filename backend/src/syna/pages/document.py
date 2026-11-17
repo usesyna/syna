@@ -77,6 +77,36 @@ attachment of ``syna.storage`` has the attachment's download path in its
 ``url`` attribute: ``/api/v1/attachments/<attachment id>/content``, relative or
 prefixed with the public base URL.
 
+Living blocks
+-------------
+A region of a page that an automation rule keeps up to date
+(``syna.automations``). It is a block of type ``livingBlock`` (content
+``none``) whose nested blocks are what the rule generated::
+
+    blockContainer {id}
+      livingBlock {ruleId, updatedAt, sources, status, contentHash}
+      blockGroup
+        blockContainer {id}
+          bulletListItem
+            text ("The launch moved to May ")
+            memoryCitation {itemId}
+        ...
+
+All attributes are strings: ``ruleId`` is the rule that owns the block,
+``updatedAt`` the ISO 8601 time of the last change of its content,
+``sources`` a JSON array of the memory item ids it cites, ``status`` is
+``pending`` (not generated yet), ``ready`` or ``empty`` (nothing found: the
+nested block says so) and ``contentHash`` identifies the generated content, so
+an unchanged result is not written again. In ProseMirror JSON the block reads
+``{"type": "livingBlock", "attrs": {"ruleId": ..., ...}}`` followed by the
+``blockGroup`` of its content.
+
+The rule rewrites only the nested blocks and the attributes of its own block,
+as one change that connected editors receive; the rest of the page is never
+touched. People may edit the nested blocks, which the next refresh replaces.
+Detaching replaces the block by its nested blocks, which become ordinary
+content. A ``livingBlock`` without a rule that owns it is ignored.
+
 Other kinds of page (whiteboards, databases) lay out their document on their
 own; the server stores and synchronizes it without interpreting it.
 """
@@ -322,6 +352,16 @@ def append_content(doc: Doc, content: Json) -> None:
                 _append(group, node.get("content", []))
             else:
                 _append(group, [node])
+
+
+def node_json(node: XmlElement) -> Json:
+    """One element of the document as ProseMirror JSON."""
+    return _element(node)
+
+
+def append_nodes(parent: XmlElement | XmlFragment, nodes: list[Json]) -> None:
+    """Append ProseMirror JSON nodes to an element of the document; call inside a transaction."""
+    _append(parent, nodes)
 
 
 def _append(parent: XmlElement | XmlFragment, nodes: list[Json]) -> None:

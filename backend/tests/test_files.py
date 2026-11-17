@@ -99,7 +99,9 @@ async def test_an_editor_uploads_files_and_their_text_becomes_searchable_memory(
     assert first["extraction"]["state"] == "queued"
     assert first["content_type"] == "text/plain"
     jobs = (await db.execute(text("SELECT task_name, queueing_lock FROM procrastinate_jobs"))).all()
-    assert sorted(job.task_name for job in jobs) == ["files.extract_text"] * 2
+    # Besides the default automation rules reacting to the new items.
+    tasks = [job.task_name for job in jobs if job.task_name != "automations.run_rule"]
+    assert sorted(tasks) == ["files.extract_text"] * 2
 
     await extract_all(db)
 

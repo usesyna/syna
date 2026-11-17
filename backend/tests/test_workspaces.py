@@ -577,6 +577,7 @@ async def test_workspace_settings_start_without_an_external_processing_ceiling(
     assert (await world.owner.client.get(url)).json() == {
         "external_processing_max_rank": None,
         "require_two_step": False,
+        "time_zone": "UTC",
         "models": {},
         **DEFAULT_SHARING,
     }
@@ -597,6 +598,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
     assert lowered.json() == {
         "external_processing_max_rank": 20,
         "require_two_step": False,
+        "time_zone": "UTC",
         "models": {},
         **DEFAULT_SHARING,
     }
@@ -605,6 +607,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
     assert (await admin.patch(url, json={})).json() == {
         "external_processing_max_rank": 0,
         "require_two_step": False,
+        "time_zone": "UTC",
         "models": {},
         **DEFAULT_SHARING,
     }
@@ -616,6 +619,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
     assert (await owner.get(url)).json() == {
         "external_processing_max_rank": 0,
         "require_two_step": False,
+        "time_zone": "UTC",
         "models": {},
         **DEFAULT_SHARING,
     }
@@ -625,6 +629,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
     assert removed.json() == {
         "external_processing_max_rank": None,
         "require_two_step": False,
+        "time_zone": "UTC",
         "models": {},
         **DEFAULT_SHARING,
     }

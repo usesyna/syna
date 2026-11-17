@@ -6,9 +6,10 @@ the value must be checked against the workspace. No migration is needed.
 """
 
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -45,6 +46,11 @@ class WorkspaceSettings(BaseModel):
             "through single sign-on. Turning it on requires the caller to satisfy it."
         ),
     )
+    time_zone: str = Field(
+        default="UTC",
+        max_length=64,
+        description="IANA time zone of the workspace (`Europe/Rome`), used by scheduled rules.",
+    )
     models: dict[Literal["chat", "fast", "embedding"], ModelOverride] = Field(
         default_factory=dict,
         description=(
@@ -63,6 +69,15 @@ class WorkspaceSettings(BaseModel):
     public_links_show_workspace: bool = Field(
         default=False, description="Whether public pages show the name of the workspace."
     )
+
+    @field_validator("time_zone")
+    @classmethod
+    def _known_time_zone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError("Unknown time zone") from None
+        return value
 
 
 def get_settings(workspace: Workspace) -> WorkspaceSettings:
