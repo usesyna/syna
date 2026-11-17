@@ -31,10 +31,29 @@ SIDEBAR_LAYOUT_MAX_BYTES = 128 * 1024
 # A custom emoji: the bytes of its image, and its width and height in pixels.
 EMOJI_MAX_BYTES = 128 * 1024
 EMOJI_MAX_PIXELS = 128
+# Custom emoji one person may add per minute (the ceiling per workspace is a setting,
+# ``SYNA_CUSTOM_EMOJI_MAX_PER_WORKSPACE``).
+EMOJI_UPLOADS_PER_MINUTE = 30
 # Room for the multipart envelope and the form fields around an uploaded file.
 MULTIPART_ENVELOPE = 64 * 1024
 # The body of a request to the incoming webhook of a channel (``syna.messaging.hooks``).
 INCOMING_WEBHOOK_MAX_BYTES = 256 * 1024
+# Quick capture (``syna.capture``): captures one person adds in an hour, and the pages
+# being read for them at a time.
+CAPTURES_PER_HOUR_PER_PERSON = 200
+CAPTURE_PENDING_FETCHES_PER_PERSON = 20
+# Questions the assistant answers in the conversations of one workspace per day (UTC), on top
+# of the limits per person and per conversation (``syna.messaging.assistant``).
+ASSISTANT_ANSWERS_PER_DAY = 500
+# Dry runs of automation rules (``syna.automations.engine.dry_run``), counted apart from
+# real runs: per workspace a minute, per saved rule and per person trying unsaved rules
+# an hour. Over any of them the dry run is refused with 429 ``automation_rule.rate_limited``.
+AUTOMATION_PREVIEWS_PER_WORKSPACE_PER_MINUTE = 30
+AUTOMATION_PREVIEWS_PER_RULE_PER_HOUR = 60
+AUTOMATION_PREVIEWS_PER_CALLER_PER_HOUR = 60
+# Rows a live event about new rows of a database names (``database_rows.created``); a
+# larger batch is announced as ``database_rows.changed``, to load the view again.
+DATABASE_ROWS_EVENT_MAX = 500
 
 
 class BodyTooLarge(HTTPException):

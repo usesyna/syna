@@ -4,7 +4,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, UpdatedAtMixin, string_enum
@@ -46,6 +46,8 @@ class Capture(UpdatedAtMixin, Base):
     # Set when only a URL was given: the worker reads the page (untrusted content).
     fetch_state: Mapped[FetchState | None] = mapped_column(string_enum(FetchState, "fetch_state"))
     fetch_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Runs of the job since the fetch was asked for; past a few it fails for good.
+    fetch_attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     # Why the page could not be read, in plain language.
     fetch_error: Mapped[str | None] = mapped_column(Text)
     page_title: Mapped[str | None] = mapped_column(Text)

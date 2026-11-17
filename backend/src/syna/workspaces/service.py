@@ -234,6 +234,8 @@ async def list_workspaces(session: AsyncSession, principal: Principal) -> list[W
 
 
 def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> WorkspaceOut:
+    from syna.workspaces import settings
+
     return WorkspaceOut(
         id=workspace.id,
         name=workspace.name,
@@ -243,6 +245,9 @@ def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> Work
         clearance_rank=clearance_rank,
         is_sample=workspace.is_sample,
         time_zone=get_settings(workspace).time_zone,
+        index_direct_messages=(
+            None if role is Role.GUEST else settings.get_settings(workspace).index_direct_messages
+        ),
     )
 
 

@@ -16,13 +16,15 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pycrdt import Doc, XmlElement, XmlFragment
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.automations.models import AutomationPageBlock
 from syna.automations.origin import rule_writes
+from syna.db import SessionLocal
 from syna.pages import document
 from syna.pages.models import Page
-from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
+from syna.pages.realtime import DocumentTooLarge, PageGone, document_guards, rooms
 
 type Json = dict[str, Any]
 
@@ -135,18 +137,81 @@ def find_block(doc: Doc, rule_id: uuid.UUID) -> XmlElement | None:
     return found[3] if found else None
 
 
+async def _recorded_states(session: AsyncSession, page_id: uuid.UUID) -> dict[uuid.UUID, str]:
+    rows = await session.execute(
+        select(AutomationPageBlock.rule_id, AutomationPageBlock.state).where(
+            AutomationPageBlock.page_id == page_id
+        )
+    )
+    return {row.rule_id: row.state for row in rows}
+
+
+def _rule_of(block: XmlElement) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(block.attributes.get("ruleId")))
+    except ValueError:
+        return None
+
+
+def _server_state(recorded: str, block: XmlElement) -> str:
+    if recorded in ("ready", "empty") and "contentHash" not in block.attributes:
+        # Its content was blanked (a restored revision): it waits for a refresh.
+        return "pending"
+    return recorded
+
+
+async def _record_state(page_id: uuid.UUID, rule_id: uuid.UUID, state: str) -> None:
+    """Record the state of a block before the document says it, in a transaction of its own:
+    every store of the page puts the recorded one back (:func:`restore_states`)."""
+    async with SessionLocal() as session:
+        await session.execute(
+            update(AutomationPageBlock)
+            .where(AutomationPageBlock.page_id == page_id, AutomationPageBlock.rule_id == rule_id)
+            .values(state=state)
+        )
+        await session.commit()
+
+
 async def block_states(session: AsyncSession, page_id: uuid.UUID) -> dict[uuid.UUID, str]:
-    """The state of each living block in the stored document of a page, by rule."""
+    """The state of each living block in the stored document of a page, by rule.
+
+    The server's record of it (``AutomationPageBlock.state``), never what the
+    document says: people who edit the page can write in the document.
+    """
     doc = document.load(await session.scalar(select(Page.state).where(Page.id == page_id)))
+    recorded = await _recorded_states(session, page_id)
     states = {}
     for block in document.living_block_elements(doc):
-        state = block.attributes.get("state")
-        if state not in STATES:
-            # Written before blocks had a state: what their status says.
-            status = block.attributes.get("status")
-            state = status if status in ("ready", "empty") else "pending"
-        states[uuid.UUID(block.attributes["ruleId"])] = state
+        rule_id = _rule_of(block)
+        if rule_id is not None:
+            states[rule_id] = _server_state(recorded.get(rule_id, "pending"), block)
     return states
+
+
+async def restore_states(session: AsyncSession, page_id: uuid.UUID, doc: Doc) -> bool:
+    """Put back in ``doc`` the state the server recorded for each living block of the page.
+
+    A guard of the room before every store (``realtime.document_guards``): a change of
+    the attribute by an editor is reverted for everyone. Returns whether it changed.
+    """
+    blocks = document.living_block_elements(doc)
+    if not blocks:
+        return False
+    recorded = await _recorded_states(session, page_id)
+    changed = False
+    with doc.transaction():
+        for block in blocks:
+            rule_id = _rule_of(block)
+            state = recorded.get(rule_id) if rule_id is not None else None
+            if state is not None:
+                state = _server_state(state, block)
+            if state is not None and block.attributes.get("state") != state:
+                block.attributes["state"] = state
+                changed = True
+    return changed
+
+
+document_guards.append(restore_states)
 
 
 def strip_living(snapshot: Json | None) -> Json | None:
@@ -333,7 +398,12 @@ async def write_block(
         _replace(doc, block, blocks, sources, status, digest)
         return "written"
 
-    return await _write(page_id, change)
+    await _record_state(page_id, rule_id, status)
+    outcome = await _write(page_id, change)
+    if outcome == "too_large":
+        # What it shows is from before.
+        await _record_state(page_id, rule_id, "failed")
+    return outcome
 
 
 async def mark_failed(page_id: uuid.UUID, rule_id: uuid.UUID) -> bool:
@@ -349,6 +419,7 @@ async def mark_failed(page_id: uuid.UUID, rule_id: uuid.UUID) -> bool:
             block.attributes["state"] = "failed"
         return "written"
 
+    await _record_state(page_id, rule_id, "failed")
     return await _write(page_id, change) == "written"
 
 

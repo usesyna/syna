@@ -24,10 +24,12 @@ Writing values
   durable event on the realtime stream (``database_row.created``, ``.updated``,
   ``.trashed``, ``.restored``: ``{database_id, row_id, version}``, no title and
   no value), and a batch of new rows one ``database_rows.created``
-  (``{database_id, count}``). They are addressed to the readers of the project
-  at the level the row has when the change is made (``realtime.to_project``),
-  and published as the last step of the change, in its transaction. A person
-  who cannot read a row never learns that it exists or changed.
+  (``{database_id, count}``, or ``database_rows.changed`` with no count past
+  ``limits.DATABASE_ROWS_EVENT_MAX`` rows: load the view again). They name their
+  rows and are delivered, live, queued or replayed, to who reads every one of
+  them at that moment (the database's readers for a row that is gone), and
+  published as the last step of the change, in its transaction. A person who
+  cannot read a row never learns that it exists or changed.
 * Values are checked against the schema read under a share lock on the
   database (``load_database(for_share=True)``), taken after that lock and
   before the rows: a type change, which locks the database for update, never
@@ -37,7 +39,7 @@ Writing values
 """
 
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -46,7 +48,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions, realtime
+from syna import events, limits, permissions, realtime
 from syna.databases import formula
 from syna.databases.access import (
     DatabaseAccess,
@@ -512,12 +514,72 @@ async def _position(
     raise AssertionError("unreachable")
 
 
+ROW_RECIPIENTS = "database_rows"
+
+
+async def _row_readers(
+    session: AsyncSession, recipients: realtime.Recipients, user_ids: Collection[uuid.UUID]
+) -> Collection[uuid.UUID]:
+    """Who may hear of these rows of a database now (``recipients.ids``): the readers of
+    every one of them as it is at delivery, and of the database for a row that is gone.
+
+    Resolved at every delivery, replay and recheck of a waiting frame, never with the
+    level or project a row had when the event was published.
+    """
+    if recipients.workspace_id is None or recipients.id is None:
+        return ()
+    wanted = set(recipients.ids)
+    rows = (
+        await session.execute(
+            select(Page.id, Page.project_id, Page.level_rank).where(
+                Page.id.in_(wanted),
+                Page.kind == PageKind.ROW,
+                Page.parent_id == recipients.id,
+                Page.workspace_id == recipients.workspace_id,
+            )
+        )
+    ).all()
+    scopes = {(row.project_id, row.level_rank) for row in rows}
+    if len(rows) < len(wanted) or not wanted:
+        database = (
+            await session.execute(
+                select(Page.project_id, Page.level_rank).where(
+                    Page.id == recipients.id,
+                    Page.kind == PageKind.DATABASE,
+                    Page.workspace_id == recipients.workspace_id,
+                )
+            )
+        ).one_or_none()
+        if database is None:
+            return ()
+        scopes.add((database.project_id, database.level_rank))
+    allowed = set(user_ids)
+    for project_id, level_rank in scopes:
+        if not allowed:
+            break
+        allowed = await permissions.readers_of(
+            session, recipients.workspace_id, project_id, level_rank, allowed
+        )
+    return allowed
+
+
+realtime.register_recipients(ROW_RECIPIENTS, _row_readers)
+
+
+def _to_rows(
+    workspace_id: uuid.UUID, database_id: uuid.UUID, row_ids: Iterable[uuid.UUID]
+) -> realtime.Recipients:
+    return realtime.to_recipients(
+        ROW_RECIPIENTS, database_id, workspace_id=workspace_id, ids=row_ids
+    )
+
+
 async def _announce(session: AsyncSession, type: str, row_ids: Sequence[uuid.UUID]) -> None:
     """Tell the people who can read these rows, live, that they changed (see the module notes).
 
     One event per row with its database, id and version and nothing of its
-    content, addressed to the readers of the project at the level the row has
-    now: read here, under the locks of the change, not taken from the request.
+    content, addressed to the readers of the row as it is when the event is
+    delivered (:func:`_row_readers`).
     """
     if not row_ids:
         return
@@ -526,8 +588,6 @@ async def _announce(session: AsyncSession, type: str, row_ids: Sequence[uuid.UUI
             Page.id,
             Page.parent_id,
             Page.workspace_id,
-            Page.project_id,
-            Page.level_rank,
             func.coalesce(DatabaseRow.version, 0).label("version"),
         )
         .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
@@ -542,26 +602,32 @@ async def _announce(session: AsyncSession, type: str, row_ids: Sequence[uuid.UUI
             session,
             type,
             {"database_id": record.parent_id, "row_id": record.id, "version": record.version},
-            realtime.to_project(record.workspace_id, record.project_id, record.level_rank),
+            _to_rows(record.workspace_id, record.parent_id, [record.id]),
         )
 
 
 async def announce_batch(
     session: AsyncSession, found: DatabaseAccess, row_ids: Sequence[uuid.UUID]
 ) -> None:
-    """One live event for rows created together (they share a project and a level)."""
+    """One live event for rows created together, for who reads every one of them when it
+    is delivered (its count is then theirs). Past ``DATABASE_ROWS_EVENT_MAX`` rows it only
+    asks the readers of the database to load the view again, with no count."""
     if not row_ids:
         return
-    first = (
-        await session.execute(
-            select(Page.workspace_id, Page.project_id, Page.level_rank).where(Page.id == row_ids[0])
+    workspace_id = found.page.workspace_id
+    if len(row_ids) > limits.DATABASE_ROWS_EVENT_MAX:
+        await realtime.publish(
+            session,
+            "database_rows.changed",
+            {"database_id": found.id},
+            _to_rows(workspace_id, found.id, []),
         )
-    ).one()
+        return
     await realtime.publish(
         session,
         "database_rows.created",
         {"database_id": found.id, "count": len(row_ids)},
-        realtime.to_project(first.workspace_id, first.project_id, first.level_rank),
+        _to_rows(workspace_id, found.id, row_ids),
     )
 
 

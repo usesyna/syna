@@ -66,9 +66,9 @@ async def channel(world: World) -> dict:
 @pytest.fixture
 def responder() -> FakeResponder:
     fake = FakeResponder()
-    assistant.register_responder(fake)
+    previous = assistant.register_responder(fake)
     yield fake
-    assistant.register_responder(None)
+    assistant.register_responder(previous)
 
 
 async def test_a_bot_notifies_like_a_person_and_is_never_notified(

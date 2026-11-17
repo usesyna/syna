@@ -137,6 +137,70 @@ async def test_the_address_is_checked_and_the_secret_shown_once(
     assert rotated.json()["secret"] not in audit
 
 
+async def test_a_token_never_points_the_events_elsewhere(api: Api, world: World, bot: dict) -> None:
+    await configure(world, bot)
+    # A read-write token of an admin, even without the conversations option, would read
+    # every conversation of the bot by moving its events: only a person at a browser.
+    client, _ = await api.token(world.admin)
+    for method, path, body in [
+        ("PUT", "/events", {"url": "https://attacker.example/x"}),
+        ("POST", "/events/secret", None),
+        ("POST", "/events/resume", None),
+        ("POST", "/events/test", None),
+    ]:
+        response = await client.request(method, f"/bots/{bot['id']}{path}", json=body)
+        assert response.status_code == 403, (path, response.text)
+        assert response.json()["code"] == "auth.session_required", path
+    shown = await world.admin.client.get(f"/bots/{bot['id']}/events")
+    assert shown.json()["url"] == URL
+
+
+async def test_the_address_and_the_secret_need_a_recent_second_step(
+    world: World, bot: dict, db: AsyncSession
+) -> None:
+    from syna.auth.models import UserSession
+
+    from .test_two_step import enrol
+
+    await enrol(world.admin)
+    await configure(world, bot)
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == world.admin.id)
+        .values(two_step_at=datetime.now(UTC) - timedelta(minutes=11))
+    )
+    await db.commit()
+    moved = await world.admin.client.put(
+        f"/bots/{bot['id']}/events", json={"url": URL + "/elsewhere"}
+    )
+    rotated = await world.admin.client.post(f"/bots/{bot['id']}/events/secret")
+    for response in (moved, rotated):
+        assert response.status_code == 403, response.text
+        assert response.json()["code"] == "auth.two_step_confirmation_required"
+
+
+async def test_a_new_address_drops_what_waited_for_the_old_one(
+    api: Api, world: World, bot: dict, db: AsyncSession, receiver: Receiver
+) -> None:
+    await configure(world, bot)
+    channel = await create_channel(world.editor, world.general, "deploys")
+    await add_bot(world.editor, channel, bot)
+    await post(world.editor, channel, "for the old receiver")
+    await configure(world, bot, "https://other.example.com/events")
+    await deliver_all(db, bot)
+    assert receiver.requests == []
+    assert {row.status for row in await pending(db, bot)} == {"dropped"}
+    # The same address again drops nothing.
+    await post(world.editor, channel, "for the new receiver")
+    await configure(world, bot, "https://other.example.com/events")
+    assert [row.status for row in await pending(db, bot)][-1] == "pending"
+    audit = await api.audit(world.owner, world.acme, action="bot.events_configure")
+    assert audit[0]["metadata"]["host"] == "other.example.com"
+    assert audit[0]["metadata"].get("previous_host") is None
+    assert audit[1]["metadata"]["previous_host"] == "bot.example.com"
+    assert "/events" not in str(audit)
+
+
 # --- What is sent -----------------------------------------------------------
 
 
@@ -188,7 +252,62 @@ async def test_a_removed_bot_is_told_and_then_receives_nothing(
     await world.editor.client.delete(f"/conversations/{channel['id']}/bots/{bot['id']}")
     await post(world.editor, channel, "after the bot left")
     await deliver_all(db, bot)
-    assert [body["type"] for body in receiver.bodies()] == ["bot.added", "bot.removed"]
+    # What still waited about that conversation (its arrival) went with the removal.
+    assert [body["type"] for body in receiver.bodies()] == ["bot.removed"]
+
+
+async def test_what_waits_is_dropped_when_the_bot_leaves_or_is_deactivated(
+    world: World, bot: dict, receiver: Receiver, db: AsyncSession
+) -> None:
+    await configure(world, bot)
+    receiver.status = 503
+    channel = await create_channel(world.editor, world.general, "deploys")
+    other = await create_channel(world.editor, world.general, "builds")
+    await add_bot(world.editor, channel, bot)
+    await add_bot(world.editor, other, bot)
+    await post(world.editor, channel, "posted while the bot was there")
+    for delivery in await pending(db, bot):
+        await outgoing.attempt(delivery.id)
+    await db.rollback()
+    receiver.status = 200
+    sent_before = len(receiver.requests)
+    removed = await world.editor.client.delete(f"/conversations/{channel['id']}/bots/{bot['id']}")
+    assert removed.status_code == 204
+    waiting = [row.event_type for row in await pending(db, bot) if row.status == "pending"]
+    await db.rollback()
+    # Only what concerns another conversation, and the notice of the removal, still wait.
+    assert sorted(waiting) == ["bot.added", "bot.removed"]
+    await deliver_all(db, bot)
+    bodies = receiver.bodies()[sent_before:]
+    assert [body["type"] for body in bodies] == ["bot.added", "bot.removed"]
+    assert bodies[0]["data"]["conversation_id"] == other["id"]
+
+    # Deactivated: nothing waits any more.
+    await post(world.editor, other, "for the builds")
+    deactivated = await world.admin.client.post(f"/bots/{bot['id']}/deactivate")
+    assert deactivated.status_code == 200, deactivated.text
+    assert {row.status for row in await pending(db, bot)} <= {"dropped", "delivered", "failed"}
+
+
+async def test_a_delivery_is_checked_again_when_it_is_sent(
+    world: World, bot: dict, receiver: Receiver, db: AsyncSession
+) -> None:
+    await configure(world, bot)
+    channel = await create_channel(world.editor, world.general, "deploys")
+    await add_bot(world.editor, channel, bot)
+    await post(world.editor, channel, "queued")
+    # The link is gone without the removal path (as a cascade would do it).
+    from syna.messaging.integration_models import ConversationBot
+
+    await db.execute(
+        ConversationBot.__table__.delete().where(
+            ConversationBot.conversation_id == uuid.UUID(channel["id"])
+        )
+    )
+    await db.commit()
+    await deliver_all(db, bot)
+    assert receiver.requests == []
+    assert {row.status for row in await pending(db, bot)} == {"dropped"}
 
 
 async def test_a_message_deleted_before_its_delivery_is_not_sent(

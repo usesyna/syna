@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.memory.models import MemoryItem
@@ -173,6 +173,53 @@ async def test_unknown_addresses_and_bad_credentials_get_the_same_404(
     assert sorted(entry["outcome"] for entry in log.json()) == ["posted"] + ["rejected"] * 5
 
 
+async def test_failed_requests_are_counted_first_and_never_push_real_ones_out(
+    world: World,
+    channel: dict,
+    anonymous: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from syna.messaging.integration_models import IncomingWebhookDelivery
+
+    monkeypatch.setattr(hooks, "LOG_SIZE", 3)
+    monkeypatch.setattr(hooks, "REJECTED_LOG_SIZE", 2)
+    monkeypatch.setattr(hooks, "rejections", RateLimiter(limit=4, window=60))
+    webhook = await create(world.editor, channel)
+    for number in range(3):
+        assert (await send(anonymous, webhook, {"text": f"real {number}"})).status_code == 200
+    forged = {**webhook, "secret": "syna_hook_guess"}
+    written: list[int] = []
+    for _ in range(8):
+        response = await send(anonymous, forged, {"text": "noise"})
+        assert response.status_code == 404
+        written.append(
+            await db.scalar(
+                select(func.count()).where(IncomingWebhookDelivery.outcome == "rejected")
+            )
+        )
+        await db.rollback()
+    # Four counted and logged (two kept), the others refused before anything is written.
+    assert written == [1, 2, 2, 2, 2, 2, 2, 2]
+    log = (await world.editor.client.get(f"/webhooks/{webhook['id']}/deliveries")).json()
+    assert sorted(entry["outcome"] for entry in log) == ["posted"] * 3 + ["rejected"] * 2
+    # Real requests still go through.
+    assert (await send(anonymous, webhook, {"text": "still here"})).status_code == 200
+
+
+async def test_a_timestamp_of_other_digits_is_a_plain_404(
+    world: World, channel: dict, anonymous: AsyncClient
+) -> None:
+    webhook = await create(world.editor, channel)
+    request = signed(webhook["secret"], {"text": "hello"})
+    # Superscript digits (the byte 0xB2 is "²" in a header) pass str.isdigit, not int().
+    for stamp in (b"\xb2", b"\xb9\xb2"):
+        headers = {**request["headers"], "X-Syna-Timestamp": stamp}
+        response = await anonymous.post(path(webhook), content=request["content"], headers=headers)
+        assert response.status_code == 404, response.text
+        assert response.json()["code"] == "webhook.not_found"
+
+
 async def test_the_header_secret_mode_and_its_rotation(
     world: World, channel: dict, anonymous: AsyncClient
 ) -> None:
@@ -267,3 +314,22 @@ async def test_other_domains_post_as_a_named_integration(
             body="y",
             source="automation:x",
         )
+
+
+async def test_a_webhook_in_a_private_channel_needs_a_browser_session(
+    api: Api, world: World
+) -> None:
+    """Whoever holds its secret posts to the members of a private channel."""
+    private = await create_channel(world.editor, world.general, "inner", is_private=True)
+    public = await create_channel(world.editor, world.general, "open")
+    editor, _ = await api.token(world.editor, include_conversations=True)
+    payload = {"name": "CI", "auth": "header"}
+
+    refused = await editor.post(f"/conversations/{private['id']}/webhooks", json=payload)
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "auth.session_required"
+    assert (await editor.post(f"/conversations/{public['id']}/webhooks", json=payload)).is_success
+    created = await world.editor.client.post(
+        f"/conversations/{private['id']}/webhooks", json=payload
+    )
+    assert created.status_code == 201, created.text

@@ -57,6 +57,18 @@ def test_urls_are_checked_without_resolving() -> None:
         net.check_url("http://10.2.0.1", allow=local)
 
 
+def test_plain_http_to_public_addresses_only_when_asked() -> None:
+    assert net.check_url("http://example.org/a", allow=NOBODY, public_http=True) == "example.org"
+    assert net.check_url("http://93.184.215.14/", allow=NOBODY, public_http=True)
+    for url in ("http://127.0.0.1/", "http://[::1]/", "http://169.254.169.254/latest"):
+        with pytest.raises(net.BlockedDestination):
+            net.check_url(url, allow=NOBODY, public_http=True)
+    with pytest.raises(net.BlockedDestination, match="https"):
+        net.check_url("http://example.org/a", allow=NOBODY)
+    with pytest.raises(net.BlockedDestination):
+        net.check_url("ftp://example.org/a", allow=NOBODY, public_http=True)
+
+
 async def test_destinations_are_checked_by_the_addresses_they_resolve_to(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

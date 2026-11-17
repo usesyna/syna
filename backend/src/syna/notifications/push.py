@@ -20,6 +20,10 @@ Push is optional: it is on when the operator set the application server keys
   for messages still waiting at the push service).
 * A subscription the push service reports as gone (404, 410) is removed. A
   failure never reaches the person who caused the notification.
+* Only a person at a browser registers a device, never an access token, and the
+  device lives as long as that browser session: it is removed when the session
+  ends (sign-out, password change, deactivation, ended by its person or an
+  admin) and receives nothing once the session expired.
 """
 
 import json
@@ -36,9 +40,9 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import crypto, jobs, net, realtime
-from syna.auth.models import User
-from syna.auth.principal import principal_of_user
+from syna import crypto, jobs, net, permissions, realtime
+from syna.auth.models import User, UserSession
+from syna.auth.principal import Principal, principal_of_user
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -121,8 +125,11 @@ def subscription_out(row: PushSubscription) -> SubscriptionOut:
 
 
 async def subscribe(
-    session: AsyncSession, user_id: uuid.UUID, payload: SubscriptionCreate
+    session: AsyncSession, principal: Principal, payload: SubscriptionCreate
 ) -> PushSubscription:
+    """Register a device for the person at this browser session, for as long as it lasts."""
+    permissions.ensure_browser_session(principal)
+    user_id = principal.user_id
     if not channels.push_available():
         raise _error(
             status.HTTP_409_CONFLICT,
@@ -163,6 +170,7 @@ async def subscribe(
         )
     values = {
         "user_id": user_id,
+        "session_id": principal.session_id,
         "p256dh": crypto.encrypt(payload.keys.p256dh.rstrip("=")),
         "auth": crypto.encrypt(payload.keys.auth.rstrip("=")),
         "label": payload.label.strip(),
@@ -271,7 +279,10 @@ async def schedule(session: AsyncSession, created: list[Notification]) -> None:
     users = {row.user_id for row in created}
     with_devices = set(
         await session.scalars(
-            select(PushSubscription.user_id).where(PushSubscription.user_id.in_(users)).distinct()
+            select(PushSubscription.user_id)
+            .join(UserSession, UserSession.id == PushSubscription.session_id)
+            .where(PushSubscription.user_id.in_(users), UserSession.expires_at > func.now())
+            .distinct()
         )
     )
     for user_id in sorted(with_devices, key=str):
@@ -333,6 +344,15 @@ async def _send(session: AsyncSession, user_id: uuid.UUID, notification_ids: lis
     rows = [row for row in rows if row.id in shown]
     if not rows:
         return 0
+    # The devices of sessions that expired are forgotten, as if the session had ended.
+    expired = select(UserSession.id).where(
+        UserSession.user_id == user_id, UserSession.expires_at <= func.now()
+    )
+    await session.execute(
+        delete(PushSubscription).where(
+            PushSubscription.user_id == user_id, PushSubscription.session_id.in_(expired)
+        )
+    )
     devices = list(
         await session.scalars(select(PushSubscription).where(PushSubscription.user_id == user_id))
     )

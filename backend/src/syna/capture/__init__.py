@@ -35,10 +35,17 @@ other clients are not browsers.
 Reading the page
 ----------------
 When a link comes without selected text, the ``capture.fetch_page`` job reads
-it through ``syna.net`` (public addresses only, redirects followed by hand and
-checked again, HTML or plain text, at most 2 MB, 10 seconds) and keeps the
-title and the readable text (``syna.capture.extract``). Captured text is
-untrusted content like any import.
+it through ``syna.net`` (https or plain http, public addresses only, redirects
+followed by hand and checked again, HTML or plain text, at most 2 MB, 20 seconds for the whole
+fetch) and keeps the title and the readable text (``syna.capture.extract``,
+in a thread, with bounded work). Captured text is untrusted content like any
+import.
+
+A person adds at most ``limits.CAPTURES_PER_HOUR_PER_PERSON`` captures an hour
+and has at most ``limits.CAPTURE_PENDING_FETCHES_PER_PERSON`` pages being read
+at a time (429). A fetch is tried at most three times: the sweeper queues
+again only a pending fetch whose job is neither waiting nor running, and one
+pending for an hour fails for good.
 """
 
 CAPABILITIES = ("capture",)

@@ -13,6 +13,7 @@ from syna.messaging.models import Conversation
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, join, my_conversations, open_direct
 from .migration_support import run_migration
+from .test_guests import invite_guest
 
 
 @pytest.fixture
@@ -721,3 +722,31 @@ async def test_the_audit_log_shows_a_conversation_only_to_who_can_read_it(
     await run_migration("6de54ee98627")
     [stored] = await api.audit(world.owner, world.acme, action="conversation.update")
     assert stored["metadata"] == {"fields": ["name"]}
+
+
+async def test_every_member_reads_whether_direct_messages_are_indexed_but_not_the_settings(
+    api: Api, world: World
+) -> None:
+    channel = await create_channel(world.editor, world.general, "project-x")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+
+    async def seen(actor: Actor) -> list[object]:
+        one = await actor.client.get(f"/workspaces/{world.acme}")
+        listed = await actor.client.get("/workspaces")
+        return [
+            one.json()["index_direct_messages"],
+            next(w for w in listed.json() if w["id"] == world.acme)["index_direct_messages"],
+        ]
+
+    for actor in (world.owner, world.admin, world.editor, world.viewer):
+        assert await seen(actor) == [True, True]
+    assert (await world.viewer.client.get(f"/workspaces/{world.acme}/settings")).status_code == 403
+    off = {"index_direct_messages": False}
+    assert (
+        await world.owner.client.patch(f"/workspaces/{world.acme}/settings", json=off)
+    ).is_success
+
+    for actor in (world.owner, world.admin, world.editor, world.viewer):
+        assert await seen(actor) == [False, False]
+    # A guest is never in an audience of the memory: nothing to tell them.
+    assert await seen(guest) == [None, None]

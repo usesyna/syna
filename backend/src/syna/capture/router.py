@@ -175,13 +175,15 @@ async def capture_owner(
 CaptureOwner = Annotated[uuid.UUID, Depends(capture_owner)]
 
 
-@router.post("/capture", status_code=status.HTTP_201_CREATED)
+@router.post("/capture", status_code=status.HTTP_201_CREATED, responses=responses(429))
 async def create_capture(
     payload: CaptureCreate, owner_id: CaptureOwner, session: SessionDep
 ) -> CaptureOut:
     """Drop a link, selected text, a title or a note into your inbox.
 
     A link without selected text is read in the background: follow `fetch.state`.
+    A person adds at most a few hundred captures an hour (429 `capture.rate_limited`)
+    and has at most 20 pages being read at a time (429 `capture.too_many_pending`).
     """
     capture = await service.create_capture(
         session,
@@ -284,7 +286,7 @@ async def discard_capture(
     await session.commit()
 
 
-@router.post("/capture/{capture_id}/fetch", responses=responses(404, 409))
+@router.post("/capture/{capture_id}/fetch", responses=responses(404, 409, 429))
 async def refetch_capture(
     capture_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
 ) -> CaptureOut:

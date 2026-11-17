@@ -32,8 +32,10 @@ person alone receives ``assistant.limited`` (ephemeral) ``{"conversation_id",
    "reply_id", "outcome"}``.
 
 ``outcome`` is ``answered``, ``sources_only``, ``not_covered``, ``no_model``,
-``provider_error``, ``no_responder`` or ``empty`` (nothing was asked); every
-one but ``answered`` gets a plain-language reply.
+``provider_error``, ``over_budget`` (the workspace's assistant already answered
+``syna.limits.ASSISTANT_ANSWERS_PER_DAY`` questions today, UTC),
+``no_responder`` or ``empty`` (nothing was asked); every one but ``answered``
+gets a plain-language reply.
 
 The responder
 -------------
@@ -41,9 +43,11 @@ The responder
 result``, where ``result`` has ``outcome`` (``answered``, ``not_covered``,
 ``sources_only``, ``no_model``, ``provider_error``), ``text`` and
 ``sources``: numbered entries with ``number``, ``item_id`` (a memory item),
-``title``, ``kind`` and ``excerpt`` (attributes or keys). Only ``number`` and
-``item_id`` are used: titles and excerpts are never copied into the message.
-The engine that answers questions registers its ``answer_shared``.
+``title``, ``kind`` and ``excerpt`` (attributes or keys), and optionally
+``level_rank``, the highest level of what the answer was written from. Only
+``number`` and ``item_id`` of the sources are used: titles and excerpts are
+never copied into the message. The engine that answers questions registers its
+``answer_shared`` (``syna.ask.mentions``).
 
 Only the question is passed. Answering with the context of the thread would
 need the responder to accept the recent messages (author kind and text, the
@@ -54,7 +58,8 @@ Limits
 The answer is computed from what all its readers could access when it was
 written. Readers who join later read its text (the citations stay checked per
 reader). In the memory, an answer is part of the item of its thread, at the
-conversation's own level and audience; it is left out of the memory once the
+conversation's own level and audience; it is left out of the memory when it
+was written from content above the conversation's level, and once the
 conversation's readership widened beyond the one it was computed for: a lower
 level, a channel made public, or, for a private conversation, a member who
 was not a reader then. A public channel whose readers gain access by other
@@ -71,7 +76,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs, realtime
+from syna import events, jobs, limits, realtime
 from syna.auth.models import User
 from syna.auth.principal import principal_of_user
 from syna.db import SessionLocal
@@ -114,6 +119,10 @@ REPLIES = {
     "provider_error": (
         "I could not reach the language model just now. Please ask again in a moment."
     ),
+    "over_budget": (
+        "I have answered as many questions as this workspace allows for today. Please ask "
+        "again tomorrow."
+    ),
     "no_responder": "Answers are not available on this server yet.",
     "empty": "What would you like to know? Mention me together with your question.",
 }
@@ -122,10 +131,11 @@ _REFERENCE = re.compile(r"\[\[[^\]\n]*\]\]")
 _MARKER = re.compile(r"\[(\d{1,3})\]")
 
 
-def register_responder(responder: Responder | None) -> None:
-    """Set the function that answers questions (None removes it)."""
+def register_responder(responder: Responder | None) -> Responder | None:
+    """Set the function that answers questions (None removes it); returns the previous one."""
     global _responder
-    _responder = responder
+    previous, _responder = _responder, responder
+    return previous
 
 
 # --- Asking -----------------------------------------------------------------
@@ -193,6 +203,15 @@ async def readers_now(session: AsyncSession, conversation: Conversation) -> set[
     return await readers(session, conversation, candidates)
 
 
+async def reader_principals(session: AsyncSession, conversation: Conversation) -> list[Principal]:
+    """Every person who can read the conversation at this moment, as principals: what all of
+    them read is what may be said there (``search.retrieve_shared`` and
+    ``search.readable_now_shared``, for an answer of the assistant and for what a rule posts).
+    """
+    reader_ids = await readers_now(session, conversation)
+    return [await principal_of_user(session, user_id) for user_id in sorted(reader_ids)]
+
+
 async def _question(session: AsyncSession, body: str) -> str:
     """The text of the question: the mention removed, people named."""
     people = mentioned_users(parse_mentions(body))
@@ -238,17 +257,43 @@ def compose(outcome: str, text: str = "", sources: Sequence[Any] = ()) -> str:
     return REPLIES.get(outcome, REPLIES["provider_error"])
 
 
+# Outcomes after which the model may have been called: they count against the daily budget.
+_SPENT = ("answered", "not_covered", "sources_only", "no_model", "provider_error")
+
+
+async def over_budget(
+    session: AsyncSession, request_id: uuid.UUID, workspace_id: uuid.UUID
+) -> bool:
+    """Whether the workspace's assistant already took its questions for today (UTC)."""
+    today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    taken = await session.scalar(
+        select(func.count())
+        .select_from(AssistantRequest)
+        .join(Conversation, Conversation.id == AssistantRequest.conversation_id)
+        .where(
+            Conversation.workspace_id == workspace_id,
+            AssistantRequest.id != request_id,
+            AssistantRequest.created_at >= today,
+            (AssistantRequest.status == "answering") | AssistantRequest.outcome.in_(_SPENT),
+        )
+    )
+    return (taken or 0) >= limits.ASSISTANT_ANSWERS_PER_DAY
+
+
 async def _ask(
     session: AsyncSession,
     principals: list[Principal],
     question: str,
     conversation: Conversation,
-) -> tuple[str, str]:
-    """``(outcome, reply)`` from the responder."""
+    request_id: uuid.UUID,
+) -> tuple[str, str, int | None]:
+    """``(outcome, reply, level of what the answer was written from)`` from the responder."""
     if not question:
-        return "empty", REPLIES["empty"]
+        return "empty", REPLIES["empty"], None
     if _responder is None:
-        return "no_responder", REPLIES["no_responder"]
+        return "no_responder", REPLIES["no_responder"], None
+    if await over_budget(session, request_id, conversation.workspace_id):
+        return "over_budget", REPLIES["over_budget"], None
     try:
         result = await _responder(
             session,
@@ -260,13 +305,16 @@ async def _ask(
         outcome = str(_field(result, "outcome"))
         if outcome not in ("answered", "not_covered", "sources_only", "no_model"):
             outcome = "provider_error"
-        return outcome, compose(
-            outcome, _field(result, "text") or "", _field(result, "sources") or ()
+        level_rank = _field(result, "level_rank")
+        return (
+            outcome,
+            compose(outcome, _field(result, "text") or "", _field(result, "sources") or ()),
+            level_rank if isinstance(level_rank, int) and outcome == "answered" else None,
         )
     except Exception:
         logger.exception("The assistant could not answer a question")
         await session.rollback()
-        return "provider_error", REPLIES["provider_error"]
+        return "provider_error", REPLIES["provider_error"], None
 
 
 async def _start(request_id: uuid.UUID) -> bool:
@@ -335,17 +383,23 @@ async def answer(request_id: uuid.UUID) -> None:
             await session.commit()
             return
         conversation_id, thread_root_id = conversation.id, request.thread_root_id
-        reader_ids = await readers_now(session, conversation)
-        principals = [await principal_of_user(session, user_id) for user_id in sorted(reader_ids)]
+        principals = await reader_principals(session, conversation)
+        reader_ids = {principal.user_id for principal in principals}
         question = await _question(session, message.body)
-        outcome, body = await _ask(session, principals, question, conversation)
+        outcome, body, answer_rank = await _ask(
+            session, principals, question, conversation, request_id
+        )
         # What the responder wrote (the usage ledger) is kept; its locks are released.
         await session.commit()
         conversation = await session.get_one(Conversation, conversation_id)
         request = await session.get_one(AssistantRequest, request_id)
         request.reader_ids = sorted(reader_ids)
         request.project_id = conversation.project_id
+        # An answer written from content above the conversation's level keeps that level:
+        # the memory leaves it out (``widened_answers``).
         request.level_rank = conversation.level_rank
+        if answer_rank is not None and conversation.level_rank is not None:
+            request.level_rank = max(conversation.level_rank, answer_rank)
         request.is_private = conversation.is_private
         reply = await messages.create_message(
             session,

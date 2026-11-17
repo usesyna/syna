@@ -1,0 +1,116 @@
+# Database che un'azienda di software tiene davvero: le attività del lancio e i clienti con i
+# rinnovi. Le righe danno i valori per nome della proprietà; una persona è un personaggio,
+# una data è un numero di giorni fa (negativo: tra tanti giorni), una relazione è l'elenco
+# delle chiavi delle righe dell'altro database.
+
+databases:
+  - key: launch-tasks
+    project: launch
+    parent: launch-plan
+    by: writer
+    title: Attività del lancio
+    title_name: Attività
+    description: Tutto quello che resta da fare per portare Squadra 3.0 a tutti i clienti, con chi se ne occupa e per quando.
+    properties:
+      - {name: Stato, type: select, options: [Da fare, In corso, In revisione, Fatto]}
+      - {name: Priorità, type: select, options: [Alta, Media, Bassa]}
+      - {name: Responsabile, type: person}
+      - {name: Scadenza, type: date}
+      - {name: Stima, type: number}
+      - name: Aperta
+        type: formula
+        expression: 'if(prop("Stato") == "Fatto", 0, 1)'
+    table:
+      name: Tabella
+      config:
+        sorts: [{property: Scadenza}]
+        calculations: {Attività: count, Stima: sum, Aperta: sum}
+    views:
+      - {name: Per stato, layout: board, group_by: Stato}
+      - {name: Calendario, layout: calendar, config: {date_property: Scadenza}}
+    rows:
+      - key: task-duplicates
+        title: Correzione degli interventi doppi dopo la riconnessione
+        values: {Stato: Fatto, Priorità: Alta, Responsabile: writer, Scadenza: 21, Stima: 8}
+        body: |
+          L'app dei tecnici ripeteva l'invio delle modifiche in coda senza una chiave di idempotenza. Corretto nella rc2.
+          Da allora nessuna segnalazione dai pianificatori di Lagunare; i telefoni ancora sulla 2.9 si comportano come prima.
+      - key: task-export-links
+        title: Link di esportazione con accesso e scadenza di 15 minuti
+        values: {Stato: Fatto, Priorità: Alta, Responsabile: writer, Scadenza: 24, Stima: 6}
+      - {key: task-sync-banner, title: Fascia con lo stato della sincronizzazione, values: {Stato: Fatto, Priorità: Media, Responsabile: writer, Scadenza: 18, Stima: 4}}
+      - {key: task-pilot-review, title: Revisione finale del pilota con Lagunare, values: {Stato: Fatto, Priorità: Alta, Responsabile: writer, Scadenza: 34, Stima: 3}}
+      - {key: task-pricing, title: Prezzi per i clienti esistenti, values: {Stato: Fatto, Priorità: Alta, Responsabile: admin, Scadenza: 12, Stima: 2}}
+      - {key: task-help-center, title: Centro assistenza, pagina sulla modalità offline, values: {Stato: Fatto, Priorità: Media, Responsabile: support, Scadenza: 9, Stima: 2}}
+      - {key: task-support-training, title: Formazione dell'assistenza sulla rc2, values: {Stato: Fatto, Priorità: Media, Responsabile: support, Scadenza: 14, Stima: 1}}
+      - key: task-planner-speed
+        title: Bacheca lenta con più di 500 interventi aperti
+        values: {Stato: In revisione, Priorità: Alta, Responsabile: writer, Scadenza: -2, Stima: 5}
+        body: |
+          La correzione (PR 430) è in revisione. Va misurata su una copia dell'account di Lagunare: il criterio del go/no-go è un caricamento sotto i 3 secondi.
+          Se non entra entro mercoledì finisce nei problemi noti e lanciamo lo stesso.
+      - {key: task-release-notes, title: Note di rilascio di Squadra 3.0, values: {Stato: In revisione, Priorità: Media, Responsabile: writer, Scadenza: -2, Stima: 2}}
+      - {key: task-sales-faq, title: Domande frequenti riviste dal commerciale e dal customer success, values: {Stato: In revisione, Priorità: Media, Responsabile: reader, Scadenza: -1, Stima: 1}}
+      - {key: task-rc3, title: Release candidate 3 agli account del pilota, values: {Stato: In corso, Priorità: Alta, Responsabile: writer, Scadenza: -1, Stima: 3}}
+      - {key: task-client-mail, title: Mail ai clienti sul passaggio alla 3.0, values: {Stato: In corso, Priorità: Alta, Responsabile: support, Scadenza: -3, Stima: 2}}
+      - {key: task-measure-board, title: Misurare la bacheca su una copia dell'account di Lagunare, values: {Stato: In corso, Priorità: Alta, Responsabile: writer, Scadenza: -2, Stima: 2}}
+      - {key: task-device-list, title: Elenco dei dispositivi gestiti dagli ospedali di Lagunare, values: {Stato: In corso, Priorità: Media, Responsabile: reader, Scadenza: -5, Stima: 1}}
+      - {key: task-sla-answers, title: Risposte per l'assistenza sul timer SLA, values: {Stato: In corso, Priorità: Media, Responsabile: support, Scadenza: -6, Stima: 2}}
+      - {key: task-release-checklist, title: Revisione di sicurezza nella checklist di rilascio, values: {Stato: In corso, Priorità: Media, Responsabile: writer, Scadenza: -9, Stima: 3}}
+      - {key: task-go-no-go, title: Riunione di go/no-go, values: {Stato: Da fare, Priorità: Alta, Responsabile: admin, Scadenza: -3, Stima: 1}}
+      - {key: task-ga, title: Rilascio generale di Squadra 3.0, values: {Stato: Da fare, Priorità: Alta, Responsabile: writer, Scadenza: -8, Stima: 2}}
+      - {key: task-sso-notice, title: Avvisare Brentella che l'accesso unico non è nella 3.0, values: {Stato: Da fare, Priorità: Media, Responsabile: reader, Scadenza: -4, Stima: 1}}
+      - {key: task-hospitals, title: Passaggio dei tecnici degli ospedali di Lagunare, values: {Stato: Da fare, Priorità: Alta, Responsabile: support, Scadenza: -22, Stima: 6}}
+      - {key: task-photos, title: Foto allegate offline, stima del lavoro, values: {Stato: Da fare, Priorità: Media, Responsabile: writer, Scadenza: -14, Stima: 3}}
+      - {key: task-skills, title: Percorsi suggeriti, abbinamento delle competenze, values: {Stato: Da fare, Priorità: Bassa, Responsabile: writer, Scadenza: -40, Stima: 15}}
+      - {key: task-survey, title: Questionario ai tecnici nella seconda settimana di ogni pilota, values: {Stato: Da fare, Priorità: Bassa, Responsabile: reader, Scadenza: -30, Stima: 2}}
+      - {key: task-handbook, title: Manuale dell'assistenza con i limiti noti della 3.0, values: {Stato: Da fare, Priorità: Media, Responsabile: support, Scadenza: -7, Stima: 1}}
+
+  - key: customers
+    project: support
+    by: writer
+    level: 20
+    needs: [launch-tasks]
+    title: Clienti e rinnovi
+    title_name: Cliente
+    description: I clienti di Squadra con il piano, il valore mensile e la data del rinnovo, e le attività del lancio che li riguardano.
+    properties:
+      - {name: Piano, type: select, options: [Vecchio listino, Standard, Pro]}
+      - {name: Licenze, type: number}
+      - {name: Valore mensile, type: number, format: euro}
+      - {name: Rinnovo, type: date}
+      - {name: Referente, type: person}
+      - name: Attività
+        type: relation
+        to: launch-tasks
+        two_way: true
+        related_property_name: Cliente
+      - {name: Attività aperte, type: rollup, relation: Attività, target: Aperta, function: sum}
+      - name: Valore annuo
+        type: formula
+        expression: 'prop("Valore mensile") * 12'
+    table:
+      name: Tabella
+      config:
+        sorts: [{property: Rinnovo}]
+        calculations: {Cliente: count, Licenze: sum, Valore mensile: sum, Attività aperte: sum}
+    views:
+      - {name: Per piano, layout: board, group_by: Piano}
+      - {name: Rinnovi, layout: calendar, config: {date_property: Rinnovo}}
+    rows:
+      - {title: Lagunare Facility, values: {Piano: Vecchio listino, Licenze: 146, Valore mensile: 3650, Rinnovo: -52, Referente: reader, Attività: [task-duplicates, task-export-links, task-pilot-review, task-planner-speed, task-measure-board, task-device-list, task-hospitals, task-client-mail]}}
+      - {title: Gestioni Euganee, values: {Piano: Standard, Licenze: 38, Valore mensile: 722, Rinnovo: -140, Referente: reader, Attività: [task-photos, task-export-links]}}
+      - {title: Brentella Servizi Immobiliari, values: {Piano: Vecchio listino, Licenze: 24, Valore mensile: 384, Rinnovo: -95, Referente: reader, Attività: [task-sso-notice, task-pricing]}}
+      - {title: Casa di cura Villa Ortensia, values: {Piano: Pro, Licenze: 31, Valore mensile: 899, Rinnovo: -200, Referente: support, Attività: [task-sla-answers]}}
+      - {title: Idraulica Nordest, values: {Piano: Standard, Licenze: 12, Valore mensile: 228, Rinnovo: -75, Referente: reader, Attività: [task-client-mail]}}
+      - {title: Torre Servizi Tecnici, values: {Piano: Pro, Licenze: 54, Valore mensile: 1566, Rinnovo: -260, Referente: reader, Attività: [task-client-mail, task-sync-banner]}}
+      - {title: Manutenzioni Adige, values: {Piano: Standard, Licenze: 19, Valore mensile: 361, Rinnovo: 20, Referente: reader}}
+      - {title: Cooperativa Il Cantiere, values: {Piano: Vecchio listino, Licenze: 27, Valore mensile: 459, Rinnovo: -33, Referente: support, Attività: [task-help-center]}}
+      - {title: Studio Tecnico Valsugana, values: {Piano: Standard, Licenze: 9, Valore mensile: 171, Rinnovo: -310}}
+      - {title: Polo Sanitario Berica, values: {Piano: Pro, Licenze: 77, Valore mensile: 2233, Rinnovo: -120, Referente: support, Attività: [task-sla-answers, task-hospitals]}}
+      - {title: Condomini Riuniti, values: {Piano: Standard, Licenze: 15, Valore mensile: 285, Rinnovo: -180, Referente: reader}}
+      - {title: Termoservice Veneta, values: {Piano: Vecchio listino, Licenze: 41, Valore mensile: 697, Rinnovo: -60, Referente: reader, Attività: [task-client-mail]}}
+      - {title: Servizi Integrati Piave, values: {Piano: Pro, Licenze: 22, Valore mensile: 638, Rinnovo: -230, Referente: reader}}
+      - {title: Residenze San Marco, values: {Piano: Standard, Licenze: 17, Valore mensile: 323, Rinnovo: 45, Referente: support, Attività: [task-handbook]}}
+      - {title: Elettrica Brenta, values: {Piano: Vecchio listino, Licenze: 8, Valore mensile: 136, Rinnovo: -15, Referente: reader}}
+      - {title: Facility Colli, values: {Piano: Pro, Licenze: 63, Valore mensile: 1827, Rinnovo: -280, Referente: reader, Attività: [task-sync-banner]}}

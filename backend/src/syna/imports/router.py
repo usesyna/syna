@@ -142,7 +142,12 @@ async def _out(session: SessionDep, principal: PrincipalDep, row: Import) -> Imp
 def _reject_oversized_body(request: Request) -> None:
     length = request.headers.get("content-length")
     limit = service.archive_limit_bytes()
-    if length and length.isdigit() and int(length) > limit + _MULTIPART_OVERHEAD:
+    if (
+        length
+        and length.isascii()
+        and length.isdigit()
+        and int(length) > limit + _MULTIPART_OVERHEAD
+    ):
         raise storage.too_large_error(limit)
 
 

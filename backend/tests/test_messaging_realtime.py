@@ -58,8 +58,12 @@ def types(frames: list[dict]) -> list[str]:
 
 
 def bodies(frames: list[dict]) -> list[str]:
+    """The texts people wrote; what happened to a conversation is not among them."""
     return [
-        frame["data"]["message"]["body"] for frame in frames if frame["type"] == "message.created"
+        frame["data"]["message"]["body"]
+        for frame in frames
+        if frame["type"] == "message.created"
+        and frame["data"]["message"]["author_kind"] != "system"
     ]
 
 
@@ -117,13 +121,14 @@ async def test_the_messages_of_a_conversation_arrive_in_their_order(
 
     frames = (await received(db, {"owner": reader}))["owner"]
     messages = [frame["data"]["message"] for frame in frames if frame["type"] == "message.created"]
-    assert [message["seq"] for message in messages] == list(range(1, 31))
+    # After the two messages that say who joined.
+    assert [message["seq"] for message in messages] == list(range(3, 33))
     assert [seq_of(frame["seq"]) for frame in frames] == sorted(
         seq_of(frame["seq"]) for frame in frames
     )
     history = await world.owner.client.get(f"/conversations/{channel['id']}/messages")
-    assert [message["id"] for message in messages][-50:] == [
-        item["id"] for item in history.json()["items"]
+    assert [message["id"] for message in messages] == [
+        item["id"] for item in history.json()["items"] if item["author_kind"] != "system"
     ]
 
 
@@ -219,7 +224,7 @@ async def test_read_state_notifications_and_preferences_go_only_to_the_person(
     }
     assert read == {
         "conversation_id": channel["id"],
-        "last_read_seq": 1,
+        "last_read_seq": 3,
         "unread_count": 0,
         "mention_count": 0,
     }
@@ -320,6 +325,12 @@ async def test_conversation_and_membership_changes_are_announced_to_its_readers(
     await world.editor.client.post(f"/conversations/{public['id']}/archive")
 
     frames = await received(db, connected)
+    # That the person joined is told in the history of the public channel, not of the private one.
+    told = [f for f in frames["owner"] if f["type"] == "message.created"]
+    assert [f["data"]["message"]["system"]["event"] for f in told] == ["member.joined"]
+    frames = {
+        name: [f for f in got if f["type"] != "message.created"] for name, got in frames.items()
+    }
     assert types(frames["owner"]) == [
         "conversation.created",
         "membership.added",

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Path, Query, status
 from syna.auth.principal import PrincipalDep
 from syna.comments import service
 from syna.comments.schemas import (
+    CommentAnchorWrite,
     CommentCount,
     CommentPage,
     CommentPosted,
@@ -16,7 +17,7 @@ from syna.comments.schemas import (
     CommentThreadDetail,
     CommentThreadPage,
     CommentWrite,
-    MyCommentThread,
+    MyCommentThreadPage,
 )
 from syna.db import SessionDep
 from syna.errors import responses
@@ -66,15 +67,22 @@ async def count_comment_threads(
     return await service.count_threads(session, principal, target_type, target_id)
 
 
-@router.get("/comment-threads/mine")
+@router.get("/comment-threads/mine", responses=responses(404))
 async def list_my_comment_threads(
     principal: PrincipalDep,
     session: SessionDep,
     workspace_id: uuid.UUID | None = None,
+    status_: Annotated[service.Status, Query(alias="status")] = "open",
+    cursor: Annotated[
+        uuid.UUID | None, Query(description="`next_cursor` of the last page.")
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-) -> list[MyCommentThread]:
-    """Open threads the caller opened, replied to or was mentioned in."""
-    return await service.my_threads(session, principal, workspace_id=workspace_id, limit=limit)
+) -> MyCommentThreadPage:
+    """Threads the caller opened, replied to or was mentioned in, latest activity first, with
+    the title of what they are on, the last comment and what the caller has not read."""
+    return await service.my_threads(
+        session, principal, workspace_id=workspace_id, status_=status_, cursor=cursor, limit=limit
+    )
 
 
 @router.post(
@@ -102,6 +110,48 @@ async def create_comment_thread(
     await session.commit()
     out, references = await service.thread_out(session, principal, thread, target)
     return CommentThreadCreated(thread=out, references=references, mentioned_without_access=hidden)
+
+
+@router.post("/comment-threads/{thread_id}/anchor", responses=responses(403, 404, 409, 413))
+async def anchor_comment_thread(
+    thread_id: uuid.UUID, payload: CommentAnchorWrite, principal: PrincipalDep, session: SessionDep
+) -> CommentThreadDetail:
+    """Mark the passage of a thread in the page, for someone who can only view it.
+
+    Whoever opened the thread asks, with the block and the range of the passage they
+    quoted (`quote` of the thread must be the text there: 409
+    `comment_thread.anchor_mismatch` otherwise, when the page changed meanwhile). The server
+    writes the anchor mark through its own write path and changes nothing else in the page.
+    Doing it again changes nothing.
+    """
+    thread, target = await service.get_thread(session, principal, thread_id)
+    await service.anchor_thread(
+        session,
+        principal,
+        thread,
+        target,
+        block_id=payload.block_id,
+        start=payload.start,
+        end=payload.end,
+    )
+    await session.commit()
+    thread, target = await service.get_thread(session, principal, thread_id)
+    out, references = await service.thread_out(session, principal, thread, target)
+    return CommentThreadDetail(thread=out, references=references)
+
+
+@router.post(
+    "/comment-threads/{thread_id}/read",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(404),
+)
+async def mark_comment_thread_read(
+    thread_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> None:
+    """The caller has read the thread: its comments written so far are no longer unread."""
+    thread, _ = await service.get_thread(session, principal, thread_id)
+    await service.mark_read(session, principal, thread)
+    await session.commit()
 
 
 @router.get("/comment-threads/{thread_id}", responses=responses(404))

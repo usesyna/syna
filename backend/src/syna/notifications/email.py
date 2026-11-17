@@ -91,7 +91,10 @@ async def turn_off(session: AsyncSession, token: str) -> bool:
     if user_id is None or await session.get(User, user_id) is None:
         return False
     await preferences.update_preferences(
-        session, user_id, preferences.NotificationSettingsUpdate(email_enabled=False)
+        session,
+        user_id,
+        preferences.NotificationSettingsUpdate(email_enabled=False),
+        principal=None,
     )
     return True
 

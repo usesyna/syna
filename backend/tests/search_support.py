@@ -6,16 +6,18 @@ import json
 import math
 import re
 import uuid
+from collections.abc import Collection
 
 import httpx2
 import pytest
 from httpx import AsyncClient
 from pydantic import SecretStr
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.db import SessionLocal
 from syna.jobs import worker
+from syna.jobs.models import JobError
 from syna.llm import config as llm_config
 from syna.llm import providers
 from syna.memory import service
@@ -112,8 +114,14 @@ def install_embeddings(monkeypatch: pytest.MonkeyPatch) -> FakeEmbeddings:
     return fake
 
 
-async def run_jobs() -> None:
-    """Run the queued jobs, and the jobs they enqueue, that are due now."""
+async def run_jobs(*, failing: Collection[str] = ()) -> None:
+    """Run the queued jobs, and the jobs they enqueue, that are due now.
+
+    A job that fails is retried later, after this returns: it fails the test
+    here instead, unless its task is named in ``failing``.
+    """
+    async with SessionLocal() as session:
+        known = set(await session.scalars(select(JobError.id)))
     for _ in range(5):
         await worker.run(wait=False)
         async with SessionLocal() as session:
@@ -124,7 +132,21 @@ async def run_jobs() -> None:
                 )
             )
         if not due:
-            return
+            break
+    async with SessionLocal() as session:
+        errors = (
+            await session.execute(
+                select(JobError.id, JobError.task_name, JobError.error).order_by(
+                    JobError.created_at
+                )
+            )
+        ).all()
+    unexpected = [
+        f"{row.task_name}: {row.error}"
+        for row in errors
+        if row.id not in known and row.task_name not in failing
+    ]
+    assert not unexpected, "Jobs failed:\n" + "\n".join(unexpected)
 
 
 async def note(

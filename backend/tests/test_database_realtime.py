@@ -3,10 +3,11 @@
 import json
 import uuid
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import realtime
+from syna import limits, realtime
 from syna.auth.principal import Principal
 from syna.realtime.hub import Connection, _write
 from syna.realtime.models import RealtimeEvent
@@ -22,6 +23,7 @@ ROW_EVENTS = (
     "database_row.trashed",
     "database_row.restored",
     "database_rows.created",
+    "database_rows.changed",
 )
 
 
@@ -236,3 +238,82 @@ async def test_a_row_event_waiting_for_a_slow_client_is_not_sent_after_a_removal
     finally:
         for connection in (removed, kept):
             await realtime.hub.detach(connection)
+
+
+async def test_a_reader_resuming_hears_nothing_of_rows_raised_since(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    """Replay resolves the rows as they are now, not as they were when the events were stored."""
+    database = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    # The log is not empty: a cursor into it can be resumed from.
+    await realtime.publish(db, "test.start", {}, realtime.to_users([world.viewer.id]))
+    await db.commit()
+    first = await streams.connect(world.viewer)
+    cursor = first.hello["seq"]
+    await first.socket.close()
+
+    row = await create_row(world.owner, database, "Acme", level_rank=0)
+    imported = await world.owner.client.post(
+        f"/databases/{database['id']}/import",
+        json={"csv": "Name\nAda\nGrace\n", "dry_run": False},
+    )
+    assert imported.json()["created"] == 2
+    query = await world.owner.client.post(f"/databases/{database['id']}/query", json={})
+    for found in query.json()["rows"]:
+        raised = await world.owner.client.put(
+            f"/pages/{found['id']}/level", json={"level_rank": 10}
+        )
+        assert raised.status_code == 200, raised.text
+
+    resumed = await streams.connect(world.viewer, cursor=cursor)
+    assert resumed.hello["data"]["resumed"] is True
+    got = await received(db, {"viewer": resumed})
+    assert got["viewer"] == []
+    # Who still reads them still hears of them.
+    owner = await streams.connect(world.owner, cursor=cursor)
+    kinds = [type for type, _ in (await received(db, {"owner": owner}))["owner"]]
+    assert "database_row.created" in kinds
+    assert "database_rows.created" in kinds
+    assert row["id"]
+
+
+async def test_a_queued_row_event_is_dropped_once_the_row_is_raised(
+    world: World, db: AsyncSession
+) -> None:
+    """A change of a row's level checks the frames already waiting again."""
+    database = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    waiting = Connection(Principal(user_id=world.viewer.id), "hash")
+    await realtime.hub.attach(waiting)
+    try:
+        row = await create_row(world.owner, database, "Acme", level_rank=0)
+        await _waiting(waiting, "database_row.created")
+        raised = await world.owner.client.put(f"/pages/{row['id']}/level", json={"level_rank": 10})
+        assert raised.status_code == 200, raised.text
+        await realtime.publish(db, "test.end", {}, realtime.to_users([world.viewer.id]))
+        await db.commit()
+        await _waiting(waiting, "test.end")
+        waiting.queue.put_nowait(None)
+        recorder = _Recorder()
+        await _write(recorder, waiting)
+        sent = [json.loads(text)["type"] for text in recorder.sent]
+        assert [type for type in sent if type.startswith("database_row")] == []
+    finally:
+        await realtime.hub.detach(waiting)
+
+
+async def test_a_large_batch_only_asks_to_load_the_view_again(
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits, "DATABASE_ROWS_EVENT_MAX", 2)
+    database = await create_database(world.editor, world.general, "Contacts", level_rank=10)
+    people = await watch(streams, editor=world.editor, viewer=world.viewer)
+
+    done = await world.editor.client.post(
+        f"/databases/{database['id']}/import",
+        json={"csv": "Name\nAda\nGrace\nHedy\n", "dry_run": False},
+    )
+    assert done.json()["created"] == 3
+
+    got = await received(db, people)
+    assert got["editor"] == [("database_rows.changed", {"database_id": database["id"]})]
+    assert got["viewer"] == []

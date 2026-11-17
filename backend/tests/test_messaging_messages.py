@@ -684,7 +684,8 @@ async def test_concurrent_posts_replies_joins_and_deletions_all_go_through(
     page = await history(world.editor, channel, limit=200)
     assert len(page["items"]) == 21
     assert [item["seq"] for item in page["items"]] == sorted(item["seq"] for item in page["items"])
-    assert page["items"][-1]["seq"] <= 41
+    # The messages, and one that says each of the three people joined.
+    assert page["items"][-1]["seq"] <= 41 + 3
     members = await world.editor.client.get(f"/conversations/{channel['id']}/members")
     assert len(members.json()) == 4
 

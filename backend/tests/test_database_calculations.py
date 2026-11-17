@@ -1,12 +1,16 @@
 """Calculations under the columns of a view, and per group: what they count, and for whom."""
 
+import asyncio
 import json
+import uuid
+from datetime import UTC, datetime
 
 import pytest
 
 from syna.databases import calculations as calculations_module
 from syna.databases import compute
-from syna.databases.properties import PropertyType
+from syna.databases.compute import RowData
+from syna.databases.properties import Property, PropertyType
 
 from .conftest import Actor, World
 from .database_support import add_property, create_database, create_row, option_id
@@ -705,3 +709,88 @@ async def test_groups_of_a_view_with_too_many_rows_are_too_large(
     for entry in (result, *result["groups"]):
         [item] = entry["results"]
         assert (item["value"], item["code"]) == (None, "too_large")
+
+
+async def test_each_row_is_grouped_once(
+    world: World, shop: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Grouping reads the groups of a row once, not once per group."""
+    calls = []
+    original = calculations_module._group_keys
+
+    def counted(prop, row):
+        calls.append(row.id)
+        return original(prop, row)
+
+    monkeypatch.setattr(calculations_module, "_group_keys", counted)
+    props = shop["props"]
+
+    result = await calculate(
+        world.editor, shop["database"], group_by=props["Tags"]["id"], **ask(shop, Price="sum")
+    )
+
+    assert len(result["groups"]) == 3
+    assert len(calls) == len(set(calls)) == 4
+
+
+def _many_rows(rows: int, options: int, selected: int) -> tuple[Property, list[RowData]]:
+    prop = Property(
+        id="tags",
+        name="Tags",
+        type=PropertyType.MULTI_SELECT,
+        config={"options": [{"id": f"o{n}", "name": f"o{n}"} for n in range(options)]},
+    )
+    now = datetime.now(UTC)
+    loaded = [
+        RowData(
+            id=uuid.uuid4(),
+            database_id=uuid.uuid4(),
+            project_id=uuid.uuid4(),
+            title=f"Row {n}",
+            icon=None,
+            level_rank=0,
+            values={"tags": [f"o{(n + k) % options}" for k in range(selected)]},
+            version=1,
+            position=None,
+            number=n,
+            created_at=now,
+            created_by_id=None,
+            updated_at=now,
+            updated_by_id=None,
+            trashed_at=None,
+        )
+        for n in range(rows)
+    ]
+    return prop, loaded
+
+
+async def test_grouping_a_large_view_is_charged_and_lets_others_run() -> None:
+    """20,000 rows with 100 of 200 options each: once took tens of seconds of blocked loop."""
+    prop, loaded = _many_rows(20_000, 200, 100)
+    groups = [{"key": None}, *({"key": option["id"]} for option in prop.config["options"])]
+    ticks = 0
+
+    async def ticker() -> None:
+        nonlocal ticks
+        while True:
+            ticks += 1
+            await asyncio.sleep(0)
+
+    running = asyncio.create_task(ticker())
+    try:
+        computer = compute.Computer(None, None)  # type: ignore[arg-type]
+        positions = await calculations_module._memberships(computer, prop, groups, loaded)
+    finally:
+        running.cancel()
+
+    assert positions is None  # too large: never a partial answer
+    assert ticks > 10  # other tasks ran while it worked
+
+    # A smaller view is grouped exactly.
+    prop, loaded = _many_rows(1_000, 200, 100)
+    computer = compute.Computer(None, None)  # type: ignore[arg-type]
+    positions = await calculations_module._memberships(computer, prop, groups, loaded)
+    assert positions is not None
+    assert positions[0] == []
+    assert sum(map(len, positions)) == 1_000 * 100
+    assert positions[1][:3] == [0, 101, 102]

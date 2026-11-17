@@ -193,8 +193,17 @@ async def test_signature_accepts_any_of_several_listed_signatures():
         lambda r: WebhookRequest(body=r.body, headers={**r.headers, "webhook-signature": ""}),
         lambda r: WebhookRequest(body=r.body, headers={**r.headers, "webhook-id": "msg_other"}),
         lambda r: WebhookRequest(body=r.body, headers={**r.headers, "webhook-timestamp": "abc"}),
+        lambda r: WebhookRequest(body=r.body, headers={**r.headers, "webhook-timestamp": "\u00b2"}),
     ],
-    ids=["unsigned", "tampered-body", "wrong-signature", "empty", "other-id", "bad-timestamp"],
+    ids=[
+        "unsigned",
+        "tampered-body",
+        "wrong-signature",
+        "empty",
+        "other-id",
+        "bad-timestamp",
+        "other-digits",
+    ],
 )
 async def test_bad_or_missing_signatures_are_rejected(tamper):
     with pytest.raises(WebhookRejectedError) as raised:

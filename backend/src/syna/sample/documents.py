@@ -219,30 +219,43 @@ def scene(spec: Json) -> list[Json]:
     return drawing.elements
 
 
-async def add_whiteboards(context: SampleContext) -> None:
+async def make_board(
+    context: SampleContext, spec: Json, *, parent_page_id: uuid.UUID | None = None
+) -> uuid.UUID:
+    """Create a whiteboard of the data, drawn from its shapes, and mirror its text."""
     session = context.session
+    access = await context.access(spec["by"], spec["project"])
+    board = await whiteboards.create_whiteboard(
+        session,
+        access,
+        title=spec["title"],
+        level_rank=spec.get("level"),
+        parent_page_id=parent_page_id,
+        principal=context.principal(spec["by"]),
+    )
+    board_id = board.id
+    doc: Doc = board_document.load(None)
+    board_document.replace_scene(doc, scene(spec), {})
+    text, snapshot = board_document.derive(doc)
+    await whiteboards.store_content(
+        session,
+        board_id,
+        state=doc.get_update(),
+        text=text,
+        snapshot=snapshot,
+        editor_id=access.user_id,
+    )
+    # What the worker would do a few seconds later: the text reaches the memory.
+    session.expire(board)
+    await whiteboards.refresh_mirror(session, board_id)
+    context.items[spec["key"]] = await session.scalar(
+        select(MemoryItem.id).where(
+            MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == str(board_id)
+        )
+    )
+    return board_id
+
+
+async def add_whiteboards(context: SampleContext) -> None:
     for spec in context.data["whiteboards"]["whiteboards"]:
-        access = await context.access(spec["by"], spec["project"])
-        board = await whiteboards.create_whiteboard(
-            session, access, title=spec["title"], level_rank=spec.get("level")
-        )
-        board_id = board.id
-        doc: Doc = board_document.load(None)
-        board_document.replace_scene(doc, scene(spec), {})
-        text, snapshot = board_document.derive(doc)
-        await whiteboards.store_content(
-            session,
-            board_id,
-            state=doc.get_update(),
-            text=text,
-            snapshot=snapshot,
-            editor_id=access.user_id,
-        )
-        # What the worker would do a few seconds later: the text reaches the memory.
-        session.expire(board)
-        await whiteboards.refresh_mirror(session, board_id)
-        context.items[spec["key"]] = await session.scalar(
-            select(MemoryItem.id).where(
-                MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == str(board_id)
-            )
-        )
+        await make_board(context, spec)

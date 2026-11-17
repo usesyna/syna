@@ -22,13 +22,14 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import Select, delete, func, or_, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import Select, and_, delete, func, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from syna import events, permissions, realtime
 from syna.errors import ApiError
-from syna.messaging import conversations, notifications, throttle
+from syna.messaging import conversations, notifications, throttle, unread
 from syna.messaging.access import (
     ConversationAccess,
     get_access,
@@ -58,7 +59,10 @@ from syna.messaging.schemas import (
     ReactionOut,
     RevisionOut,
     SavedMessageOut,
+    SystemEventOut,
     ThreadOut,
+    ThreadSummaryOut,
+    ThreadSummaryPage,
 )
 from syna.permissions import Principal
 from syna.storage import service as storage
@@ -160,6 +164,9 @@ def message_out(
             if message.integration
             else None
         ),
+        system=SystemEventOut.model_validate(message.system_event)
+        if message.system_event
+        else None,
         body=None if deleted else message.body,
         mentions=[MentionOut.model_validate(mention) for mention in message.mentions],
         thread_root_id=message.thread_root_id,
@@ -364,6 +371,98 @@ async def thread(
     )
 
 
+async def list_my_threads(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    *,
+    cursor: uuid.UUID | None,
+    limit: int,
+) -> ThreadSummaryPage:
+    """The threads the caller follows, wrote or replied in (unless they stopped following
+    it), with the latest activity first. Only conversations the caller can read now."""
+    me = principal.user_id
+    readable = (
+        readable_conversations(principal, workspace_id=workspace_id)
+        .with_only_columns(Conversation.id)
+        .subquery()
+    )
+    mine = aliased(ThreadFollower)
+    stmt = (
+        select(Message, mine.following)
+        .outerjoin(mine, and_(mine.root_id == Message.id, mine.user_id == me))
+        .where(
+            Message.conversation_id.in_(select(readable.c.id)),
+            Message.thread_root_id.is_(None),
+            Message.reply_count > 0,
+            or_(
+                mine.following.is_(True),
+                and_(
+                    mine.id.is_(None),
+                    or_(Message.author_id == me, Message.reply_user_ids.contains([me])),
+                ),
+            ),
+        )
+        .order_by(Message.last_reply_at.desc(), Message.id.desc())
+        .limit(limit + 1)
+    )
+    if cursor is not None:
+        after = (
+            await session.execute(
+                select(Message.last_reply_at, Message.id).where(
+                    Message.id == cursor, Message.conversation_id.in_(select(readable.c.id))
+                )
+            )
+        ).one_or_none()
+        if after is None:
+            raise _not_found()
+        stmt = stmt.where(tuple_(Message.last_reply_at, Message.id) < tuple_(after[0], after[1]))
+    rows = (await session.execute(stmt)).all()
+    page = rows[:limit]
+    root_ids = [row[0].id for row in page]
+    last_replies: dict[uuid.UUID, Message] = {}
+    unread: dict[uuid.UUID, int] = {}
+    if root_ids:
+        for reply in await session.scalars(
+            select(Message)
+            .ext(distinct_on(Message.thread_root_id))
+            .where(Message.thread_root_id.in_(root_ids), Message.deleted_at.is_(None))
+            .order_by(Message.thread_root_id, Message.seq.desc())
+        ):
+            last_replies[reply.thread_root_id] = reply
+        unread = dict(
+            (
+                await session.execute(
+                    select(Notification.thread_id, func.count())
+                    .where(
+                        Notification.user_id == me,
+                        Notification.thread_id.in_(root_ids),
+                        Notification.conversation_id.is_not(None),
+                        Notification.read_at.is_(None),
+                    )
+                    .group_by(Notification.thread_id)
+                )
+            ).all()
+        )
+    shown = await serialize(session, [row[0] for row in page] + list(last_replies.values()))
+    outs = {message.id: message for message in shown}
+    return ThreadSummaryPage(
+        items=[
+            ThreadSummaryOut(
+                conversation_id=root.conversation_id,
+                root=outs[root.id],
+                reply_count=root.reply_count,
+                last_reply_at=root.last_reply_at,
+                last_reply=outs[last_replies[root.id].id] if root.id in last_replies else None,
+                following=bool(following),
+                unread_count=unread.get(root.id, 0),
+            )
+            for root, following in page
+        ],
+        next_cursor=page[-1][0].id if len(rows) > limit else None,
+    )
+
+
 # --- Events -----------------------------------------------------------------
 
 
@@ -558,6 +657,8 @@ async def create_message(
         await _follow(session, root.id, followers)
     await session.flush()
     notified = await notifications.notify_message(session, conversation, message, root)
+    # Before anything is published: the members are sent their unread counts soon.
+    await unread.enqueue(session, conversation.id)
 
     await _emit(session, conversation, message, "message.create")
     await _publish_message(session, conversation, "message.created", message)

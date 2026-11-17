@@ -69,9 +69,9 @@ class FakeResponder:
 @pytest.fixture
 def responder() -> FakeResponder:
     fake = FakeResponder()
-    assistant.register_responder(fake)
+    previous = assistant.register_responder(fake)
     yield fake
-    assistant.register_responder(None)
+    assistant.register_responder(previous)
 
 
 @pytest.fixture(autouse=True)

@@ -216,3 +216,59 @@ async def test_there_is_a_limit_per_person(db: AsyncSession, world: World) -> No
     )
     assert response.status_code == 409
     assert response.json()["code"] == "scheduled_message.too_many"
+
+
+async def test_a_message_scheduled_with_a_revoked_token_is_not_sent(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    client, created = await api.token(world.editor, include_conversations=True)
+    response = await client.post(
+        f"/conversations/{channel['id']}/scheduled-messages",
+        json={"body": "from the script", "send_at": later()},
+    )
+    assert response.status_code == 201, response.text
+    item = response.json()
+    by_browser = await schedule(world.editor, channel, "from the browser")
+    revoked = await world.editor.client.delete(f"/auth/tokens/{created['id']}")
+    assert revoked.status_code == 204
+    [audit] = await api.audit(world.owner, action="token.revoke")
+    assert audit["metadata"]["unsent_scheduled_messages"] == 1
+
+    await run_due(db, item["id"])
+    await run_due(db, by_browser["id"])
+    failed = (await world.editor.client.get(f"/scheduled-messages/{item['id']}")).json()
+    assert (failed["state"], failed["failure"]) == ("failed", "no_access")
+    sent = (await world.editor.client.get(f"/scheduled-messages/{by_browser['id']}")).json()
+    assert sent["state"] == "sent"
+    assert [m["body"] for m in (await history(world.editor, channel))["items"]] == [
+        "from the browser"
+    ]
+    kinds = [n["kind"] for n in (await world.editor.client.get("/notifications")).json()["items"]]
+    assert kinds == ["scheduled_message_failed"]
+    # Sending it now from the browser is the person's own decision.
+    now = await world.editor.client.post(f"/scheduled-messages/{item['id']}/send")
+    assert now.json()["state"] == "sent", now.text
+
+
+async def test_a_message_scheduled_with_an_expired_token_is_not_sent(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    from syna.auth.models import PersonalAccessToken
+
+    channel = await create_channel(world.editor, world.general, "launch")
+    client, created = await api.token(world.editor, include_conversations=True)
+    response = await client.post(
+        f"/conversations/{channel['id']}/scheduled-messages",
+        json={"body": "from the script", "send_at": later()},
+    )
+    assert response.status_code == 201, response.text
+    await db.execute(
+        update(PersonalAccessToken)
+        .where(PersonalAccessToken.id == uuid.UUID(created["id"]))
+        .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    )
+    await db.commit()
+    await run_due(db, response.json()["id"])
+    failed = (await world.editor.client.get(f"/scheduled-messages/{response.json()['id']}")).json()
+    assert (failed["state"], failed["failure"]) == ("failed", "no_access")

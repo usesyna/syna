@@ -4,6 +4,7 @@ Functions flush; the caller commits, except the build, which records its own
 progress so that the requester can follow it.
 """
 
+import dataclasses
 import json
 import posixpath
 import tempfile
@@ -15,10 +16,11 @@ from datetime import UTC, datetime, timedelta
 from typing import IO, Any
 
 from fastapi import status
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
+from syna.audiences.models import AudienceMember
 from syna.auth.models import User
 from syna.auth.principal import principal_of_user
 from syna.config import get_settings
@@ -51,6 +53,8 @@ _BATCH = 200
 _NAME_LENGTH = 100
 # Exports being prepared for one person at a time, across workspaces.
 MAX_UNFINISHED_PER_PERSON = 2
+# The files of exports in the blob store; nothing else is kept there.
+EXPORTS_FOLDER = "exports/"
 # Always the same, whatever the workspace holds: whether anything was left out is
 # itself something the requester may not know.
 ACCESS_NOTE = (
@@ -68,6 +72,10 @@ class ExportTooLarge(Exception):
 
 def _not_found() -> ApiError:
     return ApiError(status.HTTP_404_NOT_FOUND, "export.not_found", "Export not found")
+
+
+def storage_key(export_id: uuid.UUID) -> str:
+    return f"{EXPORTS_FOLDER}{export_id.hex}"
 
 
 def lifetime() -> timedelta:
@@ -134,8 +142,12 @@ async def request_export(
             "until one is ready",
             params={"limit": MAX_UNFINISHED_PER_PERSON},
         )
+    await _ensure_room_to_keep(session, principal, workspace_id)
     export = Export(
-        workspace_id=workspace_id, project_id=project_id, requested_by_id=principal.user_id
+        workspace_id=workspace_id,
+        project_id=project_id,
+        requested_by_id=principal.user_id,
+        two_step_verified=principal.two_step_verified,
     )
     session.add(export)
     await session.flush()
@@ -153,35 +165,132 @@ async def request_export(
     return export
 
 
+def _kept() -> ColumnElement[bool]:
+    """Exports that hold, or will hold, a file: being prepared, or ready and not expired."""
+    return or_(
+        Export.status.in_((ExportStatus.QUEUED, ExportStatus.RUNNING)),
+        and_(Export.status == ExportStatus.READY, Export.expires_at > func.now()),
+    )
+
+
+async def _ensure_room_to_keep(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> None:
+    """Exports kept for download are limited per person and per workspace (the settings
+    ``SYNA_EXPORT_MAX_READY_PER_PERSON`` and ``SYNA_EXPORT_MAX_READY_PER_WORKSPACE``)."""
+    settings = get_settings()
+    mine = await session.scalar(
+        select(func.count()).where(Export.requested_by_id == principal.user_id, _kept())
+    )
+    limit = settings.export_max_ready_per_person
+    if mine >= limit:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "export.too_many_ready",
+            f"You already have {limit} exports ready to download or being prepared: wait "
+            "until one expires",
+            params={"limit": limit},
+        )
+    # Requests of several people in one workspace: the count holds under concurrency.
+    await session.execute(
+        select(Workspace.id).where(Workspace.id == workspace_id).with_for_update()
+    )
+    held = await session.scalar(
+        select(func.count()).where(Export.workspace_id == workspace_id, _kept())
+    )
+    limit = settings.export_max_ready_per_workspace
+    if held >= limit:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "export.workspace_too_many_ready",
+            f"This workspace already has {limit} exports ready to download or being "
+            "prepared: wait until one expires",
+            params={"limit": limit},
+        )
+
+
 async def list_exports(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
-) -> list[Export]:
-    """The caller's own exports of a workspace, newest first."""
+) -> list[tuple[Export, bool]]:
+    """The caller's own exports of a workspace, newest first, and whether each can be
+    downloaded by them now (:func:`still_covered`)."""
     rows = await session.scalars(
         select(Export)
         .where(Export.workspace_id == workspace_id, Export.requested_by_id == principal.user_id)
         .order_by(Export.created_at.desc(), Export.id)
     )
-    return list(rows)
+    return [
+        (
+            export,
+            export.status is ExportStatus.READY and await still_covered(session, principal, export),
+        )
+        for export in rows
+    ]
 
 
 async def get_own(session: AsyncSession, principal: Principal, export_id: uuid.UUID) -> Export:
+    """An export of the caller that they may still see; any other answers 404 alike.
+
+    They must still be allowed to export its workspace or project, and a ready
+    export must hold nothing they no longer reach (:func:`still_covered`).
+    """
     export = await session.scalar(
         select(Export).where(Export.id == export_id, Export.requested_by_id == principal.user_id)
     )
     if export is None:
         raise _not_found()
+    try:
+        await ensure_can_export(session, principal, export.workspace_id, export.project_id)
+    except ApiError as exc:
+        raise _not_found() from exc
+    if export.status is ExportStatus.READY and not await still_covered(session, principal, export):
+        raise _not_found()
     return export
+
+
+async def still_covered(session: AsyncSession, principal: Principal, export: Export) -> bool:
+    """Whether the principal still reads everything the file of the export holds.
+
+    Every project it lists, at the highest level in it, and every private
+    audience whose content is in it. An export built before this was recorded
+    is not covered.
+    """
+    contents = export.contents
+    if contents is None:
+        return False
+    clearances = {
+        access_row.project_id: access_row.clearance_rank
+        for access_row in await permissions.list_project_access(
+            session, principal, workspace_id=export.workspace_id
+        )
+    }
+    project_ids = {uuid.UUID(value) for value in contents["project_ids"]}
+    if not project_ids <= clearances.keys():
+        return False
+    level = contents["level_rank"]
+    if level is not None and any(clearances[project] < level for project in project_ids):
+        return False
+    audience_ids = {uuid.UUID(value) for value in contents["audience_ids"]}
+    if audience_ids:
+        reached = set(
+            await session.scalars(
+                permissions.audiences_reached(principal).where(
+                    AudienceMember.audience_id.in_(audience_ids)
+                )
+            )
+        )
+        if not audience_ids <= reached:
+            return False
+    return True
 
 
 async def open_download(
     session: AsyncSession, principal: Principal, export: Export
 ) -> AsyncIterator[bytes]:
-    """The content of a ready export for its requester, who must still be allowed to export.
+    """The content of a ready export, found with :func:`get_own`.
 
     Records the download in the audit log; the caller commits before streaming.
     """
-    await ensure_can_export(session, principal, export.workspace_id, export.project_id)
     expired = export.expires_at is not None and export.expires_at <= datetime.now(UTC)
     if export.status is ExportStatus.EXPIRED or (export.status is ExportStatus.READY and expired):
         raise ApiError(
@@ -248,7 +357,36 @@ async def expire(session: AsyncSession, *, now: datetime | None = None) -> int:
             .where(Export.id == export_id)
             .values(status=ExportStatus.EXPIRED, storage_key=None)
         )
+    await _remove_orphans()
     return len(rows)
+
+
+async def _remove_orphans() -> None:
+    """Remove the files of the exports folder that no export may still serve.
+
+    A file is kept while its export is being prepared or ready. The keys are
+    listed before the exports are read, so a file written meanwhile belongs to
+    an export already there. Only keys of the blob store are removed: a link is
+    removed as a link, never what it points to.
+    """
+    storage = get_storage()
+    keys = [key async for key in storage.list_keys() if key.startswith(EXPORTS_FOLDER)]
+    if not keys:
+        return
+    async with SessionLocal() as session:
+        live = set(
+            await session.scalars(
+                select(Export.id).where(
+                    Export.status.in_(
+                        (ExportStatus.QUEUED, ExportStatus.RUNNING, ExportStatus.READY)
+                    )
+                )
+            )
+        )
+    kept = {storage_key(export_id) for export_id in live}
+    for key in keys:
+        if key not in kept:
+            await storage.delete(key)
 
 
 async def stale_builds(session: AsyncSession) -> list[uuid.UUID]:
@@ -339,6 +477,9 @@ class _Content:
     board_paths: dict[uuid.UUID, str] = field(default_factory=dict)
     # The memory mirror of a whiteboard, to its whiteboard.
     board_mirrors: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+    # Of the memory items written: their levels, and the private audiences they belong to.
+    item_levels: set[int] = field(default_factory=set)
+    audience_ids: set[uuid.UUID] = field(default_factory=set)
 
 
 async def _gather(session: AsyncSession, principal: Principal, export: Export) -> _Content:
@@ -625,6 +766,9 @@ async def _write_items(
                 session, content, [item.id for item in batch if item.kind is MemoryKind.FACT]
             )
             for item in batch:
+                content.item_levels.add(item.level_rank)
+                if item.audience_id is not None:
+                    content.audience_ids.add(item.audience_id)
                 record = {
                     "id": str(item.id),
                     "kind": item.kind,
@@ -842,6 +986,23 @@ async def _manifest(
     return manifest
 
 
+def _contents(
+    content: _Content, attachments: list[tuple[Attachment, uuid.UUID | None]]
+) -> dict[str, Any]:
+    """What the file holds, for :func:`still_covered`."""
+    levels = (
+        content.item_levels
+        | {page.level_rank for page in content.pages}
+        | {board.level_rank for board in content.whiteboards}
+        | {attachment.level_rank for attachment, _ in attachments}
+    )
+    return {
+        "level_rank": max(levels, default=None),
+        "project_ids": sorted(str(project_id) for project_id in content.projects),
+        "audience_ids": sorted(str(audience_id) for audience_id in content.audience_ids),
+    }
+
+
 # --- The build --------------------------------------------------------------
 
 
@@ -868,6 +1029,13 @@ async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | N
     if export is None or export.status not in (ExportStatus.QUEUED, ExportStatus.RUNNING):
         return None
     principal = await principal_of_user(session, export.requested_by_id)
+    if export.two_step_verified and not principal.two_step_verified:
+        # The request satisfied the two-step requirement of this workspace (a session
+        # opened through single sign-on, for one): only that is taken from it, and only
+        # for this workspace. Role, clearance, projects and audiences are read now.
+        principal = dataclasses.replace(
+            principal, two_step_verified=True, workspace_id=export.workspace_id
+        )
     try:
         await ensure_can_export(session, principal, export.workspace_id, export.project_id)
     except ApiError:
@@ -913,9 +1081,10 @@ async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | N
             manifest = await _manifest(session, content, export, counts)
             archive.text("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
             await progress("packing", 99)
+            contents = _contents(content, attachments)
             size = archive.finish()
-            storage_key = f"exports/{export_id.hex}"
-            await get_storage().write(storage_key, archive.chunks())
+            key = storage_key(export_id)
+            await get_storage().write(key, archive.chunks())
         except ExportTooLarge as exc:
             limit = get_settings().export_max_mb
             await _fail(
@@ -942,8 +1111,9 @@ async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | N
         stage=None,
         progress=100,
         counts=counts,
+        contents=contents,
         size_bytes=size,
-        storage_key=storage_key,
+        storage_key=key,
         finished_at=func.now(),
         expires_at=datetime.now(UTC) + lifetime(),
     )

@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, permissions, realtime
 from syna.audiences import service as audiences
 from syna.auth.models import User
+from syna.auth.principal import principal_of_user
 from syna.errors import ApiError
 from syna.messaging import conversations
 from syna.messaging.access import ConversationAccess, require_access
@@ -152,10 +153,20 @@ async def _ensure_can_bring_guests(
 
 
 async def ensure_can_add(
-    session: AsyncSession, access: ConversationAccess, user_id: uuid.UUID, *, is_manager: bool
+    session: AsyncSession,
+    principal: Principal,
+    access: ConversationAccess,
+    user_id: uuid.UUID,
+    *,
+    is_manager: bool,
 ) -> bool:
     """Whether a guest may be added to the channel by the caller (raises when the caller may
-    not); false when the guest's clearance is below the level of the channel."""
+    not); false when the guest's clearance is below the level of the channel.
+
+    Always a person at a browser: whatever the channel, its history goes to someone outside
+    the company.
+    """
+    permissions.ensure_browser_session(principal)
     conversation = access.conversation
     if is_manager:
         raise _unprocessable("conversation.guest_cannot_manage", "A guest cannot manage a channel")
@@ -169,13 +180,27 @@ async def ensure_can_add(
     )
 
 
+async def ensure_can_bring_to_group(session: AsyncSession, access: ConversationAccess) -> None:
+    """A guest joins a group conversation as one joins a channel: brought in by someone the
+    workspace setting ``guests`` allows (a group has no managers). Everything already said
+    goes to someone outside the company; the caller has checked the browser session."""
+    await _ensure_can_bring_guests(
+        session, access.conversation.workspace_id, access.user_id, manages=False
+    )
+
+
 # --- Invitations -------------------------------------------------------------
 
 
 async def invite_guests(
     session: AsyncSession, principal: Principal, access: WorkspaceAccess, payload: GuestInvite
 ) -> InviteBulkResult:
-    """Invite people as guests of some channels of the workspace."""
+    """Invite people as guests of some channels of the workspace.
+
+    Always a person at a browser: whatever the channels, it opens them to someone outside
+    the company.
+    """
+    permissions.ensure_browser_session(principal)
     channels: list[ConversationAccess] = []
     for conversation_id in dict.fromkeys(payload.conversation_ids):
         found = await require_access(session, principal, conversation_id)
@@ -197,9 +222,6 @@ async def invite_guests(
         access.user_id,
         manages=all(channel.can_manage for channel in channels),
     )
-    if any(channel.conversation.is_private for channel in channels):
-        # Opening a private channel to someone is a grant, as adding a member is.
-        permissions.ensure_browser_session(principal)
     highest = max(channel.conversation.level_rank or 0 for channel in channels)
     clearance = highest if payload.clearance_rank is None else payload.clearance_rank
     if clearance < highest:
@@ -215,7 +237,59 @@ async def invite_guests(
         clearance_rank=clearance,
         projects=[],
         conversation_ids=[channel.conversation.id for channel in channels],
+        private_conversation_ids=[
+            channel.conversation.id for channel in channels if channel.conversation.is_private
+        ],
     )
+
+
+async def _still_granted(session: AsyncSession, invite: Invite) -> list[Conversation]:
+    """The channels of a guest invitation it still opens, read again at acceptance.
+
+    Nothing once the workspace has guests switched off or the inviter may no longer bring
+    guests in. Otherwise each channel that still exists, is not archived, is within the
+    invitation's clearance, is still reachable by the inviter (and managed by them when
+    they are not an admin), and is not private unless it already was when invited.
+    """
+    if invite.role is not Role.GUEST or invite.invited_by_id is None:
+        return []
+    workspace = await session.get(Workspace, invite.workspace_id)
+    setting = workspace_settings.get_settings(workspace).guests if workspace else "off"
+    role = await _role(session, invite.workspace_id, invite.invited_by_id)
+    active = await session.scalar(select(User.is_active).where(User.id == invite.invited_by_id))
+    if setting == "off" or role is None or not active:
+        return []
+    is_admin = role.at_least(Role.ADMIN)
+    if not is_admin and setting != "managers":
+        return []
+    inviter = await principal_of_user(session, invite.invited_by_id)
+    private_when_invited = set(invite.private_conversation_ids)
+    granted = []
+    for value in invite.conversation_ids:
+        conversation = await session.get(Conversation, uuid.UUID(value))
+        if (
+            conversation is None
+            or conversation.workspace_id != invite.workspace_id
+            or conversation.kind is not ConversationKind.CHANNEL
+            or conversation.archived_at is not None
+            or (conversation.level_rank or 0) > invite.clearance_rank
+            or (conversation.is_private and value not in private_when_invited)
+        ):
+            continue
+        try:
+            found = await require_access(session, inviter, conversation.id)
+        except ApiError:
+            continue
+        if is_admin or found.can_manage:
+            granted.append(conversation)
+    return granted
+
+
+async def _grants_something(session: AsyncSession, invite: Invite) -> bool:
+    return invite.role is not Role.GUEST or bool(await _still_granted(session, invite))
+
+
+invites.check_on_acceptance(_grants_something)
 
 
 async def _on_invite_accept(session: AsyncSession, event: events.Event) -> None:
@@ -226,16 +300,7 @@ async def _on_invite_accept(session: AsyncSession, event: events.Event) -> None:
     if invite is None:
         return
     user_id = event.actor_user_id
-    for value in invite.conversation_ids:
-        conversation = await session.get(Conversation, uuid.UUID(value))
-        if (
-            conversation is None
-            or conversation.workspace_id != invite.workspace_id
-            or conversation.kind is not ConversationKind.CHANNEL
-            or conversation.archived_at is not None
-            or (conversation.level_rank or 0) > invite.clearance_rank
-        ):
-            continue
+    for conversation in await _still_granted(session, invite):
         present = await session.scalar(
             select(ConversationMember.id).where(
                 ConversationMember.conversation_id == conversation.id,
@@ -354,9 +419,17 @@ async def conversion_preview(
 
 
 async def convert(
-    session: AsyncSession, actor: WorkspaceAccess, user_id: uuid.UUID, payload: GuestConversion
+    session: AsyncSession,
+    principal: Principal,
+    actor: WorkspaceAccess,
+    user_id: uuid.UUID,
+    payload: GuestConversion,
 ) -> GuestConversionPreview:
-    """Make a guest a member. The caller confirms having seen what they gain."""
+    """Make a guest a member. The caller confirms having seen what they gain.
+
+    Always a person at a browser: the conversion gives projects, a token never grants that.
+    """
+    permissions.ensure_browser_session(principal)
     gain = await conversion_preview(
         session, actor, user_id, role=payload.role, clearance_rank=payload.clearance_rank
     )

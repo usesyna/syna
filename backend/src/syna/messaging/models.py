@@ -51,6 +51,10 @@ class NotificationKind(enum.StrEnum):
     CONVERSATION_ADDED = "conversation_added"
 
 
+# The ``source`` of what automation rules post as integrations: ``automation:<rule id>``.
+RULE_SOURCE_PREFIX = "automation:"
+
+
 class AuthorKind(enum.StrEnum):
     """Who wrote a message. Text of bots and integrations is untrusted input."""
 
@@ -61,6 +65,8 @@ class AuthorKind(enum.StrEnum):
     INTEGRATION = "integration"
     # The built-in assistant (no author).
     ASSISTANT = "assistant"
+    # What happened to the conversation itself (``Message.system_event``): no author, no text.
+    SYSTEM = "system"
 
 
 class Conversation(UpdatedAtMixin, Base):
@@ -68,8 +74,8 @@ class Conversation(UpdatedAtMixin, Base):
 
     A channel is content of its project at ``level_rank``; when ``is_private``
     it is also restricted to its members. A direct or group conversation has no
-    project and no level: it is between ``participant_ids``, a set that never
-    changes and that identifies it (``direct_key``).
+    project and no level: it is between ``participant_ids``, a set that identifies it
+    (``direct_key``) and that only a group conversation changes.
     """
 
     __tablename__ = "conversations"
@@ -231,6 +237,8 @@ class Message(Base):
     )
     # Integrations: {"name", "icon", "source"} shown as the author (``syna.messaging.hooks``).
     integration: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # System messages: {"event", "actor_id", "user_id", "from", "to"} (``syna.messaging.system``).
+    system_event: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # Previews of the external links (``syna.messaging.previews``): [{"url", "title",
     # "description", "site_name"}], or {"url", "removed": true} once the author removed one.
     link_previews: Mapped[list[dict[str, Any]]] = mapped_column(
@@ -391,6 +399,9 @@ class ScheduledMessage(UpdatedAtMixin, Base):
         ForeignKey("conversations.id", ondelete="CASCADE"), index=True
     )
     author_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # The access token that scheduled it, None from a browser session. Not a foreign key: a
+    # revoked token leaves its id here, and the message is then not sent.
+    token_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)
     thread_root_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("messages.id", ondelete="CASCADE")
     )

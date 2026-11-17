@@ -289,6 +289,30 @@ async def test_history_shows_totals_only_to_who_reads_everything_the_connection_
     )
 
 
+async def test_history_totals_follow_what_the_caller_reads_of_what_was_imported(
+    api: Api, world: World, scenario: Scenario
+) -> None:
+    # Private to its owner while it synced, then opened: what it imported stays private.
+    created = await create(world.owner, world.acme, scope="personal")
+    connection = await activate(world.owner, created)
+    await engine.run_sync(uuid.UUID(connection["id"]), force=True)
+    url = f"/connections/{connection['id']}"
+    opened = await world.owner.client.patch(url, json={"private": False})
+    assert (opened.status_code, opened.json()["private"]) == (200, False)
+
+    async def totals(client) -> tuple:
+        [run] = (await client.get(f"{url}/runs")).json()["items"]
+        return run["seen"], run["created"], run["message"]
+
+    assert await totals(world.owner.client) == (2, 2, "Items: 2 new.")
+    # A token receives what is restricted to an audience only with the conversations
+    # option, whatever the clearance of its person.
+    plain, _ = await api.token(world.owner)
+    assert await totals(plain) == (None, None, "Finished.")
+    opted, _ = await api.token(world.owner, include_conversations=True)
+    assert await totals(opted) == (2, 2, "Items: 2 new.")
+
+
 async def test_tokens_see_personal_connections_only_within_their_limits(
     api: Api, world: World, scenario: Scenario
 ) -> None:

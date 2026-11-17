@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     # largest export (content before compression).
     export_retention_hours: int = Field(default=24, gt=0)
     export_max_mb: int = Field(default=2048, gt=0)
+    # Exports kept for download or being prepared, per person and per workspace.
+    export_max_ready_per_person: int = Field(default=5, gt=0)
+    export_max_ready_per_workspace: int = Field(default=20, gt=0)
     # `syna backup` runs pg_dump and pg_restore from PATH, or, when this is set (development
     # only), inside this Docker container of the database server (syna-db-1, for example).
     backup_docker_container: str | None = None
@@ -78,6 +81,8 @@ class Settings(BaseSettings):
     public_links_enabled: bool = True
     # Requests one access token may send to the MCP server per minute.
     mcp_rate_limit_per_minute: int = Field(default=120, gt=0)
+    # Custom emoji one workspace may have at most (every client loads the whole list).
+    custom_emoji_max_per_workspace: int = Field(default=500, gt=0)
     # Outgoing e-mail. Without a host, e-mail is off and nothing is ever sent.
     smtp_host: str | None = None
     smtp_port: int = Field(default=587, gt=0, lt=65536)

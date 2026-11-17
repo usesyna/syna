@@ -48,12 +48,17 @@ async def post(actor: Actor, conversation: dict, body: str = "hello", **fields) 
     return response.json()
 
 
-async def history(actor: Actor, conversation: dict, **params) -> dict:
+async def history(actor: Actor, conversation: dict, *, system: bool = False, **params) -> dict:
+    """A page of history: what people wrote, and with ``system`` what happened to the
+    conversation too (joins, renames)."""
     response = await actor.client.get(
         f"/conversations/{conversation['id']}/messages", params=params
     )
     assert response.status_code == 200, response.text
-    return response.json()
+    page = response.json()
+    if not system:
+        page["items"] = [item for item in page["items"] if item["author_kind"] != "system"]
+    return page
 
 
 def mention(actor: Actor) -> str:

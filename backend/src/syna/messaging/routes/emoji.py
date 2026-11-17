@@ -28,7 +28,7 @@ async def list_custom_emoji(access: AsReader, session: SessionDep) -> list[Custo
 @router.post(
     "/workspaces/{workspace_id}/emoji",
     status_code=status.HTTP_201_CREATED,
-    responses=responses(403, 409, 413, 422),
+    responses=responses(403, 409, 413, 422, 429),
 )
 async def add_custom_emoji(
     access: AsMember,

@@ -92,7 +92,7 @@ async def create_automation_rule(
 
 @router.post(
     "/workspaces/{workspace_id}/automation-rules/dry-run",
-    responses=errors.responses(404, 409, 422),
+    responses=errors.responses(404, 409, 422, 429),
 )
 async def dry_run_unsaved_automation_rule(
     workspace_id: uuid.UUID,
@@ -107,7 +107,7 @@ async def dry_run_unsaved_automation_rule(
     or audit event is recorded.
     """
     rule = await service.draft_rule(session, principal, workspace_id, payload)
-    return await engine.dry_run(session, rule, principal, payload.item_id)
+    return await engine.dry_run(session, rule, principal, payload.item_id, saved=False)
 
 
 @router.post(
@@ -211,7 +211,7 @@ async def run_automation_rule(
     return AutomationRunQueued(rule_id=rule_id, queued=queued)
 
 
-@router.post("/automation-rules/{rule_id}/dry-run", responses=errors.responses(404, 409, 422))
+@router.post("/automation-rules/{rule_id}/dry-run", responses=errors.responses(404, 409, 422, 429))
 async def dry_run_automation_rule(
     rule_id: uuid.UUID,
     payload: AutomationDryRunRequest,

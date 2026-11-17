@@ -1,0 +1,300 @@
+# Checks of pull requests and of main. `ci-ok` is the only required check: it
+# passes when every job passed or was skipped because its paths did not change.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its previous run; every run of main completes.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  FORCE_COLOR: "1"
+  UV_VERSION: "0.12.1"
+  NODE_VERSION: "26"
+  PNPM_VERSION: "12.18.0"
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    # main always runs everything; a pull request runs what its files can break.
+    outputs:
+      backend: ${{ github.event_name != 'pull_request' || steps.filter.outputs.backend == 'true' }}
+      frontend: ${{ github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true' }}
+    steps:
+      - name: Changed paths
+        if: github.event_name == 'pull_request'
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            shared: &shared
+              - '.github/**'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.python-version'
+              - 'Makefile'
+            backend:
+              - *shared
+              - 'backend/**'
+              - 'packages/**'
+              - 'connectors/**'
+            frontend:
+              - *shared
+              - 'frontend/**'
+
+  backend-lint:
+    name: backend lint and schema
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          prune-cache: true
+      - run: uv sync --locked
+      - name: Lint
+        run: make lint
+        env:
+          RUFF_OUTPUT_FORMAT: github
+      - name: Committed OpenAPI schema is current
+        run: |
+          make openapi
+          git diff --exit-code -- backend/openapi.json || {
+            echo "::error file=backend/openapi.json::The schema is out of date: run make openapi and commit the result"
+            exit 1
+          }
+
+  backend-tests:
+    name: backend tests (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # 11 runners: the slowest shard is estimated at about 5 minutes on a hosted runner,
+        # and with 6 end-to-end shards and 3 other jobs a full run fits the 20 concurrent
+        # jobs of a free account.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    # One database server per shard: the suite runs one process per database.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: syna
+          POSTGRES_PASSWORD: syna
+          POSTGRES_DB: syna
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U syna -d syna"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      SYNA_DATABASE_URL: postgresql+psycopg://syna:syna@localhost:5432/syna
+      SYNA_TEST_DATABASE: syna_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          prune-cache: true
+      - name: Database without durability (a throwaway server)
+        run: >-
+          docker exec ${{ job.services.postgres.id }} psql -U syna -d syna -q
+          -c "ALTER SYSTEM SET fsync = off"
+          -c "ALTER SYSTEM SET synchronous_commit = off"
+          -c "ALTER SYSTEM SET full_page_writes = off"
+          -c "SELECT pg_reload_conf()"
+      - run: uv sync --locked
+      - name: Tests of this shard
+        working-directory: backend
+        env:
+          # pg_dump and pg_restore of the server's version, for the backup tests.
+          SYNA_TEST_BACKUP_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          files=$(python3 ../.github/scripts/backend_shards.py split ${{ strategy.job-total }} ${{ matrix.shard }})
+          if [ -z "$files" ]; then echo "No test files in this shard"; exit 0; fi
+          # shellcheck disable=SC2086 # one path per line, without spaces
+          uv run pytest -q -rs --junitxml="$RUNNER_TEMP/junit.xml" $files
+      # The reports of main refresh .github/backend-test-durations.json (see the script).
+      - name: Durations for the shard file
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-junit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/junit.xml
+          retention-days: 14
+          if-no-files-found: ignore
+
+  connectors:
+    name: connector sdk and connectors
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          prune-cache: true
+      - run: uv sync --locked
+      # Each package with its own pytest settings, as in development.
+      - name: Tests
+        run: |
+          failed=0
+          for package in packages/* connectors/*; do
+            echo "::group::$package"
+            (cd "$package" && uv run pytest -q) || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
+  # One job: the build takes seconds, less than a runner of its own would add.
+  frontend:
+    name: frontend checks, unit tests and build
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      # `pnpm build` is the type check above followed by this.
+      - run: pnpm exec vite build
+
+  e2e:
+    name: e2e (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Playwright shards by number of tests, file by file: past 6 runners the
+        # longest shard no longer shrinks (databases.spec.ts alone is the floor).
+        shard: [1, 2, 3, 4, 5, 6]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: syna
+          POSTGRES_PASSWORD: syna
+          POSTGRES_DB: syna
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U syna -d syna"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      SYNA_DATABASE_URL: postgresql+psycopg://syna:syna@localhost:5432/syna
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          prune-cache: true
+      - name: Database without durability (a throwaway server)
+        run: >-
+          docker exec ${{ job.services.postgres.id }} psql -U syna -d syna -q
+          -c "ALTER SYSTEM SET fsync = off"
+          -c "ALTER SYSTEM SET synchronous_commit = off"
+          -c "ALTER SYSTEM SET full_page_writes = off"
+          -c "SELECT pg_reload_conf()"
+      - run: uv sync --locked
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+      # The suite uses the runner's Google Chrome (channel "chrome"): no browser download.
+      - name: Tests of this shard
+        working-directory: frontend
+        run: |
+          set -o pipefail
+          google-chrome --version
+          pnpm exec playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }} 2>&1 | tee "$RUNNER_TEMP/e2e.log"
+      - name: Traces and stack log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-${{ matrix.shard }}
+          path: |
+            frontend/test-results/
+            ${{ runner.temp }}/e2e.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [changes, backend-lint, backend-tests, connectors, frontend, e2e]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case "$result" in success | skipped) ;; *) exit 1 ;; esac
+          done

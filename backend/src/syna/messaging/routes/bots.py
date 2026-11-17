@@ -23,6 +23,7 @@ from syna.messaging.integration_schemas import (
     BotTokenCreated,
     BotTokenOut,
     BotUpdate,
+    BotUserName,
 )
 from syna.messaging.models import Conversation
 from syna.messaging.routes import conversations as conversation_routes
@@ -68,6 +69,16 @@ async def list_own_conversations(
     return [conversations.conversation_out(c) for c in await bots.conversations_of(session, bot)]
 
 
+@router.get("/bots/me/users/{user_id}", responses=responses(404))
+async def get_member_name(
+    user_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> BotUserName:
+    """The display name of a member of one of the calling bot's conversations. Anyone else,
+    existing or not, answers the same 404 `user.not_found`."""
+    bot = await bots.bot_of(session, principal)
+    return BotUserName(id=user_id, name=await bots.member_name(session, bot, user_id))
+
+
 # --- Administration ---------------------------------------------------------
 
 
@@ -103,17 +114,23 @@ async def update_bot(payload: BotUpdate, bot: AdministeredBot, session: SessionD
 
 
 @router.post("/bots/{bot_id}/deactivate")
-async def deactivate_bot(bot: AdministeredBot, session: SessionDep) -> BotOut:
+async def deactivate_bot(
+    bot: AdministeredBot, principal: PrincipalDep, session: SessionDep
+) -> BotOut:
     """Stop the bot at once: its tokens are refused and its event streams closed. It stays in
     its conversations and keeps its tokens, so it can be reactivated."""
-    await bots.set_active(session, bot, False)
+    await bots.set_active(session, principal, bot, False)
     await session.commit()
     return bots.bot_out(bot)
 
 
 @router.post("/bots/{bot_id}/reactivate")
-async def reactivate_bot(bot: AdministeredBot, session: SessionDep) -> BotOut:
-    await bots.set_active(session, bot, True)
+async def reactivate_bot(
+    bot: AdministeredBot, principal: PrincipalDep, session: SessionDep
+) -> BotOut:
+    """Bring the bot back with its conversations, private ones included: it takes a browser
+    session (403 ``auth.session_required`` for a token)."""
+    await bots.set_active(session, principal, bot, True)
     await session.commit()
     return bots.bot_out(bot)
 
@@ -225,6 +242,7 @@ async def remove_conversation_bot(
 allow_bots(
     get_own_bot,
     list_own_conversations,
+    get_member_name,
     instance_routes.get_instance,
     conversation_routes.get_conversation,
     message_routes.post_message,

@@ -141,6 +141,9 @@ class BotDelivery(Base):
 
     bot_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("bots.id", ondelete="CASCADE"))
     event_type: Mapped[str] = mapped_column(String(64))
+    # The conversation an event of the bot's conversations comes from: once the bot is no
+    # longer in it, what waits is dropped. Never shown in the log.
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     # What the payload carries the content of, as in ``realtime_events.subject``.
     subject: Mapped[str | None] = mapped_column(String(100))
     payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

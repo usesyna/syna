@@ -24,8 +24,10 @@ from syna import events, jobs
 from syna.ask import conversations as ask_conversations
 from syna.auth.models import User, UserKind
 from syna.errors import ApiError, raise_on_unique
+from syna.exports import service as exports
+from syna.exports.models import Export
 from syna.messaging.integration_models import Bot
-from syna.sample import content, documents, memory
+from syna.sample import content, documents, memory, people
 from syna.sample.content import OWNER, SampleContext
 from syna.sample.contributions import CONTRIBUTIONS
 from syna.sample.models import SampleOrigin, SampleState, SampleWorkspace
@@ -118,6 +120,8 @@ async def fill_sample_workspace(
     ``members`` maps personas of the data (``writer``, ``reader``,
     ``support``) to accounts that join with the role and clearance of the
     persona and author its part of the content; the owner plays the others.
+    Without ``members`` the personas join as fictional accounts that nobody can
+    sign in to (``syna.sample.people``).
     Returns False when there is nothing to do (removed, or already filled).
     A failure marks the sample ``failed`` and is raised; a workspace removed
     while it was being filled simply stops it.
@@ -127,18 +131,26 @@ async def fill_sample_workspace(
     )
     if sample is None or sample.state is not SampleState.CREATING or sample.steps_done:
         return False
+    data = content.load(sample.language)
+    if members is None:
+        # Asked for from the web app: its people are members without credentials.
+        names = {persona: person["name"] for persona, person in data["workspace"]["people"].items()}
+        members = await people.add_people(session, workspace_id, names, sample.language)
     context = SampleContext(
         session=session,
         workspace=await session.get_one(Workspace, workspace_id),
         language=sample.language,
-        data=content.load(sample.language),
-        people={**(members or {}), OWNER: sample.created_by_id},
+        data=data,
+        people={**members, OWNER: sample.created_by_id},
+        # Whoever played a persona is recorded, so that a top-up never brings back a person
+        # who was removed from the workspace since.
+        parts={f"person:{persona}": str(user_id) for persona, user_id in members.items()},
     )
     progress = update(SampleWorkspace).where(SampleWorkspace.workspace_id == workspace_id)
     try:
         for done, contribution in enumerate(CONTRIBUTIONS, start=1):
             await contribution(context)
-            await session.execute(progress.values(steps_done=done))
+            await session.execute(progress.values(steps_done=done, parts=context.parts))
             await session.commit()
         await session.execute(progress.values(state=SampleState.READY))
         await session.commit()
@@ -192,6 +204,11 @@ async def fail_stalled(session: AsyncSession) -> int:
 async def remove_sample_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> None:
     """Delete a sample workspace with everything in it, files included. The caller commits.
 
+    The jobs of a sample just created (indexing, embeddings, rule runs) may still be
+    writing: the database may end the removal to settle a deadlock with one of them.
+    Nothing of it was done then, and the caller tries again in a new transaction
+    (``router.remove_sample_workspace``: the one place that does).
+
     Only a workspace created as a sample can be removed this way. Its content
     goes with it (the database cascades from its projects and from the
     workspace: pages with their databases, rows, views and templates, comment
@@ -219,6 +236,11 @@ async def remove_sample_workspace(session: AsyncSession, workspace_id: uuid.UUID
         select(Attachment.storage_key).where(Attachment.workspace_id == workspace_id)
     ):
         await storage.delete(key)
+    # Its exports, being prepared too: the file a running build writes is named already.
+    for export_id in await session.scalars(
+        select(Export.id).where(Export.workspace_id == workspace_id)
+    ):
+        await storage.delete(exports.storage_key(export_id))
     # Files of messages belong to no project: nothing cascades to their rows.
     await session.execute(
         delete(Attachment).where(
@@ -233,6 +255,7 @@ async def remove_sample_workspace(session: AsyncSession, workspace_id: uuid.UUID
         )
     )
     await ask_conversations.forget_workspace(session, workspace_id)
+    await people.remove_people(session, workspace_id)
     name = workspace.name
     session.expunge(workspace)
     # Content first (it cascades from its project), then the workspace with its levels,

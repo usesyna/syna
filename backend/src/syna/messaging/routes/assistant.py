@@ -10,6 +10,7 @@ from syna.messaging import assistant as _assistant  # noqa: F401
 from syna.messaging import citations
 from syna.messaging.integration_schemas import MessageReferences
 from syna.messaging.routes.messages import MessageDep
+from syna.messaging.schemas import ReferencesLookup, ReferencesOut
 
 router = APIRouter()
 
@@ -27,4 +28,20 @@ async def get_message_references(
     """
     return await citations.resolve(
         session, principal, found[0], workspace_id=found[1].conversation.workspace_id
+    )
+
+
+@router.post("/message-references")
+async def resolve_message_references(
+    payload: ReferencesLookup, principal: PrincipalDep, session: SessionDep
+) -> ReferencesOut:
+    """The people, channels, pages, whiteboards and memory items a page of messages refers
+    to, in one call.
+
+    Each comes once with its name or title, kind, level and state. What the caller
+    cannot open is `restricted` without any detail and what is in the trash (or a person
+    who left the workspace) is `removed`. Messages the caller cannot read are ignored.
+    """
+    return ReferencesOut(
+        references=await citations.resolve_many(session, principal, payload.message_ids)
     )

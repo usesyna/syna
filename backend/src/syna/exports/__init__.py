@@ -28,15 +28,25 @@ Comments are not exported.
 Trust: the export holds what the requester can read when it is built,
 computed with the same functions as every read, as their background principal
 (``principal_of_user``: a workspace that requires two-step verification is
-included when their own tokens would reach it). Content of a private audience
+included when their own tokens would reach it, or when the request itself
+satisfied that requirement, as a session opened through single sign-on does:
+``Export.two_step_verified``, for that workspace only). Content of a private audience
 is only there for a member of that audience. Whether anything was left out is
 never said, since that would reveal that it exists: the manifest carries the
 same ``access_note`` for everyone. The file is downloaded only by the
 requester, through a browser session that reaches the workspace (its two-step
-requirement included), while they may still export, until it expires
-(``SYNA_EXPORT_RETENTION_HOURS``); then the file is removed. A person has at
-most two exports being prepared at a time, and an export is at most
-``SYNA_EXPORT_MAX_MB`` before compression. Requests and downloads are in the
+requirement included), while they may still export and still reach all it
+holds, until it expires (``SYNA_EXPORT_RETENTION_HOURS``); then the file is
+removed. The build records what the file holds (the highest level, the
+projects, the private audiences: ``Export.contents``); seeing or downloading
+the export checks it against the requester's access of the moment, and answers
+404 as for an export that does not exist when any of it is out of reach. A person has at
+most two exports being prepared at a time, exports ready or being prepared
+are limited per person and per workspace (``SYNA_EXPORT_MAX_READY_PER_PERSON``,
+``SYNA_EXPORT_MAX_READY_PER_WORKSPACE``), and an export is at most
+``SYNA_EXPORT_MAX_MB`` before compression. The expiry job also removes the
+files of the exports folder that no export being prepared or ready refers to
+(left by a failed build or by a deleted workspace or account). Requests and downloads are in the
 audit log.
 """
 

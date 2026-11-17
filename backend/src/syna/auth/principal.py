@@ -42,7 +42,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, status
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
@@ -185,26 +185,41 @@ async def principal_of_user(session: AsyncSession, user_id: uuid.UUID) -> Princi
     return Principal(user_id=user_id, two_step_verified=bool(verified))
 
 
+def _valid_token() -> Select:
+    """The tokens that authenticate now, with what their principal needs of the owner."""
+    return (
+        select(
+            PersonalAccessToken,
+            or_(User.two_step_enabled_at.is_not(None), User.password_hash.is_(None)),
+            User.kind,
+        )
+        .join(User, User.id == PersonalAccessToken.user_id)
+        .where(
+            or_(
+                PersonalAccessToken.expires_at.is_(None),
+                PersonalAccessToken.expires_at > func.now(),
+            ),
+            User.is_active,
+        )
+    )
+
+
+async def principal_of_token(session: AsyncSession, token_id: uuid.UUID) -> Principal | None:
+    """The principal of a token for work done later on its behalf (a scheduled message), or
+    None when it no longer authenticates: revoked, expired or its owner deactivated."""
+    row = (
+        await session.execute(_valid_token().where(PersonalAccessToken.id == token_id))
+    ).one_or_none()
+    return None if row is None else _token_principal(*row)
+
+
 async def principal_from_access_token(session: AsyncSession, token: str) -> Principal | None:
     """Resolve a personal access token and record its use."""
     if not token.startswith(PAT_PREFIX):
         return None
     row = (
         await session.execute(
-            select(
-                PersonalAccessToken,
-                or_(User.two_step_enabled_at.is_not(None), User.password_hash.is_(None)),
-                User.kind,
-            )
-            .join(User, User.id == PersonalAccessToken.user_id)
-            .where(
-                PersonalAccessToken.token_hash == hash_token(token),
-                or_(
-                    PersonalAccessToken.expires_at.is_(None),
-                    PersonalAccessToken.expires_at > func.now(),
-                ),
-                User.is_active,
-            )
+            _valid_token().where(PersonalAccessToken.token_hash == hash_token(token))
         )
     ).one_or_none()
     if row is None:
@@ -214,6 +229,12 @@ async def principal_from_access_token(session: AsyncSession, token: str) -> Prin
     if pat.last_used_at is None or now - pat.last_used_at > _LAST_USED_RESOLUTION:
         pat.last_used_at = now
         await session.commit()
+    return _token_principal(pat, two_step_verified, kind)
+
+
+def _token_principal(
+    pat: PersonalAccessToken, two_step_verified: bool, kind: UserKind
+) -> Principal:
     return Principal(
         user_id=pat.user_id,
         workspace_id=pat.workspace_id,

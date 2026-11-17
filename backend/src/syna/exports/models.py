@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -56,6 +57,9 @@ class Export(UpdatedAtMixin, Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column()
     # Only this person may download it.
     requested_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # The request came with a credential that satisfied the workspace's two-step requirement
+    # (a session opened through single sign-on, for one): its build may count on it.
+    two_step_verified: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     status: Mapped[ExportStatus] = mapped_column(
         string_enum(ExportStatus, "status"), server_default=ExportStatus.QUEUED.value
     )
@@ -71,3 +75,7 @@ class Export(UpdatedAtMixin, Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     downloaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Recorded when the file is built: the highest level in it (``level_rank``), the
+    # projects it lists (``project_ids``) and the private audiences whose content it holds
+    # (``audience_ids``). The requester must still reach all of it to see or download it.
+    contents: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
