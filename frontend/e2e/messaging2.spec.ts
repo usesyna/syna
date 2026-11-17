@@ -1,0 +1,151 @@
+import { expect, test } from '@playwright/test'
+import type { BrowserContext, Page } from '@playwright/test'
+import { addMember, signInAdmin, signedIn, watchConsole } from './support'
+import type { Person } from './support'
+
+// The second half of messaging: notifications, scheduled messages, bots and guests.
+// Screenshots are written only when SYNA_E2E_SHOTS names a folder.
+const SHOTS = process.env.SYNA_E2E_SHOTS
+
+const ida: Person = { name: 'Ida Rhodes', email: 'rhodes@example.com', password: 'univac-1950' }
+
+test.describe.configure({ mode: 'serial' })
+
+let workspaceId: string
+let slug: string
+let channelId: string
+let idaId: string
+let adaContext: BrowserContext
+let idaContext: BrowserContext
+let adaPage: Page
+let idaPage: Page
+let consoleLines: string[] = []
+
+/** Opens a page and waits for its live connection, so that nothing posted next is missed. */
+async function open(page: Page, path: string) {
+  const socket = page.waitForEvent('websocket')
+  await page.goto(path)
+  await socket
+  await page.waitForTimeout(400)
+}
+
+async function shot(page: Page, name: string) {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` })
+}
+
+test.beforeAll(async ({ browser }) => {
+  adaContext = await browser.newContext()
+  await signInAdmin(adaContext.request)
+  const workspace = await (
+    await adaContext.request.post('/api/v1/workspaces', { data: { name: 'Signals Lab' } })
+  ).json()
+  workspaceId = workspace.id
+  slug = workspace.slug
+  const project = await (
+    await adaContext.request.post(`/api/v1/workspaces/${workspaceId}/projects`, {
+      data: { name: 'Atlas', visibility: 'workspace', default_level_rank: 10 },
+    })
+  ).json()
+  const channel = await (
+    await adaContext.request.post(`/api/v1/projects/${project.id}/channels`, {
+      data: { name: 'launch' },
+    })
+  ).json()
+  channelId = channel.id
+  await addMember(adaContext.request, browser, workspaceId, ida)
+  idaContext = await signedIn(browser, ida)
+  idaId = (await (await idaContext.request.get('/api/v1/auth/me')).json()).user.id
+  expect((await idaContext.request.post(`/api/v1/conversations/${channelId}/join`)).ok()).toBe(true)
+  adaPage = await adaContext.newPage()
+  idaPage = await idaContext.newPage()
+  consoleLines = [...watchConsole(adaPage), ...watchConsole(idaPage)]
+})
+
+test.afterAll(async () => {
+  await adaContext.close()
+  await idaContext.close()
+})
+
+test('a mention rings the bell and the notification opens the message', async () => {
+  await open(idaPage, `/w/${slug}`)
+  const bell = idaPage.getByRole('button', { name: 'Notifications' })
+  await expect(bell).toBeVisible()
+
+  const response = await adaContext.request.post(`/api/v1/conversations/${channelId}/messages`, {
+    data: { body: `Ida, can you review the plan? [[user:${idaId}]]` },
+  })
+  expect(response.ok()).toBe(true)
+  const message = (await response.json()) as { id: string }
+
+  // Live, without a reload: the count comes from the server.
+  const ringing = idaPage.getByRole('button', { name: 'Notifications, 1 unread' })
+  await expect(ringing).toBeVisible()
+  await ringing.click()
+  const centre = idaPage.getByRole('dialog', { name: 'Notifications' })
+  await expect(centre).toContainText('Ada Lovelace')
+  await expect(centre).toContainText('mentioned you in')
+  await shot(idaPage, 'notifications-centre')
+
+  await centre.getByRole('link', { name: /mentioned you/ }).click()
+  await expect(idaPage).toHaveURL(new RegExp(`/c/${channelId}\\?message=${message.id}`))
+  await expect(idaPage.getByRole('log').first()).toContainText('can you review the plan')
+  // Read on open: the count is gone.
+  await expect(idaPage.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible()
+})
+
+test('mark all as read and the unread view', async () => {
+  // Away from the conversation: what is posted while someone reads it is read at once.
+  await open(idaPage, `/w/${slug}`)
+  for (const text of ['one', 'two']) {
+    await adaContext.request.post(`/api/v1/conversations/${channelId}/messages`, {
+      data: { body: `${text} [[user:${idaId}]]` },
+    })
+  }
+  await idaPage.getByRole('button', { name: /^Notifications, \d+ unread$/ }).click()
+  const centre = idaPage.getByRole('dialog', { name: 'Notifications' })
+  await centre.getByRole('radio', { name: 'Unread' }).click()
+  await expect(centre.getByRole('link', { name: /mentioned you/ }).first()).toBeVisible()
+  await centre.getByRole('button', { name: 'Mark all as read' }).click()
+  await expect(idaPage.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible()
+})
+
+test('screens of the notification centre', async () => {
+  test.skip(!SHOTS, 'screenshots are written only when SYNA_E2E_SHOTS is set')
+  await open(idaPage, `/w/${slug}`)
+  const send = (body: string) =>
+    adaContext.request.post(`/api/v1/conversations/${channelId}/messages`, { data: { body } })
+  await send(`The new rota is up, please check your Tuesday slot [[user:${idaId}]]`)
+  await send(`Reminder: standup moves to 9:30 [[user:${idaId}]]`)
+  await idaPage.setViewportSize({ width: 1440, height: 900 })
+  await idaPage.getByRole('button', { name: /^Notifications, \d+ unread$/ }).click()
+  await expect(idaPage.getByRole('dialog', { name: 'Notifications' })).toBeVisible()
+  await expect(idaPage.getByRole('link', { name: /mentioned you/ }).first()).toBeVisible()
+  await shot(idaPage, 'p2-centre-light')
+  await idaPage.keyboard.press('Escape')
+  await idaPage.emulateMedia({ colorScheme: 'dark' })
+  await idaPage.getByRole('button', { name: /^Notifications/ }).click()
+  await expect(idaPage.getByRole('link', { name: /mentioned you/ }).first()).toBeVisible()
+  await shot(idaPage, 'p2-centre-dark')
+  await idaPage.keyboard.press('Escape')
+  await idaPage.emulateMedia({ colorScheme: 'light' })
+  await idaPage.goto(`/w/${slug}?lang=it`)
+  await idaPage.getByRole('button', { name: /^Notifiche/ }).click()
+  await expect(idaPage.getByRole('dialog', { name: 'Notifiche' })).toBeVisible()
+  await expect(idaPage.getByRole('link', { name: /ti ha menzionato/ }).first()).toBeVisible()
+  await shot(idaPage, 'p2-centre-it')
+  await idaPage.keyboard.press('Escape')
+  await idaPage.goto(`/w/${slug}?lang=en`)
+  await idaPage.setViewportSize({ width: 390, height: 844 })
+  await idaPage.goto(`/w/${slug}/notifications`)
+  await expect(idaPage.getByRole('heading', { name: 'Notifications', level: 1 })).toBeVisible()
+  await expect(idaPage.getByRole('link', { name: /mentioned you/ }).first()).toBeVisible()
+  await shot(idaPage, 'p2-centre-phone')
+  await idaPage.setViewportSize({ width: 1440, height: 900 })
+  await idaPage.goto('/email/unsubscribe?token=not-a-real-token')
+  await expect(idaPage.getByRole('heading', { name: 'This link did not work' })).toBeVisible()
+  await shot(idaPage, 'p2-unsubscribe-failed')
+})
+
+test('nothing unexpected reached the browser console', () => {
+  expect(consoleLines).toEqual([])
+})

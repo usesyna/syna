@@ -33,12 +33,15 @@ export function NotificationList({
   onNavigate,
   className,
   headerClassName,
+  showTitle = true,
 }: {
   workspace: Workspace
   /** Called after a notification was opened, to close a floating layer. */
   onNavigate?: () => void
   className?: string
   headerClassName?: string
+  /** False on the page, which has its own title. */
+  showTitle?: boolean
 }) {
   const { t, i18n } = useTranslation('notifications')
   const tConversations = useTranslation('conversations').t
@@ -81,7 +84,9 @@ export function NotificationList({
           headerClassName,
         )}
       >
-        <h2 className="font-display text-md font-semibold tracking-heading">{t('title')}</h2>
+        {showTitle ? (
+          <h2 className="font-display text-md font-semibold tracking-heading">{t('title')}</h2>
+        ) : null}
         <SegmentedControl<View>
           label={t('view.label')}
           value={view}

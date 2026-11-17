@@ -10,7 +10,7 @@ export function NotificationsPage() {
   usePageTitle(t('title'))
   return (
     <Page title={t('title')} lead={t('lead')} className="px-3 sm:px-10">
-      <NotificationList workspace={workspace} className="paper rounded-lg" />
+      <NotificationList workspace={workspace} className="paper rounded-lg" showTitle={false} />
     </Page>
   )
 }
