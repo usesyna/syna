@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     # largest export (content before compression).
     export_retention_hours: int = Field(default=24, gt=0)
     export_max_mb: int = Field(default=2048, gt=0)
+    # `syna backup` runs pg_dump and pg_restore from PATH, or, when this is set (development
+    # only), inside this Docker container of the database server (syna-db-1, for example).
+    backup_docker_container: str | None = None
     # Collaborative documents (pages, whiteboards): the largest single update a client may
     # send, the largest stored document, and the messages per second one connection may send.
     realtime_max_update_bytes: int = Field(default=4 * 1024 * 1024, gt=0)

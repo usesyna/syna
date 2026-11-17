@@ -8,6 +8,9 @@
                                          run background jobs until stopped
     syna search reindex [--workspace ID] [--embeddings]
                                          rebuild the search index in the worker
+    syna backup create [--output PATH]   write the database, the stored files and a manifest
+    syna backup verify PATH              check an archive without touching any database
+    syna backup restore PATH [--force]   restore an archive into an empty instance (syna.backup)
 
 Commands talk to the database of ``SYNA_DATABASE_URL`` and record what they do
 in the audit log with ``"via": "cli"``.
@@ -20,10 +23,11 @@ import logging
 import sys
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
+from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events
+from syna import backup, events
 from syna.auth import service as auth
 from syna.auth.models import User
 from syna.config import get_settings
@@ -151,6 +155,31 @@ def _parser() -> argparse.ArgumentParser:
         "--embeddings", action="store_true", help="also compute every embedding again"
     )
 
+    backup_parser = groups.add_parser("backup", help="back up and restore the instance")
+    backup_commands = backup_parser.add_subparsers(dest="command", required=True)
+    create = backup_commands.add_parser(
+        "create", help="write the database, the stored files and a manifest to an archive"
+    )
+    create.add_argument(
+        "--output",
+        type=Path,
+        help="the archive to write, or a folder for it (default: the current folder)",
+    )
+    verify = backup_commands.add_parser(
+        "verify", help="check an archive without touching any database"
+    )
+    verify.add_argument("path", type=Path, help="the archive to check")
+    restore = backup_commands.add_parser(
+        "restore", help="restore an archive into an empty database and blob store"
+    )
+    restore.add_argument("path", type=Path, help="the archive to restore")
+    restore.add_argument(
+        "--force",
+        action="store_true",
+        help="replace a database that holds data and write over the blob store "
+        "(stop the api and the worker first)",
+    )
+
     worker_parser = groups.add_parser("worker", help="run background jobs until stopped")
     worker_parser.add_argument(
         "--concurrency", type=int, default=4, help="jobs run at the same time (default 4)"
@@ -172,6 +201,16 @@ def _command(args: argparse.Namespace) -> Callable[[AsyncSession], Awaitable[str
         password = _read_password()
         return lambda session: reset_password(session, args.email, password)
     return lambda session: promote(session, args.email)
+
+
+def _backup(args: argparse.Namespace) -> str:
+    if args.command == "create":
+        return backup.create(args.output)
+    if args.command == "verify":
+        return backup.verify(args.path.resolve())
+    return backup.restore(
+        args.path.resolve(), force=args.force, notify=lambda line: print(line, file=sys.stderr)
+    )
 
 
 async def _run(command: Callable[[AsyncSession], Awaitable[str]]) -> str:
@@ -197,9 +236,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         return 0
     try:
+        if args.group == "backup":
+            print(_backup(args))
+            return 0
         load_extensions()
         print(asyncio.run(_run(_command(args))))
-    except CommandError as error:
+    except (CommandError, backup.BackupError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0
