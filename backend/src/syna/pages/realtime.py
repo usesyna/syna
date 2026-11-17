@@ -56,6 +56,7 @@ from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketState
 
 from syna import events
+from syna.auth.models import User
 from syna.auth.principal import SESSION_COOKIE, principal_from_session_token
 from syna.config import get_settings
 from syna.db import SessionLocal
@@ -79,6 +80,22 @@ CLOSE_FORBIDDEN = 4403
 CLOSE_TOO_LARGE = 4413
 # The connection sent more messages per second than allowed.
 CLOSE_RATE_LIMITED = 4429
+
+# Colors of the cursors, picked by user so that a person keeps theirs.
+COLORS = (
+    "#e03131",
+    "#c2255c",
+    "#9c36b5",
+    "#6741d9",
+    "#3b5bdb",
+    "#1971c2",
+    "#0c8599",
+    "#099268",
+    "#2f9e44",
+    "#e8590c",
+    "#f08c00",
+    "#5c940d",
+)
 
 _QUERY_AWARENESS = 3
 _EMPTY_UPDATE = b"\x00\x00"
@@ -432,7 +449,9 @@ class RoomManager:
 
     async def identify(self, user_id: uuid.UUID) -> dict[str, Any] | None:
         """What the server stamps into the ``user`` of a client's awareness; None: nothing."""
-        return None
+        async with SessionLocal() as session:
+            name = await session.scalar(select(User.name).where(User.id == user_id))
+        return {"id": str(user_id), "name": name or "", "color": COLORS[user_id.int % len(COLORS)]}
 
     @contextlib.asynccontextmanager
     async def open(self, page_id: uuid.UUID) -> AsyncIterator[Room]:

@@ -49,6 +49,12 @@ from .test_pages import create, write
 QUERY_AWARENESS = 3
 
 
+def stamped(actor: Actor, name: str) -> dict:
+    """The awareness state of a client whose own state is only its cursor: the server adds who."""
+    color = realtime.COLORS[actor.id.int % len(realtime.COLORS)]
+    return {"user": {"id": str(actor.id), "name": name, "color": color}}
+
+
 async def eventually(condition: Callable[[], bool]) -> None:
     """Wait until the condition holds; fail the test when it does not within five seconds."""
     for _ in range(500):
@@ -273,11 +279,12 @@ async def test_awareness_is_relayed_and_removed_when_a_client_leaves(
 
     # Bob learns about Alice on arrival, Alice about Bob when he announces himself.
     await eventually(lambda: alice.doc.client_id in bob.others)
-    assert bob.others[alice.doc.client_id]["user"]["name"] == "Alice"
-    await eventually(lambda: alice.others == {bob.doc.client_id: {"user": {"name": "Bob"}}})
+    # The server says who they are, whatever they announced.
+    assert bob.others[alice.doc.client_id] == stamped(world.editor, "Editor")
+    await eventually(lambda: alice.others == {bob.doc.client_id: stamped(world.admin, "Admin")})
     # Each client hears its own state back: the y-websocket provider takes a silent
     # connection for a dead one and reconnects.
-    assert alice.awareness[alice.doc.client_id]["user"]["name"] == "Alice"
+    assert alice.awareness[alice.doc.client_id] == stamped(world.editor, "Editor")
     carol = await Collaborator.join(server, world.owner, page)
     await carol.socket.send(bytes([QUERY_AWARENESS]))
     await eventually(lambda: set(carol.others) == {alice.doc.client_id, bob.doc.client_id})
@@ -312,10 +319,12 @@ async def test_a_client_cannot_speak_for_the_awareness_of_another_user(
     await bob.delivered()
 
     # Neither the new state nor the removal of Alice's presence got through.
-    assert bob.others[alice.doc.client_id] == {"user": {"name": "Alice"}}
+    assert bob.others[alice.doc.client_id] == stamped(world.editor, "Editor")
     carol = await Collaborator.join(server, world.owner, page)
     await carol.socket.send(bytes([QUERY_AWARENESS]))
-    await eventually(lambda: carol.others.get(alice.doc.client_id) == {"user": {"name": "Alice"}})
+    await eventually(
+        lambda: carol.others.get(alice.doc.client_id) == stamped(world.editor, "Editor")
+    )
     await carol.leave()
     await alice.leave()
     await bob.leave()
@@ -357,7 +366,7 @@ async def test_viewer_reads_live_but_cannot_write(world: World, server: Server) 
 
     # The server handled the update and dropped it, yet relays who the viewer is.
     await eventually(
-        lambda: editor.others.get(viewer.doc.client_id) == {"user": {"name": "Viewer"}}
+        lambda: editor.others.get(viewer.doc.client_id) == stamped(world.viewer, "Viewer")
     )
     await editor.delivered()
     assert editor.text == "From the editor"

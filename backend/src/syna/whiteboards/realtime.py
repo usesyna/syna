@@ -4,11 +4,8 @@ The same protocol, authentication, close codes, persistence and access checks
 as pages (``syna.pages.realtime``), over ``WS /api/v1/realtime/whiteboards/{id}``;
 the document is laid out as described in :mod:`syna.whiteboards.document`.
 
-Two things differ from a page. The server stamps who a client is into its
-awareness state (``user.id``, ``user.name`` and ``user.color``), over whatever
-the client wrote, so nobody can show up as someone else. And an update that
-makes the document too large closes the connection with ``4413``, the same
-limits as for pages.
+What is stored, and the awareness state the server stamps for every client
+(``user.id``, ``user.name`` and ``user.color``), are as for pages.
 """
 
 import uuid
@@ -18,7 +15,6 @@ from fastapi import WebSocket
 from pycrdt import Doc
 from sqlalchemy import select
 
-from syna.auth.models import User
 from syna.auth.principal import principal_from_session_token
 from syna.config import get_settings
 from syna.db import SessionLocal
@@ -28,22 +24,6 @@ from syna.pages.realtime import CLOSE_FORBIDDEN, CLOSE_UNAUTHENTICATED, Denied, 
 from syna.whiteboards import document, service
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Role
-
-# Colors of the cursors, picked by user so that a person keeps theirs.
-COLORS = (
-    "#e03131",
-    "#c2255c",
-    "#9c36b5",
-    "#6741d9",
-    "#3b5bdb",
-    "#1971c2",
-    "#0c8599",
-    "#099268",
-    "#2f9e44",
-    "#e8590c",
-    "#f08c00",
-    "#5c940d",
-)
 
 
 class SceneTooLarge(Exception):
@@ -80,11 +60,6 @@ class WhiteboardRoomManager(realtime.RoomManager):
         if row is None:
             raise PageGone(page_id)
         return WhiteboardRoom(page_id, row.state, row.version)
-
-    async def identify(self, user_id: uuid.UUID) -> dict[str, Any] | None:
-        async with SessionLocal() as session:
-            name = await session.scalar(select(User.name).where(User.id == user_id))
-        return {"id": str(user_id), "name": name or "", "color": COLORS[user_id.int % len(COLORS)]}
 
     async def replace_scene(
         self,
