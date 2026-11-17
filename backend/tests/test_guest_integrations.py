@@ -10,16 +10,18 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import net
+from syna.ask import service as ask
 from syna.memory.access import readable_items
 from syna.memory.models import MemoryItem
 from syna.messaging import assistant
 from syna.messaging.integration_models import BotDelivery
 from syna.permissions import Principal
 
+from .ask_support import install_models
 from .bot_support import add_bot, bot_token, install_bot
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, open_direct, post
-from .search_support import note
+from .search_support import note, run_jobs
 from .test_guests import invite_guest
 from .test_messaging_assistant import ASK, answer_all
 
@@ -143,6 +145,33 @@ class EveryReader:
             "text": f"{SECRET} [1]",
             "sources": [{"number": 1, "item_id": self.item_id}],
         }
+
+
+async def test_the_engine_covers_nothing_for_readers_that_include_a_guest(
+    world: World, guest: Actor, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real engine behind ``@Syna``: a guest reads no project, so nothing is common."""
+    fake = install_models(monkeypatch)
+    await note(db, world.owner, world.general, "Launch", SECRET, level_rank=0)
+    await run_jobs()
+    workspace_id = uuid.UUID(world.acme)
+    question = "When does the launch move?"
+
+    alone = await ask.answer_shared(
+        db, [world.editor.principal], question, workspace_id=workspace_id
+    )
+    asked = len(fake.calls())
+    with_guest = await ask.answer_shared(
+        db,
+        [world.editor.principal, Principal(user_id=guest.id)],
+        question,
+        workspace_id=workspace_id,
+    )
+
+    assert alone.outcome == "answered"
+    assert with_guest.outcome == "not_covered"
+    assert not with_guest.sources
+    assert not any(SECRET in prompt for prompt in fake.prompts()[asked:])
 
 
 async def test_no_memory_text_reaches_a_channel_with_a_guest(
