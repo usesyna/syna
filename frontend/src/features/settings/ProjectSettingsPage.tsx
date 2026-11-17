@@ -39,6 +39,7 @@ import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
 import { visibilityChange } from './access'
+import { ExportSection } from '@/features/exports/ExportSection'
 import { settingsKeys, useAccess, useProjectMembers } from './api'
 import type { ProjectMember } from './api'
 import { SettingsPage } from './SettingsPage'
@@ -80,6 +81,7 @@ export function ProjectSettingsPage() {
     >
       <SettingsForm key={project.id} project={project} />
       <ProjectMembers project={project} />
+      <ExportSection workspaceId={project.workspace_id} project={project} />
     </SettingsPage>
   )
 }
