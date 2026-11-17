@@ -8,6 +8,10 @@ export default {
       lazy: async () => ({ Component: (await import('./ShortLink')).PageLink }),
     },
     {
+      path: '/whiteboards/:id',
+      lazy: async () => ({ Component: (await import('./ShortLink')).WhiteboardLink }),
+    },
+    {
       path: '/memory/:id',
       lazy: async () => ({ Component: (await import('./ShortLink')).MemoryLink }),
     },

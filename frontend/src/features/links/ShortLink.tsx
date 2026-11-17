@@ -8,6 +8,8 @@ import { TwoStepRequired } from '@/features/account/TwoStepRequired'
 import { useMemoryItem } from '@/features/memories/api'
 import { usePage } from '@/features/pages/api'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
+import { useWhiteboard } from '@/features/whiteboards/api'
+import { whiteboardPaths } from '@/features/whiteboards/paths'
 import { memoryDestination, pageDestination } from './destination'
 
 /** The page that arrives while the object is looked up. */
@@ -60,6 +62,29 @@ export function PageLink() {
   // The page route follows a page to its project, so a project that is not listed still lands.
   const target = pageDestination(workspace.slug, project?.slug ?? '-', page.data.id)
   return <Navigate to={target} replace />
+}
+
+/** /whiteboards/:id → the whiteboard under its workspace and project: the path a card holds. */
+export function WhiteboardLink() {
+  const { id } = useParams()
+  const workspaces = useMe().data?.workspaces ?? []
+  const board = useWhiteboard(id)
+  const workspace = workspaces.find((item) => item.id === board.data?.workspace_id)
+  const projects = useProjects(workspace?.id)
+  const project = projects.data?.find((item) => item.id === board.data?.project_id)
+
+  if (board.isError) return <Unreadable error={board.error} onRetry={() => void board.refetch()} />
+  if (board.isPending) return <Opening />
+  if (!workspace) return <NotFoundPage />
+  if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />
+  if (projects.isPending) return <Opening />
+  // The board route follows a board to its project, so a project that is not listed still lands.
+  return (
+    <Navigate
+      to={whiteboardPaths.board(workspace.slug, project?.slug ?? '-', board.data.id)}
+      replace
+    />
+  )
 }
 
 /** /memory/:id → the memory item under its workspace. */
