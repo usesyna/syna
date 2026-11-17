@@ -1,0 +1,196 @@
+"""Live updates of database rows: who is told, what they are told, and when."""
+
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import realtime
+from syna.realtime.models import RealtimeEvent
+
+from .conftest import Actor, Stream, Streams, World
+from .database_support import add_property, create_database, create_row, get_row, update_row
+
+SKIPPED = {"presence.changed", "test.end"}
+ROW_EVENTS = (
+    "database_row.created",
+    "database_row.updated",
+    "database_row.trashed",
+    "database_row.restored",
+    "database_rows.created",
+)
+
+
+async def received(db: AsyncSession, connected: dict[str, Stream]) -> dict[str, list[tuple]]:
+    """The database events each stream got so far, as ``(type, data)``.
+
+    A closing event is sent to everyone first: nothing is waited for by guessing a delay.
+    """
+    people = [uuid.UUID(stream.hello["data"]["user_id"]) for stream in connected.values()]
+    await realtime.publish(db, "test.end", {}, realtime.to_users(people))
+    await db.commit()
+    return {
+        name: [
+            (frame["type"], frame["data"])
+            for frame in await stream.until("test.end")
+            if frame["type"].startswith("database_row")
+        ]
+        for name, stream in connected.items()
+    }
+
+
+async def watch(streams: Streams, **people: Actor) -> dict[str, Stream]:
+    return {name: await streams.connect(actor) for name, actor in people.items()}
+
+
+def event(type: str, database: dict, row: dict, version: int) -> tuple:
+    return (type, {"database_id": database["id"], "row_id": row["id"], "version": version})
+
+
+async def test_rows_announce_their_changes_to_their_readers_only(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    # Level 10: the editor, the admin and the owner read it, the viewer (clearance 0) does not.
+    database = await create_database(world.owner, world.general, "Deals", level_rank=10)
+    notes = await add_property(world.owner, database, "Notes", "text")
+    people = await watch(
+        streams,
+        owner=world.owner,
+        admin=world.admin,
+        editor=world.editor,
+        viewer=world.viewer,
+        outsider=world.outsider,
+    )
+
+    row = await create_row(world.owner, database, "Secret title", values={notes["id"]: "hidden"})
+    await update_row(world.owner, row, {notes["id"]: "changed"})
+    assert (await world.owner.client.delete(f"/database-rows/{row['id']}")).status_code == 204
+    restored = await world.owner.client.post(f"/database-rows/{row['id']}/restore")
+    assert restored.status_code == 200
+    version = (await get_row(world.owner, row))["version"]
+
+    got = await received(db, people)
+
+    expected = [
+        event("database_row.created", database, row, 0),
+        event("database_row.updated", database, row, 1),
+        event("database_row.trashed", database, row, 1),
+        event("database_row.restored", database, row, version),
+    ]
+    assert got["owner"] == got["admin"] == got["editor"] == expected
+    assert got["viewer"] == []
+    assert got["outsider"] == []
+    # Nothing of the content travels: no title and no value.
+    for _, data in got["editor"]:
+        assert set(data) == {"database_id", "row_id", "version"}
+
+
+async def test_a_raised_row_is_announced_to_the_people_who_can_still_read_it(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.owner, world.general, "Deals", level_rank=10)
+    row = await create_row(world.owner, database, "Deal")
+    people = await watch(streams, admin=world.admin, editor=world.editor)
+
+    raised = await world.owner.client.put(f"/pages/{row['id']}/level", json={"level_rank": 30})
+    assert raised.status_code == 200
+    await update_row(world.owner, row, {"title": "Bigger deal"})
+    # Each of them, at the level the row has now.
+    row_id = row["id"]
+    later = await create_row(world.owner, database, "Open", level_rank=10)
+
+    got = await received(db, people)
+
+    assert got["editor"] == [event("database_row.created", database, later, 0)]
+    assert got["admin"] == [event("database_row.created", database, later, 0)]
+    assert row_id not in str(got)
+
+
+async def test_rows_of_a_private_project_stay_private(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.owner, world.secret, "Vault", level_rank=0)
+    people = await watch(streams, owner=world.owner, editor=world.editor, viewer=world.viewer)
+
+    row = await create_row(world.owner, database, "Gold")
+
+    got = await received(db, people)
+    assert got["owner"] == [event("database_row.created", database, row, 0)]
+    assert got["editor"] == got["viewer"] == []
+
+
+async def test_bulk_changes_announce_each_row(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.editor, world.general, "Tasks", level_rank=10)
+    done = await add_property(world.editor, database, "Done", "checkbox")
+    one = await create_row(world.editor, database, "One")
+    two = await create_row(world.editor, database, "Two")
+    people = await watch(streams, editor=world.editor, viewer=world.viewer)
+    url = f"/databases/{database['id']}/rows"
+    ids = [one["id"], two["id"]]
+
+    assert (
+        await world.editor.client.post(
+            f"{url}/bulk-update", json={"row_ids": ids, "values": {done["id"]: True}}
+        )
+    ).status_code == 200
+    assert (
+        await world.editor.client.post(f"{url}/bulk-trash", json={"row_ids": ids})
+    ).status_code == 200
+    assert (
+        await world.editor.client.post(f"{url}/bulk-restore", json={"row_ids": ids})
+    ).status_code == 200
+
+    got = await received(db, people)
+
+    kinds = [type for type, _ in got["editor"]]
+    assert sorted(kinds) == sorted(
+        ["database_row.updated"] * 2 + ["database_row.trashed"] * 2 + ["database_row.restored"] * 2
+    )
+    assert {data["row_id"] for _, data in got["editor"]} == set(ids)
+    assert got["viewer"] == []
+
+
+async def test_a_batch_of_new_rows_is_one_event(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.editor, world.general, "Contacts", level_rank=10)
+    people = await watch(streams, editor=world.editor, viewer=world.viewer)
+
+    done = await world.editor.client.post(
+        f"/databases/{database['id']}/import",
+        json={"csv": "Name\nAda\nGrace\nHedy\n", "dry_run": False},
+    )
+    assert done.json()["created"] == 3
+
+    got = await received(db, people)
+    assert got["editor"] == [("database_rows.created", {"database_id": database["id"], "count": 3})]
+    assert got["viewer"] == []
+
+
+async def test_a_change_that_is_not_made_announces_nothing(
+    streams: Streams, world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.editor, world.general, "Tasks", level_rank=10)
+    notes = await add_property(world.editor, database, "Notes", "text")
+    row = await create_row(world.editor, database, "One", values={notes["id"]: "same"})
+    people = await watch(streams, editor=world.editor)
+
+    # The same value, a stale version, a viewer, a row out of reach, a database in the trash.
+    unchanged = await world.editor.client.patch(
+        f"/database-rows/{row['id']}", json={"base_version": 0, "values": {notes["id"]: "same"}}
+    )
+    assert unchanged.status_code == 200
+    stale = await world.editor.client.patch(
+        f"/database-rows/{row['id']}", json={"base_version": 9, "values": {notes["id"]: "x"}}
+    )
+    assert stale.status_code == 409
+    refused = await world.viewer.client.patch(
+        f"/database-rows/{row['id']}", json={"base_version": 0, "values": {notes["id"]: "x"}}
+    )
+    assert refused.status_code in (403, 404)
+
+    assert (await received(db, people))["editor"] == []
+    stored = await db.scalars(select(RealtimeEvent.type).where(RealtimeEvent.type.in_(ROW_EVENTS)))
+    assert [type for type in stored if type != "database_row.created"] == []

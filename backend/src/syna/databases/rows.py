@@ -20,6 +20,14 @@ Writing values
   again against the row as it is then: a level change, move or trash that
   committed while the request waited is seen, and none can start before the
   transaction ends.
+* Live updates: every created, changed, trashed or restored row publishes a
+  durable event on the realtime stream (``database_row.created``, ``.updated``,
+  ``.trashed``, ``.restored``: ``{database_id, row_id, version}``, no title and
+  no value), and a batch of new rows one ``database_rows.created``
+  (``{database_id, count}``). They are addressed to the readers of the project
+  at the level the row has when the change is made (``realtime.to_project``),
+  and published as the last step of the change, in its transaction. A person
+  who cannot read a row never learns that it exists or changed.
 * Values are checked against the schema read under a share lock on the
   database (``load_database(for_share=True)``), taken after that lock and
   before the rows: a type change, which locks the database for update, never
@@ -38,7 +46,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions
+from syna import events, permissions, realtime
 from syna.databases import formula
 from syna.databases.access import (
     DatabaseAccess,
@@ -497,6 +505,59 @@ async def _position(
     raise AssertionError("unreachable")
 
 
+async def _announce(session: AsyncSession, type: str, row_ids: Sequence[uuid.UUID]) -> None:
+    """Tell the people who can read these rows, live, that they changed (see the module notes).
+
+    One event per row with its database, id and version and nothing of its
+    content, addressed to the readers of the project at the level the row has
+    now: read here, under the locks of the change, not taken from the request.
+    """
+    if not row_ids:
+        return
+    records = await session.execute(
+        select(
+            Page.id,
+            Page.parent_id,
+            Page.workspace_id,
+            Page.project_id,
+            Page.level_rank,
+            func.coalesce(DatabaseRow.version, 0).label("version"),
+        )
+        .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
+        .where(Page.id.in_(row_ids), Page.kind == PageKind.ROW, Page.parent_id.is_not(None))
+    )
+    found = {record.id: record for record in records}
+    for row_id in dict.fromkeys(row_ids):
+        record = found.get(row_id)
+        if record is None:
+            continue
+        await realtime.publish(
+            session,
+            type,
+            {"database_id": record.parent_id, "row_id": record.id, "version": record.version},
+            realtime.to_project(record.workspace_id, record.project_id, record.level_rank),
+        )
+
+
+async def announce_batch(
+    session: AsyncSession, found: DatabaseAccess, row_ids: Sequence[uuid.UUID]
+) -> None:
+    """One live event for rows created together (they share a project and a level)."""
+    if not row_ids:
+        return
+    first = (
+        await session.execute(
+            select(Page.workspace_id, Page.project_id, Page.level_rank).where(Page.id == row_ids[0])
+        )
+    ).one()
+    await realtime.publish(
+        session,
+        "database_rows.created",
+        {"database_id": found.id, "count": len(row_ids)},
+        realtime.to_project(first.workspace_id, first.project_id, first.level_rank),
+    )
+
+
 # --- Rows -------------------------------------------------------------------
 
 
@@ -581,6 +642,7 @@ async def create_row(
         payload={"database_id": found.id, "title": title, "values": stored, "version": 0},
         audit=False,
     )
+    await _announce(session, "database_row.created", [page.id])
     return page.id
 
 
@@ -591,6 +653,7 @@ async def create_rows(
     entries: Sequence[tuple[str, Mapping[str, Any]]],
     *,
     defer_mirror: bool = False,
+    announce: bool = True,
 ) -> list[uuid.UUID]:
     """Create rows ``(title, values)`` after the others, in a few writes; returns their ids.
 
@@ -599,7 +662,8 @@ async def create_rows(
     place are settled once, the pages and the rows are inserted together and
     each row emits the same events. With ``defer_mirror`` the rows are marked
     for the memory mirror instead of being mirrored one by one, which the
-    sweeper then does (the import of a CSV).
+    sweeper then does (the import of a CSV). A caller that still writes after the
+    rows passes ``announce=False`` and calls :func:`announce_batch` as its last step.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
     if found.page.trashed_at is not None:
@@ -667,7 +731,10 @@ async def create_rows(
         )
     if defer_mirror:
         await page_mirror.mark_for_sync(session, [page.id for page in created])
-    return [page.id for page in created]
+    ids = [page.id for page in created]
+    if announce:
+        await announce_batch(session, found, ids)
+    return ids
 
 
 async def update_row(
@@ -740,6 +807,7 @@ async def update_row(
         },
         audit=False,
     )
+    await _announce(session, "database_row.updated", [row.id])
     return version or 0
 
 
@@ -911,6 +979,7 @@ async def bulk_update(
         metadata={"count": len(changed), "property_ids": sorted(cleaned)},
         payload={"database_id": database.id, "row_ids": changed, "values": cleaned},
     )
+    await _announce(session, "database_row.updated", changed)
     return changed
 
 
@@ -937,6 +1006,7 @@ async def bulk_trash(
         metadata={"count": len(rows_)},
         payload={"database_id": database.id, "row_ids": [page.id for page in rows_]},
     )
+    await _announce(session, "database_row.trashed", [page.id for page in rows_])
     return trashed
 
 
@@ -967,12 +1037,15 @@ async def bulk_restore(
         metadata={"count": len(rows_)},
         payload={"database_id": database.id, "row_ids": [page.id for page in rows_]},
     )
+    await _announce(session, "database_row.restored", [page.id for page in rows_])
     return restored
 
 
 async def trash_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
     permissions.ensure_role(found.access, Role.EDITOR)
-    return await pages.trash_page(session, found.page_access)
+    trashed = await pages.trash_page(session, found.page_access)
+    await _announce(session, "database_row.trashed", [found.id])
+    return trashed
 
 
 async def restore_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
@@ -983,7 +1056,9 @@ async def restore_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID
     )
     if database_trashed is not None:
         raise conflict("The database of this row is in the trash: restore the database first")
-    return await pages.restore_page(session, found.page_access)
+    restored = await pages.restore_page(session, found.page_access)
+    await _announce(session, "database_row.restored", [found.id])
+    return restored
 
 
 async def purge_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
