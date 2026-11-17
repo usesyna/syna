@@ -191,3 +191,18 @@ class AutomationModelUsage(Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     day: Mapped[date] = mapped_column(Date)
     calls: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+
+
+class AutomationPreviewCount(Base):
+    """Dry runs counted in a window, per key (a rule, a caller or a workspace).
+
+    Counted apart from real runs, so that previews never delay scheduled work;
+    each dry run is reserved here before it runs, in a transaction of its own.
+    """
+
+    __tablename__ = "automation_preview_counts"
+    __table_args__ = (UniqueConstraint("key", "window_start"),)
+
+    key: Mapped[str] = mapped_column(String(120))
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    calls: Mapped[int] = mapped_column(Integer, server_default=text("0"))

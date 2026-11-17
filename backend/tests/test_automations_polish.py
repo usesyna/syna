@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import limits
 from syna.audit.models import AuditEvent
 from syna.automations import actions, engine, service
 from syna.automations.models import AutomationRule, AutomationRun, RunStatus
@@ -101,6 +102,52 @@ async def rule_rows() -> int:
 async def runs_total() -> int:
     async with SessionLocal() as session:
         return await session.scalar(select(func.count()).select_from(AutomationRun))
+
+
+async def test_dry_runs_count_against_limits_of_their_own(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Saved rules per rule, unsaved ones per caller, both per workspace; never runs."""
+    await only_defaults(world.acme)
+    monkeypatch.setattr(engine, "_now", lambda: datetime(2026, 5, 4, 10, 30, 15, tzinfo=UTC))
+    monkeypatch.setattr(limits, "AUTOMATION_PREVIEWS_PER_RULE_PER_HOUR", 2)
+    monkeypatch.setattr(limits, "AUTOMATION_PREVIEWS_PER_CALLER_PER_HOUR", 1)
+    monkeypatch.setattr(limits, "AUTOMATION_PREVIEWS_PER_WORKSPACE_PER_MINUTE", 4)
+    item = await note(db, world.admin, world.general, "Plan", LONG)
+    saved = await create_rule(
+        world.editor,
+        world.acme,
+        name="Summaries",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    tried = f"/automation-rules/{saved['id']}/dry-run"
+    unsaved = f"/workspaces/{world.acme}/automation-rules/dry-run"
+    body = draft(world.general, item_id=str(item.id))
+
+    statuses = [
+        (await world.editor.client.post(tried, json={"item_id": str(item.id)})).status_code
+        for _ in range(3)
+    ]
+    assert statuses == [200, 200, 429]
+    first = await world.editor.client.post(unsaved, json=body)
+    assert first.status_code == 200, first.text
+    again = await world.editor.client.post(unsaved, json=body)
+    assert again.status_code == 429
+    assert again.json()["code"] == "automation_rule.rate_limited"
+    assert again.json()["params"]["retry_after"] > 0
+    # Another person, within their own allowance, meets the workspace's.
+    other = await world.admin.client.post(unsaved, json=body)
+    assert other.status_code == 200, other.text
+    full = await world.owner.client.post(unsaved, json=body)
+    assert full.status_code == 429
+
+    # Real runs keep their own limits.
+    run = await world.editor.client.post(f"/automation-rules/{saved['id']}/run")
+    assert run.status_code == 202, run.text
+    await run_due()
+    assert [run.status for run in await runs_of(saved["id"])] == [RunStatus.SUCCEEDED]
 
 
 async def test_a_rule_not_saved_yet_can_be_tried_like_a_saved_one(

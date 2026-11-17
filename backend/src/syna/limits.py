@@ -31,6 +31,12 @@ EMOJI_MAX_PIXELS = 128
 MULTIPART_ENVELOPE = 64 * 1024
 # The body of a request to the incoming webhook of a channel (``syna.messaging.hooks``).
 INCOMING_WEBHOOK_MAX_BYTES = 256 * 1024
+# Dry runs of automation rules (``syna.automations.engine.dry_run``), counted apart from
+# real runs: per workspace a minute, per saved rule and per person trying unsaved rules
+# an hour. Over any of them the dry run is refused with 429 ``automation_rule.rate_limited``.
+AUTOMATION_PREVIEWS_PER_WORKSPACE_PER_MINUTE = 30
+AUTOMATION_PREVIEWS_PER_RULE_PER_HOUR = 60
+AUTOMATION_PREVIEWS_PER_CALLER_PER_HOUR = 60
 
 
 class BodyTooLarge(HTTPException):
