@@ -1,0 +1,210 @@
+"""Who can read a conversation: the one rule every messaging query goes through.
+
+* A public channel is content of its project at its level: it is readable by
+  whoever ``syna.permissions`` lets see that project up to that level.
+* A private channel adds a condition: being one of its members.
+* A direct or group conversation is readable by its participants while their
+  membership of the workspace gives access.
+
+Nothing else opens a conversation: workspace owners and admins and instance
+admins read the private channels and direct conversations they are part of,
+like anyone else. A personal access token reaches private channels and direct
+conversations only when it was created with the conversations option; one that
+is limited to some projects or capped to a level never reaches direct
+conversations, which have neither.
+
+Everyone who can read a conversation can post in it.
+
+Forward checks (what a caller reaches): :func:`readable_conversations`,
+:func:`get_access`, :func:`require_access`. Reverse lookup (who reaches a
+conversation, for realtime delivery and notifications): :func:`readers`.
+"""
+
+import uuid
+from collections.abc import Collection
+from dataclasses import dataclass
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, status
+from sqlalchemy import Row, Select, and_, false, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import permissions, realtime
+from syna.auth.principal import PrincipalDep
+from syna.db import SessionDep
+from syna.messaging.models import Conversation, ConversationKind, ConversationMember
+from syna.permissions import Principal, Role
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationAccess:
+    """A conversation the caller can read, and what they are in it."""
+
+    conversation: Conversation
+    user_id: uuid.UUID
+    # None when the caller reads a public channel without having joined it.
+    member: ConversationMember | None
+    # Role and clearance of the caller in the project of a channel; None for a
+    # direct conversation.
+    role: Role | None
+    clearance_rank: int | None
+
+    @property
+    def can_manage(self) -> bool:
+        """Channel managers, and the admins of the project among those who can read it."""
+        if self.conversation.kind is not ConversationKind.CHANNEL:
+            return False
+        is_manager = self.member is not None and self.member.is_manager
+        return is_manager or (self.role is not None and self.role.at_least(Role.ADMIN))
+
+
+def reaches_private(principal: Principal) -> bool:
+    return principal.conversations
+
+
+def reaches_direct(principal: Principal) -> bool:
+    return (
+        principal.conversations
+        and principal.project_ids is None
+        and principal.max_level_rank is None
+    )
+
+
+def readable_conversations(
+    principal: Principal, *, workspace_id: uuid.UUID | None = None
+) -> Select[tuple[Conversation, ConversationMember | None, Role | None, int | None]]:
+    """``SELECT conversation, membership of the caller, role and clearance in the project``
+    for every conversation the principal can read."""
+    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
+    is_member = ConversationMember.id.is_not(None)
+    channel = and_(
+        Conversation.kind == ConversationKind.CHANNEL,
+        scope.c.project_id.is_not(None),
+        or_(~Conversation.is_private, is_member if reaches_private(principal) else false()),
+    )
+    direct = false()
+    if reaches_direct(principal):
+        workspaces = permissions.workspace_scope(principal, workspace_id=workspace_id).subquery()
+        direct = and_(
+            Conversation.kind != ConversationKind.CHANNEL,
+            is_member,
+            Conversation.workspace_id.in_(select(workspaces.c.workspace_id)),
+        )
+    stmt = (
+        select(Conversation, ConversationMember, scope.c.role, scope.c.clearance_rank)
+        .outerjoin(
+            scope,
+            permissions.content_visible(
+                principal, scope, Conversation.project_id, Conversation.level_rank
+            ),
+        )
+        .outerjoin(
+            ConversationMember,
+            and_(
+                ConversationMember.conversation_id == Conversation.id,
+                ConversationMember.user_id == principal.user_id,
+            ),
+        )
+        .where(or_(channel, direct))
+    )
+    if workspace_id is not None:
+        stmt = stmt.where(Conversation.workspace_id == workspace_id)
+    return stmt
+
+
+def access_from_row(principal: Principal, row: Row) -> ConversationAccess:
+    """Build the access from a row of :func:`readable_conversations`."""
+    conversation, member, role, clearance = row[:4]
+    return ConversationAccess(
+        conversation, principal.user_id, member, Role(role) if role else None, clearance
+    )
+
+
+async def get_access(
+    session: AsyncSession, principal: Principal, conversation_id: uuid.UUID
+) -> ConversationAccess | None:
+    row = (
+        await session.execute(
+            readable_conversations(principal).where(Conversation.id == conversation_id)
+        )
+    ).one_or_none()
+    return access_from_row(principal, row) if row is not None else None
+
+
+async def require_access(
+    session: AsyncSession, principal: Principal, conversation_id: uuid.UUID
+) -> ConversationAccess:
+    """The caller's access to the conversation; 404 when they cannot read it."""
+    access = await get_access(session, principal, conversation_id)
+    if access is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+    return access
+
+
+async def member_ids(
+    session: AsyncSession, conversation_id: uuid.UUID, user_ids: Collection[uuid.UUID] | None = None
+) -> set[uuid.UUID]:
+    stmt = select(ConversationMember.user_id).where(
+        ConversationMember.conversation_id == conversation_id
+    )
+    if user_ids is not None:
+        stmt = stmt.where(ConversationMember.user_id.in_(user_ids))
+    return set(await session.scalars(stmt))
+
+
+async def readers(
+    session: AsyncSession, conversation: Conversation, user_ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The users among ``user_ids`` who can read the conversation, signed in with a session."""
+    if not user_ids:
+        return set()
+    if conversation.kind is ConversationKind.CHANNEL:
+        allowed = await permissions.readers_of(
+            session,
+            conversation.workspace_id,
+            conversation.project_id,
+            conversation.level_rank,
+            user_ids,
+        )
+        if not conversation.is_private:
+            return allowed
+    else:
+        allowed = await permissions.members_with_access(
+            session, conversation.workspace_id, user_ids
+        )
+    return allowed & await member_ids(session, conversation.id, allowed) if allowed else set()
+
+
+async def conversation_access(
+    conversation_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> ConversationAccess:
+    """Dependency for routes with a ``conversation_id`` path parameter."""
+    return await require_access(session, principal, conversation_id)
+
+
+ConversationDep = Annotated[ConversationAccess, Depends(conversation_access)]
+
+
+# --- Realtime audience ------------------------------------------------------
+
+
+def audience(conversation: Conversation) -> realtime.Audience:
+    """The people who can read the conversation when an event is delivered."""
+    return realtime.to_audience(
+        "conversation", conversation.id, workspace_id=conversation.workspace_id
+    )
+
+
+async def _resolve_audience(
+    session: AsyncSession, target: realtime.Audience, user_ids: Collection[uuid.UUID]
+) -> Collection[uuid.UUID]:
+    # Read again at every delivery: the session of a hub lives across many events.
+    conversation = await session.scalar(
+        select(Conversation)
+        .where(Conversation.id == target.id)
+        .execution_options(populate_existing=True)
+    )
+    return await readers(session, conversation, user_ids) if conversation is not None else ()
+
+
+realtime.register_audience("conversation", _resolve_audience)

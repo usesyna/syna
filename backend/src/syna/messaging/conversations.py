@@ -1,0 +1,901 @@
+"""Conversations: channels, direct conversations, their settings and their members.
+
+Functions add and flush; the caller commits. Who can read is decided by
+``syna.messaging.access``; the rules that depend on stored data (who manages a
+channel, the last manager, name clashes) live here. Every change emits its
+event and publishes to the realtime stream as its last step.
+"""
+
+import hashlib
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy import ScalarSelect, func, literal, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, permissions, realtime
+from syna.messaging.access import (
+    ConversationAccess,
+    access_from_row,
+    audience,
+    member_ids,
+    reaches_direct,
+    reaches_private,
+    readable_conversations,
+    readers,
+)
+from syna.messaging.models import (
+    Conversation,
+    ConversationKind,
+    ConversationMember,
+    Message,
+    Notification,
+    NotificationKind,
+    NotifyLevel,
+)
+from syna.messaging.schemas import (
+    AudiencePreview,
+    ChannelCreate,
+    ConversationOut,
+    ConversationUpdate,
+    MemberOut,
+    MembershipOut,
+)
+from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
+from syna.workspaces import service as workspaces
+from syna.workspaces.models import Project, WorkspaceMember
+
+# People in a group conversation, the caller included.
+MAX_DIRECT_PARTICIPANTS = 9
+# Unread messages are counted up to this many per conversation.
+UNREAD_CAP = 1000
+
+# The main timeline of a conversation: everything but the replies kept in their thread.
+IN_TIMELINE = or_(Message.thread_root_id.is_(None), Message.broadcast)
+
+
+def _conflict(detail: str) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, detail)
+
+
+def _forbidden(detail: str) -> HTTPException:
+    return HTTPException(status.HTTP_403_FORBIDDEN, detail)
+
+
+def _is_channel(conversation: Conversation) -> bool:
+    return conversation.kind is ConversationKind.CHANNEL
+
+
+def _require_channel(conversation: Conversation) -> None:
+    if not _is_channel(conversation):
+        raise _conflict("A direct conversation has no settings and a fixed set of people")
+
+
+def _require_manager(access: ConversationAccess) -> None:
+    _require_channel(access.conversation)
+    if not access.can_manage:
+        raise _forbidden("This action requires a manager of the channel")
+
+
+def _project_access(access: ConversationAccess) -> ProjectAccess:
+    conversation = access.conversation
+    return ProjectAccess(
+        access.user_id,
+        conversation.workspace_id,
+        conversation.project_id,
+        access.role,
+        access.clearance_rank,
+    )
+
+
+# --- What other domains and clients are told --------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationAudience:
+    """Who the content of a conversation is for, as a domain mirroring it needs to know.
+
+    Content of a channel belongs to ``project_id`` at ``level_rank``. When
+    ``participant_ids`` is set (private channels, direct and group
+    conversations) it is restricted to those people on top of that.
+    """
+
+    conversation_id: uuid.UUID
+    workspace_id: uuid.UUID
+    kind: ConversationKind
+    project_id: uuid.UUID | None
+    level_rank: int | None
+    is_private: bool
+    participant_ids: list[uuid.UUID] | None
+    exclude_from_memory: bool
+
+    def metadata(self) -> dict[str, Any]:
+        return {
+            "conversation_id": self.conversation_id,
+            "kind": self.kind,
+            "project_id": self.project_id,
+            "level_rank": self.level_rank,
+            "is_private": self.is_private,
+            "participant_ids": self.participant_ids,
+            "exclude_from_memory": self.exclude_from_memory,
+        }
+
+
+async def conversation_audience(
+    session: AsyncSession, conversation: Conversation
+) -> ConversationAudience:
+    participants = None
+    if conversation.is_private:
+        participants = sorted(await member_ids(session, conversation.id), key=str)
+    return ConversationAudience(
+        conversation_id=conversation.id,
+        workspace_id=conversation.workspace_id,
+        kind=conversation.kind,
+        project_id=conversation.project_id,
+        level_rank=conversation.level_rank,
+        is_private=conversation.is_private,
+        participant_ids=participants,
+        exclude_from_memory=conversation.exclude_from_memory,
+    )
+
+
+async def _emit(
+    session: AsyncSession, conversation: Conversation, action: str, **metadata: object
+) -> None:
+    """Record a change of a conversation. Channels are audited; what happens between
+    the people of a direct conversation only reaches the subscribers."""
+    await events.emit(
+        session,
+        action,
+        workspace_id=conversation.workspace_id,
+        target_type="conversation",
+        target_id=conversation.id,
+        metadata={
+            "kind": conversation.kind,
+            "is_private": conversation.is_private,
+            "project_id": conversation.project_id,
+            "level_rank": conversation.level_rank,
+            **metadata,
+        },
+        audit=_is_channel(conversation),
+    )
+
+
+def conversation_out(
+    conversation: Conversation,
+    access: ConversationAccess | None = None,
+    *,
+    unread_count: int = 0,
+    mention_count: int = 0,
+) -> ConversationOut:
+    """The conversation as every reader sees it; with ``access``, also as the caller does."""
+    membership = None
+    if access is not None and access.member is not None:
+        member = access.member
+        membership = MembershipOut(
+            is_manager=member.is_manager,
+            last_read_seq=member.last_read_seq,
+            unread_count=unread_count,
+            mention_count=mention_count,
+            notify=member.notify,
+            muted=member.muted,
+            joined_at=member.created_at,
+        )
+    return ConversationOut(
+        id=conversation.id,
+        workspace_id=conversation.workspace_id,
+        kind=conversation.kind,
+        is_private=conversation.is_private,
+        project_id=conversation.project_id,
+        level_rank=conversation.level_rank,
+        name=conversation.name,
+        topic=conversation.topic,
+        description=conversation.description,
+        exclude_from_memory=conversation.exclude_from_memory,
+        participant_ids=conversation.participant_ids,
+        created_by_id=conversation.created_by_id,
+        created_at=conversation.created_at,
+        archived_at=conversation.archived_at,
+        last_seq=conversation.last_seq,
+        last_message_at=conversation.last_message_at,
+        membership=membership,
+        can_manage=access.can_manage if access is not None else None,
+    )
+
+
+async def _publish_updated(session: AsyncSession, conversation: Conversation) -> None:
+    await realtime.publish(
+        session,
+        "conversation.updated",
+        {"conversation": conversation_out(conversation)},
+        audience(conversation),
+    )
+
+
+# --- Unread counts ----------------------------------------------------------
+
+
+def unread_count() -> ScalarSelect[int]:
+    """Unread messages of the membership row it is correlated to, up to the cap."""
+    unread = (
+        select(literal(1))
+        .where(
+            Message.conversation_id == ConversationMember.conversation_id,
+            Message.seq > ConversationMember.last_read_seq,
+            IN_TIMELINE,
+            Message.deleted_at.is_(None),
+            Message.author_id.is_distinct_from(ConversationMember.user_id),
+        )
+        .limit(UNREAD_CAP)
+        .correlate(ConversationMember)
+        .subquery()
+    )
+    return select(func.count()).select_from(unread).scalar_subquery()
+
+
+def mention_count() -> ScalarSelect[int]:
+    return (
+        select(func.count())
+        .where(
+            Notification.user_id == ConversationMember.user_id,
+            Notification.conversation_id == ConversationMember.conversation_id,
+            Notification.kind == NotificationKind.MENTION,
+            Notification.read_at.is_(None),
+        )
+        .correlate(ConversationMember)
+        .scalar_subquery()
+    )
+
+
+async def counts(session: AsyncSession, member: ConversationMember) -> tuple[int, int]:
+    """``(unread_count, mention_count)`` of a membership."""
+    row = (
+        await session.execute(
+            select(unread_count(), mention_count()).where(ConversationMember.id == member.id)
+        )
+    ).one()
+    return row[0], row[1]
+
+
+async def describe(session: AsyncSession, access: ConversationAccess) -> ConversationOut:
+    """The conversation as the caller sees it, unread counts included."""
+    unread, mentions = (0, 0)
+    if access.member is not None:
+        unread, mentions = await counts(session, access.member)
+    return conversation_out(
+        access.conversation, access, unread_count=unread, mention_count=mentions
+    )
+
+
+# --- Listing ----------------------------------------------------------------
+
+
+async def list_mine(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    *,
+    include_archived: bool = False,
+) -> list[ConversationOut]:
+    """The conversations the caller is a member of, the most recently active first."""
+    stmt = (
+        readable_conversations(principal, workspace_id=workspace_id)
+        .add_columns(unread_count(), mention_count())
+        .where(ConversationMember.id.is_not(None))
+        .order_by(
+            func.coalesce(Conversation.last_message_at, Conversation.created_at).desc(),
+            Conversation.id,
+        )
+    )
+    if not include_archived:
+        stmt = stmt.where(Conversation.archived_at.is_(None))
+    return [
+        conversation_out(
+            row[0], access_from_row(principal, row), unread_count=row[4], mention_count=row[5]
+        )
+        for row in await session.execute(stmt)
+    ]
+
+
+async def browse_channels(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    *,
+    query: str | None,
+    project_id: uuid.UUID | None,
+    limit: int,
+    offset: int,
+) -> list[ConversationOut]:
+    """The channels the caller can read, joined or not, by name."""
+    stmt = (
+        readable_conversations(principal, workspace_id=workspace_id)
+        .where(
+            Conversation.kind == ConversationKind.CHANNEL,
+            Conversation.archived_at.is_(None),
+        )
+        .order_by(func.lower(Conversation.name), Conversation.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    if query:
+        stmt = stmt.where(Conversation.name.icontains(query, autoescape=True))
+    if project_id is not None:
+        stmt = stmt.where(Conversation.project_id == project_id)
+    return [
+        conversation_out(row[0], access_from_row(principal, row))
+        for row in await session.execute(stmt)
+    ]
+
+
+# --- Creating ---------------------------------------------------------------
+
+
+def _default_notify(conversation: Conversation) -> NotifyLevel:
+    return NotifyLevel.MENTIONS if _is_channel(conversation) else NotifyLevel.ALL
+
+
+async def _add_member(
+    session: AsyncSession, conversation: Conversation, user_id: uuid.UUID, *, manager: bool = False
+) -> ConversationMember:
+    member = ConversationMember(
+        workspace_id=conversation.workspace_id,
+        conversation_id=conversation.id,
+        user_id=user_id,
+        is_manager=manager,
+        notify=_default_notify(conversation),
+        # Someone who arrives starts from the present, not with the history as unread.
+        last_read_seq=conversation.last_seq,
+    )
+    session.add(member)
+    await session.flush()
+    return member
+
+
+async def _ensure_name_free(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    name: str,
+    *,
+    except_id: uuid.UUID | None = None,
+) -> None:
+    """Refuse a name already used by a channel the caller can see.
+
+    Channels the caller cannot see are not considered: a refusal would reveal them.
+    """
+    stmt = (
+        readable_conversations(principal, workspace_id=workspace_id)
+        .with_only_columns(Conversation.id)
+        .where(
+            Conversation.kind == ConversationKind.CHANNEL,
+            Conversation.archived_at.is_(None),
+            func.lower(Conversation.name) == name.lower(),
+        )
+        .limit(1)
+    )
+    if except_id is not None:
+        stmt = stmt.where(Conversation.id != except_id)
+    if await session.scalar(stmt) is not None:
+        raise _conflict("A channel with this name already exists")
+
+
+async def create_channel(
+    session: AsyncSession, principal: Principal, access: ProjectAccess, payload: ChannelCreate
+) -> ConversationAccess:
+    """Create a channel in a project the caller can edit; they become its first manager."""
+    if payload.is_private and not reaches_private(principal):
+        raise _forbidden("This access token cannot create private channels")
+    project = await session.get_one(Project, access.project_id)
+    level = project.default_level_rank if payload.level_rank is None else payload.level_rank
+    permissions.ensure_can_assign_level(access, level)
+    await workspaces.ensure_level_exists(session, access.workspace_id, level)
+    await _ensure_name_free(session, principal, access.workspace_id, payload.name)
+
+    conversation = Conversation(
+        workspace_id=access.workspace_id,
+        kind=ConversationKind.CHANNEL,
+        is_private=payload.is_private,
+        project_id=access.project_id,
+        level_rank=level,
+        name=payload.name,
+        topic=payload.topic,
+        description=payload.description,
+        exclude_from_memory=payload.exclude_from_memory,
+        created_by_id=access.user_id,
+    )
+    session.add(conversation)
+    await session.flush()
+    member = await _add_member(session, conversation, access.user_id, manager=True)
+    # The name of a private channel is content of its members: it stays out of the audit log.
+    name = {} if conversation.is_private else {"name": conversation.name}
+    await _emit(
+        session,
+        conversation,
+        "conversation.create",
+        exclude_from_memory=conversation.exclude_from_memory,
+        **name,
+    )
+    await realtime.publish(
+        session,
+        "conversation.created",
+        {"conversation": conversation_out(conversation)},
+        audience(conversation),
+    )
+    return ConversationAccess(
+        conversation, access.user_id, member, access.role, access.clearance_rank
+    )
+
+
+def direct_key(participant_ids: list[uuid.UUID]) -> str:
+    return hashlib.sha256(
+        ",".join(sorted(str(user_id) for user_id in participant_ids)).encode()
+    ).hexdigest()
+
+
+async def open_direct(
+    session: AsyncSession,
+    principal: Principal,
+    workspace: WorkspaceAccess,
+    user_ids: list[uuid.UUID],
+) -> tuple[ConversationAccess, bool]:
+    """The direct or group conversation between the caller and these people.
+
+    There is one per set of people: it is created the first time and found
+    again afterwards. Returns it and whether it was created.
+    """
+    if not reaches_direct(principal):
+        raise _forbidden("This access token does not reach direct conversations")
+    participants = sorted({principal.user_id, *user_ids}, key=str)
+    if len(participants) > MAX_DIRECT_PARTICIPANTS:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"A group conversation has at most {MAX_DIRECT_PARTICIPANTS} people",
+        )
+    present = await permissions.members_with_access(session, workspace.workspace_id, participants)
+    if len(present) < len(participants):
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "Someone is not an active member of this workspace"
+        )
+    key = direct_key(participants)
+    conversation = await session.scalar(
+        select(Conversation)
+        .where(Conversation.workspace_id == workspace.workspace_id, Conversation.direct_key == key)
+        .with_for_update(key_share=True)
+    )
+    created = conversation is None
+    if conversation is None:
+        conversation = Conversation(
+            workspace_id=workspace.workspace_id,
+            kind=ConversationKind.GROUP if len(participants) > 2 else ConversationKind.DIRECT,
+            is_private=True,
+            direct_key=key,
+            participant_ids=participants,
+            created_by_id=principal.user_id,
+        )
+        session.add(conversation)
+        await session.flush()
+    # Someone who left the workspace and came back finds the conversation again.
+    members = await member_ids(session, conversation.id)
+    for user_id in participants:
+        if user_id not in members:
+            await _add_member(session, conversation, user_id)
+    member = await session.scalar(
+        select(ConversationMember).where(
+            ConversationMember.conversation_id == conversation.id,
+            ConversationMember.user_id == principal.user_id,
+        )
+    )
+    if created:
+        await _emit(session, conversation, "conversation.create")
+        await realtime.publish(
+            session,
+            "conversation.created",
+            {"conversation": conversation_out(conversation)},
+            audience(conversation),
+        )
+    return ConversationAccess(conversation, principal.user_id, member, None, None), created
+
+
+# --- Settings ---------------------------------------------------------------
+
+
+async def _reader_sets(
+    session: AsyncSession, conversation: Conversation, *, level_rank: int, is_private: bool
+) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
+    """Who reads the channel now and who would with another level or visibility."""
+    everyone = list(
+        await session.scalars(
+            select(WorkspaceMember.user_id).where(
+                WorkspaceMember.workspace_id == conversation.workspace_id
+            )
+        )
+    )
+    current = await readers(session, conversation, everyone)
+    proposed = await permissions.readers_of(
+        session, conversation.workspace_id, conversation.project_id, level_rank, everyone
+    )
+    if is_private:
+        proposed &= await member_ids(session, conversation.id)
+    return current, proposed
+
+
+async def audience_preview(
+    session: AsyncSession,
+    access: ConversationAccess,
+    *,
+    level_rank: int | None,
+    is_private: bool | None,
+) -> AudiencePreview:
+    """What changing the level or the visibility of a channel would do to its audience."""
+    _require_manager(access)
+    conversation = access.conversation
+    level = conversation.level_rank if level_rank is None else level_rank
+    private = conversation.is_private if is_private is None else is_private
+    current, proposed = await _reader_sets(
+        session, conversation, level_rank=level, is_private=private
+    )
+    messages = await session.scalar(
+        select(func.count())
+        .select_from(Message)
+        .where(Message.conversation_id == conversation.id, Message.deleted_at.is_(None))
+    )
+    return AudiencePreview(
+        current_readers=len(current),
+        new_readers=len(proposed),
+        gained_readers=len(proposed - current),
+        lost_readers=len(current - proposed),
+        messages=messages or 0,
+        widening=level < conversation.level_rank or (conversation.is_private and not private),
+    )
+
+
+def _require_confirmation(payload: ConversationUpdate, what: str) -> None:
+    if not payload.confirm_widening:
+        raise _conflict(
+            f"{what} lets more people read the channel and its history: check the audience "
+            "preview and confirm the change"
+        )
+
+
+async def update(
+    session: AsyncSession,
+    principal: Principal,
+    access: ConversationAccess,
+    payload: ConversationUpdate,
+) -> None:
+    """Change the settings of a channel. Widening its audience must be confirmed."""
+    _require_manager(access)
+    conversation = access.conversation
+    changed: list[str] = []
+    renamed: dict[str, Any] = {}
+    audience_changed = False
+
+    if payload.name is not None and payload.name != conversation.name:
+        await _ensure_name_free(
+            session, principal, conversation.workspace_id, payload.name, except_id=conversation.id
+        )
+        if not conversation.is_private:
+            renamed = {"name": {"from": conversation.name, "to": payload.name}}
+        conversation.name = payload.name
+        changed.append("name")
+    if payload.topic is not None and payload.topic != conversation.topic:
+        conversation.topic = payload.topic
+        changed.append("topic")
+    if payload.description is not None and payload.description != conversation.description:
+        conversation.description = payload.description
+        changed.append("description")
+    if changed:
+        # Topics and descriptions are content: the log records that they changed, not the text.
+        await _emit(session, conversation, "conversation.update", fields=changed, **renamed)
+
+    exclude = payload.exclude_from_memory
+    if exclude is not None and exclude != conversation.exclude_from_memory:
+        conversation.exclude_from_memory = exclude
+        await _emit(
+            session, conversation, "conversation.change_memory", exclude_from_memory=exclude
+        )
+        changed.append("exclude_from_memory")
+
+    level = payload.level_rank
+    if level is not None and level != conversation.level_rank:
+        await workspaces.ensure_level_exists(session, conversation.workspace_id, level)
+        permissions.ensure_can_assign_level(_project_access(access), level)
+        widening = level < conversation.level_rank
+        if widening:
+            _require_confirmation(payload, "Lowering the level")
+        previous, conversation.level_rank = conversation.level_rank, level
+        await _emit(
+            session,
+            conversation,
+            "conversation.change_level",
+            **{"from": previous, "to": level, "widening": widening},
+        )
+        audience_changed = True
+
+    private = payload.is_private
+    if private is not None and private != conversation.is_private:
+        if private:
+            if access.member is None:
+                raise _conflict("Join the channel before making it private")
+            if not reaches_private(principal):
+                raise _forbidden("This access token cannot make a channel private")
+        else:
+            _require_confirmation(payload, "Making the channel public")
+        conversation.is_private = private
+        await _emit(
+            session,
+            conversation,
+            "conversation.change_visibility",
+            **{
+                "from": "public" if private else "private",
+                "to": "private" if private else "public",
+                "widening": not private,
+            },
+        )
+        audience_changed = True
+
+    await session.flush()
+    if changed or audience_changed:
+        await _publish_updated(session, conversation)
+    if audience_changed:
+        # People who gained or lost the channel load their lists again.
+        await realtime.publish(
+            session,
+            "access.changed",
+            {"workspace_id": conversation.workspace_id},
+            realtime.to_workspace(conversation.workspace_id),
+        )
+
+
+async def set_archived(session: AsyncSession, access: ConversationAccess, archived: bool) -> None:
+    _require_manager(access)
+    conversation = access.conversation
+    if (conversation.archived_at is not None) == archived:
+        return
+    conversation.archived_at = func.now() if archived else None
+    await session.flush()
+    await session.refresh(conversation)
+    await _emit(
+        session, conversation, "conversation.archive" if archived else "conversation.unarchive"
+    )
+    await _publish_updated(session, conversation)
+
+
+# --- Members ----------------------------------------------------------------
+
+
+def member_out(member: ConversationMember) -> MemberOut:
+    return MemberOut(
+        user_id=member.user_id, is_manager=member.is_manager, joined_at=member.created_at
+    )
+
+
+async def list_members(session: AsyncSession, conversation: Conversation) -> list[MemberOut]:
+    rows = await session.scalars(
+        select(ConversationMember)
+        .where(ConversationMember.conversation_id == conversation.id)
+        .order_by(ConversationMember.created_at, ConversationMember.id)
+    )
+    return [member_out(member) for member in rows]
+
+
+async def _get_member(
+    session: AsyncSession, conversation: Conversation, user_id: uuid.UUID, *, lock: bool = False
+) -> ConversationMember | None:
+    stmt = select(ConversationMember).where(
+        ConversationMember.conversation_id == conversation.id,
+        ConversationMember.user_id == user_id,
+    )
+    return await session.scalar(stmt.with_for_update() if lock else stmt)
+
+
+async def publish_member_added(
+    session: AsyncSession, conversation: Conversation, member: ConversationMember
+) -> None:
+    await realtime.publish(
+        session,
+        "membership.added",
+        {
+            "conversation_id": conversation.id,
+            "user_id": member.user_id,
+            "is_manager": member.is_manager,
+            # The person who was added may see the conversation for the first time.
+            "conversation": conversation_out(conversation),
+        },
+        audience(conversation),
+    )
+
+
+async def join(
+    session: AsyncSession, access: ConversationAccess, *, announce: bool = True
+) -> ConversationMember:
+    """Become a member of a channel the caller can read. One click, no approval.
+
+    With ``announce`` false the caller publishes :func:`publish_member_added` itself,
+    once it has finished writing.
+    """
+    conversation = access.conversation
+    if access.member is not None:
+        return access.member
+    _require_channel(conversation)
+    if conversation.archived_at is not None:
+        raise _conflict("This channel is archived")
+    member = await _add_member(session, conversation, access.user_id)
+    await _emit(
+        session, conversation, "conversation_member.add", user_id=access.user_id, via="join"
+    )
+    if announce:
+        await publish_member_added(session, conversation, member)
+    return member
+
+
+async def ensure_member(
+    session: AsyncSession, access: ConversationAccess, *, announce: bool = True
+) -> ConversationAccess:
+    """The same access with a membership: posting in a public channel joins it."""
+    if access.member is not None:
+        return access
+    member = await join(session, access, announce=announce)
+    return ConversationAccess(
+        access.conversation, access.user_id, member, access.role, access.clearance_rank
+    )
+
+
+async def set_member(
+    session: AsyncSession,
+    access: ConversationAccess,
+    user_id: uuid.UUID,
+    *,
+    is_manager: bool,
+) -> ConversationMember:
+    """Add someone to a channel, or change whether they manage it.
+
+    Members of a public channel add anyone who could join it themselves. A
+    private channel grows only through its managers, and only with people who
+    reach its project at its level.
+    """
+    conversation = access.conversation
+    _require_channel(conversation)
+    member = await _get_member(session, conversation, user_id, lock=True)
+    if member is None:
+        if conversation.is_private or is_manager:
+            _require_manager(access)
+        elif access.member is None and not access.can_manage:
+            raise _forbidden("Join the channel before adding people to it")
+        if conversation.archived_at is not None:
+            raise _conflict("This channel is archived")
+        allowed = await permissions.readers_of(
+            session,
+            conversation.workspace_id,
+            conversation.project_id,
+            conversation.level_rank,
+            [user_id],
+        )
+        if not allowed:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "This person cannot access the project of the channel at its level",
+            )
+        member = await _add_member(session, conversation, user_id, manager=is_manager)
+        await _emit(
+            session,
+            conversation,
+            "conversation_member.add",
+            user_id=user_id,
+            via="add",
+            is_manager=is_manager,
+        )
+        await publish_member_added(session, conversation, member)
+    elif member.is_manager != is_manager:
+        _require_manager(access)
+        if not is_manager:
+            await _ensure_not_last_manager(session, conversation, member)
+        member.is_manager = is_manager
+        await session.flush()
+        await _emit(
+            session,
+            conversation,
+            "conversation_member.change_role",
+            user_id=user_id,
+            is_manager=is_manager,
+        )
+        await realtime.publish(
+            session,
+            "membership.updated",
+            {"conversation_id": conversation.id, "user_id": user_id, "is_manager": is_manager},
+            audience(conversation),
+        )
+    return member
+
+
+async def _ensure_not_last_manager(
+    session: AsyncSession, conversation: Conversation, member: ConversationMember
+) -> None:
+    """A private channel keeps a manager while it has members: nobody outside can step in."""
+    if not (conversation.is_private and member.is_manager):
+        return
+    others = await session.execute(
+        select(
+            func.count().filter(ConversationMember.is_manager),
+            func.count(),
+        ).where(
+            ConversationMember.conversation_id == conversation.id,
+            ConversationMember.user_id != member.user_id,
+        )
+    )
+    managers, members = others.one()
+    if members and not managers:
+        raise _conflict(
+            "This is the last manager of a private channel: make someone else a manager first"
+        )
+
+
+async def remove_member(
+    session: AsyncSession, access: ConversationAccess, user_id: uuid.UUID
+) -> None:
+    """Leave a channel, or remove someone from it (managers)."""
+    conversation = access.conversation
+    _require_channel(conversation)
+    leaving = user_id == access.user_id
+    if not leaving:
+        _require_manager(access)
+    member = await _get_member(session, conversation, user_id, lock=True)
+    if member is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
+    await _ensure_not_last_manager(session, conversation, member)
+    await session.delete(member)
+    await session.flush()
+    remaining = await member_ids(session, conversation.id)
+    if conversation.is_private and not remaining and conversation.archived_at is None:
+        # Nobody can read it any more.
+        conversation.archived_at = func.now()
+        await session.flush()
+        await session.refresh(conversation)
+        await _emit(session, conversation, "conversation.archive", reason="no_members")
+    await _emit(
+        session,
+        conversation,
+        "conversation_member.remove",
+        user_id=user_id,
+        via="leave" if leaving else "remove",
+    )
+    removed = {"conversation_id": conversation.id, "user_id": user_id}
+    await realtime.publish(session, "membership.removed", removed, audience(conversation))
+    if conversation.is_private:
+        # No longer part of the audience: tell the person directly.
+        await realtime.publish(session, "membership.removed", removed, realtime.to_users([user_id]))
+
+
+async def set_preferences(
+    session: AsyncSession,
+    access: ConversationAccess,
+    *,
+    notify: NotifyLevel | None,
+    muted: bool | None,
+) -> ConversationMember:
+    member = require_member(access)
+    if notify is not None:
+        member.notify = notify
+    if muted is not None:
+        member.muted = muted
+    await session.flush()
+    await realtime.publish(
+        session,
+        "preferences.updated",
+        {
+            "conversation_id": access.conversation.id,
+            "notify": member.notify,
+            "muted": member.muted,
+        },
+        realtime.to_users([access.user_id]),
+    )
+    return member
+
+
+def require_member(access: ConversationAccess) -> ConversationMember:
+    if access.member is None:
+        raise _conflict("Join the channel first")
+    return access.member
