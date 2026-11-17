@@ -22,24 +22,30 @@ from syna.config import get_settings
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
 from syna.memory.models import MemoryItem
 from syna.messaging import tasks as messaging_tasks
+from syna.messaging.integration_models import Bot, ConversationBot, IncomingWebhook
 from syna.messaging.models import (
     Conversation,
     ConversationMember,
+    CustomEmoji,
     Message,
     MessageAttachment,
     MessageReaction,
     Notification,
+    ScheduledMessage,
 )
 from syna.realtime.models import RealtimeEvent
 from syna.sample import service
 from syna.sharing.models import PublicLink
 from syna.storage.models import Attachment
 
+from .bot_support import add_bot, bot_post, bot_token, install_bot
 from .conftest import Api
 from .database_support import add_property, create_database, create_row
-from .messaging import create_channel, open_direct, post
+from .messaging import create_channel, mention, open_direct, post
 from .search_support import note
+from .test_emoji import add as add_emoji
 from .test_pages import write
+from .test_scheduled_messages import schedule
 
 
 @pytest.fixture(autouse=True)
@@ -252,3 +258,48 @@ async def test_removing_a_sample_takes_its_conversations_with_it(
         assert await count(db, model, condition) == 0, model
     assert not stored_files(storage_dir)
     assert (await peer.client.get(f"/conversations/{direct['id']}")).status_code == 404
+
+
+async def test_removing_a_sample_takes_its_bots_and_integrations_with_it(
+    api: Api, db: AsyncSession
+) -> None:
+    """A bot with its account and tokens, an incoming webhook, a scheduled message, a
+    custom emoji and the notifications of the workspace."""
+    owner = await api.setup()
+    sample = await service.start_sample_workspace(db, await db.get_one(User, owner.id))
+    await db.commit()
+    workspace_id = sample.workspace_id
+    ws = str(workspace_id)
+    project_id = (await api.default_project(owner, ws))["id"]
+    peer = await api.join(owner, ws, "peer@example.com")
+    channel = await create_channel(owner, project_id, "Launch")
+    bot = await install_bot(owner, ws)
+    bot_client, _ = await bot_token(api, owner, bot)
+    assert (await add_bot(owner, channel, bot)).status_code == 200
+    await bot_post(bot_client, channel, "deployed")
+    hook = await owner.client.post(f"/conversations/{channel['id']}/webhooks", json={"name": "CI"})
+    assert hook.status_code == 201, hook.text
+    await schedule(owner, channel)
+    assert (await add_emoji(owner, ws, "shipit")).status_code == 201
+    await post(peer, channel, f"look {mention(owner)}")
+    bot_account = uuid.UUID(bot["user_id"])
+    before = {
+        Bot: Bot.workspace_id == workspace_id,
+        ConversationBot: ConversationBot.workspace_id == workspace_id,
+        IncomingWebhook: IncomingWebhook.workspace_id == workspace_id,
+        ScheduledMessage: ScheduledMessage.workspace_id == workspace_id,
+        CustomEmoji: CustomEmoji.workspace_id == workspace_id,
+        Notification: Notification.workspace_id == workspace_id,
+        User: User.id == bot_account,
+        PersonalAccessToken: PersonalAccessToken.user_id == bot_account,
+        Attachment: Attachment.workspace_id == workspace_id,
+    }
+    for model, condition in before.items():
+        assert await count(db, model, condition) > 0, model
+
+    assert (await owner.client.delete(f"/workspaces/{ws}/sample")).status_code == 204
+
+    for model, condition in before.items():
+        assert await count(db, model, condition) == 0, model
+    # The bot is gone with its workspace: its token opens nothing.
+    assert (await bot_client.get("/bots/me")).status_code == 401
