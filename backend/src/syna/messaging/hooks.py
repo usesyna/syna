@@ -375,7 +375,10 @@ def _authentic(webhook: IncomingWebhook, body: bytes, headers: dict[str, str]) -
         return scheme.lower() == "bearer" and secrets_equal(secret, value.strip())
     timestamp = headers.get("x-syna-timestamp", "")
     signature = headers.get("x-syna-signature", "").strip().removeprefix("sha256=")
-    if not timestamp.isdigit() or abs(time.time() - int(timestamp)) > SIGNATURE_TOLERANCE:
+    # ASCII digits only: "²" is a digit for str.isdigit, not for int().
+    if not (timestamp.isascii() and timestamp.isdigit()):
+        return False
+    if abs(time.time() - int(timestamp)) > SIGNATURE_TOLERANCE:
         return False
     if not verify_hmac_sha256(secret, timestamp.encode() + b"." + body, signature):
         return False

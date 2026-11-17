@@ -207,6 +207,19 @@ async def test_failed_requests_are_counted_first_and_never_push_real_ones_out(
     assert (await send(anonymous, webhook, {"text": "still here"})).status_code == 200
 
 
+async def test_a_timestamp_of_other_digits_is_a_plain_404(
+    world: World, channel: dict, anonymous: AsyncClient
+) -> None:
+    webhook = await create(world.editor, channel)
+    request = signed(webhook["secret"], {"text": "hello"})
+    # Superscript digits (the byte 0xB2 is "²" in a header) pass str.isdigit, not int().
+    for stamp in (b"\xb2", b"\xb9\xb2"):
+        headers = {**request["headers"], "X-Syna-Timestamp": stamp}
+        response = await anonymous.post(path(webhook), content=request["content"], headers=headers)
+        assert response.status_code == 404, response.text
+        assert response.json()["code"] == "webhook.not_found"
+
+
 async def test_the_header_secret_mode_and_its_rotation(
     world: World, channel: dict, anonymous: AsyncClient
 ) -> None:
