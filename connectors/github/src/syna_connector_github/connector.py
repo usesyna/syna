@@ -1,8 +1,12 @@
 """The GitHub connector."""
 
+import base64
+import hashlib
+import json
+from collections import Counter
 from collections.abc import AsyncIterator
-from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from typing import Any, NamedTuple
+from urllib.parse import parse_qs, quote, urlsplit
 
 import httpx
 from syna_connector_sdk import (
@@ -16,9 +20,13 @@ from syna_connector_sdk import (
     Estimate,
     Event,
     InvalidConfigurationError,
+    Item,
+    ItemDelete,
+    ItemEvent,
     ItemUpsert,
     Manifest,
     PermissionLostError,
+    RateLimitedError,
     Resource,
     WebhookRejectedError,
     WebhookRequest,
@@ -29,20 +37,53 @@ from syna_connector_sdk import (
 
 from .actions import AddCommentInput, AddedComment, CreatedIssue, CreateIssueInput
 from .config import GitHubConfig, GitHubSecrets
-from .mapping import Repository, comment_item, is_pull_request_comment, issue_item
+from .files import PathFilter, describe_skipped, file_external_id, file_item, select_files
+from .mapping import (
+    Repository,
+    comment_item,
+    files_scope,
+    hides,
+    is_pull_request_comment,
+    issue_external_id,
+    issue_item,
+    release_item,
+    releases_scope,
+    restricts,
+)
 from .version import __version__
-from .webhook import webhook_events
+from .webhook import is_imported, webhook_events
 
 PER_PAGE = 100
+#: Files read between two checkpoints of a full sync.
+BATCH = 25
+#: GitHub lists at most 300 files in a comparison of two commits.
+COMPARE_PAGES = 3
+NO_TOKEN_LIMIT = (
+    "Without an access token only public repositories can be read, and GitHub allows just 60 "
+    "requests per hour. Add an access token in the connection secrets to raise the limit "
+    "and to read private repositories."
+)
 
 type GitHubContext = Context[GitHubConfig, GitHubSecrets]
+
+
+class Head(NamedTuple):
+    """The branch files are read from and the commit it points to."""
+
+    branch: str
+    commit: str
+    #: True when the branch chosen in the settings does not exist in the repository.
+    fell_back: bool
 
 
 class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
     manifest = Manifest(
         key="github",
         name="GitHub",
-        description="Imports issues, pull requests and their comments from GitHub repositories.",
+        description=(
+            "Imports issues, pull requests, comments, documentation, releases and optionally "
+            "source files from GitHub repositories."
+        ),
         version=__version__,
         config_model=GitHubConfig,
         secrets_model=GitHubSecrets,
@@ -56,14 +97,26 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
     )
 
     async def check(self, ctx: GitHubContext) -> CheckResult:
-        # Installation tokens cannot call /user; the repositories below still prove they work.
-        user = await self._request(ctx, "GET", "/user", allow=(403,))
-        who = f"Connected as {user.json()['login']}." if user.status_code == 200 else "Connected."
-        names = ctx.config.repositories
+        config = ctx.config
+        notes = []
+        if ctx.secrets.access_token is None:
+            who = "Connected without an access token."
+            notes.append(NO_TOKEN_LIMIT)
+        else:
+            # Installation tokens cannot call /user; the repositories below still prove they work.
+            user = await self._request(ctx, "GET", "/user", allow=(403,))
+            who = (
+                f"Connected as {user.json()['login']}." if user.status_code == 200 else "Connected."
+            )
+        if config.code and not config.code_paths:
+            notes.append("Source code is on but no paths are chosen, so none is imported.")
+        names = config.repositories
         if not names:
-            return CheckResult.success(f"{who} Choose the repositories to import.")
+            return CheckResult.success(
+                " ".join([f"{who} Choose the repositories to import.", *notes])
+            )
         for name in names:
-            await self._read(ctx, name)
+            repository = Repository.from_api((await self._read(ctx, name)).json())
             try:
                 await self._read(ctx, name, "/issues", per_page=1)
             except PermissionLostError:
@@ -71,31 +124,47 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
                     f"The token can see the repository {name} but cannot read its issues.",
                     fix="Grant the token read access to Issues and Pull requests on GitHub.",
                 )
+            if hides(config, repository):
+                notes.append(f"{name} is private, so it is not imported.")
+            elif config.imports_files:
+                try:
+                    head = await self._head(ctx, repository)
+                except PermissionLostError as error:
+                    return CheckResult.from_error(error)
+                if head and head.fell_back:
+                    notes.append(_fallback(repository, config, head))
         count = "1 repository" if len(names) == 1 else f"{len(names)} repositories"
-        return CheckResult.success(f"{who} {count} can be read.")
+        return CheckResult.success(" ".join([f"{who} {count} can be read.", *notes]))
 
     async def discover(self, ctx: GitHubContext) -> list[Resource]:
-        pages = ctx.paginate(
-            f"{ctx.config.api_url}/user/repos",
-            params={"per_page": PER_PAGE, "sort": "full_name"},
-            headers=_headers(ctx),
-        )
-        return [
-            Resource(
-                id=repository["full_name"],
-                name=repository["full_name"],
-                description=repository.get("description"),
-                url=repository["html_url"],
+        if ctx.secrets.access_token is None:
+            # Nothing can be listed without a token: describe the repositories typed in.
+            found = [(await self._read(ctx, name)).json() for name in ctx.config.repositories]
+        else:
+            pages = ctx.paginate(
+                f"{ctx.config.api_url}/user/repos",
+                params={"per_page": PER_PAGE, "sort": "full_name"},
+                headers=_headers(ctx),
             )
-            async for response in pages
-            for repository in response.json()
-        ]
+            found = [data async for response in pages for data in response.json()]
+        return [await self._resource(ctx, data) for data in found]
 
     async def estimate(self, ctx: GitHubContext) -> Estimate:
         config = ctx.config
         since = _start(config)
         total = 0
+        notes: list[str] = []
         for name in config.repositories:
+            repository = None
+            if (
+                config.imports_files
+                or config.releases
+                or config.private_repositories != "connection_level"
+            ):
+                repository = Repository.from_api((await self._read(ctx, name)).json())
+                if hides(config, repository):
+                    notes.append(f"{name} is private, so it is not imported.")
+                    continue
             for kind, wanted in (("issue", config.issues), ("pr", config.pull_requests)):
                 if not wanted:
                     continue
@@ -113,13 +182,35 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
                 total += _count(
                     await self._read(ctx, name, "/issues/comments", per_page=1, **params)
                 )
-        note = None
+            if repository and config.releases:
+                total += _count(await self._read(ctx, name, "/releases", per_page=1))
+            if repository and config.imports_files:
+                count, found = await self._estimate_files(ctx, repository)
+                total += count
+                notes += found
         if config.comments and not (config.issues and config.pull_requests):
-            note = "Comments are counted for issues and pull requests together."
-        return Estimate(items=total, note=note)
+            notes.insert(0, "Comments are counted for issues and pull requests together.")
+        if config.code and not config.code_paths:
+            notes.append("Source code is on but no paths are chosen, so none is imported.")
+        return Estimate(items=total, note=" ".join(notes) or None)
+
+    async def _estimate_files(
+        self, ctx: GitHubContext, repository: Repository
+    ) -> tuple[int, list[str]]:
+        """Files that match in a repository, and what to tell the admin about them."""
+        config = ctx.config
+        head = await self._head(ctx, repository)
+        if head is None:
+            return 0, [f"{repository.full_name} is empty."]
+        notes = [_fallback(repository, config, head)] if head.fell_back else []
+        chosen, skipped = select_files(await self._blobs(ctx, repository, head.commit), config)
+        notes += [f"{repository.full_name}: {text}" for text in describe_skipped(skipped, config)]
+        return len(chosen), notes
 
     async def pull(self, ctx: GitHubContext) -> AsyncIterator[Event]:
         cursor: dict[str, Any] = {"repositories": dict(ctx.cursor.get("repositories", {}))}
+        async for event in self._forget_removed(ctx, cursor):
+            yield event
         unreadable: list[PermissionLostError] = []
         for name in ctx.config.repositories:
             try:
@@ -152,7 +243,11 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
                 "The request has no X-GitHub-Delivery header.", status_code=400
             )
         try:
-            events = webhook_events(ctx.config, request.header("X-GitHub-Event"), request.json())
+            event, payload = request.header("X-GitHub-Event"), request.json()
+            if event == "push":
+                events = await self._push_events(ctx, payload)
+            else:
+                events = webhook_events(ctx.config, event, payload)
         except (KeyError, TypeError, ValueError) as exc:
             raise WebhookRejectedError(
                 "The request does not look like a GitHub event.", status_code=400
@@ -222,6 +317,25 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         # The name returned by GitHub is the current one, even after a rename.
         name = repository.full_name
 
+        if hides(config, repository):
+            async for event in self._forget(ctx, repository, state, cursor):
+                yield event
+            return
+        if "skipped" in state or "forgetting" in state:
+            # The repository was left out while it was private and is importable again.
+            state.clear()
+        restricted = restricts(config, repository)
+        if bool(state.get("restricted")) != restricted:
+            # What was imported must be stored again with the new confidentiality.
+            state.pop("issues", None)
+            state.pop("comments", None)
+            if "files" in state:
+                state["files"] = {k: v for k, v in state["files"].items() if k in ("sig", "name")}
+            if restricted:
+                state["restricted"] = True
+            else:
+                state.pop("restricted")
+
         if config.issues or config.pull_requests:
             # This listing returns issues and pull requests alike.
             start = state.get("issues") or _start(config)
@@ -229,7 +343,11 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
                 for record in records:
                     pull_request = "pull_request" in record
                     if config.pull_requests if pull_request else config.issues:
-                        yield ItemUpsert(issue_item(repository, record, pull_request=pull_request))
+                        yield ItemUpsert(
+                            issue_item(
+                                repository, record, pull_request=pull_request, restricted=restricted
+                            )
+                        )
                 if since:
                     state["issues"] = since
                 yield Checkpoint(cursor)
@@ -240,10 +358,366 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
                 for record in records:
                     on_pull_request = is_pull_request_comment(record)
                     if config.pull_requests if on_pull_request else config.issues:
-                        yield ItemUpsert(comment_item(repository, record))
+                        yield ItemUpsert(comment_item(repository, record, restricted=restricted))
                 if since:
                     state["comments"] = since
                 yield Checkpoint(cursor)
+
+        async for event in self._pull_files(ctx, repository, state, cursor, restricted):
+            yield event
+        async for event in self._pull_releases(ctx, repository, state, cursor, restricted):
+            yield event
+
+    async def _resource(self, ctx: GitHubContext, data: dict[str, Any]) -> Resource:
+        repository = Repository.from_api(data)
+        visibility = data.get("visibility") or ("private" if repository.private else "public")
+        text = [f"{visibility.capitalize()}, default branch {repository.default_branch}."]
+        config = ctx.config
+        if config.branch and config.imports_files and is_imported(config, repository):
+            head = await self._head(ctx, repository)
+            if head and head.fell_back:
+                text.append(_fallback(repository, config, head))
+        if data.get("description"):
+            text.append(data["description"])
+        return Resource(
+            id=repository.full_name,
+            name=repository.full_name,
+            description=" ".join(text),
+            url=repository.html_url,
+        )
+
+    async def _forget_removed(
+        self, ctx: GitHubContext, cursor: dict[str, Any]
+    ) -> AsyncIterator[Event]:
+        """Remove the files and releases of the repositories no longer in the settings."""
+        configured = {name.lower() for name in ctx.config.repositories}
+        gone = [key for key in cursor["repositories"] if key not in configured]
+        for key in gone:
+            state = cursor["repositories"].pop(key)
+            if "id" in state:
+                yield ItemDelete(files_scope(state["id"]))
+                yield ItemDelete(releases_scope(state["id"]))
+        if gone:
+            yield Checkpoint(cursor)
+
+    async def _forget(
+        self,
+        ctx: GitHubContext,
+        repository: Repository,
+        state: dict[str, Any],
+        cursor: dict[str, Any],
+    ) -> AsyncIterator[Event]:
+        """Remove what a repository left in the memory, because it is private and not wanted."""
+        if "skipped" in state:
+            return
+        if state:
+            # Issues are deleted one by one, and their comments go with them.
+            async for records, since in self._changed(
+                ctx, repository.full_name, "/issues", state.get("forgetting"), state="all"
+            ):
+                for record in records:
+                    yield ItemDelete(issue_external_id(repository, record["number"]))
+                if since:
+                    state["forgetting"] = since
+                yield Checkpoint(cursor)
+            yield ItemDelete(files_scope(repository.id))
+            yield ItemDelete(releases_scope(repository.id))
+        state.clear()
+        state["skipped"] = True
+        yield Checkpoint(cursor)
+
+    async def _pull_releases(
+        self,
+        ctx: GitHubContext,
+        repository: Repository,
+        state: dict[str, Any],
+        cursor: dict[str, Any],
+        restricted: bool,
+    ) -> AsyncIterator[Event]:
+        """Emit the published releases again at every sync: they are few, and editing one on
+        GitHub does not move any date to resume from."""
+        if not ctx.config.releases:
+            if state.pop("releases", None):
+                yield ItemDelete(releases_scope(repository.id))
+                yield Checkpoint(cursor)
+            return
+        state["id"] = repository.id
+        page = 1
+        while True:
+            query = {"per_page": PER_PAGE, **({"page": page} if page > 1 else {})}
+            records = (await self._read(ctx, repository.full_name, "/releases", **query)).json()
+            for record in records:
+                if not record.get("draft"):
+                    yield ItemUpsert(release_item(repository, record, restricted=restricted))
+            if len(records) < PER_PAGE:
+                break
+            page += 1
+        state["releases"] = True
+        yield Checkpoint(cursor)
+
+    async def _pull_files(
+        self,
+        ctx: GitHubContext,
+        repository: Repository,
+        state: dict[str, Any],
+        cursor: dict[str, Any],
+        restricted: bool,
+    ) -> AsyncIterator[Event]:
+        """Keep the files of the repository up to date.
+
+        ``state["files"]`` holds ``sig`` (what is imported: branch and patterns), ``name`` of
+        the repository, ``head`` (the commit last synchronized) and, during a full read,
+        ``target`` (the commit being read) and ``after`` (the last path done).
+
+        When the branch or the patterns change, the parent of all the files is deleted and
+        everything is read again. The same happens when the history cannot be compared with
+        the last commit. It is simpler than remembering every file, and as correct.
+        """
+        config = ctx.config
+        scope = files_scope(repository.id)
+        files = state.get("files")
+        if not config.imports_files:
+            if files:
+                yield ItemDelete(scope)
+                del state["files"]
+                yield Checkpoint(cursor)
+            return
+        head = await self._head(ctx, repository)
+        if head is None:
+            ctx.logger.info("%s is empty: no files to import.", repository.full_name)
+            return
+        state["id"] = repository.id
+        signature = _signature(config, head.branch)
+        if files and files.get("sig") != signature:
+            yield ItemDelete(scope)
+            files = None
+        if files is None or files.get("name") != repository.full_name:
+            # A renamed repository changes the address of every file: read them all again.
+            files = {"sig": signature, "name": repository.full_name}
+        state["files"] = files
+
+        if files.get("head"):
+            if files["head"] == head.commit:
+                yield Checkpoint(cursor)
+                return
+            changes = await self._compare(ctx, repository, files["head"], head.commit)
+            if changes is not None:
+                skipped: Counter[str] = Counter()
+                async for event in self._file_events(
+                    ctx, repository, head.branch, changes, restricted, skipped
+                ):
+                    yield event
+                files["head"] = head.commit
+                _report(ctx, repository, skipped)
+                yield Checkpoint(cursor)
+                return
+            yield ItemDelete(scope)
+            files = state["files"] = {"sig": signature, "name": repository.full_name}
+            yield Checkpoint(cursor)
+
+        files.setdefault("target", head.commit)
+        async for event in self._read_files(
+            ctx, repository, head.branch, files, cursor, restricted
+        ):
+            yield event
+        yield Checkpoint(cursor)
+
+    async def _read_files(
+        self,
+        ctx: GitHubContext,
+        repository: Repository,
+        branch: str,
+        files: dict[str, Any],
+        cursor: dict[str, Any],
+        restricted: bool,
+    ) -> AsyncIterator[Event]:
+        """Read the whole commit in ``files["target"]``, with a checkpoint every few files."""
+        config = ctx.config
+        filter_ = PathFilter(config)
+        chosen, skipped = select_files(await self._blobs(ctx, repository, files["target"]), config)
+        done = files.get("after")
+        pending = [entry for entry in chosen if done is None or entry["path"] > done]
+        for number, entry in enumerate(pending, 1):
+            item = await self._file_item(
+                ctx,
+                repository,
+                branch,
+                entry["path"],
+                entry["sha"],
+                filter_.classify(entry["path"]),
+                restricted,
+                skipped,
+            )
+            if item:
+                yield ItemUpsert(item)
+            if number % BATCH == 0 and number < len(pending):
+                files["after"] = entry["path"]
+                yield Checkpoint(cursor)
+        files["head"] = files.pop("target")
+        files.pop("after", None)
+        _report(ctx, repository, skipped)
+
+    async def _file_events(
+        self,
+        ctx: GitHubContext,
+        repository: Repository,
+        branch: str,
+        changes: list[dict[str, Any]],
+        restricted: bool,
+        skipped: Counter[str],
+    ) -> AsyncIterator[ItemEvent]:
+        """Events for the files of a comparison: added, modified, removed and renamed."""
+        filter_ = PathFilter(ctx.config)
+        for change in changes:
+            path = change["filename"]
+            if change["status"] == "renamed" and filter_.classify(change["previous_filename"]):
+                yield ItemDelete(file_external_id(repository, change["previous_filename"]))
+            kind = filter_.classify(path)
+            if not kind:
+                continue
+            item = None
+            if change["status"] != "removed":
+                item = await self._file_item(
+                    ctx, repository, branch, path, change["sha"], kind, restricted, skipped
+                )
+            if item:
+                yield ItemUpsert(item)
+            else:
+                # Removed, or no longer readable (grown too large, turned binary).
+                yield ItemDelete(file_external_id(repository, path))
+
+    async def _file_item(
+        self,
+        ctx: GitHubContext,
+        repository: Repository,
+        branch: str,
+        path: str,
+        sha: str,
+        kind: str,
+        restricted: bool,
+        skipped: Counter[str],
+    ) -> Item | None:
+        """Read a file and build its item. None, and a count in ``skipped``, when it is left out."""
+        config = ctx.config
+        blob = (await self._read(ctx, repository.full_name, f"/git/blobs/{sha}")).json()
+        if blob["size"] > config.max_file_size_kb * 1024:
+            skipped["too_large"] += 1
+            return None
+        if blob.get("encoding") == "base64":
+            content = base64.b64decode(blob["content"])
+        else:
+            content = blob["content"].encode()
+        item = file_item(repository, branch, path, sha, content, kind, restricted=restricted)
+        if item is None:
+            skipped["binary"] += 1
+        return item
+
+    async def _head(self, ctx: GitHubContext, repository: Repository) -> Head | None:
+        """The branch to read and its latest commit. None when the repository is empty."""
+        wanted = ctx.config.branch
+        # An empty name is skipped, and a branch that is also the default one is tried once.
+        for branch in dict.fromkeys(name for name in (wanted, repository.default_branch) if name):
+            response = await self._request(
+                ctx,
+                "GET",
+                f"/repos/{repository.full_name}/branches/{quote(branch, safe='/')}",
+                allow=(403, 404),
+            )
+            if response.status_code == 200:
+                return Head(
+                    branch,
+                    response.json()["commit"]["sha"],
+                    fell_back=branch != wanted and bool(wanted),
+                )
+            if response.status_code == 403:
+                raise PermissionLostError(
+                    f"The token can see the repository {repository.full_name} but cannot read "
+                    "its files.",
+                    fix=(
+                        "Grant the token read access to Contents on GitHub, or turn off "
+                        "documentation and source code in the connection."
+                    ),
+                )
+        return None
+
+    async def _blobs(
+        self, ctx: GitHubContext, repository: Repository, commit: str
+    ) -> list[dict[str, Any]]:
+        """Every file of a commit. A tree too large for one answer is read folder by folder."""
+        name = repository.full_name
+        tree = (await self._read(ctx, name, f"/git/trees/{commit}", recursive=1)).json()
+        if not tree.get("truncated"):
+            return [entry for entry in tree["tree"] if entry["type"] == "blob"]
+        return await self._walk(ctx, name, tree["sha"], "", PathFilter(ctx.config))
+
+    async def _walk(
+        self, ctx: GitHubContext, name: str, tree_sha: str, prefix: str, filter_: PathFilter
+    ) -> list[dict[str, Any]]:
+        blobs = []
+        for entry in (await self._read(ctx, name, f"/git/trees/{tree_sha}")).json()["tree"]:
+            path = prefix + entry["path"]
+            if entry["type"] == "blob":
+                blobs.append({**entry, "path": path})
+            elif entry["type"] == "tree" and not filter_.prunes(path):
+                blobs += await self._walk(ctx, name, entry["sha"], f"{path}/", filter_)
+        return blobs
+
+    async def _compare(
+        self, ctx: GitHubContext, repository: Repository, base: str, head: str
+    ) -> list[dict[str, Any]] | None:
+        """Files changed between two commits, or None when they cannot be compared.
+
+        That is the case when the base commit is gone, when the history was rewritten so that
+        ``head`` does not descend from it, and when more files changed than GitHub lists.
+        """
+        changes: list[dict[str, Any]] = []
+        for page in range(1, COMPARE_PAGES + 1):
+            response = await self._request(
+                ctx,
+                "GET",
+                f"/repos/{repository.full_name}/compare/{base}...{head}",
+                params={"per_page": PER_PAGE, "page": page},
+                allow=(404, 422),
+            )
+            if response.status_code != 200:
+                return None
+            comparison = response.json()
+            if comparison["status"] not in ("ahead", "identical"):
+                return None
+            changes += comparison.get("files", [])
+            if len(comparison.get("files", [])) < PER_PAGE:
+                return changes
+        return None
+
+    async def _push_events(self, ctx: GitHubContext, payload: dict[str, Any]) -> list[ItemEvent]:
+        """Files changed by a push to the branch in use. The next sync fixes whatever is missed."""
+        config = ctx.config
+        repository = Repository.from_api(payload["repository"])
+        if not (config.imports_files and is_imported(config, repository)) or hides(
+            config, repository
+        ):
+            return []
+        branch = config.branch or repository.default_branch
+        if payload["ref"] != f"refs/heads/{branch}" or payload.get("deleted"):
+            return []
+        before = payload["before"]
+        if set(before) == {"0"}:  # the branch was just created
+            return []
+        try:
+            changes = await self._compare(ctx, repository, before, payload["after"])
+            if changes is None:
+                return []
+            return [
+                event
+                async for event in self._file_events(
+                    ctx, repository, branch, changes, restricts(config, repository), Counter()
+                )
+            ]
+        except ConnectorError as error:
+            ctx.logger.warning(
+                "A push to %s was not applied: %s", repository.full_name, error.message
+            )
+            return []
 
     async def _changed(
         self, ctx: GitHubContext, repository: str, path: str, since: str | None, **params: Any
@@ -285,7 +759,7 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
             ctx, "GET", f"/repos/{repository}{path}", params=params, allow=(403, 404)
         )
         if response.status_code != 200:
-            raise _unreadable(repository)
+            raise _unreadable(repository, public_only=ctx.secrets.access_token is None)
         return response
 
     async def _request(
@@ -300,21 +774,58 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
                 "GitHub rejected the access token: it is wrong, expired or revoked.",
                 fix="Create a new token on GitHub and save it in the connection secrets.",
             ) from None
+        except RateLimitedError as error:
+            if ctx.secrets.access_token is not None:
+                raise
+            raise RateLimitedError(
+                "GitHub is limiting the requests made without an access token.",
+                fix=f"{NO_TOKEN_LIMIT} Meanwhile the sync resumes on its own.",
+                retry_after=error.retry_after,
+            ) from None
 
 
 def _headers(ctx: GitHubContext) -> dict[str, str]:
-    return {
-        "Authorization": f"Bearer {ctx.secrets.access_token.get_secret_value()}",
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-    }
+    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+    if ctx.secrets.access_token is not None:
+        headers["Authorization"] = f"Bearer {ctx.secrets.access_token.get_secret_value()}"
+    return headers
+
+
+def _signature(config: GitHubConfig, branch: str) -> str:
+    """What decides which files are imported. A change of it makes the old files stale."""
+    chosen = [
+        branch,
+        config.documentation,
+        config.code_paths if config.code else [],
+        config.exclude_paths,
+        config.max_file_size_kb,
+        config.max_files_per_repository,
+    ]
+    return hashlib.sha256(json.dumps(chosen).encode()).hexdigest()[:16]
+
+
+def _fallback(repository: Repository, config: GitHubConfig, head: Head) -> str:
+    return (
+        f"{repository.full_name} has no branch named {config.branch}: "
+        f"files are read from its default branch, {head.branch}."
+    )
+
+
+def _report(ctx: GitHubContext, repository: Repository, skipped: Counter[str]) -> None:
+    for sentence in describe_skipped(skipped, ctx.config):
+        ctx.logger.info("%s: %s", repository.full_name, sentence)
 
 
 def _start(config: GitHubConfig) -> str | None:
     return f"{config.start_date.isoformat()}T00:00:00Z" if config.start_date else None
 
 
-def _unreadable(name: str) -> PermissionLostError:
+def _unreadable(name: str, *, public_only: bool = False) -> PermissionLostError:
+    if public_only:
+        return PermissionLostError(
+            f"The repository {name} is not public, or it does not exist.",
+            fix="Check the name, or add an access token in the connection secrets.",
+        )
     return PermissionLostError(
         f"The token cannot read the repository {name}.",
         fix=(
