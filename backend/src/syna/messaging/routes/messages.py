@@ -21,6 +21,7 @@ from syna.messaging.schemas import (
     RevisionOut,
     SavedMessageOut,
     ThreadOut,
+    ThreadSummaryPage,
 )
 from syna.permissions import Role, WorkspaceAccess, require_workspace_role
 from syna.storage.download import content_response
@@ -231,6 +232,23 @@ async def unfollow_thread(found: MessageDep, session: SessionDep) -> None:
     message, access = found
     await messages.set_following(session, access, message, False)
     await session.commit()
+
+
+@router.get("/workspaces/{workspace_id}/threads", responses=responses(404))
+async def list_my_threads(
+    access: Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))],
+    principal: PrincipalDep,
+    session: SessionDep,
+    cursor: Annotated[
+        uuid.UUID | None, Query(description="`next_cursor` of the last page.")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+) -> ThreadSummaryPage:
+    """The threads the caller wrote, replied in or follows, latest activity first, with their
+    unread counts. A thread of a conversation the caller cannot read now is not listed."""
+    return await messages.list_my_threads(
+        session, principal, access.workspace_id, cursor=cursor, limit=limit
+    )
 
 
 @router.get("/workspaces/{workspace_id}/saved-messages")

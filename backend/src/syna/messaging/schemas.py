@@ -297,6 +297,29 @@ class ThreadOut(BaseModel):
     following: bool = Field(description="Whether the caller is notified of new replies.")
 
 
+class ThreadSummaryOut(BaseModel):
+    conversation_id: uuid.UUID
+    root: MessageOut
+    reply_count: int
+    last_reply_at: datetime | None
+    last_reply: MessageOut | None = Field(description="The newest reply that was not deleted.")
+    following: bool = Field(
+        description="Whether the caller is notified of new replies: false for a thread they "
+        "wrote or replied in without following it explicitly (see `PUT /messages/{id}/follow`)."
+    )
+    unread_count: int = Field(
+        description="The caller's unread notifications about replies in the thread: they stop "
+        "when it is marked as read (`POST /notifications/read` with `thread_id`)."
+    )
+
+
+class ThreadSummaryPage(BaseModel):
+    items: list[ThreadSummaryOut] = Field(description="Latest activity first.")
+    next_cursor: uuid.UUID | None = Field(
+        description="Pass it as `cursor` for the next page; null on the last one."
+    )
+
+
 class RevisionOut(BaseModel):
     body: str
     written_at: datetime
