@@ -27,7 +27,12 @@
     "clearSearch": "Cancella la ricerca",
     "removeFilter": "Togli il filtro",
     "optional": "Facoltativo",
-    "notification": "Notifiche"
+    "notification": "Notifiche",
+    "showPassword": "Mostra la password",
+    "hidePassword": "Nascondi la password",
+    "copy": "Copia",
+    "copied": "Copiato",
+    "copyFailed": "Non è stato possibile copiare. Seleziona il testo e copialo a mano."
   },
   "levels": {
     "label": "Livello di riservatezza",
@@ -161,8 +166,44 @@
     "trail": "Ho letto {{memories}} ricordi da {{sources}} fonti"
   },
   "roles": {
+    "owner": "Proprietario",
     "admin": "Amministratore",
     "editor": "Editor",
     "viewer": "Lettore"
+  },
+  "errors": {
+    "network": "Al momento Syna non è raggiungibile. Controlla la connessione e riprova.",
+    "sessionEnded": "La sessione è scaduta. Accedi di nuovo per continuare.",
+    "forbidden": "Non hai i permessi per farlo. Se ti servono, chiedi a un amministratore dello spazio di lavoro.",
+    "notFound": "Questo elemento non esiste più, oppure non hai accesso.",
+    "conflict": "Nel frattempo qualcosa è cambiato. Ricarica la pagina e riprova.",
+    "invalid": "Alcuni dati non sono validi. Controlla i campi e riprova.",
+    "server": "Qualcosa è andato storto sul server. Riprova tra poco; se continua a succedere, avvisa chi gestisce Syna.",
+    "unknown": "Qualcosa è andato storto. Riprova tra poco.",
+    "invalidCredentials": "Email e password non corrispondono. Controllale e riprova.",
+    "throttled": "Troppi tentativi in poco tempo. Aspetta qualche minuto e riprova.",
+    "throttledFor_one": "Troppi tentativi in poco tempo. Riprova tra {{count}} minuto.",
+    "throttledFor_other": "Troppi tentativi in poco tempo. Riprova tra {{count}} minuti.",
+    "invalidSetupToken": "Il codice di configurazione non è corretto. Copialo di nuovo dal log del server o con il comando indicato qui sotto.",
+    "alreadySetUp": "Syna è già configurato. Accedi con il tuo account.",
+    "deactivated": "Questo account è stato disattivato. Per riattivarlo, contatta chi gestisce Syna.",
+    "inviteOnly": "Gli account si creano su invito. Chiedi a un amministratore dello spazio di lavoro di invitarti.",
+    "accountExists": "Esiste già un account con questa email. Accedi per accettare l'invito.",
+    "inviteInvalid": "L'invito è scaduto o è già stato usato. Chiedi un nuovo link a chi ti ha invitato.",
+    "inviteWrongAccount": "L'invito è stato inviato a un indirizzo email diverso da quello con cui hai fatto l'accesso.",
+    "alreadyMember": "Fai già parte di questo spazio di lavoro.",
+    "inviteeAlreadyMember": "Questa persona fa già parte dello spazio di lavoro.",
+    "personalNoMembers": "Uno spazio personale è solo tuo, quindi non può avere altri membri.",
+    "slugTaken": "Questo indirizzo è già in uso. Scegline un altro.",
+    "workspaceCreationRestricted": "Su questa istanza solo gli amministratori dell'istanza possono creare spazi di lavoro. Chiedi a uno di loro.",
+    "levelAboveClearance": "Non puoi scegliere un livello superiore al tuo livello di accesso.",
+    "clearanceAboveOwn": "Non puoi dare a qualcuno un livello di accesso superiore al tuo.",
+    "ownerOnly": "Solo un proprietario può rendere proprietario qualcun altro.",
+    "expiryInPast": "La data di scadenza deve essere nel futuro.",
+    "browserOnly": "Questa operazione funziona solo dal browser, non con un token di accesso."
+  },
+  "load": {
+    "title": "Non è stato possibile caricarlo",
+    "retry": "Riprova"
   }
 }

@@ -27,7 +27,12 @@
     "clearSearch": "Clear search",
     "removeFilter": "Remove filter",
     "optional": "Optional",
-    "notification": "Notifications"
+    "notification": "Notifications",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy. Select the text and copy it by hand."
   },
   "levels": {
     "label": "Confidentiality level",
@@ -161,8 +166,44 @@
     "trail": "Read {{memories}} memories across {{sources}} sources"
   },
   "roles": {
+    "owner": "Owner",
     "admin": "Admin",
     "editor": "Editor",
     "viewer": "Viewer"
+  },
+  "errors": {
+    "network": "Syna can't be reached right now. Check your connection, then try again.",
+    "sessionEnded": "Your session has ended. Sign in again to continue.",
+    "forbidden": "You don't have permission to do this. Ask a workspace admin if you need it.",
+    "notFound": "This no longer exists, or you don't have access to it.",
+    "conflict": "Something changed in the meantime. Reload the page and try again.",
+    "invalid": "Some of the details aren't valid. Check the fields and try again.",
+    "server": "Something went wrong on the server. Try again in a moment; if it keeps happening, tell whoever runs Syna.",
+    "unknown": "Something went wrong. Try again in a moment.",
+    "invalidCredentials": "That email and password don't match. Check them and try again.",
+    "throttled": "Too many attempts in a short time. Wait a few minutes, then try again.",
+    "throttledFor_one": "Too many attempts in a short time. Try again in {{count}} minute.",
+    "throttledFor_other": "Too many attempts in a short time. Try again in {{count}} minutes.",
+    "invalidSetupToken": "That setup token isn't right. Copy it again from the server log or from the command shown below.",
+    "alreadySetUp": "Syna is already set up. Sign in with your account instead.",
+    "deactivated": "This account has been deactivated. Contact whoever runs Syna to get it back.",
+    "inviteOnly": "Accounts are created by invitation. Ask a workspace admin to invite you.",
+    "accountExists": "An account with this email already exists. Sign in to accept the invitation.",
+    "inviteInvalid": "This invitation has expired or was already used. Ask the person who invited you for a new link.",
+    "inviteWrongAccount": "This invitation was sent to a different email address than the one you're signed in with.",
+    "alreadyMember": "You're already a member of this workspace.",
+    "inviteeAlreadyMember": "This person is already a member of the workspace.",
+    "personalNoMembers": "A personal workspace is just for you, so it can't have other members.",
+    "slugTaken": "That address is already taken. Pick another one.",
+    "workspaceCreationRestricted": "On this instance only instance admins can create workspaces. Ask one of them.",
+    "levelAboveClearance": "You can't pick a level above your own clearance.",
+    "clearanceAboveOwn": "You can't give someone a clearance above your own.",
+    "ownerOnly": "Only an owner can make someone else an owner.",
+    "expiryInPast": "The expiry date has to be in the future.",
+    "browserOnly": "This only works from the browser, not with an access token."
+  },
+  "load": {
+    "title": "This couldn't be loaded",
+    "retry": "Try again"
   }
 }

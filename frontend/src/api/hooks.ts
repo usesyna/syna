@@ -1,0 +1,96 @@
+import { useQuery } from '@tanstack/react-query'
+import { api, isApiError, unwrap } from './client'
+import type { Schemas } from './client'
+
+export type Me = Schemas['Me']
+export type User = Schemas['UserOut']
+export type Workspace = Schemas['WorkspaceOut']
+export type Project = Schemas['ProjectOut']
+export type Level = Schemas['LevelOut']
+export type Role = Schemas['Role']
+export type InstanceInfo = Schemas['InstanceInfo']
+
+/** Query keys shared across features. Invalidate them after a change. */
+export const queryKeys = {
+  instance: ['instance'] as const,
+  me: ['me'] as const,
+  projects: (workspaceId: string) => ['workspaces', workspaceId, 'projects'] as const,
+  levels: (workspaceId: string) => ['workspaces', workspaceId, 'levels'] as const,
+}
+
+/** What the instance offers, and whether first-time setup is still pending. */
+export function useInstance() {
+  return useQuery({
+    queryKey: queryKeys.instance,
+    queryFn: () => unwrap(api.GET('/api/v1/instance')),
+    staleTime: 60_000,
+  })
+}
+
+export function hasCapability(instance: InstanceInfo | undefined, capability: string): boolean {
+  return instance?.capabilities.includes(capability) ?? false
+}
+
+/** The signed-in user and their workspaces; `null` when nobody is signed in. */
+export function useMe() {
+  return useQuery({
+    queryKey: queryKeys.me,
+    queryFn: async (): Promise<Me | null> => {
+      try {
+        return await unwrap(api.GET('/api/v1/auth/me'))
+      } catch (error) {
+        if (isApiError(error, 401)) return null
+        throw error
+      }
+    },
+    staleTime: 30_000,
+  })
+}
+
+/** Workspaces of the signed-in user, oldest first. The personal one comes first in practice. */
+export function useWorkspaces(): Workspace[] {
+  return useMe().data?.workspaces ?? []
+}
+
+export function personalWorkspace(workspaces: Workspace[]): Workspace | undefined {
+  return workspaces.find((workspace) => workspace.kind === 'personal')
+}
+
+export function useProjects(workspaceId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.projects(workspaceId ?? ''),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/projects', {
+          params: { path: { workspace_id: workspaceId! } },
+        }),
+      ),
+    enabled: Boolean(workspaceId),
+  })
+}
+
+/** The "General" project every workspace starts with. */
+export function useDefaultProject(workspaceId: string | undefined): Project | undefined {
+  return useProjects(workspaceId).data?.find((project) => project.is_default)
+}
+
+/** Confidentiality levels of a workspace, lowest rank first. */
+export function useLevels(workspaceId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.levels(workspaceId ?? ''),
+    queryFn: async () => {
+      const levels = await unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/levels', {
+          params: { path: { workspace_id: workspaceId! } },
+        }),
+      )
+      return [...levels].sort((a, b) => a.rank - b.rank)
+    },
+    enabled: Boolean(workspaceId),
+    staleTime: 60_000,
+  })
+}
+
+export function isAdminRole(role: Role | undefined): boolean {
+  return role === 'owner' || role === 'admin'
+}
