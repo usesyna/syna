@@ -234,6 +234,47 @@ async def test_production_git_runs_https_only_and_pinned(monkeypatch: pytest.Mon
     assert argv[-4:] == ["--", url, "HEAD", "refs/heads/*"]
 
 
+PROXY_VARIABLES = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY")
+
+
+async def pinned_check(monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], dict[str, str]]:
+    """The options and environment of git checking a pinned server, with proxies around."""
+
+    async def resolver(host: str, port: int) -> list[str]:
+        return ["127.0.0.1"]
+
+    monkeypatch.setattr(remote_module, "_getaddrinfo", resolver)
+    monkeypatch.setenv("SYNA_CONNECTOR_ALLOWED_HOSTS", "127.0.0.0/8")
+    for name in PROXY_VARIABLES:
+        monkeypatch.setenv(name, "http://proxy.example.com:3128")
+    monkeypatch.setenv("NO_PROXY", "localhost")
+    recorder = Recorder()
+    monkeypatch.setattr(git_module, "_spawn", recorder)
+    url = f"https://git.example.com:{closed_port()}/acme/handbook.git"
+    await ConnectorTester(GitConnector(), config={"url": url}).check()
+    [(argv, env)] = recorder.calls
+    return [argv[i + 1] for i, value in enumerate(argv) if value == "-c"], env
+
+
+async def test_git_never_goes_through_a_proxy_that_would_bypass_the_pinned_address(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.delenv("SYNA_CONNECTOR_GIT_PROXY", raising=False)
+    options, env = await pinned_check(monkeypatch)
+    assert not [name for name in env if name.lower().endswith("_proxy")]
+    # An empty proxy also overrides any configuration that would set one.
+    assert "http.proxy=" in options
+
+
+async def test_a_proxy_is_used_only_when_the_operator_names_it(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("SYNA_CONNECTOR_GIT_PROXY", "http://egress.internal:3128")
+    options, env = await pinned_check(monkeypatch)
+    assert {name: value for name, value in env.items() if name.lower().endswith("_proxy")} == {
+        "HTTPS_PROXY": "http://egress.internal:3128"
+    }
+    assert not [option for option in options if option.startswith("http.proxy")]
+
+
 # --- Credentials ---------------------------------------------------------------
 
 USER, PASSWORD = "syna-reader", "glpat-S3cretToken-value"
