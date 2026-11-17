@@ -83,7 +83,10 @@ async def request_export(
 ) -> ExportOut:
     """Prepare an export of the workspace (owners and admins) or of one project (its admins).
 
-    It contains what you can read at your clearance. Follow it with
+    It contains what you can read at your clearance when it is built: say so in
+    the interface, whatever the workspace holds. At most two exports are prepared
+    for a person at a time (409 `export.too_many`), one per workspace or project
+    (409 `export.in_progress`). Follow it with
     `GET /exports/{id}`; the file is kept for `SYNA_EXPORT_RETENTION_HOURS`.
     """
     export = await service.request_export(session, principal, workspace_id, payload.project_id)

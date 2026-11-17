@@ -23,6 +23,7 @@ from syna.memory import service as memory
 
 from .conftest import Actor, Api, World
 from .test_page_memory import create, mirror_of, note, settle
+from .test_two_step_domains import require_two_step
 
 
 @pytest.fixture(autouse=True)
@@ -251,6 +252,19 @@ async def test_one_export_at_a_time_and_progress(db: AsyncSession, world: World)
     await request(world.admin, world.acme)
 
 
+async def test_a_person_prepares_two_exports_at_a_time(db: AsyncSession, world: World) -> None:
+    await request(world.owner, world.acme)
+    second = await request(world.owner, world.acme, project_id=world.general)
+
+    third = await request(world.owner, world.acme, 409, project_id=world.secret)
+
+    assert (third["code"], third["params"]) == ("export.too_many", {"limit": 2})
+    # Other people are not held back.
+    await request(world.admin, world.acme)
+    await build(second)
+    await request(world.owner, world.acme, project_id=world.secret)
+
+
 async def test_exports_expire_and_their_file_is_removed(
     db: AsyncSession, world: World, storage_dir: Path
 ) -> None:
@@ -319,3 +333,18 @@ async def test_failures_are_explained(
     await build(stopped)
     state = await status_of(world.admin, stopped)
     assert (state["status"], state["error"]["code"]) == ("failed", "no_access")
+
+
+async def test_a_workspace_that_requires_two_step_verification(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    await create(world.owner, world.general, "Policy", level_rank=0)
+    await require_two_step(world)
+
+    held = await request(world.admin, world.acme, 403)
+    assert held["code"] == "workspace.two_step_required"
+    export = await build(await request(world.owner, world.acme))
+
+    assert (await status_of(world.owner, export))["status"] == "ready"
+    archive = await download(world.owner, export)
+    assert "pages/general/Policy.md" in archive.namelist()

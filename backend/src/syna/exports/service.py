@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
 from syna.auth.models import User
+from syna.auth.principal import principal_of_user
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -44,6 +45,8 @@ BUILD_TASK = "exports.build"
 STALE_BUILD = timedelta(minutes=30)
 _BATCH = 200
 _NAME_LENGTH = 100
+# Exports being prepared for one person at a time, across workspaces.
+MAX_UNFINISHED_PER_PERSON = 2
 # Always the same, whatever the workspace holds: whether anything was left out is
 # itself something the requester may not know.
 ACCESS_NOTE = (
@@ -94,6 +97,8 @@ async def request_export(
     project_id: uuid.UUID | None,
 ) -> Export:
     await ensure_can_export(session, principal, workspace_id, project_id)
+    # One request of a person at a time: the limits below hold under concurrency.
+    await session.execute(select(User.id).where(User.id == principal.user_id).with_for_update())
     running = await session.scalar(
         select(Export.id).where(
             Export.workspace_id == workspace_id,
@@ -108,6 +113,20 @@ async def request_export(
             "export.in_progress",
             "An export of this workspace is already being prepared for you",
             params={"export_id": running},
+        )
+    unfinished = await session.scalar(
+        select(func.count()).where(
+            Export.requested_by_id == principal.user_id,
+            Export.status.in_((ExportStatus.QUEUED, ExportStatus.RUNNING)),
+        )
+    )
+    if unfinished >= MAX_UNFINISHED_PER_PERSON:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "export.too_many",
+            f"{MAX_UNFINISHED_PER_PERSON} exports are already being prepared for you: wait "
+            "until one is ready",
+            params={"limit": MAX_UNFINISHED_PER_PERSON},
         )
     export = Export(
         workspace_id=workspace_id, project_id=project_id, requested_by_id=principal.user_id
@@ -698,7 +717,7 @@ async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | N
     export = await session.get(Export, export_id)
     if export is None or export.status not in (ExportStatus.QUEUED, ExportStatus.RUNNING):
         return None
-    principal = Principal(user_id=export.requested_by_id)
+    principal = await principal_of_user(session, export.requested_by_id)
     try:
         await ensure_can_export(session, principal, export.workspace_id, export.project_id)
     except ApiError:
