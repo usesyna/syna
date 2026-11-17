@@ -630,5 +630,88 @@
     "count_other": "{{count}} sources",
     "level": "Level",
     "status": "Status"
+  },
+  "codes": {
+    "connection": {
+      "health": {
+        "draft": "Setup is not finished: check the connection, then activate it.",
+        "paused": "Paused: nothing is imported.",
+        "stopped": "Stopped: {{message}}{{fix}}",
+        "importing": "Importing now.",
+        "last_failed": "The last import failed: {{message}} It is retried automatically.",
+        "ready": "Ready: changes arrive as the source sends them.",
+        "waiting": "Waiting for the first import.",
+        "up_to_date": "Up to date."
+      },
+      "state": {
+        "paused_manually": "Paused: nothing is imported until someone resumes it.",
+        "being_removed": "Being removed with everything it imported.",
+        "owner_cannot_add": "Paused because its owner can no longer add content to the target project at this level.",
+        "owner_lost_access": "Paused because its owner no longer has access.",
+        "sample": "Sample connection: it imported example data once and stays paused, so it never contacts a real service."
+      },
+      "run": {
+        "finished": "Finished.",
+        "nothing_to_pull": "Nothing to import: with its current settings, this connection only receives the changes its source sends.",
+        "paused": "Stopped because the connection was paused.",
+        "settings_changed": "Stopped because the settings of the connection changed. A new import starts with them.",
+        "taken_over": "Stopped because another import of this connection took over.",
+        "worker_stopped": "Stopped before the end because the worker running it stopped. The next import resumes where it left off.",
+        "summary": {
+          "items": "Items: {{parts}}.",
+          "none": "No changes.",
+          "failed_one": "{{count}} could not be stored.",
+          "failed_other": "{{count}} could not be stored.",
+          "created_other": "{{count}} new",
+          "updated_other": "{{count}} updated",
+          "deleted_other": "{{count}} removed",
+          "created_one": "{{count}} new",
+          "updated_one": "{{count}} updated",
+          "deleted_one": "{{count}} removed"
+        }
+      },
+      "delivery": {
+        "processed": "Processed.",
+        "nothing_to_import": "Nothing to import.",
+        "duplicate": "Already received: ignored.",
+        "dropped": "Not imported: the connection was paused or removed meanwhile.",
+        "retry_later": "{{cause}} The delivery is tried again later."
+      },
+      "item": {
+        "invalid": "This item could not be stored: invalid {{fields}}.",
+        "unreadable": "This item could not be read."
+      },
+      "item_not_stored": "An item of the source could not be stored.",
+      "check": {
+        "discovered_one": "Found {{count}} thing this connection can import.",
+        "discovered_other": "Found {{count}} things this connection can import.",
+        "nothing_found": "The credentials work but give access to nothing to import.",
+        "estimate_unknown": "The size of the first import cannot be estimated in advance.",
+        "estimate_one": "About {{count}} item; the first import should take about {{minutes}} min.",
+        "estimate_other": "About {{count}} items; the first import should take about {{minutes}} min."
+      },
+      "connector_missing": "The “{{connector}}” connector is not installed on this instance.",
+      "secrets_unreadable": "The stored credentials of this connection cannot be read with the current secret key of the instance.",
+      "destination_blocked": "Syna did not connect to {{host}}: connections may only reach public addresses over https.",
+      "invalid_input": "The settings are not valid: {{fields}}.",
+      "internal_error": "The connector failed unexpectedly.",
+      "source_timeout": "The source did not answer in time.",
+      "repeated_failures": "The last {{count}} imports failed. The last one said: {{last}}",
+      "fix": {
+        "enter_credentials": "Enter valid credentials in the connection settings, then retry.",
+        "grant_access": "Give the account used by the connection access to what it imports, then retry.",
+        "correct_settings": "Correct the connection settings and save them again.",
+        "resumes_on_its_own": "Nothing to do: the import resumes on its own.",
+        "retried_on_its_own": "Nothing to do: the import is retried on its own.",
+        "retry_later_check_settings": "Retry later. If it keeps failing, check the connection settings.",
+        "retry_later_see_log": "Retry later. If it keeps failing, an operator finds the details in the server log.",
+        "install_connector": "Ask the operator of this instance to install it, then retry.",
+        "enter_credentials_again": "Enter the credentials again in the connection settings.",
+        "allow_destination": "Check the address in the connection settings. If the source runs on a private network, the operator of this instance can allow its host with SYNA_CONNECTOR_ALLOWED_HOSTS.",
+        "check_source_reachable": "Check the connection settings and that the source is reachable, then retry.",
+        "check_the_change": "Check in the source whether the change was made before trying again.",
+        "item_not_stored": "Nothing to do: it is tried again automatically. If it keeps failing, an operator finds the details in the server log."
+      }
+    }
   }
 }

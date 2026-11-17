@@ -2,7 +2,6 @@ import { CircleAlert, FolderInput } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
-import { errorMessage } from '@/api/errors'
 import { useLevels } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
@@ -21,6 +20,7 @@ import { Counts } from './Counts'
 import { Issues } from './Issues'
 import { ParentPicker } from './ParentPicker'
 import { importPaths } from './paths'
+import { importErrorMessage } from './codes'
 
 interface ReviewStepProps {
   row: Import
@@ -185,7 +185,7 @@ export function ReviewStep({ row, workspace, project }: ReviewStepProps) {
         </p>
       </section>
 
-      {errors.length ? <FormAlert>{errorMessage(errors[0])}</FormAlert> : null}
+      {errors.length ? <FormAlert>{importErrorMessage(errors[0])}</FormAlert> : null}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
         <Button

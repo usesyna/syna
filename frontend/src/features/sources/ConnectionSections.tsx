@@ -47,6 +47,7 @@ import {
 import type { Connection, ConnectorAction, Connector, Run, UnrestrictedItem } from './api'
 import { irrelevantFields } from './connectors'
 import { actionText } from './fieldText'
+import { useSay } from './codes'
 import { WebhookHelper } from './Guide'
 import { When, useConnectorName, useNow } from './parts'
 import { SchemaForm, SecretForm, secretPayload } from './SchemaForm'
@@ -120,6 +121,8 @@ export function RunsSection({ connection }: { connection: Connection }) {
 
 function RunRow({ run, now }: { run: Run; now: number }) {
   const { t, i18n } = useTranslation('sources')
+  const say = useSay()
+  const message = run.message ? say(run.message_code, run.message_params, run.message) : null
   const number = (value: number) => formatNumber(value, i18n.language)
   const took = duration(run)
   // Whoever cannot read everything the source imports gets no totals, only the server's sentence.
@@ -128,7 +131,7 @@ function RunRow({ run, now }: { run: Run; now: number }) {
     (key) => (run[key] ?? 0) > 0,
   )
   const summary = withheld
-    ? (run.message ?? (run.status === 'running' ? t('runs.starting') : null))
+    ? (message ?? (run.status === 'running' ? t('runs.starting') : null))
     : (run.seen ?? 0) > 0 || counts.length
       ? [
           t('runs.seen', { count: run.seen ?? 0, formatted: number(run.seen ?? 0) }),
@@ -167,10 +170,8 @@ function RunRow({ run, now }: { run: Run; now: number }) {
           {summary}
         </p>
       ) : null}
-      {!withheld && run.message && run.status !== 'succeeded' ? (
-        <p className={run.status === 'failed' ? 'text-danger-text' : 'text-fg-muted'}>
-          {run.message}
-        </p>
+      {!withheld && message && run.status !== 'succeeded' ? (
+        <p className={run.status === 'failed' ? 'text-danger-text' : 'text-fg-muted'}>{message}</p>
       ) : null}
       {run.errors.length ? (
         <details className="group/errors">
@@ -190,7 +191,7 @@ function RunRow({ run, now }: { run: Run; now: number }) {
                 {error.external_id ? (
                   <code className="mr-1.5 font-mono text-fg">{error.external_id}</code>
                 ) : null}
-                {error.message}
+                {say(error.code, error.params, error.message)}
               </li>
             ))}
           </ul>
@@ -210,6 +211,7 @@ export function DeliveriesSection({
   connector: Connector
 }) {
   const { t } = useTranslation('sources')
+  const say = useSay()
   const deliveries = useDeliveries(connection.id, 10_000)
   const now = useNow()
   return (
@@ -259,7 +261,9 @@ export function DeliveriesSection({
                   {t(`deliveries.status.${delivery.status}`)}
                 </span>
                 <span className="min-w-0 truncate text-fg-muted">
-                  {delivery.message ??
+                  {(delivery.message
+                    ? say(delivery.message_code, delivery.message_params, delivery.message)
+                    : null) ??
                     (delivery.event_count === null
                       ? ''
                       : t('deliveries.events', { count: delivery.event_count }))}

@@ -212,5 +212,26 @@
     "emptyAction": "Import from Notion or Obsidian",
     "intoPage": "Import into this page…",
     "intoProject": "Import from Notion or Obsidian…"
+  },
+  "codes": {
+    "import": {
+      "not_found": "This import doesn't exist, or you can't open it.",
+      "parent_not_found": "The page to import under isn't in this project any more. Choose another.",
+      "parent_not_doc": "Pages can only be imported under a doc page. Choose a doc, or the top level.",
+      "level_below_parent": "A page can't be less confidential than the page it goes under. Raise the level, or choose another place.",
+      "target_locked": "Where the pages go can only change before the import is confirmed.",
+      "already_started": "This import was already started.",
+      "archive_gone": "The uploaded file is no longer here. Upload it again.",
+      "cannot_cancel": "An import that is running or finished can't be cancelled.",
+      "cannot_undo_one": "Only an import that finished in the last {{count}} day can be undone.",
+      "cannot_undo_other": "Only an import that finished in the last {{count}} days can be undone.",
+      "pages_unreachable": "The pages of this import were removed, or moved out of your reach.",
+      "archive_not_zip": "This file isn't a ZIP archive. Export again from Notion or Obsidian as a ZIP.",
+      "archive_too_many_files": "The archive holds more than {{max_files}} files. Import it in smaller parts.",
+      "archive_index_too_large": "The list of files in the archive is too large for the number of files. Import it in smaller parts.",
+      "archive_too_large": "The archive unpacks to more than {{limit_mb}} MB. Import it in smaller parts.",
+      "archive_suspicious": "The archive is compressed in a suspicious way, so it was not opened.",
+      "stored_too_large": "The files are linked from so many pages that importing them would store more than {{limit_mb}} MB. Import it in smaller parts."
+    }
   }
 }
