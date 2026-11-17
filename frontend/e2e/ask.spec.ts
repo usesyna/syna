@@ -1,0 +1,368 @@
+import { expect, test } from '@playwright/test'
+import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test'
+import { startFakeModel } from './fakeModel'
+import type { FakeModel } from './fakeModel'
+
+// Must match e2e/stack.py and the first account of app.spec.ts.
+const SETUP_TOKEN = 'e2e-setup-token'
+const ada = { name: 'Ada Lovelace', email: 'ada@example.com', password: 'analytical-engine' }
+// Mary reads up to Internal.
+const mary = {
+  name: 'Mary Somerville',
+  email: 'mary@example.com',
+  password: 'mechanism-of-heavens',
+}
+
+const WORKSPACE = 'ask-lab'
+const BARE = 'ask-bare'
+const INTERNAL = 10
+const CONFIDENTIAL = 30
+
+// One story, told in order, in workspaces of its own. No real model is ever
+// called: the workspace's models point at a fake that cites what it is given.
+test.describe.configure({ mode: 'serial' })
+
+let fake: FakeModel
+let adaContext: BrowserContext
+let maryContext: BrowserContext
+let page: Page
+let maryPage: Page
+const notes: Record<string, string> = {}
+let adaConversation = ''
+let maryConversation = ''
+
+async function signIn(request: APIRequestContext) {
+  const setup = await request.post('/api/v1/auth/setup', {
+    data: { setup_token: SETUP_TOKEN, name: ada.name, email: ada.email, password: ada.password },
+  })
+  if (!setup.ok()) {
+    const login = await request.post('/api/v1/auth/login', {
+      data: { email: ada.email, password: ada.password },
+    })
+    expect(login.ok()).toBe(true)
+  }
+}
+
+async function json<T>(response: Promise<{ ok(): boolean; json(): Promise<unknown> }>) {
+  const done = await response
+  expect(done.ok()).toBe(true)
+  return (await done.json()) as T
+}
+
+async function seed(request: APIRequestContext, browser: Browser) {
+  const workspace = await json<{ id: string }>(
+    request.post('/api/v1/workspaces', { data: { name: 'Ask Lab', slug: WORKSPACE } }),
+  )
+  const project = await json<{ id: string }>(
+    request.post(`/api/v1/workspaces/${workspace.id}/projects`, {
+      data: { name: 'Atlas', default_level_rank: INTERNAL },
+    }),
+  )
+  const texts: [string, string][] = [
+    [
+      'Release process',
+      'Releases ship every second Tuesday. The release manager tags the build and runs the smoke tests.',
+    ],
+    [
+      'Release checklist',
+      'Before releases ship, the release manager checks that migrations are reversible.',
+    ],
+    [
+      'Parking rules',
+      'Visitors park in the north lot. Badges for the garage come from the front desk.',
+    ],
+  ]
+  for (const [title, body] of texts) {
+    const note = await json<{ id: string }>(
+      request.post('/api/v1/memory/items', {
+        data: { kind: 'note', project_id: project.id, title, body },
+      }),
+    )
+    notes[title] = note.id
+  }
+  for (const [slot, model] of [
+    ['chat', 'fake-chat'],
+    ['fast', 'fake-fast'],
+  ]) {
+    await json(
+      request.put(`/api/v1/workspaces/${workspace.id}/models/${slot}`, {
+        data: { provider: 'openai_compatible', model, base_url: fake.url, api_key: 'sk-fake' },
+      }),
+    )
+  }
+
+  // A workspace without any model: Ask still shows the best passages.
+  const bare = await json<{ id: string }>(
+    request.post('/api/v1/workspaces', { data: { name: 'Ask Bare', slug: BARE } }),
+  )
+  const bareProjects = await json<{ id: string }[]>(
+    request.get(`/api/v1/workspaces/${bare.id}/projects`),
+  )
+  await json(
+    request.post('/api/v1/memory/items', {
+      data: {
+        kind: 'note',
+        project_id: bareProjects[0]!.id,
+        title: 'Office hours',
+        body: 'The Milan office opens at 8:00 on weekdays.',
+      },
+    }),
+  )
+
+  const invite = await json<{ token: string }>(
+    request.post(`/api/v1/workspaces/${workspace.id}/invites`, {
+      data: { email: mary.email, role: 'viewer', clearance_rank: INTERNAL, projects: [] },
+    }),
+  )
+  const context = await browser.newContext()
+  await json(
+    context.request.post(`/api/v1/auth/invites/${invite.token}/accept`, {
+      data: { name: mary.name, password: mary.password },
+    }),
+  )
+  await context.close()
+}
+
+/** Asks from the composer and waits until the answer is complete. */
+async function ask(target: Page, question: string) {
+  const composer = target.getByRole('textbox', { name: 'Your question' })
+  await composer.fill(question)
+  await composer.press('Enter')
+  const turn = target.getByRole('article', { name: question }).last()
+  await expect(turn).toBeVisible()
+  await expect(turn).not.toHaveAttribute('aria-busy', 'true', { timeout: 15_000 })
+  return turn
+}
+
+test.beforeAll(async ({ browser }) => {
+  fake = await startFakeModel()
+  adaContext = await browser.newContext()
+  await signIn(adaContext.request)
+  await seed(adaContext.request, browser)
+  page = await adaContext.newPage()
+  maryContext = await browser.newContext()
+  const login = await maryContext.request.post('/api/v1/auth/login', {
+    data: { email: mary.email, password: mary.password },
+  })
+  expect(login.ok()).toBe(true)
+  maryPage = await maryContext.newPage()
+})
+
+test.afterAll(async () => {
+  await adaContext.close()
+  await maryContext.close()
+  await fake.close()
+})
+
+test('the screen opens ready to type, says what it does and that it only uses what you can read', async () => {
+  await page.goto(`/w/${WORKSPACE}/ask`)
+  await expect(page.getByRole('heading', { name: 'Ask Syna', level: 1 })).toBeVisible()
+  await expect(page.getByText(/Answers come only from what you're allowed to read/)).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Your question' })).toBeFocused()
+})
+
+test('a streamed answer cites its sources, and a citation opens the source', async () => {
+  fake.delayMs = 30
+  const turn = await ask(page, 'When do releases ship?')
+  await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/ask/[0-9a-f-]{36}`))
+  adaConversation = page.url().split('/ask/')[1]!.split('?')[0]!
+  await expect(turn).toContainText('Releases ship every second Tuesday')
+  const chip = turn.getByRole('button', { name: /^Source \d: Release process$/ })
+  await expect(chip).toBeVisible()
+  const sources = turn.getByRole('region', { name: 'Sources' })
+  await expect(sources.getByText('Release process')).toBeVisible()
+  await expect(sources).toContainText('Atlas')
+  await expect(sources).toContainText('Internal')
+
+  // The citation opens the memory panel on the source.
+  await chip.click()
+  const panel = page.getByRole('dialog', { name: 'Source' })
+  await expect(panel.getByRole('heading', { name: 'Release process' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+
+  // Focus comes back to the composer for the next question.
+  await expect(page.getByRole('textbox', { name: 'Your question' })).toBeVisible()
+})
+
+test('a follow-up stays in the conversation and shows what was searched', async () => {
+  fake.rewrite = 'Release checklist'
+  const turn = await ask(page, 'And what is checked before?')
+  fake.rewrite = null
+  await expect(page).toHaveURL(new RegExp(`/ask/${adaConversation}`))
+  await expect(turn).toContainText('Searched for')
+  await expect(turn).toContainText('Release checklist')
+  await expect(turn).toContainText('migrations are reversible')
+  await expect(page.getByRole('article')).toHaveCount(2)
+
+  // Up in the empty composer brings the last question back.
+  const composer = page.getByRole('textbox', { name: 'Your question' })
+  await composer.focus()
+  await composer.press('ArrowUp')
+  await expect(composer).toHaveValue('And what is checked before?')
+  await composer.fill('')
+})
+
+test('feedback is acknowledged at once', async () => {
+  const turn = page.getByRole('article', { name: 'When do releases ship?' })
+  await turn.getByRole('button', { name: 'Helpful', exact: true }).click()
+  await expect(turn.getByRole('button', { name: 'Helpful', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(turn.getByText('Thanks, glad it helped.')).toBeVisible()
+
+  const second = page.getByRole('article', { name: 'And what is checked before?' })
+  await second.getByRole('button', { name: 'Not helpful' }).click()
+  await page.getByRole('textbox', { name: 'What was wrong with this answer?' }).fill('Too short')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(second.getByText(/will see the question, without your name/)).toBeVisible()
+
+  // The votes are saved with the conversation.
+  await page.reload()
+  await expect(
+    page
+      .getByRole('article', { name: 'When do releases ship?' })
+      .getByRole('button', { name: 'Helpful', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('a question the knowledge does not cover says so and offers what to do next', async () => {
+  await page.getByRole('button', { name: 'New question' }).first().click()
+  await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/ask$`))
+  fake.mode = 'not_covered'
+  const turn = await ask(page, 'When do releases ship to the moon?')
+  fake.mode = 'answer'
+  await expect(turn.getByText("Your workspace's knowledge doesn't cover this")).toBeVisible()
+  await expect(turn.getByRole('button', { name: 'Rephrase the question' })).toBeVisible()
+  await expect(turn.getByRole('button', { name: 'Search all my workspaces' })).toBeVisible()
+  await expect(turn.getByText(/This question was added, without your name/)).toBeVisible()
+
+  await turn.getByRole('button', { name: 'Rephrase the question' }).click()
+  await expect(page.getByRole('textbox', { name: 'Your question' })).toHaveValue(
+    'When do releases ship to the moon?',
+  )
+  await page.getByRole('textbox', { name: 'Your question' }).fill('')
+})
+
+test('when the model fails, the answer says so and can be asked again', async () => {
+  fake.mode = 'fail'
+  const turn = await ask(page, 'When do releases ship?')
+  fake.mode = 'answer'
+  await expect(turn.getByText("The model didn't finish this answer")).toBeVisible()
+  await turn.getByRole('button', { name: 'Try again' }).click()
+  const retried = page.getByRole('article', { name: 'When do releases ship?' }).last()
+  await expect(retried).not.toHaveAttribute('aria-busy', 'true', { timeout: 15_000 })
+  await expect(retried).toContainText('Releases ship every second Tuesday')
+})
+
+test('a stream that breaks midway is explained, and nothing is lost but the answer', async () => {
+  await page.getByRole('button', { name: 'New question' }).first().click()
+  await page.route('**/api/v1/ask/stream', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream',
+      body: 'event: start\ndata: {"query":"q","sources":[]}\n\nevent: token\ndata: {"text":"Releases ship"}\n\n',
+    }),
+  )
+  const turn = await ask(page, 'When is the next release?')
+  await page.unroute('**/api/v1/ask/stream')
+  await expect(turn.getByText('The answer was interrupted')).toBeVisible()
+  await expect(turn.getByRole('button', { name: 'Ask again' })).toBeVisible()
+})
+
+test('without a model, the best passages are shown instead', async () => {
+  await page.goto(`/w/${BARE}/ask`)
+  const turn = await ask(page, 'When does the office open?')
+  await expect(turn.getByText('No model is set up to write answers yet')).toBeVisible()
+  await expect(turn.getByRole('region', { name: 'Best matching passages' })).toContainText(
+    'Office hours',
+  )
+  await expect(turn.getByRole('link', { name: 'Set up a model' })).toHaveAttribute(
+    'href',
+    `/w/${BARE}/settings/models`,
+  )
+})
+
+test('the command palette asks the typed question', async () => {
+  await page.goto(`/w/${WORKSPACE}`)
+  await page.getByRole('button', { name: /Search or jump to/ }).click()
+  await page.getByRole('combobox').fill('When do releases ship?')
+  await page.getByRole('option', { name: /^Ask Syna: “When do releases ship\?”/ }).click()
+  await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/ask/[0-9a-f-]{36}`), { timeout: 15_000 })
+  await expect(page.getByRole('article', { name: 'When do releases ship?' })).toContainText(
+    'Releases ship every second Tuesday',
+  )
+})
+
+test('conversations are private: another member cannot open one', async () => {
+  await maryPage.goto(`/w/${WORKSPACE}/ask/${adaConversation}`)
+  await expect(
+    maryPage.getByRole('heading', { name: "This conversation isn't available" }),
+  ).toBeVisible()
+  await expect(maryPage.getByText('When do releases ship?')).toHaveCount(0)
+})
+
+test('an answer whose source can no longer be read is withheld, the question stays', async () => {
+  await maryPage.goto(`/w/${WORKSPACE}/ask`)
+  const turn = await ask(maryPage, 'Where do visitors park?')
+  await expect(turn).toContainText('Visitors park in the north lot')
+  maryConversation = maryPage.url().split('/ask/')[1]!
+
+  const raised = await adaContext.request.put(
+    `/api/v1/memory/items/${notes['Parking rules']}/level`,
+    {
+      data: { level_rank: CONFIDENTIAL },
+    },
+  )
+  expect(raised.ok()).toBe(true)
+
+  await maryPage.goto(`/w/${WORKSPACE}/ask/${maryConversation}`)
+  const reopened = maryPage.getByRole('article', { name: 'Where do visitors park?' })
+  await expect(reopened.getByText('This answer is no longer shown')).toBeVisible()
+  await expect(reopened.getByText('A source you no longer have access to')).toBeVisible()
+  await expect(maryPage.getByText('Visitors park in the north lot')).toHaveCount(0)
+  await expect(maryPage.getByText('Parking rules')).toHaveCount(0)
+})
+
+test('the unanswered questions are for admins, never with who asked', async () => {
+  await page.goto(`/w/${WORKSPACE}/ask`)
+  await page.getByRole('link', { name: 'Unanswered questions' }).click()
+  await expect(page.getByRole('heading', { name: 'Unanswered questions', level: 1 })).toBeVisible()
+  await expect(page.getByText(/never records who asked/)).toBeVisible()
+  const list = page.getByRole('list', { name: 'Unanswered questions' })
+  await expect(list.getByText('When do releases ship to the moon?')).toBeVisible()
+  await expect(list.getByText('And what is checked before?')).toBeVisible()
+  await expect(list.getByText('Too short')).toBeVisible()
+  await expect(list).not.toContainText(ada.name)
+
+  const entry = list.getByRole('listitem').filter({ hasText: 'When do releases ship to the moon?' })
+  await entry.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(list.getByText('When do releases ship to the moon?')).toHaveCount(0)
+  await page.getByRole('radio', { name: 'Dismissed' }).click()
+  await expect(list.getByText('When do releases ship to the moon?')).toBeVisible()
+})
+
+test('a viewer has no unanswered questions list', async () => {
+  await maryPage.goto(`/w/${WORKSPACE}/ask`)
+  await expect(maryPage.getByRole('link', { name: 'Unanswered questions' })).toHaveCount(0)
+  await maryPage.goto(`/w/${WORKSPACE}/health/unanswered`)
+  await expect(maryPage.getByRole('heading', { name: 'For admins and editors' })).toBeVisible()
+})
+
+test('too many questions in a short time: the wait is shown and the question kept', async () => {
+  for (let index = 0; index < 30; index += 1) {
+    const response = await maryContext.request.post('/api/v1/ask', {
+      data: { question: `Parking ${index}`, mode: 'sources_only' },
+    })
+    if (response.status() === 429) break
+  }
+  await maryPage.goto(`/w/${WORKSPACE}/ask`)
+  const composer = maryPage.getByRole('textbox', { name: 'Your question' })
+  await composer.fill('Where do visitors park?')
+  await composer.press('Enter')
+  await expect(maryPage.getByRole('alert')).toContainText(
+    /You've asked a lot of questions in a short time\. You can ask again in \d+ (seconds|minutes?)/,
+  )
+  await expect(composer).toHaveValue('Where do visitors park?')
+})
