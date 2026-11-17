@@ -8,9 +8,11 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import realtime
+from syna.realtime.hub import CLOSE_TRY_AGAIN
 
 from .conftest import Actor, Api, Stream, Streams, World
 from .messaging import add_member, create_channel, join, mention, open_direct, post
+from .test_two_step import enrol
 
 SKIPPED = {"presence.changed", "test.end"}
 
@@ -399,3 +401,35 @@ async def test_status_changes_reach_the_people_of_the_same_workspaces(
             {"user_id": str(world.editor.id), "status": None},
         ]
     assert "status.changed" not in types(frames["viewer"])
+
+
+async def test_a_session_without_two_step_gets_nothing_of_a_workspace_that_requires_it(
+    world: World, streams: Streams, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.owner, world.general, "Launch")
+    await join(world.editor, channel)
+    await enrol(world.owner)
+    required = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"require_two_step": True}
+    )
+    assert required.status_code == 200, required.text
+    connected = await connect(streams, world.owner, world.editor)
+
+    await post(world.owner, channel, "for verified sessions")
+
+    frames = await received(db, connected)
+    assert bodies(frames["owner"]) == ["for verified sessions"]
+    assert frames["editor"] == []
+    held = await world.editor.client.get(f"/workspaces/{world.acme}/conversations")
+    assert (held.status_code, held.json()["code"]) == (403, "workspace.two_step_required")
+    assert (await world.editor.client.get(f"/conversations/{channel['id']}")).status_code == 404
+
+    # Turning two-step verification on restarts the streams of the person.
+    cursor = connected["editor"].hello["seq"]
+    await enrol(world.editor)
+    assert await connected["editor"].closed() == CLOSE_TRY_AGAIN
+    resumed = await streams.connect(world.editor, cursor=cursor)
+    assert resumed.hello["data"]["resumed"] is True
+    assert (await resumed.expect("message.created"))["data"]["message"]["body"] == (
+        "for verified sessions"
+    )

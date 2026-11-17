@@ -84,6 +84,9 @@ connected right now; they answer for people signed in with a browser session):
 * :func:`members_with_access`: which of some users have access to a workspace.
 * :func:`readers_of`: which of some users see content of a project at a level,
   scope policies included.
+* :func:`requires_two_step`: whether a workspace is out of the scope of
+  credentials that do not satisfy two-step verification. The lookups above do
+  not know the credential: whoever delivers to a session checks this as well.
 
 Checks (raise ``HTTPException``, as ``syna.errors.ApiError`` with a code: 404
 when the target is not reachable, so its existence is not revealed, 403 when the
@@ -175,6 +178,7 @@ __all__ = [
     "require_project_role",
     "require_workspace_access",
     "require_workspace_role",
+    "requires_two_step",
     "workspace_access_overview",
     "workspace_scope",
     "workspaces_requiring_two_step",
@@ -501,6 +505,16 @@ async def members_with_access(
         )
     )
     return set(rows)
+
+
+async def requires_two_step(session: AsyncSession, workspace_id: uuid.UUID) -> bool:
+    """Whether the workspace requires two-step verification from every credential."""
+    required = await session.scalar(
+        select(Workspace.id)
+        .where(Workspace.id == workspace_id)
+        .where(Workspace.id.in_(_REQUIRING_TWO_STEP))
+    )
+    return required is not None
 
 
 async def readers_of(

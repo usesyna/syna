@@ -24,7 +24,7 @@ from pydantic_core import to_jsonable_python
 from sqlalchemy import func, make_url, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events
+from syna import events, permissions
 from syna.auth.models import User, UserSession
 from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
 from syna.config import get_settings
@@ -202,6 +202,11 @@ class Hub:
                 await self._deliver(session, recipients, text, None)
         elif kind == "sessions":
             await self._check_sessions(uuid.UUID(message["user_id"]))
+        elif kind == "reconnect":
+            # What the sessions of the person satisfy changed: they come back and are
+            # resolved again.
+            for connection in self.connections(uuid.UUID(message["user_id"])):
+                connection.close(CLOSE_TRY_AGAIN, "Reconnect")
 
     async def _dispatch_stored(self) -> None:
         """Deliver the durable events committed after the last one this process handled."""
@@ -228,9 +233,11 @@ class Hub:
     async def _deliver(
         self, session: AsyncSession, recipients: Recipients, text: str, seq: int | None
     ) -> None:
+        held = TwoStepHold(recipients)
         for user_id in await resolve(session, recipients, list(self._connections)):
             for connection in self.connections(user_id):
-                connection.send(text, seq)
+                if not await held.holds_out(session, connection):
+                    connection.send(text, seq)
 
     # --- Heartbeat and revocation -------------------------------------------
 
@@ -270,6 +277,27 @@ class Hub:
         for connection in connections:
             if connection.session_hash not in valid:
                 connection.close(CLOSE_UNAUTHENTICATED, "The session has ended")
+
+
+class TwoStepHold:
+    """Whether an event of a workspace must be kept from a connection.
+
+    Recipients are resolved for people, whatever they signed in with. A
+    workspace that requires two-step verification is out of the scope of a
+    session that does not satisfy it (``syna.permissions``): that session gets
+    none of its events either.
+    """
+
+    def __init__(self, recipients: Recipients) -> None:
+        self.workspace_id = recipients.workspace_id
+        self._required: bool | None = None
+
+    async def holds_out(self, session: AsyncSession, connection: Connection) -> bool:
+        if connection.principal.two_step_verified or self.workspace_id is None:
+            return False
+        if self._required is None:
+            self._required = await permissions.requires_two_step(session, self.workspace_id)
+        return self._required
 
 
 def event_frame(event: RealtimeEvent) -> str:
@@ -375,7 +403,7 @@ async def _greet(websocket: WebSocket, connection: Connection, cursor: int | Non
                 if recipients not in member_of:
                     member_of[recipients] = bool(
                         await resolve(session, recipients, [connection.user_id])
-                    )
+                    ) and not await TwoStepHold(recipients).holds_out(session, connection)
                 if member_of[recipients]:
                     await websocket.send_text(event_frame(event))
     connection.last_seq = newest
@@ -436,7 +464,17 @@ def _error(
 
 # --- Reacting to access changes ---------------------------------------------
 
-_SESSION_ENDED = frozenset({"user.deactivate", "user.reset_password", "auth.sign_out"})
+_SESSION_ENDED = frozenset(
+    {
+        "user.deactivate",
+        "user.reset_password",
+        "user.change_password",
+        "user.set_password",
+        "auth.sign_out",
+    }
+)
+# What the sessions of a person satisfy changed: their streams start again.
+_SESSION_CHANGED = frozenset({"two_step.enable", "two_step.disable", "user.reset_two_step"})
 _ACCESS_CHANGED = frozenset(
     {
         "member.remove",
@@ -457,10 +495,11 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
     Events are filtered at delivery whatever happens here: this only makes the
     reaction of the clients prompt.
     """
-    if event.action in _SESSION_ENDED:
+    if event.action in _SESSION_ENDED | _SESSION_CHANGED:
         user_id = event.target_id if event.target_type == "user" else event.actor_user_id
+        kind = "sessions" if event.action in _SESSION_ENDED else "reconnect"
         if user_id is not None:
-            await notify(session, {"k": "sessions", "user_id": user_id})
+            await notify(session, {"k": kind, "user_id": user_id})
         return
     if event.workspace_id is None:
         return
@@ -475,4 +514,4 @@ async def _on_event(session: AsyncSession, event: events.Event) -> None:
     )
 
 
-events.subscribe(_on_event, actions=_SESSION_ENDED | _ACCESS_CHANGED)
+events.subscribe(_on_event, actions=_SESSION_ENDED | _SESSION_CHANGED | _ACCESS_CHANGED)

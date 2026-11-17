@@ -79,12 +79,16 @@ filtered by the access the person has now. Otherwise ``resumed`` is false.
 
 Close codes: ``4401`` the session is missing or has ended (signed out,
 password changed, account deactivated): sign in again. ``4408`` the client
-read too slowly: reconnect with the cursor. ``1013`` try again later.
+read too slowly: reconnect with the cursor. ``1013`` reconnect with the cursor,
+at once when the reason is ``Reconnect`` (the person turned two-step
+verification on or off), later otherwise.
 
 Revocation: a suspended or removed member stops receiving the events of the
 workspace because recipients are resolved at delivery; the stream of an ended
 session is closed as soon as the change is committed, and sessions are checked
-again at every heartbeat.
+again at every heartbeat. A session that does not satisfy the two-step
+verification a workspace requires receives none of the events of that
+workspace.
 """
 
 from syna.realtime.hub import Hub, client_message, hub
