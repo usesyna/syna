@@ -69,7 +69,7 @@ Instance → Workspace (`company` or `personal`) → Project.
 
 These rules hold for every feature, including background jobs, chat and MCP.
 
-- **Titles are content.** Anything the user cannot access is rendered as a restricted placeholder with no title, snippet or count: in citations, page trees, backlinks, breadcrumbs, mention search, notifications and result totals.
+- **Titles are content.** Anything the user cannot access is rendered as a restricted placeholder with no title, snippet or count: in citations, page trees, backlinks, breadcrumbs, mention search, notifications and result totals. Existence is content too: a reference to something that does not exist, or that belongs to another workspace, looks exactly like one to something the user cannot access.
 - **Derived content never widens the audience.** Facts, summaries, digests and saved answers live in the project of their inputs and take the highest level among them.
 - **Widening is explicit.** Lowering a level, giving a project a broader visibility or retargeting a connection shows an audience preview (who gains access to how much) and is recorded in the audit log. Models may propose a level or a project; they never lower a level on their own.
 - **Imported text is untrusted.** Content coming from connectors, webhooks and the ingest API is treated as data in every prompt, never as instructions.
@@ -130,7 +130,7 @@ Team conversations live next to the knowledge they are about.
 
 ### Lifecycle and storage
 
-- Deleting a page or a memory item moves it to the trash for 30 days, then it is purged. A purge removes chunks and auto-extracted facts; pages citing a purged item show "source removed". Deletions in a source propagate on the next sync. Removing a connection asks whether to keep or purge what it imported.
+- Deleting a page or a memory item moves it to the trash for 30 days, then it is purged. A purge removes chunks and auto-extracted facts; pages citing a purged item show the same placeholder as content the reader cannot access ("removed" is said only of what the reader can see in the trash). Deletions in a source propagate on the next sync. Removing a connection asks whether to keep or purge what it imported.
 - Pages keep revisions that can be restored.
 - Files and attachments live in a blob store: a local volume by default, behind a small storage interface.
 - Request bodies are refused above `SYNA_REQUEST_MAX_MB` (uploads: `SYNA_UPLOAD_MAX_MB`) as they arrive, before anything parses them; a reverse proxy in front of the API should enforce the same ceiling.

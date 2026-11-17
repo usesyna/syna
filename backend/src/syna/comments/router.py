@@ -127,7 +127,7 @@ async def list_comments(
     return CommentPage(
         items=await service.comments_out(session, principal, target, comments),
         next_cursor=next_cursor,
-        references=await service.references(session, principal, comments),
+        references=await service.references(session, principal, target, comments),
     )
 
 
@@ -146,7 +146,7 @@ async def reply_to_comment_thread(
     comments = await service.comments_out(session, principal, target, [comment])
     return CommentPosted(
         comment=comments[0],
-        references=await service.references(session, principal, [comment]),
+        references=await service.references(session, principal, target, [comment]),
         mentioned_without_access=hidden,
     )
 
@@ -187,7 +187,7 @@ async def update_comment(
     comments = await service.comments_out(session, principal, target, [comment])
     return CommentPosted(
         comment=comments[0],
-        references=await service.references(session, principal, [comment]),
+        references=await service.references(session, principal, target, [comment]),
         mentioned_without_access=hidden,
     )
 
