@@ -274,7 +274,7 @@ async def import_csv(
     database = await load_database(session, found.id)
     schema = Schema(database.properties)
     refreshed = await get_database(session, principal, found.id, Role.EDITOR)
-    created_rows = []
+    entries: list[tuple[str, dict[str, Any]]] = []
     for record in body:
         values: dict[str, Any] = {}
         title = ""
@@ -289,9 +289,8 @@ async def import_csv(
                 title = value or ""
             else:
                 values[prop.id] = value
-        created_rows.append(
-            await rows.create_row(session, principal, refreshed, title=title, values=values)
-        )
+        entries.append((title, values))
+    created_rows = await rows.create_rows(session, principal, refreshed, entries, defer_mirror=True)
     await events.emit(
         session,
         "database.import",

@@ -11,7 +11,7 @@ therefore open all its ancestors.
 """
 
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -369,6 +369,36 @@ async def create_page(
 
     The rows of a database, and only they, are pages under a database page.
     """
+    [page] = await create_pages(
+        session,
+        principal,
+        access,
+        entries=[(title, icon)],
+        kind=kind,
+        parent_id=parent_id,
+        level_rank=level_rank,
+    )
+    return page
+
+
+async def create_pages(
+    session: AsyncSession,
+    principal: Principal,
+    access: ProjectAccess,
+    *,
+    entries: Sequence[tuple[str, str | None]],
+    kind: PageKind,
+    parent_id: uuid.UUID | None,
+    level_rank: int | None,
+    defer_mirror: bool = False,
+) -> list[Page]:
+    """Create pages ``(title, icon)`` side by side, last under the parent, in one write.
+
+    The checks that depend on the parent and the level are made once; each page
+    emits its own ``page.create``. With ``defer_mirror`` the event says that the
+    caller marks the pages for the memory mirror itself (see ``syna.pages.mirror``),
+    instead of the mirror being written for each page in this transaction.
+    """
     await _lock_tree(session, None, access.project_id)
     if parent_id is None:
         if kind is PageKind.ROW:
@@ -393,35 +423,40 @@ async def create_page(
     else:
         await ensure_level_exists(session, access.workspace_id, level_rank)
     permissions.ensure_can_assign_level(access, level_rank)
-    page = Page(
-        workspace_id=access.workspace_id,
-        project_id=access.project_id,
-        parent_id=parent_id,
-        kind=kind,
-        title=title,
-        icon=icon,
-        level_rank=level_rank,
-        position=await _next_position(session, access.project_id, parent_id),
-        created_by_id=access.user_id,
-        updated_by_id=access.user_id,
-    )
-    session.add(page)
+    first = await _next_position(session, access.project_id, parent_id)
+    created = [
+        Page(
+            workspace_id=access.workspace_id,
+            project_id=access.project_id,
+            parent_id=parent_id,
+            kind=kind,
+            title=title,
+            icon=icon,
+            level_rank=level_rank,
+            position=first + index,
+            created_by_id=access.user_id,
+            updated_by_id=access.user_id,
+        )
+        for index, (title, icon) in enumerate(entries)
+    ]
+    session.add_all(created)
     await session.flush()
-    await events.emit(
-        session,
-        "page.create",
-        workspace_id=page.workspace_id,
-        target_type="page",
-        target_id=page.id,
-        metadata={
-            "project_id": page.project_id,
-            "parent_id": parent_id,
-            "kind": kind,
-            "level_rank": level_rank,
-        },
-        payload={"title": title},
-    )
-    return page
+    for page in created:
+        await events.emit(
+            session,
+            "page.create",
+            workspace_id=page.workspace_id,
+            target_type="page",
+            target_id=page.id,
+            metadata={
+                "project_id": page.project_id,
+                "parent_id": parent_id,
+                "kind": kind,
+                "level_rank": level_rank,
+            },
+            payload={"title": page.title, **({"defer_mirror": True} if defer_mirror else {})},
+        )
+    return created
 
 
 async def update_page(session: AsyncSession, found: PageAccess, changes: dict[str, Any]) -> None:

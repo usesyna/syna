@@ -68,6 +68,7 @@ from syna.databases.properties import (
 from syna.databases.query import row_json
 from syna.errors import ApiError
 from syna.pages import document
+from syna.pages import mirror as page_mirror
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.pages.service import PageAccess
@@ -77,6 +78,8 @@ from syna.workspaces.models import Role, WorkspaceMember
 
 T = PropertyType
 MAX_BULK = 500
+# Ids sent to the database in one statement when checking references.
+REFERENCE_CHUNK = 5_000
 _UNSET: Any = object()
 
 
@@ -110,37 +113,58 @@ async def check_references(
     cleaned: Mapping[str, Any],
 ) -> None:
     """People must be members of the workspace; files and related rows readable by the caller."""
+    await check_all_references(session, principal, workspace_id, schema, [cleaned])
+
+
+async def check_all_references(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    schema: Schema,
+    cleaned_rows: Sequence[Mapping[str, Any]],
+) -> None:
+    """:func:`check_references` for the values of many rows, in one query per property."""
     reader = Reader(principal)
-    for property_id, value in cleaned.items():
-        prop = schema.get(property_id)
-        if prop is None or not value or prop.type not in (T.PERSON, T.FILES, T.RELATION):
-            continue
-        ids = [uuid.UUID(item) for item in value]
-        if prop.type is T.PERSON:
-            statement = select(WorkspaceMember.user_id).where(
-                WorkspaceMember.workspace_id == workspace_id,
-                WorkspaceMember.user_id.in_(ids),
-            )
-            what = "a person who is not a member of this workspace"
-        elif prop.type is T.FILES:
-            statement = select(Attachment.id).where(
-                Attachment.id.in_(ids),
-                Attachment.workspace_id == workspace_id,
-                Attachment.trashed_at.is_(None),
-                reader.can_read(Attachment.project_id, Attachment.level_rank),
-            )
-            what = "a file that was not found"
-        else:
-            statement = select(Page.id).where(
-                Page.id.in_(ids),
-                Page.kind == PageKind.ROW,
-                Page.parent_id == uuid.UUID(prop.config["database_id"]),
-                Page.trashed_at.is_(None),
-                reader.can_read(Page.project_id, Page.level_rank),
-            )
-            what = "a related row that was not found"
-        found = set(await session.scalars(statement))
-        if len(found) != len(ids):
+    wanted: dict[str, set[uuid.UUID]] = {}
+    for cleaned in cleaned_rows:
+        for property_id, value in cleaned.items():
+            prop = schema.get(property_id)
+            if prop is None or not value or prop.type not in (T.PERSON, T.FILES, T.RELATION):
+                continue
+            wanted.setdefault(property_id, set()).update(uuid.UUID(item) for item in value)
+    for property_id, ids in wanted.items():
+        prop = schema.require(property_id)
+        found: set[uuid.UUID] = set()
+        ordered = sorted(ids)
+        for start in range(0, len(ordered), REFERENCE_CHUNK):
+            chunk = ordered[start : start + REFERENCE_CHUNK]
+            if prop.type is T.PERSON:
+                statement = select(WorkspaceMember.user_id).where(
+                    WorkspaceMember.workspace_id == workspace_id,
+                    WorkspaceMember.user_id.in_(chunk),
+                )
+            elif prop.type is T.FILES:
+                statement = select(Attachment.id).where(
+                    Attachment.id.in_(chunk),
+                    Attachment.workspace_id == workspace_id,
+                    Attachment.trashed_at.is_(None),
+                    reader.can_read(Attachment.project_id, Attachment.level_rank),
+                )
+            else:
+                statement = select(Page.id).where(
+                    Page.id.in_(chunk),
+                    Page.kind == PageKind.ROW,
+                    Page.parent_id == uuid.UUID(prop.config["database_id"]),
+                    Page.trashed_at.is_(None),
+                    reader.can_read(Page.project_id, Page.level_rank),
+                )
+            found.update(await session.scalars(statement))
+        if ids - found:
+            what = {
+                T.PERSON: "a person who is not a member of this workspace",
+                T.FILES: "a file that was not found",
+                T.RELATION: "a related row that was not found",
+            }[prop.type]
             raise invalid(f"{prop.name}: {what}")
 
 
@@ -558,6 +582,92 @@ async def create_row(
         audit=False,
     )
     return page.id
+
+
+async def create_rows(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    entries: Sequence[tuple[str, Mapping[str, Any]]],
+    *,
+    defer_mirror: bool = False,
+) -> list[uuid.UUID]:
+    """Create rows ``(title, values)`` after the others, in a few writes; returns their ids.
+
+    Every row goes through the checks of :func:`create_row` (values against the
+    schema, people, files and related rows), but the locks, the level and the
+    place are settled once, the pages and the rows are inserted together and
+    each row emits the same events. With ``defer_mirror`` the rows are marked
+    for the memory mirror instead of being mirrored one by one, which the
+    sweeper then does (the import of a CSV).
+    """
+    permissions.ensure_role(found.access, Role.EDITOR)
+    if found.page.trashed_at is not None:
+        raise conflict("This database is in the trash")
+    if not entries:
+        return []
+    # The order of create_row: the tree, then the schema (and its partners), then the rows.
+    await pages.lock_tree(session, found.page.project_id)
+    database = await lock_with_partners(session, found.id, exclusive=True)
+    schema = Schema(database.properties)
+    title_prop = Property(TITLE_ID, "Title", T.TITLE)
+    titles: list[str] = []
+    cleaned_rows: list[dict[str, Any]] = []
+    for title, values in entries:
+        cleaned, value_title = clean_input(schema, values)
+        titles.append(clean_value(title_prop, title or value_title or ""))
+        cleaned_rows.append(cleaned)
+    await check_all_references(session, principal, found.page.workspace_id, schema, cleaned_rows)
+    highest = await session.scalar(
+        select(func.max(DatabaseRow.position)).where(DatabaseRow.id.in_(_rows_of(found.id)))
+    )
+    created = await pages.create_pages(
+        session,
+        principal,
+        found.access,
+        entries=[(title, None) for title in titles],
+        kind=PageKind.ROW,
+        parent_id=found.id,
+        level_rank=None,
+        defer_mirror=defer_mirror,
+    )
+    stored_rows: list[dict[str, Any]] = []
+    for index, (page, raw) in enumerate(zip(created, cleaned_rows, strict=True)):
+        _status_defaults(schema, raw)
+        stored = {key: value for key, value in raw.items() if not is_empty(value)}
+        stored_rows.append(stored)
+        session.add(
+            DatabaseRow(
+                id=page.id,
+                values=stored,
+                version=0,
+                position=(highest or 0) + 1 + index,
+                number=database.next_number,
+            )
+        )
+        database.next_number += 1
+    await session.flush()
+    for page, stored in zip(created, stored_rows, strict=True):
+        await _sync_two_way(session, schema, page.id, {}, stored)
+        await events.emit(
+            session,
+            "database_row.create",
+            workspace_id=page.workspace_id,
+            target_type="database_row",
+            target_id=page.id,
+            metadata={"database_id": found.id},
+            payload={
+                "database_id": found.id,
+                "title": page.title,
+                "values": stored,
+                "version": 0,
+                **({"defer_mirror": True} if defer_mirror else {}),
+            },
+            audit=False,
+        )
+    if defer_mirror:
+        await page_mirror.mark_for_sync(session, [page.id for page in created])
+    return [page.id for page in created]
 
 
 async def update_row(
