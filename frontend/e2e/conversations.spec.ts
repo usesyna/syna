@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Browser, BrowserContext, Locator, Page, WebSocketRoute } from '@playwright/test'
+import { watchConsole } from './support'
 
 // Must match e2e/stack.py and the first account of app.spec.ts.
 const SETUP_TOKEN = 'e2e-setup-token'
@@ -27,6 +28,8 @@ let adaContext: BrowserContext
 let graceContext: BrowserContext
 let ada1: Page
 let grace1: Page
+let adaConsole: string[]
+let graceConsole: string[]
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -128,9 +131,14 @@ test.beforeAll(async ({ browser }) => {
   graceContext = await signedIn(browser, grace)
   ada1 = await adaContext.newPage()
   grace1 = await graceContext.newPage()
+  adaConsole = watchConsole(ada1)
+  graceConsole = watchConsole(grace1)
 })
 
 test.afterAll(async () => {
+  // Nothing the app reported in either browser, across the whole story.
+  expect(adaConsole).toEqual([])
+  expect(graceConsole).toEqual([])
   await adaContext.close()
   await graceContext.close()
 })
@@ -401,6 +409,33 @@ test('on a phone: the list, the conversation and its thread, one after the other
   await expect(thread).toBeHidden()
   await expect(messages(grace1).getByText('Two files')).toBeVisible()
   await grace1.setViewportSize({ width: 1280, height: 800 })
+})
+
+test('a conversation with many unread messages opens at the first of them', async ({ browser }) => {
+  const created = await adaContext.request.post(`/api/v1/projects/${projectId}/channels`, {
+    data: { name: 'backlog' },
+  })
+  expect(created.ok()).toBe(true)
+  const backlog = ((await created.json()) as { id: string }).id
+  // Two people share the writing, to stay under what each may post in a minute.
+  const linusContext = await signedIn(browser, linus)
+  const writers = [graceContext, linusContext]
+  for (const writer of writers) {
+    expect((await writer.request.post(`/api/v1/conversations/${backlog}/join`)).ok()).toBe(true)
+  }
+  for (let index = 1; index <= 24; index += 1) {
+    await post(writers[index % 2]!, backlog, `Backlog line ${index} with a little more text`)
+  }
+  await linusContext.close()
+  await ada1.goto(`/w/${slug}/c/${backlog}`)
+  // The divider says where the news start, and the way to the latest stays in reach.
+  await expect(ada1.getByRole('separator', { name: 'New messages from here' })).toBeVisible()
+  await expect(messages(ada1).getByText('Backlog line 1 ', { exact: false }).first()).toBeVisible()
+  const latest = ada1.getByRole('button', { name: 'Jump to latest' })
+  await expect(latest).toBeVisible()
+  await latest.click()
+  await expect(messages(ada1).getByText('Backlog line 24 ', { exact: false })).toBeVisible()
+  await expect(latest).toBeHidden()
 })
 
 test('in Italian', async () => {
