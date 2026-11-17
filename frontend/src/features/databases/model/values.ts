@@ -11,6 +11,34 @@ import type {
   SelectOption,
 } from './types'
 
+// Formatters are costly to build and cells format thousands of values: keep one per settings.
+const formatters = new Map<string, unknown>()
+
+function cached<T>(kind: string, locale: string, options: object | undefined, make: () => T): T {
+  const key = `${kind}|${locale}|${JSON.stringify(options ?? {})}`
+  let formatter = formatters.get(key) as T | undefined
+  if (!formatter) {
+    formatter = make()
+    formatters.set(key, formatter)
+  }
+  return formatter
+}
+
+function numberFormat(locale: string, options?: Intl.NumberFormatOptions): Intl.NumberFormat {
+  return cached('number', locale, options, () => new Intl.NumberFormat(locale, options))
+}
+
+function dateFormat(locale: string, options?: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  return cached('date', locale, options, () => new Intl.DateTimeFormat(locale, options))
+}
+
+function relativeFormat(
+  locale: string,
+  options?: Intl.RelativeTimeFormatOptions,
+): Intl.RelativeTimeFormat {
+  return cached('relative', locale, options, () => new Intl.RelativeTimeFormat(locale, options))
+}
+
 /** Reads what a cell shows: names of people, the locale. */
 export interface CellContext {
   locale: string
@@ -39,14 +67,14 @@ export function formatNumber(
       : { minimumFractionDigits: precision, maximumFractionDigits: precision }
   const currency = CURRENCIES[format]
   if (currency) {
-    return new Intl.NumberFormat(locale, {
+    return numberFormat(locale, {
       style: 'currency',
       currency,
       ...(precision === null ? {} : digits),
     }).format(value)
   }
   const grouped = format === 'number_with_commas' || format === 'percent'
-  const text = new Intl.NumberFormat(locale, { useGrouping: grouped, ...digits }).format(value)
+  const text = numberFormat(locale, { useGrouping: grouped, ...digits }).format(value)
   return format === 'percent' ? `${text}%` : text
 }
 
@@ -57,7 +85,7 @@ export function formatNumber(
 export function parseNumber(text: string, locale: string): number | null {
   let cleaned = text.replace(/[\s\u00a0\u202f$€£¥%]|CHF|USD|EUR/gi, '')
   if (!cleaned) return null
-  const decimal = new Intl.NumberFormat(locale).format(1.5).charAt(1)
+  const decimal = numberFormat(locale).format(1.5).charAt(1)
   const group = decimal === ',' ? '.' : ','
   const hasDecimal = cleaned.includes(decimal)
   const hasGroup = cleaned.includes(group)
@@ -92,7 +120,7 @@ export function formatDatePart(
   if (format === 'iso') {
     day = toIsoDay(date)
   } else if (format === 'short') {
-    day = new Intl.DateTimeFormat(locale, {
+    day = dateFormat(locale, {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
@@ -100,14 +128,14 @@ export function formatDatePart(
   } else if (format === 'relative') {
     day = relativeDay(date, locale, now)
   } else {
-    day = new Intl.DateTimeFormat(locale, {
+    day = dateFormat(locale, {
       day: 'numeric',
       month: 'short',
       year: 'numeric',
     }).format(date)
   }
   if (!withTime) return day
-  const time = new Intl.DateTimeFormat(locale, {
+  const time = dateFormat(locale, {
     hour: 'numeric',
     minute: '2-digit',
     hour12,
@@ -118,10 +146,10 @@ export function formatDatePart(
 /** "Today", "Tomorrow", "In 3 days", "2 weeks ago": close days in words, others as a date. */
 export function relativeDay(date: Date, locale: string, now: Date = new Date()): string {
   const days = daysBetween(startOfDay(now), startOfDay(date))
-  const words = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  const words = relativeFormat(locale, { numeric: 'auto' })
   if (Math.abs(days) < 7) return capitalize(words.format(days, 'day'), locale)
   if (Math.abs(days) < 35) return capitalize(words.format(Math.round(days / 7), 'week'), locale)
-  return new Intl.DateTimeFormat(locale, {
+  return dateFormat(locale, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -386,5 +414,5 @@ export function fileSize(bytes: number, locale: string): string {
     size /= 1024
     unit += 1
   }
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: unit ? 1 : 0 }).format(size)} ${units[unit]}`
+  return `${numberFormat(locale, { maximumFractionDigits: unit ? 1 : 0 }).format(size)} ${units[unit]}`
 }

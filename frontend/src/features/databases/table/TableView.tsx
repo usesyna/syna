@@ -1072,11 +1072,12 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
               >
                 {items.map((item) => {
                   const row = flatRows[item.index]
+                  const top = item.start - scrollMargin
                   const style: CSSProperties = {
                     position: 'absolute',
                     top: 0,
                     left: 0,
-                    transform: `translateY(${item.start - scrollMargin}px)`,
+                    transform: `translateY(${top}px)`,
                   }
                   return row ? (
                     <TableRow
@@ -1085,7 +1086,7 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
                       row={row}
                       index={item.index}
                       selected={selected.has(row.id)}
-                      style={style}
+                      top={top}
                       width={contentWidth}
                     />
                   ) : (
@@ -1254,14 +1255,15 @@ const TableRow = memo(function TableRow({
   row,
   index,
   selected,
-  style,
+  top,
   width,
 }: {
   api: TableApi
   row: Row
   index: number
   selected: boolean
-  style?: CSSProperties
+  /** Offset of a virtual row; rows of groups flow in place. */
+  top?: number
   width: number
 }) {
   const { t } = useTranslation('databases')
@@ -1279,7 +1281,14 @@ const TableRow = memo(function TableRow({
         api.wrap ? 'min-h-9' : 'h-9',
         selected ? 'bg-secondary-soft' : 'hover:bg-subtle',
       )}
-      style={{ ...style, gridTemplateColumns: template, width, minWidth: '100%' }}
+      style={{
+        ...(top === undefined
+          ? {}
+          : { position: 'absolute', top: 0, left: 0, transform: `translateY(${top}px)` }),
+        gridTemplateColumns: template,
+        width,
+        minWidth: '100%',
+      }}
     >
       <div
         role="gridcell"
