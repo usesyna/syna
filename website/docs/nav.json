@@ -56,10 +56,24 @@
     ]
   },
   {
+    "title": "Build on Syna",
+    "pages": [
+      "develop/agent-server",
+      "develop/api",
+      "develop/connectors"
+    ]
+  },
+  {
     "title": "Reference",
     "pages": [
       "reference/configuration",
       "reference/cli"
+    ]
+  },
+  {
+    "title": "Project",
+    "pages": [
+      "editions"
     ]
   }
 ]
