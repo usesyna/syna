@@ -290,9 +290,13 @@ export function ShellLayout() {
   )
 }
 
-/** On narrow screens the sidebar is a drawer: following one of its links closes it. */
+/**
+ * On a phone the sidebar is a sheet: following one of its links closes it. A
+ * new page also starts at its top, since every page scrolls in the same sheet.
+ */
 function CloseDrawerOnNavigate({ pathname }: { pathname: string }) {
-  const { setSidebarOpen } = useShell()
+  const { setSidebarOpen, scrollElement } = useShell()
   useEffect(() => setSidebarOpen(false), [pathname, setSidebarOpen])
+  useEffect(() => scrollElement?.scrollTo({ top: 0 }), [pathname, scrollElement])
   return null
 }
