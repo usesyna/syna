@@ -1,0 +1,122 @@
+{
+  "kind": {
+    "pdf": "PDF",
+    "docx": "Documento Word",
+    "markdown": "Markdown",
+    "html": "Pagina web",
+    "csv": "Foglio di calcolo (CSV)",
+    "text": "Testo semplice",
+    "image": "Immagine",
+    "archive": "Archivio",
+    "other": "File"
+  },
+  "dialog": {
+    "title": "Carica file",
+    "lead": "Scegli i file da aggiungere ai ricordi di questo spazio, poi il progetto e chi può leggerli.",
+    "drop": "Trascina qui i file, oppure scegli",
+    "dropHint": "Syna legge il testo dei documenti per poter rispondere basandosi su di essi.",
+    "limits": "Fino a {{count}} file, {{mb}} MB ciascuno. PDF, Word, Markdown, HTML, CSV e testo vengono letti; gli altri file si conservano e si trovano dal nome.",
+    "chosen": "File scelti",
+    "remove": "Rimuovi {{name}}",
+    "summary_one": "{{count}} file",
+    "summary_other": "{{count}} file",
+    "addMore": "Aggiungi altri",
+    "project": "Progetto",
+    "projectDefault": "(predefinito del progetto)",
+    "who": "Tutte le persone di {{project}} con accesso fino a {{level}} potranno leggere questi file e il testo che Syna ne ricava.",
+    "whoPersonal": "Solo tu puoi leggere questi file.",
+    "submit_one": "Carica {{count}} file",
+    "submit_other": "Carica {{count}} file",
+    "folders_one": "{{count}} cartella è stata esclusa: le cartelle non si possono caricare. Scegli i file al suo interno, oppure comprimila prima.",
+    "folders_other": "{{count}} cartelle sono state escluse: le cartelle non si possono caricare. Scegli i file al loro interno, oppure comprimile prima.",
+    "refused": {
+      "tooLarge": "{{name}} supera i {{mb}} MB ed è stato escluso. Dividilo o comprimilo, poi aggiungilo di nuovo.",
+      "duplicate": "{{name}} è già nell'elenco.",
+      "tooMany": "{{name}} è stato escluso: si possono caricare al massimo {{count}} file alla volta. Carica gli altri in un secondo momento."
+    }
+  },
+  "drop": {
+    "title": "Rilascia per aggiungere ai ricordi",
+    "hint": "Prima di caricare qualsiasi cosa sceglierai il progetto e chi può leggere i file.",
+    "viewerTitle": "Qui non puoi aggiungere file",
+    "viewerHint": "Per aggiungere file serve il ruolo di editor in un progetto. Chiedi a un editor o a un amministratore."
+  },
+  "dock": {
+    "label": "Caricamenti e importazioni",
+    "uploading": "Caricamento di {{done}} su {{total}}",
+    "reading": "Lettura del testo di {{count}} file",
+    "attention_one": "{{count}} file richiede attenzione",
+    "attention_other": "{{count}} file richiedono attenzione",
+    "done_one": "{{count}} file aggiunto ai ricordi",
+    "done_other": "{{count}} file aggiunti ai ricordi",
+    "into": "In {{project}}",
+    "progress": "Avanzamento complessivo del caricamento",
+    "fold": "Comprimi l'elenco",
+    "unfold": "Mostra l'elenco",
+    "clear": "Svuota quelli finiti"
+  },
+  "row": {
+    "waiting": "In attesa del suo turno",
+    "sending": "Caricamento, {{percent}}%",
+    "saving": "Salvataggio",
+    "stored": "Caricato",
+    "failed": "Non caricato",
+    "cancelled": "Annullato",
+    "cancel": "Annulla il caricamento di {{name}}",
+    "dismiss": "Togli {{name}} dall'elenco",
+    "retryUpload": "Riprova",
+    "retryReading": "Leggi di nuovo",
+    "open": "Apri"
+  },
+  "upload": {
+    "tooLarge": "Questo file supera il limite di {{mb}} MB. Dividilo o comprimilo, poi caricalo di nuovo."
+  },
+  "extraction": {
+    "queued": "Lettura del testo",
+    "queuedHelp": "È già nei ricordi. Il testo comparirà tra un attimo.",
+    "done": "Testo pronto",
+    "truncatedHelp": "Il file è lungo, quindi si conserva solo l'inizio del testo.",
+    "noText": "Nessun testo trovato",
+    "noTextHelp": "Il file è conservato e si trova dal nome. Una scansione diventa ricercabile dopo averla passata al riconoscimento del testo.",
+    "unsupported": "Conservato, testo non letto",
+    "unsupportedHelp": "Questo tipo di file si conserva e si trova dal nome, ma Syna non può leggerne il testo.",
+    "tooLarge": "Troppo grande per essere letto",
+    "tooLargeHelp": "Il file è conservato. Dividilo in file più piccoli per farne leggere il testo, oppure riprova se il limite è stato alzato.",
+    "failed": "Impossibile leggere il testo",
+    "failedHelp": "Il file è conservato. Prova a leggerlo di nuovo; se continua a non funzionare, carica una copia nuova."
+  },
+  "reason": {
+    "type": "Da questo tipo di file non si può leggere il testo.",
+    "size": "Il testo si legge dai file fino a {{mb}} MB.",
+    "damaged": "Non è stato possibile aprire il file: potrebbe essere danneggiato.",
+    "missing": "Il file conservato non c'è più.",
+    "nested": "Il file ha troppi livelli annidati per essere letto.",
+    "password": "Il PDF è protetto da password.",
+    "pages_one": "Il PDF ha {{count}} pagina, oltre il limite di {{limit}}.",
+    "pages_other": "Il PDF ha {{count}} pagine, oltre il limite di {{limit}}.",
+    "wordParts": "Il file Word contiene troppe parti.",
+    "wordLarge": "Il file Word è troppo grande una volta decompresso.",
+    "wordZip": "Il file Word è compresso in modo sospetto, quindi non è stato aperto.",
+    "scan": "Nessun testo trovato: il PDF potrebbe essere una scansione.",
+    "empty": "Il file non contiene testo."
+  },
+  "palette": {
+    "upload": "Carica file"
+  },
+  "detail": {
+    "file": "File",
+    "download": "Scarica",
+    "downloadName": "Scarica {{name}}",
+    "type": "Tipo",
+    "size": "Dimensione",
+    "pages_one": "{{count}} pagina",
+    "pages_other": "{{count}} pagine",
+    "original": "L'originale non è più conservato, solo il suo testo.",
+    "text": "Testo estratto",
+    "reading": "Lettura del testo di questo file",
+    "retry": "Leggi di nuovo il testo",
+    "loadFailed": "Non è stato possibile caricare lo stato di questo file.",
+    "retryLoad": "Riprova",
+    "retryFailed": "Non è stato possibile avviare di nuovo la lettura"
+  }
+}

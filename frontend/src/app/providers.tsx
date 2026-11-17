@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { isApiError, onUnauthorized } from '@/api/client'
 import { queryKeys } from '@/api/hooks'
 import { TooltipProvider } from '@/components/ui/Tooltip'
+import { UploadsProvider } from '@/features/files/UploadsProvider'
 import { ThemeProvider } from '@/lib/theme'
 import { Toaster } from '@/lib/toast'
 
@@ -37,7 +38,9 @@ export function Providers({ children }: { children: ReactNode }) {
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider delayDuration={400} skipDelayDuration={200}>
-          <Toaster>{children}</Toaster>
+          <Toaster>
+            <UploadsProvider>{children}</UploadsProvider>
+          </Toaster>
         </TooltipProvider>
       </QueryClientProvider>
     </ThemeProvider>

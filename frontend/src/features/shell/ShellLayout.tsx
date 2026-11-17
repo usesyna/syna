@@ -9,6 +9,7 @@ import {
   PenLine,
   ServerCog,
   Settings,
+  Upload,
   UserRound,
   Users,
 } from 'lucide-react'
@@ -20,6 +21,7 @@ import { isAdminRole, personalWorkspace, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
+import { ActivityDock } from '@/features/files/ActivityDock'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
@@ -42,6 +44,7 @@ import { useWorkspaceLabel } from './workspaceLabel'
 export function ShellLayout() {
   const { t } = useTranslation()
   const { t: tShell } = useTranslation('shell')
+  const { t: tFiles } = useTranslation('files')
   const { workspace: slug } = useParams()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -192,6 +195,14 @@ export function ShellLayout() {
             icon: <PenLine aria-hidden />,
             onSelect: () => void navigate(`${paths.memories(ws)}?new=note`),
           },
+          {
+            id: 'upload-files',
+            label: tFiles('palette.upload'),
+            group: tShell('palette.create'),
+            icon: <Upload aria-hidden />,
+            keywords: ['file', 'pdf', 'carica', 'allega'],
+            onSelect: () => void navigate(`${paths.memories(ws)}?new=upload`),
+          },
         ]),
     ...sidebarProjects.map((project) => ({
       id: `project-${project.id}`,
@@ -286,6 +297,7 @@ export function ShellLayout() {
         open={creatingProject}
         onOpenChange={setCreatingProject}
       />
+      <ActivityDock />
     </ShellPageContext.Provider>
   )
 }

@@ -8,7 +8,8 @@
     "page": "Page",
     "automation": "Automation",
     "transcripts": "Meeting transcripts",
-    "other": "Other source"
+    "other": "Other source",
+    "upload": "Uploaded file"
   },
   "type": {
     "note": "Note",
@@ -77,7 +78,9 @@
     "notesBody": "A decision, a how-to, something you'd otherwise have to repeat. Markdown welcome.",
     "factsTitle": "Facts follow",
     "factsBody": "Short statements are drawn from what comes in, each linked to where it was said.",
-    "viewer": "You can read here but not add: ask an editor of the workspace to connect a source."
+    "viewer": "You can read here but not add: ask an editor of the workspace to connect a source.",
+    "filesTitle": "Upload files",
+    "filesBody": "PDFs, Word documents, spreadsheets, notes. Their text is read and findable."
   },
   "noMatch": {
     "title": "Nothing matches",
@@ -149,7 +152,9 @@
     "updatedThere": "updated there {{time}}",
     "verifiedBy": "Verified by {{name}} on {{date}}",
     "verifiedOn": "Verified on {{date}}",
-    "notVerified": "Nobody has checked it yet: treat it as a lead, not a certainty."
+    "notVerified": "Nobody has checked it yet: treat it as a lead, not a certainty.",
+    "uploaded": "Uploaded, {{time}}.",
+    "uploadedBy": "Uploaded by {{name}}, {{time}}."
   },
   "audience": {
     "project": "People in {{project}} cleared for this level",
@@ -239,6 +244,7 @@
     "openSource": "Open the original",
     "edit": "Edit a note",
     "verify": "Verify a fact",
-    "level": "Change the level"
+    "level": "Change the level",
+    "upload": "Upload files"
   }
 }
