@@ -36,21 +36,35 @@ from syna.mcp.tools import (
     Id,
     Names,
     Outcome,
+    ToolError,
     _audit_write,
     still_authorized,
     tool,
 )
-from syna.messaging import messages
-from syna.messaging.access import access_from_row, readable_conversations, require_access
+from syna.messaging import citations, messages, reads
+from syna.messaging.access import (
+    ConversationAccess,
+    access_from_row,
+    readable_conversations,
+    require_access,
+)
 from syna.messaging.conversations import ROW_LOCK
-from syna.messaging.models import AuthorKind, Conversation, ConversationKind, ConversationMember
-from syna.messaging.schemas import MessageOut
+from syna.messaging.models import (
+    AuthorKind,
+    Conversation,
+    ConversationKind,
+    ConversationMember,
+    Message,
+)
+from syna.messaging.schemas import Emoji, MessageOut, ReferenceOut
 from syna.messaging.search import search_messages as search_conversations
 
 type Json = dict
 
 MESSAGE_MAX_CHARS = 40_000
 ASSISTANT_NAME = "Syna"
+
+MessageText = Annotated[str, StringConstraints(min_length=1, max_length=MESSAGE_MAX_CHARS)]
 
 
 async def _people(call: Call, user_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
@@ -72,7 +86,9 @@ def _author(message: MessageOut, people: dict[uuid.UUID, str]) -> Json:
     return {"kind": message.author_kind, "id": message.author_id, "name": name}
 
 
-def _message(message: MessageOut, people: dict[uuid.UUID, str]) -> Json:
+def _message(
+    message: MessageOut, people: dict[uuid.UUID, str], me: uuid.UUID | None = None
+) -> Json:
     return {
         "id": message.id,
         "conversation_id": message.conversation_id,
@@ -85,7 +101,21 @@ def _message(message: MessageOut, people: dict[uuid.UUID, str]) -> Json:
         "deleted": message.deleted_at is not None,
         "thread_root_id": message.thread_root_id,
         "reply_count": message.reply_count,
-        "attachments": [attachment.name for attachment in message.attachments],
+        # What the files are, never what they hold.
+        "attachments": [
+            {
+                "id": attachment.id,
+                "name": attachment.file_name,
+                "type": attachment.content_type,
+                "size": attachment.size_bytes,
+            }
+            for attachment in message.attachments
+        ],
+        "reactions": [
+            {"emoji": reaction.emoji, "count": reaction.count, "mine": me in reaction.user_ids}
+            for reaction in message.reactions
+        ],
+        "pinned": message.pinned_at is not None,
         "created_at": message.created_at,
         "edited_at": message.edited_at,
         "untrusted": True,
@@ -106,12 +136,48 @@ def _message_line(message: Json) -> str:
     elif message["withheld"]:
         text = "(withheld: written from something you cannot read)"
     replies = f" [{message['reply_count']} replies]" if message["reply_count"] else ""
-    return f"- {message['created_at']:%Y-%m-%d %H:%M} {who}: {text}{replies} id={message['id']}"
+    files = ", ".join(attachment["name"] for attachment in message["attachments"])
+    extra = (f" [files: {files}]" if files else "") + (" [pinned]" if message["pinned"] else "")
+    return (
+        f"- {message['created_at']:%Y-%m-%d %H:%M} {who}: {text}{replies}{extra} id={message['id']}"
+    )
 
 
 async def _messages(call: Call, found: list[MessageOut]) -> list[Json]:
     people = await _people(call, {message.author_id for message in found if message.author_id})
-    return [_message(message, people) for message in found]
+    return [_message(message, people, call.principal.user_id) for message in found]
+
+
+async def _locked_access(call: Call, conversation_id: uuid.UUID) -> ConversationAccess:
+    """The access to a conversation a write goes through: read, then read again under the
+    lock of the conversation together with the token (``still_authorized``), so a token
+    revoked or a conversation lost while the call waited writes nothing."""
+    access = await require_access(call.session, call.principal, conversation_id)
+    await call.session.refresh(access.conversation, with_for_update=ROW_LOCK)
+    await still_authorized(call, writes=True)
+    return await require_access(call.session, call.principal, conversation_id)
+
+
+async def _locked_message(call: Call, message_id: uuid.UUID) -> tuple[Message, ConversationAccess]:
+    message, access = await messages.require_message(call.session, call.principal, message_id)
+    return message, await _locked_access(call, access.conversation.id)
+
+
+async def _audit(call: Call, conversation: Conversation, **metadata: object) -> None:
+    await _audit_write(
+        call,
+        workspace_id=conversation.workspace_id,
+        target_type="conversation",
+        target_id=conversation.id,
+        **metadata,
+    )
+
+
+async def _one(call: Call, message: Message) -> Json:
+    [found] = await _messages(
+        call, [await messages.serialize_one(call.session, message, call.principal)]
+    )
+    return found
 
 
 # --- Listing ----------------------------------------------------------------
@@ -338,8 +404,14 @@ async def search_messages(call: Call, args: SearchMessages) -> Outcome:
 
 class PostMessage(Arguments):
     conversation_id: Id
-    text: Annotated[str, StringConstraints(min_length=1, max_length=MESSAGE_MAX_CHARS)] = Field(
-        description="The message, in Markdown. Mention a person with [[user:<id>]].",
+    text: MessageText = Field(
+        description=(
+            "The message, in Markdown. Mention a person with [[user:<id>]], everyone in the "
+            "conversation with [[everyone]] or who is there now with [[here]]; refer to a "
+            "channel with [[channel:<id>]], a page or a database with [[page:<id>]], a "
+            "whiteboard with [[whiteboard:<id>]] and a memory item with [[memory:<id>]]. Each "
+            "reader sees a reference with their own access."
+        ),
     )
     thread_root_id: Id | None = Field(
         default=None, description="Reply in the thread of this message."
@@ -359,22 +431,224 @@ class PostMessage(Arguments):
     ),
 )
 async def post_message(call: Call, args: PostMessage) -> Outcome:
-    access = await require_access(call.session, call.principal, args.conversation_id)
-    # Under the lock posting takes, the token and its access to the conversation, again.
-    await call.session.refresh(access.conversation, with_for_update=ROW_LOCK)
-    await still_authorized(call, writes=True)
-    access = await require_access(call.session, call.principal, args.conversation_id)
+    access = await _locked_access(call, args.conversation_id)
     message = await messages.post_message(
         call.session, access, body=args.text, thread_root_id=args.thread_root_id
     )
-    await _audit_write(
-        call,
-        workspace_id=access.conversation.workspace_id,
-        target_type="conversation",
-        target_id=access.conversation.id,
-        message_id=message.id,
-    )
-    [posted] = await _messages(
-        call, [await messages.serialize_one(call.session, message, call.principal)]
-    )
+    await _audit(call, access.conversation, message_id=message.id)
+    posted = await _one(call, message)
     return Outcome({"message": posted}, f"Posted: {_message_line(posted)}")
+
+
+# --- Taking part: one message -------------------------------------------------
+
+
+class MessageRef(Arguments):
+    message_id: Id
+
+
+def _reference(found: ReferenceOut) -> Json:
+    return {
+        "type": found.type,
+        "id": found.id,
+        "state": found.state,
+        "title": found.title,
+        "kind": found.kind,
+        "level_rank": found.level_rank,
+        "project_id": found.project_id,
+        "page_id": found.page_id,
+        "whiteboard_id": found.whiteboard_id,
+        "untrusted": True,
+    }
+
+
+@tool(
+    "get_message",
+    MessageRef,
+    target="message",
+    conversations=True,
+    description=(
+        "Read one message with what it refers to: the people, channels, pages (databases "
+        "among them), whiteboards and memory items it mentions, each with its title when you "
+        "can open it and only its state ('restricted' or 'removed') otherwise, and its files "
+        "as name, type and size (never their content)."
+    ),
+)
+async def get_message(call: Call, args: MessageRef) -> Outcome:
+    message, _ = await messages.require_message(call.session, call.principal, args.message_id)
+    shown = await messages.get_message(call.session, message, call.principal)
+    found = await citations.resolve_many(call.session, call.principal, [message.id])
+    [out] = await _messages(call, [shown])
+    await still_authorized(call)
+    references = [_reference(reference) for reference in found]
+    lines = [_message_line(out)]
+    if references:
+        lines.append("References:")
+        lines += [
+            f"- {r['type']} {r['title'] or '(' + str(r['state']) + ')'} id={r['id']}"
+            for r in references
+        ]
+    return Outcome({"message": out, "references": references}, "\n".join(lines))
+
+
+class EditMessage(Arguments):
+    message_id: Id
+    text: MessageText = Field(
+        description="The new text, in Markdown, references as in post_message."
+    )
+
+
+@tool(
+    "edit_message",
+    EditMessage,
+    target="message",
+    writes=True,
+    conversations=True,
+    description=(
+        "Change the text of one of your own messages. Its earlier text stays in its history, "
+        "and people newly mentioned are notified."
+    ),
+)
+async def edit_message(call: Call, args: EditMessage) -> Outcome:
+    message, access = await _locked_message(call, args.message_id)
+    await messages.edit_message(call.session, access, message, args.text)
+    await _audit(call, access.conversation, message_id=message.id)
+    edited = await _one(call, message)
+    return Outcome({"message": edited}, f"Edited: {_message_line(edited)}")
+
+
+@tool(
+    "delete_message",
+    MessageRef,
+    target="message",
+    writes=True,
+    conversations=True,
+    description=(
+        "Delete one of your own messages, with its earlier texts, reactions and files. Only "
+        "your own: deleting other people's messages, even as a manager of the channel, is "
+        "done by a person in Syna."
+    ),
+)
+async def delete_message(call: Call, args: MessageRef) -> Outcome:
+    message, access = await _locked_message(call, args.message_id)
+    if message.author_id != call.principal.user_id:
+        raise ToolError(
+            "message.delete_not_allowed",
+            "Through the agent server you delete only your own messages",
+        )
+    await messages.delete_message(call.session, access, message)
+    await _audit(call, access.conversation, message_id=message.id)
+    return Outcome(
+        {"message_id": message.id, "conversation_id": access.conversation.id, "deleted": True},
+        f"Deleted the message {message.id}.",
+    )
+
+
+class ReactToMessage(Arguments):
+    message_id: Id
+    emoji: Emoji = Field(
+        description="An emoji such as 👍, or :name: for a custom emoji of the workspace."
+    )
+    remove: bool = Field(default=False, description="Remove your reaction instead.")
+
+
+@tool(
+    "react_to_message",
+    ReactToMessage,
+    target="message",
+    writes=True,
+    conversations=True,
+    description="Add your reaction to a message, or remove it with remove=true.",
+)
+async def react_to_message(call: Call, args: ReactToMessage) -> Outcome:
+    message, access = await _locked_message(call, args.message_id)
+    await messages.set_reaction(call.session, access, message, args.emoji, present=not args.remove)
+    await _audit(call, access.conversation, message_id=message.id)
+    shown = await _one(call, message)
+    verb = "Removed your reaction from" if args.remove else "Reacted to"
+    return Outcome({"message": shown}, f"{verb}: {_message_line(shown)}")
+
+
+class PinMessage(Arguments):
+    message_id: Id
+    pinned: bool = Field(default=True, description="false unpins it.")
+
+
+@tool(
+    "pin_message",
+    PinMessage,
+    target="message",
+    writes=True,
+    conversations=True,
+    description=(
+        "Pin a message to its conversation for everyone who reads it, or unpin it with "
+        "pinned=false. list_pinned_messages lists them."
+    ),
+)
+async def pin_message(call: Call, args: PinMessage) -> Outcome:
+    message, access = await _locked_message(call, args.message_id)
+    await messages.set_pinned(call.session, access, message, args.pinned)
+    await _audit(call, access.conversation, message_id=message.id)
+    shown = await _one(call, message)
+    return Outcome(
+        {"message": shown}, f"{'Pinned' if args.pinned else 'Unpinned'}: {_message_line(shown)}"
+    )
+
+
+class SaveMessage(Arguments):
+    message_id: Id
+    saved: bool = Field(default=True, description="false removes it from your saved messages.")
+
+
+@tool(
+    "save_message",
+    SaveMessage,
+    target="message",
+    writes=True,
+    conversations=True,
+    description=(
+        "Save a message for later in your saved messages, which only you see, or remove it "
+        "with saved=false. list_saved_messages lists them."
+    ),
+)
+async def save_message(call: Call, args: SaveMessage) -> Outcome:
+    message, access = await _locked_message(call, args.message_id)
+    await messages.set_saved(call.session, access, message, args.saved)
+    await _audit(call, access.conversation, message_id=message.id)
+    return Outcome(
+        {"message_id": message.id, "saved": args.saved},
+        f"{'Saved' if args.saved else 'No longer saved'}: message {message.id}.",
+    )
+
+
+class MarkConversationRead(Arguments):
+    conversation_id: Id
+    up_to_message_id: Id | None = Field(
+        default=None, description="Read up to this message. Omit it to read everything."
+    )
+
+
+@tool(
+    "mark_conversation_read",
+    MarkConversationRead,
+    target="conversation",
+    writes=True,
+    conversations=True,
+    description=(
+        "Mark a conversation you are a member of as read, up to a message or entirely. "
+        "Returns what is still unread."
+    ),
+)
+async def mark_conversation_read(call: Call, args: MarkConversationRead) -> Outcome:
+    access = await _locked_access(call, args.conversation_id)
+    state = await reads.set_read_position(call.session, access, read_up_to=args.up_to_message_id)
+    await _audit(call, access.conversation)
+    return Outcome(
+        {
+            "conversation_id": state.conversation_id,
+            "last_read_seq": state.last_read_seq,
+            "unread_count": state.unread_count,
+            "mention_count": state.mention_count,
+        },
+        f"Marked as read: {state.unread_count} unread, {state.mention_count} unread mentions.",
+    )

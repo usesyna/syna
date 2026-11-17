@@ -274,6 +274,13 @@ INTERNAL_TOOLS = {
     "read_thread",
     "search_messages",
     "post_message",
+    "get_message",
+    "edit_message",
+    "delete_message",
+    "react_to_message",
+    "pin_message",
+    "save_message",
+    "mark_conversation_read",
 }
 
 
