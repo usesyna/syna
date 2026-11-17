@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
+from syna.memory.access import ReferenceState
 from syna.messaging.models import AuthorKind, ConversationKind, NotificationKind, NotifyLevel
 from syna.realtime import Presence
 
@@ -269,6 +270,43 @@ class RevisionOut(BaseModel):
 class SavedMessageOut(BaseModel):
     message: MessageOut
     saved_at: datetime
+
+
+class ReferencesLookup(BaseModel):
+    message_ids: list[uuid.UUID] = Field(
+        min_length=1,
+        max_length=100,
+        description="The messages shown on a page; the ones the caller cannot read are ignored.",
+    )
+
+
+ReferenceKind = Literal["user", "channel", "page", "memory"]
+
+
+class ReferenceOut(BaseModel):
+    """Something a message refers to, as the caller may see it. Only an `available`
+    reference has more than its type, id and state."""
+
+    type: ReferenceKind
+    id: uuid.UUID
+    state: ReferenceState = Field(
+        description="`restricted`: out of the caller's reach (or not there at all); "
+        "`removed`: a page or item in the trash, or a person who left the workspace."
+    )
+    title: str | None = Field(
+        default=None, description="The name of a person or channel, the title of a page or item."
+    )
+    kind: str | None = Field(
+        default=None, description="`channel`, the kind of the page or of the memory item."
+    )
+    level_rank: int | None = None
+    project_id: uuid.UUID | None = None
+
+
+class ReferencesOut(BaseModel):
+    references: list[ReferenceOut] = Field(
+        description="Each reference once, in the order of the messages and of the text."
+    )
 
 
 # --- Read state and notifications -------------------------------------------
