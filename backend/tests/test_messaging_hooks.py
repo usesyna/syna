@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.memory.models import MemoryItem
@@ -171,6 +171,40 @@ async def test_unknown_addresses_and_bad_credentials_get_the_same_404(
     assert len((await history(world.editor, channel))["items"]) == 1
     log = await world.editor.client.get(f"/webhooks/{webhook['id']}/deliveries")
     assert sorted(entry["outcome"] for entry in log.json()) == ["posted"] + ["rejected"] * 5
+
+
+async def test_failed_requests_are_counted_first_and_never_push_real_ones_out(
+    world: World,
+    channel: dict,
+    anonymous: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from syna.messaging.integration_models import IncomingWebhookDelivery
+
+    monkeypatch.setattr(hooks, "LOG_SIZE", 3)
+    monkeypatch.setattr(hooks, "REJECTED_LOG_SIZE", 2)
+    monkeypatch.setattr(hooks, "rejections", RateLimiter(limit=4, window=60))
+    webhook = await create(world.editor, channel)
+    for number in range(3):
+        assert (await send(anonymous, webhook, {"text": f"real {number}"})).status_code == 200
+    forged = {**webhook, "secret": "syna_hook_guess"}
+    written: list[int] = []
+    for _ in range(8):
+        response = await send(anonymous, forged, {"text": "noise"})
+        assert response.status_code == 404
+        written.append(
+            await db.scalar(
+                select(func.count()).where(IncomingWebhookDelivery.outcome == "rejected")
+            )
+        )
+        await db.rollback()
+    # Four counted and logged (two kept), the others refused before anything is written.
+    assert written == [1, 2, 2, 2, 2, 2, 2, 2]
+    log = (await world.editor.client.get(f"/webhooks/{webhook['id']}/deliveries")).json()
+    assert sorted(entry["outcome"] for entry in log) == ["posted"] * 3 + ["rejected"] * 2
+    # Real requests still go through.
+    assert (await send(anonymous, webhook, {"text": "still here"})).status_code == 200
 
 
 async def test_the_header_secret_mode_and_its_rotation(
