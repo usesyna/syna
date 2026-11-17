@@ -59,6 +59,9 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'session.not_found': 'sessionGone',
   'auth.reconfirmation_required': 'reconfirmationRequired',
   'two_step.reset_own_account': 'resetOwnTwoStep',
+  'two_step.reset_admin_needs_two_step': 'resetAdminNeedsTwoStep',
+  'database.conversion_needs_full_access': 'conversionNeedsFullAccess',
+  'database.conflict': 'databaseConflict',
 }
 
 type ErrorKey =
@@ -116,6 +119,9 @@ type ErrorKey =
   | 'sessionGone'
   | 'reconfirmationRequired'
   | 'resetOwnTwoStep'
+  | 'resetAdminNeedsTwoStep'
+  | 'conversionNeedsFullAccess'
+  | 'databaseConflict'
   | 'withDetail'
 
 function keyForStatus(status: number): ErrorKey {
