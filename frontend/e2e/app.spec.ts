@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { watchConsole } from './support'
+import { goTo } from './palette'
 
 // Must match e2e/stack.py.
 const SETUP_TOKEN = 'e2e-setup-token'
@@ -210,11 +211,14 @@ test('an expired session sends to sign in, and back to the same page', async () 
   await page.waitForLoadState('networkidle')
   await context.clearCookies()
 
-  await page.getByRole('link', { name: 'People', exact: true }).click()
-  await expect(page).toHaveURL(/\/login\?next=%2Fw%2Facme-corp%2Fpeople$/)
+  // A link of the sidebar: the palette would ask the server while typing.
+  await page
+    .getByRole('complementary', { name: 'Workspace' })
+    .getByRole('link', { name: 'General', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/login\?next=%2Fw%2Facme-corp%2Fp%2Fgeneral$/)
   await signIn(page, ada)
-  await expect(page).toHaveURL(/\/w\/acme-corp\/people$/)
-  await expect(page.getByRole('heading', { name: 'People', level: 1 })).toBeVisible()
+  await expect(page).toHaveURL(/\/w\/acme-corp\/p\/general$/)
 })
 
 // --- Administration -----------------------------------------------------------
@@ -228,9 +232,9 @@ async function memberAction(name: string, action: string) {
   await page.getByRole('menuitem', { name: action }).click()
 }
 
-test('workspace settings open from the sidebar, people first', async () => {
+test('workspace settings open from the palette, people first', async () => {
   await page.goto('/w/acme-corp')
-  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await goTo(page, 'Settings')
   await expect(page).toHaveURL(/\/w\/acme-corp\/settings$/)
   await expect(page.getByRole('heading', { name: 'General', level: 1 })).toBeVisible()
 
@@ -433,7 +437,7 @@ test('rename the workspace', async () => {
 })
 
 test('instance admin: deactivate and reactivate an account', async () => {
-  await page.getByRole('link', { name: 'Instance admin' }).click()
+  await goTo(page, 'Instance admin')
   await expect(page).toHaveURL(/\/admin$/)
   await expect(page.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible()
   await expect(page.getByText(/gives no access to the content of any workspace/)).toBeVisible()

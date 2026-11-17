@@ -1,5 +1,6 @@
 import {
   Bot,
+  FolderTree,
   GitFork,
   HeartPulse,
   House,
@@ -21,10 +22,11 @@ import { isGuest } from '@/features/guests/access'
 import { healthPaths } from '@/features/health/paths'
 import { canEdit } from '@/features/pages/roles'
 import { paths } from '@/lib/paths'
+import { placePaths } from './places'
 
 /**
- * The three quiet groups of the default order: what people use every day, the
- * knowledge itself, then the workspace (with the rarely used and admin entries last).
+ * The quiet groups of the default order. Only the daily entries remain at the top
+ * of the sidebar; the group stays so that a new entry can say where it belongs.
  */
 export type ToolGroup = 'daily' | 'knowledge' | 'workspace'
 
@@ -50,25 +52,21 @@ export interface ToolEntry {
 export type ProvidedEntry = Omit<ToolEntry, 'group'> | null | undefined
 
 /**
- * Every tool entry this person sees in a workspace, in the default order. Adding
- * an entry is one line here, in its group; ordering and hiding apply to it at once.
+ * The entries at the top of the sidebar, in the default order: what people use
+ * every day. Everything else is reached from the page it belongs to (All projects,
+ * a project, the settings, the user menu) and from the command palette
+ * (`usePlaceEntries`). Ordering and hiding apply to these at once.
  */
 export function useToolEntries(
   workspace: Workspace | undefined,
-  provided: { automations?: ProvidedEntry; capture?: ProvidedEntry },
+  provided: { capture?: ProvidedEntry },
 ): ToolEntry[] {
   const { t } = useTranslation()
-  const { t: tShell } = useTranslation('shell')
-  const { t: tGraph } = useTranslation('graph')
-  const me = useMe().data!
-  const agentsOn = hasCapability(useInstance().data, 'mcp')
   // A guest has no areas of the workspace to go to: only their conversations.
   if (!workspace || isGuest(workspace)) return []
   const ws = workspace.slug
-  const company = workspace.kind !== 'personal'
 
   const entries: (ToolEntry | false | null | undefined)[] = [
-    // Every day
     {
       id: 'home',
       group: 'daily',
@@ -85,75 +83,115 @@ export function useToolEntries(
       href: paths.ask(ws),
       hint: <Kbd aria-hidden>{modKeyLabel()}J</Kbd>,
     },
+    provided.capture && { ...provided.capture, group: 'daily' },
+  ]
+  return entries.filter((entry): entry is ToolEntry => Boolean(entry))
+}
+
+/** A place of the workspace the command palette goes to. */
+export interface PlaceEntry {
+  id: string
+  label: string
+  icon: ReactNode
+  href: string
+  keywords?: string[]
+}
+
+/**
+ * Every page that no longer has an entry of its own at the top of the sidebar,
+ * for the palette's "Go to": each person keeps a way to every page they could
+ * reach before, by name.
+ */
+export function usePlaceEntries(
+  workspace: Workspace | undefined,
+  provided: { automations?: ProvidedEntry },
+): PlaceEntry[] {
+  const { t } = useTranslation()
+  const { t: tShell } = useTranslation('shell')
+  const { t: tGraph } = useTranslation('graph')
+  const { t: tSidebar } = useTranslation('sidebar')
+  const me = useMe().data!
+  const agentsOn = hasCapability(useInstance().data, 'mcp')
+  if (!workspace || isGuest(workspace)) return []
+  const ws = workspace.slug
+  const company = workspace.kind !== 'personal'
+
+  const places: (PlaceEntry | false | null | undefined)[] = [
+    {
+      id: 'projects',
+      label: tSidebar('allProjects'),
+      icon: <FolderTree aria-hidden />,
+      href: placePaths.allProjects(ws),
+      keywords: ['projects', 'progetti', 'workspace'],
+    },
     {
       id: 'search',
-      group: 'daily',
       label: t('nav.search'),
       icon: <Search aria-hidden />,
       href: paths.search(ws),
     },
-    // The knowledge
+    {
+      id: 'review',
+      label: t('nav.review'),
+      icon: <Inbox aria-hidden />,
+      href: paths.review(ws),
+      keywords: ['review', 'inbox', 'facts', 'revisione', 'fatti'],
+    },
     {
       id: 'memories',
-      group: 'knowledge',
       label: t('nav.memories'),
       icon: <GitFork aria-hidden />,
       href: paths.memories(ws),
     },
     {
-      id: 'review',
-      group: 'knowledge',
-      label: t('nav.review'),
-      icon: <Inbox aria-hidden />,
-      href: paths.review(ws),
-    },
-    provided.capture && { ...provided.capture, group: 'knowledge' },
-    {
       id: 'graph',
-      group: 'knowledge',
       label: tGraph('nav'),
       icon: <Network aria-hidden />,
       href: graphPaths.home(ws),
+      keywords: ['graph', 'grafo'],
     },
     canEdit(workspace.role) && {
       id: 'health',
-      group: 'knowledge',
       label: tShell('health'),
       icon: <HeartPulse aria-hidden />,
       href: healthPaths.pages(ws),
     },
-    // The workspace
+    provided.automations && {
+      id: provided.automations.id,
+      label: provided.automations.label,
+      icon: provided.automations.icon,
+      href: provided.automations.href,
+    },
     company && {
       id: 'people',
-      group: 'workspace',
       label: tShell('people'),
       icon: <Users aria-hidden />,
       href: paths.people(ws),
+      keywords: ['people', 'members', 'persone', 'membri'],
     },
-    provided.automations && { ...provided.automations, group: 'workspace' },
     agentsOn && {
       id: 'agents',
-      group: 'workspace',
       label: tShell('agents'),
       icon: <Bot aria-hidden />,
       href: paths.connectAgent(),
+      keywords: ['agent', 'mcp', 'agente'],
     },
     isAdminRole(workspace.role) && {
       id: 'settings',
-      group: 'workspace',
       label: tShell('settings'),
       icon: <Settings aria-hidden />,
       href: paths.settings(ws),
+      keywords: ['settings', 'impostazioni'],
     },
     me.user.is_instance_admin && {
       id: 'admin',
-      group: 'workspace',
       label: tShell('instance'),
       icon: <ServerCog aria-hidden />,
       href: paths.admin(),
+      keywords: ['admin', 'instance', 'istanza', 'amministrazione'],
     },
   ]
-  return entries.filter((entry): entry is ToolEntry => Boolean(entry))
+  return places.filter((place): place is PlaceEntry => Boolean(place))
 }
 
 /** Whether the entry is the page at `pathname`. */

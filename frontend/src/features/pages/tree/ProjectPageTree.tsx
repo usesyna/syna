@@ -56,6 +56,8 @@ import { pagePaths } from '../paths'
 import { pageIdIn, usePageActions } from '../usePageActions'
 import { canEditIn } from '../roles'
 import { useCreateDatabase } from '@/features/databases/useCreateDatabase'
+import { FavouriteMenuItem, useFavouriteControls } from '@/features/sidebar/FavouriteControls'
+import { isProjectCurrent } from '@/features/sidebar/places'
 import { useArrangeSlot } from '@/features/sidebar/slot'
 import { dropPosition, dropTarget, stepTarget } from './drop'
 import type { DropPosition, DropRow } from './drop'
@@ -282,7 +284,7 @@ export function ProjectPageTree({
         </button>
         <Link
           to={href}
-          aria-current={pathname === href ? 'page' : undefined}
+          aria-current={isProjectCurrent(pathname, href) ? 'page' : undefined}
           className="-ml-1.5 flex min-w-0 flex-1 items-center gap-2 self-stretch outline-offset-[-2px]"
           {...arrange?.handle}
         >
@@ -554,6 +556,7 @@ function BoardRow({
   }
   const item: Moving = { id: board.id, title: board.title, kind: 'whiteboard' }
   const index = siblingIds.indexOf(board.id)
+  const favourites = useFavouriteControls()
 
   function onDragOver(event: DragEvent<HTMLDivElement>) {
     if (!dragging || !canEdit) return
@@ -611,7 +614,7 @@ function BoardRow({
           {title}
         </Link>
       )}
-      {canEdit && !renaming ? (
+      {(canEdit || favourites) && !renaming ? (
         <span className={hoverActions}>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -623,40 +626,49 @@ function BoardRow({
               />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
-              <DropdownMenuItem
-                icon={<PencilLine aria-hidden />}
-                onSelect={() => setRenaming(true)}
-              >
-                {t('tree.rename')}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                icon={<ArrowUp aria-hidden />}
-                disabled={index <= 0}
-                onSelect={() => step('up')}
-              >
-                {tPages('tree.moveUp')}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                icon={<ArrowDown aria-hidden />}
-                disabled={index === siblingIds.length - 1}
-                onSelect={() => step('down')}
-              >
-                {tPages('tree.moveDown')}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                icon={<FolderInput aria-hidden />}
-                onSelect={() => context.openBoardMoveDialog(board)}
-              >
-                {t('tree.moveTo')}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                icon={<Trash2 aria-hidden />}
-                onSelect={() => context.boards.trashWhiteboard(board)}
-              >
-                {t('tree.trash')}
-              </DropdownMenuItem>
+              <FavouriteMenuItem
+                target={{ kind: 'whiteboard', target_id: board.id }}
+                name={title}
+              />
+              {canEdit ? (
+                <>
+                  {favourites ? <DropdownMenuSeparator /> : null}
+                  <DropdownMenuItem
+                    icon={<PencilLine aria-hidden />}
+                    onSelect={() => setRenaming(true)}
+                  >
+                    {t('tree.rename')}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    icon={<ArrowUp aria-hidden />}
+                    disabled={index <= 0}
+                    onSelect={() => step('up')}
+                  >
+                    {tPages('tree.moveUp')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    icon={<ArrowDown aria-hidden />}
+                    disabled={index === siblingIds.length - 1}
+                    onSelect={() => step('down')}
+                  >
+                    {tPages('tree.moveDown')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    icon={<FolderInput aria-hidden />}
+                    onSelect={() => context.openBoardMoveDialog(board)}
+                  >
+                    {t('tree.moveTo')}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    icon={<Trash2 aria-hidden />}
+                    onSelect={() => context.boards.trashWhiteboard(board)}
+                  >
+                    {t('tree.trash')}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         </span>
@@ -745,6 +757,7 @@ function PageRow({
 
   const Chevron = open ? ChevronDown : ChevronRight
   const index = siblingIds.indexOf(page.id)
+  const favourites = useFavouriteControls()
 
   return (
     <>
@@ -790,9 +803,9 @@ function PageRow({
             {title}
           </Link>
         )}
-        {canEdit && !renaming ? (
+        {(canEdit || favourites) && !renaming ? (
           <span className={hoverActions}>
-            {isDatabase ? null : (
+            {isDatabase || !canEdit ? null : (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <IconButton
@@ -818,51 +831,57 @@ function PageRow({
                 />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
-                {isDatabase ? null : <NewInsideItems context={context} pageId={page.id} />}
-                <DropdownMenuItem
-                  icon={<FileUp aria-hidden />}
-                  onSelect={() =>
-                    void navigate(
-                      `${importPaths.start(workspace.slug, project.slug)}?parent=${page.id}`,
-                    )
-                  }
-                >
-                  {tImports('entry.intoPage')}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  icon={<PencilLine aria-hidden />}
-                  onSelect={() => setRenaming(true)}
-                >
-                  {t('tree.rename')}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  icon={<ArrowUp aria-hidden />}
-                  disabled={index <= 0}
-                  onSelect={() => step('up')}
-                >
-                  {t('tree.moveUp')}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  icon={<ArrowDown aria-hidden />}
-                  disabled={index === siblingIds.length - 1}
-                  onSelect={() => step('down')}
-                >
-                  {t('tree.moveDown')}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  icon={<FolderInput aria-hidden />}
-                  onSelect={() => context.openMoveDialog(page)}
-                >
-                  {t('tree.moveTo')}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  icon={<Trash2 aria-hidden />}
-                  onSelect={() => actions.trashPage(page)}
-                >
-                  {t('tree.trash')}
-                </DropdownMenuItem>
+                <FavouriteMenuItem target={{ kind: 'page', target_id: page.id }} name={title} />
+                {canEdit ? (
+                  <>
+                    {favourites ? <DropdownMenuSeparator /> : null}
+                    {isDatabase ? null : <NewInsideItems context={context} pageId={page.id} />}
+                    <DropdownMenuItem
+                      icon={<FileUp aria-hidden />}
+                      onSelect={() =>
+                        void navigate(
+                          `${importPaths.start(workspace.slug, project.slug)}?parent=${page.id}`,
+                        )
+                      }
+                    >
+                      {tImports('entry.intoPage')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon={<PencilLine aria-hidden />}
+                      onSelect={() => setRenaming(true)}
+                    >
+                      {t('tree.rename')}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      icon={<ArrowUp aria-hidden />}
+                      disabled={index <= 0}
+                      onSelect={() => step('up')}
+                    >
+                      {t('tree.moveUp')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon={<ArrowDown aria-hidden />}
+                      disabled={index === siblingIds.length - 1}
+                      onSelect={() => step('down')}
+                    >
+                      {t('tree.moveDown')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon={<FolderInput aria-hidden />}
+                      onSelect={() => context.openMoveDialog(page)}
+                    >
+                      {t('tree.moveTo')}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      icon={<Trash2 aria-hidden />}
+                      onSelect={() => actions.trashPage(page)}
+                    >
+                      {t('tree.trash')}
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           </span>

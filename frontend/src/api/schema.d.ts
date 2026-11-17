@@ -6113,6 +6113,76 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/favourites': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Favourites
+     * @description The caller's favourites in their order, as far as the caller can open them now.
+     */
+    get: operations['list_favourites']
+    put?: never
+    /**
+     * Add Favourite
+     * @description Add something the caller can open at the end of their favourites.
+     *
+     *     Adding what is already a favourite changes nothing and answers 200.
+     */
+    post: operations['add_favourite']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/favourites/order': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Reorder Favourites
+     * @description Put the caller's favourites in a new order.
+     *
+     *     The ones named come first, in the order given; the others follow as they
+     *     were, so a favourite added meanwhile from another tab is never lost. Names
+     *     that are not favourites of the caller are ignored.
+     */
+    put: operations['reorder_favourites']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/favourites/{kind}/{target_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Remove Favourite
+     * @description Remove a favourite of the caller. Removing what is not one changes nothing.
+     */
+    delete: operations['remove_favourite']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/graph': {
     parameters: {
       query?: never
@@ -10809,6 +10879,83 @@ export interface components {
       queue: string
       /** Task Name */
       task_name: string
+    }
+    /** FavouriteOrder */
+    FavouriteOrder: {
+      /**
+       * Items
+       * @description The favourites in their new order. Those left out follow, as they were.
+       */
+      items: components['schemas']['FavouriteTarget'][]
+    }
+    /** FavouriteOut */
+    FavouriteOut: {
+      /** Conversation Kind */
+      conversation_kind: ('channel' | 'direct' | 'group') | null
+      /**
+       * Icon
+       * @description The page's own icon, if it has one.
+       */
+      icon: string | null
+      /**
+       * Is Private
+       * @description For a conversation.
+       */
+      is_private: boolean | null
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'project' | 'page' | 'whiteboard' | 'conversation'
+      /** Page Kind */
+      page_kind: ('doc' | 'database' | 'whiteboard' | 'row') | null
+      /**
+       * Path
+       * @description The titles of the pages above it that the caller can open, from the root.
+       */
+      path: string[]
+      /** @description Where it lives (a project: itself); None for a direct conversation. */
+      project: components['schemas']['FavouriteProject'] | null
+      /**
+       * Target Id
+       * Format: uuid
+       */
+      target_id: string
+      /**
+       * Title
+       * @description Empty for a direct or group conversation: named by its people.
+       */
+      title: string
+    }
+    /** FavouriteProject */
+    FavouriteProject: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+      /** Slug */
+      slug: string
+    }
+    /** FavouriteTarget */
+    FavouriteTarget: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'project' | 'page' | 'whiteboard' | 'conversation'
+      /**
+       * Target Id
+       * Format: uuid
+       */
+      target_id: string
+    }
+    /** FavouritesOut */
+    FavouritesOut: {
+      /** Items */
+      items: components['schemas']['FavouriteOut'][]
     }
     /** FeatureUsage */
     FeatureUsage: {
@@ -15761,7 +15908,7 @@ export interface components {
        * Hidden Sections
        * @description Hidden sections.
        */
-      hidden_sections: ('tools' | 'conversations' | 'projects' | 'sources')[]
+      hidden_sections: ('tools' | 'favourites' | 'conversations' | 'projects' | 'sources')[]
       /**
        * Hidden Tools
        * @description Hidden tool entries.
@@ -15776,7 +15923,7 @@ export interface components {
        * Sections
        * @description The sections in their order.
        */
-      sections: ('tools' | 'conversations' | 'projects' | 'sources')[]
+      sections: ('tools' | 'favourites' | 'conversations' | 'projects' | 'sources')[]
       /**
        * Tools
        * @description The tool entries in their order.
@@ -15812,7 +15959,7 @@ export interface components {
        * Hidden Sections
        * @description Hidden sections.
        */
-      hidden_sections?: ('tools' | 'conversations' | 'projects' | 'sources')[]
+      hidden_sections?: ('tools' | 'favourites' | 'conversations' | 'projects' | 'sources')[]
       /**
        * Hidden Tools
        * @description Hidden tool entries.
@@ -15827,7 +15974,7 @@ export interface components {
        * Sections
        * @description The sections in their order.
        */
-      sections?: ('tools' | 'conversations' | 'projects' | 'sources')[]
+      sections?: ('tools' | 'favourites' | 'conversations' | 'projects' | 'sources')[]
       /**
        * Tools
        * @description The tool entries in their order.
@@ -37492,6 +37639,255 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_favourites: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FavouritesOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  add_favourite: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FavouriteTarget']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FavouriteOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  reorder_favourites: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FavouriteOrder']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FavouritesOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  remove_favourite: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        kind: 'project' | 'page' | 'whiteboard' | 'conversation'
+        target_id: string
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

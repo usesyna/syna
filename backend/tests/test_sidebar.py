@@ -79,6 +79,16 @@ async def test_a_layout_is_replaced_and_read_back(world: World) -> None:
     assert replaced["layout"] == {**EMPTY, "tools": ["home"]}
 
 
+async def test_the_favourites_section_takes_part_like_the_others(world: World) -> None:
+    saved = await put(
+        world.editor,
+        world.acme,
+        {"sections": ["favourites", "tools", "projects"], "hidden_sections": ["favourites"]},
+    )
+    assert saved["layout"]["sections"] == ["favourites", "tools", "projects"]
+    assert saved["layout"]["hidden_sections"] == ["favourites"]
+
+
 async def test_each_person_and_workspace_has_their_own(world: World) -> None:
     await put(world.editor, world.acme, {"tools": ["search"]})
     assert (await get(world.viewer, world.acme))["layout"] == EMPTY

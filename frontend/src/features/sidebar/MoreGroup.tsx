@@ -7,6 +7,7 @@ import {
   MessagesSquare,
   Plug,
   RotateCcw,
+  Star,
   Wrench,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -29,6 +30,7 @@ import type { HideableKind, SectionKey } from './layout'
 
 const SECTION_ICONS: Record<SectionKey, ReactNode> = {
   tools: <Wrench aria-hidden />,
+  favourites: <Star aria-hidden />,
   projects: <Folder aria-hidden />,
   conversations: <MessagesSquare aria-hidden />,
   sources: <Plug aria-hidden />,
@@ -52,6 +54,7 @@ export function waitingCounts(value: SidebarArrangementValue) {
           .flatMap((group) => group.visible)
           .reduce((sum, id) => sum + conversation(id), 0)
       : 0,
+    favourites: 0,
     projects: 0,
     sources: 0,
   }

@@ -124,7 +124,15 @@ function ruleRow(name: string) {
 
 test('the default rules are listed, waiting for a model, with the way to set one up', async () => {
   await page.goto(`/w/${WORKSPACE}`)
-  await page.getByRole('link', { name: 'Automations' }).click()
+  // From the sidebar's "All projects" row, then its Automations tab.
+  await page
+    .getByRole('complementary', { name: 'Workspace' })
+    .getByRole('link', { name: 'All projects' })
+    .click()
+  await page
+    .getByRole('navigation', { name: 'Sections of all projects' })
+    .getByRole('link', { name: 'Automations' })
+    .click()
   await expect(page.getByRole('heading', { name: 'Automations', level: 2 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Default rules' })).toBeVisible()
   for (const name of [

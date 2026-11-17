@@ -23,7 +23,7 @@ router = APIRouter(prefix="/workspaces/{workspace_id}/sidebar", tags=["sidebar"]
 # Guests too: their sidebar is the conversations they were added to.
 AsMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.GUEST))]
 
-SectionKey = Literal["tools", "conversations", "projects", "sources"]
+SectionKey = Literal["tools", "favourites", "conversations", "projects", "sources"]
 # The key of a tool entry or of a group of conversations, chosen by the web app.
 EntryKey = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_.-]{0,59}$")]
 

@@ -38,8 +38,17 @@ import { PaletteSearch } from '@/features/search/PaletteSearch'
 import { SidebarArrangementProvider } from '@/features/sidebar/context'
 import { SECTION_KEYS } from '@/features/sidebar/layout'
 import type { SectionKey } from '@/features/sidebar/layout'
+import {
+  FavouritesProvider,
+  FavouriteStar,
+  useFavouriteCommand,
+} from '@/features/sidebar/FavouriteControls'
+import { favouriteOnScreen } from '@/features/sidebar/favourites'
+import { useFavouriteActions, useFavouritesFreshness } from '@/features/sidebar/favouritesApi'
+import { FavouritesSection } from '@/features/sidebar/FavouritesSection'
 import { MoreGroup } from '@/features/sidebar/MoreGroup'
-import { isCurrentTool, useToolEntries } from '@/features/sidebar/registry'
+import { isAllProjectsCurrent, placePaths } from '@/features/sidebar/places'
+import { isCurrentTool, usePlaceEntries, useToolEntries } from '@/features/sidebar/registry'
 import { useSourceShell } from '@/features/sources/useSourceShell'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { useWhiteboards } from '@/features/whiteboards/api'
@@ -155,10 +164,21 @@ export function ShellLayout() {
   )
   useSidebarShortcut(!phone, toggleSidebar)
   const conversationCommands = useConversationCommands(workspace)
-  const toolEntries = useToolEntries(workspace, {
-    automations: automationShell.navItem,
-    capture: captureShell.navItem,
-  })
+  const toolEntries = useToolEntries(workspace, { capture: captureShell.navItem })
+  const placeEntries = usePlaceEntries(workspace, { automations: automationShell.navItem })
+  const withFavourites = workspace && !isGuest(workspace) ? workspace : undefined
+  const favouriteActions = useFavouriteActions(withFavourites?.id)
+  const favourites = withFavourites ? favouriteActions : null
+  useFavouritesFreshness(withFavourites?.id)
+  const onScreen = withFavourites
+    ? favouriteOnScreen(pathname, withFavourites.slug, projects.data)
+    : null
+  // A project's tabs name the tab last: the project is named by itself.
+  const onScreenName =
+    (onScreen?.kind === 'project'
+      ? projects.data?.find((project) => project.id === onScreen.target_id)?.name
+      : crumbs.at(-1)?.label) ?? ''
+  const favouriteCommand = useFavouriteCommand(favourites, onScreen, onScreenName)
 
   if (!workspace || !pageValue) {
     // Every account has a personal workspace; this only happens if it was removed.
@@ -237,11 +257,13 @@ export function ShellLayout() {
     ...whiteboardCommands,
     ...importCommands,
     ...captureShell.commands,
-    ...nav.map((item) => ({
+    ...(favouriteCommand ? [favouriteCommand] : []),
+    ...[...nav, ...placeEntries].map((item) => ({
       id: `nav-${item.id}`,
       label: item.label,
       group: t('palette.goTo'),
       icon: item.icon,
+      keywords: 'keywords' in item ? item.keywords : undefined,
       href: item.href,
       onSelect: () => void navigate(item.href),
     })),
@@ -317,78 +339,90 @@ export function ShellLayout() {
 
   return (
     <ShellPageContext.Provider value={pageValue}>
-      <SidebarArrangementProvider
-        workspace={workspace}
-        sections={isPersonal ? PERSONAL_SECTIONS : [...SECTION_KEYS]}
-        tools={toolEntries}
-        toolsSettled={instance.isSuccess && projects.isSuccess}
-        canDrag={!phone}
-        customisable={!guest}
-      >
-        <AppShell
-          commands={guest ? commands.filter((item) => GUEST_COMMANDS.test(item.id)) : commands}
-          paletteSearch={guest ? GuestPaletteSearch : ShellPaletteSearch}
-          sidebarCollapsed={sidebarCollapsed}
-          onSidebarCollapsedChange={setSidebarCollapsed}
-          sidebar={
-            <Sidebar
-              workspace={{ id: workspace.id, name: workspaceName }}
-              workspaces={workspaces.map((item) => ({ id: item.id, name: label(item) }))}
-              onWorkspaceSelect={(id) => {
-                const target = workspaces.find((item) => item.id === id)
-                if (target) void navigate(paths.workspace(target.slug))
-              }}
-              onCreateWorkspace={() => setCreatingWorkspace(true)}
-              nav={nav}
-              conversations={
-                isPersonal ? undefined : <ConversationsSection workspace={workspace} />
-              }
-              projects={sidebarProjects}
-              onCreateProject={
-                isAdminRole(workspace.role) ? () => setCreatingProject(true) : undefined
-              }
-              projectsLoading={projects.isPending}
-              sources={sourceShell.sources}
-              onAddSource={sourceShell.onAdd}
-              sourcesHref={sourcesHref}
-              sourcesCurrent={pathname.startsWith(sourcesHref)}
-              conversationsOnly={guest}
-              user={{
-                name: me.user.name,
-                role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
-              }}
-              onOpenAccount={() => void navigate(paths.account)}
-              onOpenSettings={
-                isAdminRole(workspace.role) ? () => void navigate(paths.settings(ws)) : undefined
-              }
-              onSignOut={doSignOut}
-              more={<MoreGroup workspaceSlug={ws} />}
-            />
-          }
-          topBar={
-            <TopBar
-              breadcrumb={crumbs.length ? crumbs : [{ label: workspaceName }]}
-              levelControl={<span ref={setLevelSlot} className="contents" />}
-              presence={<span ref={setPresenceSlot} className="contents" />}
-              actions={<span ref={setActionsSlot} className="contents" />}
-              bell={<NotificationBell workspace={workspace} />}
-            />
-          }
+      <FavouritesProvider value={favourites}>
+        <SidebarArrangementProvider
+          workspace={workspace}
+          sections={isPersonal ? PERSONAL_SECTIONS : [...SECTION_KEYS]}
+          tools={toolEntries}
+          toolsSettled={instance.isSuccess && projects.isSuccess}
+          canDrag={!phone}
+          customisable={!guest}
         >
-          <CloseDrawerOnNavigate pathname={pathname} />
-          {/* Inside the shell, so it can keep the end of the page clear; it renders in a portal. */}
-          <ActivityDock />
-          {unknownWorkspace ? (
-            <WorkspaceUnavailable slug={slug!} />
-          ) : guest ? (
-            <GuestGate slug={ws}>
+          <AppShell
+            commands={guest ? commands.filter((item) => GUEST_COMMANDS.test(item.id)) : commands}
+            paletteSearch={guest ? GuestPaletteSearch : ShellPaletteSearch}
+            sidebarCollapsed={sidebarCollapsed}
+            onSidebarCollapsedChange={setSidebarCollapsed}
+            sidebar={
+              <Sidebar
+                workspace={{ id: workspace.id, name: workspaceName }}
+                workspaces={workspaces.map((item) => ({ id: item.id, name: label(item) }))}
+                onWorkspaceSelect={(id) => {
+                  const target = workspaces.find((item) => item.id === id)
+                  if (target) void navigate(paths.workspace(target.slug))
+                }}
+                onCreateWorkspace={() => setCreatingWorkspace(true)}
+                nav={nav}
+                conversations={
+                  isPersonal ? undefined : <ConversationsSection workspace={workspace} />
+                }
+                favourites={
+                  favourites?.list?.length || favourites?.failed ? (
+                    <FavouritesSection workspace={workspace} />
+                  ) : undefined
+                }
+                allProjects={{
+                  href: placePaths.allProjects(ws),
+                  current: isAllProjectsCurrent(pathname, ws),
+                }}
+                projects={sidebarProjects}
+                onCreateProject={
+                  isAdminRole(workspace.role) ? () => setCreatingProject(true) : undefined
+                }
+                projectsLoading={projects.isPending}
+                sources={sourceShell.sources}
+                onAddSource={sourceShell.onAdd}
+                sourcesHref={sourcesHref}
+                sourcesCurrent={pathname.startsWith(sourcesHref)}
+                conversationsOnly={guest}
+                user={{
+                  name: me.user.name,
+                  role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
+                }}
+                onOpenAccount={() => void navigate(paths.account)}
+                onOpenSettings={
+                  isAdminRole(workspace.role) ? () => void navigate(paths.settings(ws)) : undefined
+                }
+                onSignOut={doSignOut}
+                more={<MoreGroup workspaceSlug={ws} />}
+              />
+            }
+            topBar={
+              <TopBar
+                breadcrumb={crumbs.length ? crumbs : [{ label: workspaceName }]}
+                levelControl={<span ref={setLevelSlot} className="contents" />}
+                presence={<span ref={setPresenceSlot} className="contents" />}
+                star={<FavouriteStar target={onScreen} name={onScreenName} />}
+                actions={<span ref={setActionsSlot} className="contents" />}
+                bell={<NotificationBell workspace={workspace} />}
+              />
+            }
+          >
+            <CloseDrawerOnNavigate pathname={pathname} />
+            {/* Inside the shell, so it can keep the end of the page clear; it renders in a portal. */}
+            <ActivityDock />
+            {unknownWorkspace ? (
+              <WorkspaceUnavailable slug={slug!} />
+            ) : guest ? (
+              <GuestGate slug={ws}>
+                <Outlet />
+              </GuestGate>
+            ) : (
               <Outlet />
-            </GuestGate>
-          ) : (
-            <Outlet />
-          )}
-        </AppShell>
-      </SidebarArrangementProvider>
+            )}
+          </AppShell>
+        </SidebarArrangementProvider>
+      </FavouritesProvider>
       <CreateWorkspaceDialog open={creatingWorkspace} onOpenChange={setCreatingWorkspace} />
       <CreateProjectDialog
         workspace={workspace}

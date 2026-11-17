@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { BrowserContext, Page } from '@playwright/test'
 import { backend, createWorkspace, signInAdmin, watchConsole } from './support'
+import { goTo } from './palette'
 
 const WORKSPACE = 'graph-lab'
 
@@ -51,7 +52,7 @@ const panel = () => page.getByRole('complementary', { name: 'Details of the sele
 
 test('the graph opens on projects, and a project opens on what is inside it', async () => {
   await page.goto(`/w/${WORKSPACE}`)
-  await page.getByRole('link', { name: 'Knowledge graph' }).click()
+  await goTo(page, 'Knowledge graph')
   await expect(canvas()).toHaveAccessibleName('Projects of the workspace')
   const bubble = page.locator(`[data-node="${projectId}"]`)
   await expect(bubble).toContainText('Atlas')

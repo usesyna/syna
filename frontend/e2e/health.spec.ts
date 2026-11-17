@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { BrowserContext, Page } from '@playwright/test'
 import { backend, createWorkspace, signInAdmin, watchConsole } from './support'
+import { goTo } from './palette'
 
 const WORKSPACE = 'health-lab'
 
@@ -45,7 +46,7 @@ test.afterAll(async () => {
 
 test('a page nobody touched is listed, and confirming it takes it off the list', async () => {
   await page.goto(`/w/${WORKSPACE}`)
-  await page.getByRole('link', { name: 'Knowledge health' }).click()
+  await goTo(page, 'Knowledge health')
   await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/health$`))
   await expect(page.getByRole('heading', { name: 'Pages to review', level: 2 })).toBeVisible()
   await expect(page.getByText('A page is listed after 180 days')).toBeVisible()

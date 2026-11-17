@@ -8,7 +8,7 @@
  * can see; it never adds anything.
  */
 
-export const SECTION_KEYS = ['tools', 'projects', 'conversations', 'sources'] as const
+export const SECTION_KEYS = ['tools', 'favourites', 'projects', 'conversations', 'sources'] as const
 export type SectionKey = (typeof SECTION_KEYS)[number]
 
 /** What the server stores for a person in a workspace. Empty lists keep the default. */

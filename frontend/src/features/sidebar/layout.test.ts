@@ -258,3 +258,54 @@ describe('moves', () => {
     expect(arrange(defaults, project).projects.visible).toEqual(['p1', 'p3'])
   })
 })
+
+describe('the sidebar with three entries at the top', () => {
+  const today: SidebarDefaults = {
+    sections: ['tools', 'favourites', 'projects', 'conversations', 'sources'],
+    tools: ['home', 'ask', 'capture'],
+    toolsSettled: true,
+    projects: ['p1'],
+    conversationGroups: [],
+  }
+
+  it('ignores the entries that left the top and drops them on the next save', () => {
+    const saved = layout({
+      tools: ['search', 'capture', 'review', 'home', 'graph', 'ask'],
+      hidden_tools: ['memories', 'ask', 'people', 'settings'],
+    })
+    const result = arrange(today, saved)
+    // The survivors keep the order and the hiding the person chose.
+    expect(result.tools.order).toEqual(['capture', 'home', 'ask'])
+    expect(result.tools.visible).toEqual(['capture', 'home'])
+    expect(result.tools.hidden).toEqual(['ask'])
+    expect(result.layout.tools).toEqual(['capture', 'home', 'ask'])
+    expect(result.layout.hidden_tools).toEqual(['ask'])
+    expect(hiddenCount(result)).toBe(1)
+  })
+
+  it('keeps every saved entry while some may still appear', () => {
+    const saved = layout({ tools: ['search', 'home'], hidden_tools: ['graph'] })
+    const result = arrange({ ...today, toolsSettled: false }, saved)
+    expect(result.tools.visible).toEqual(['home', 'ask', 'capture'])
+    expect(result.layout.tools).toEqual(['search', 'home'])
+    expect(result.layout.hidden_tools).toEqual(['graph'])
+  })
+
+  it('puts Favourites right after the tools of a layout saved before it existed', () => {
+    const saved = layout({ sections: ['projects', 'tools', 'conversations', 'sources'] })
+    expect(arrange(today, saved).sections.visible).toEqual([
+      'projects',
+      'tools',
+      'favourites',
+      'conversations',
+      'sources',
+    ])
+  })
+
+  it('hides Favourites like any section, into More', () => {
+    const result = arrange(today, layout({ hidden_sections: ['favourites'] }))
+    expect(result.sections.visible).not.toContain('favourites')
+    expect(result.sections.hidden).toEqual(['favourites'])
+    expect(hiddenCount(result)).toBe(1)
+  })
+})
