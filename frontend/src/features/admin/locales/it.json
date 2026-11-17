@@ -63,11 +63,17 @@
     "twoStep": "Doppio passaggio attivo",
     "resetTwoStep": {
       "title": "Reimpostare la verifica in due passaggi di {{name}}?",
-      "body": "{{name}} potrà accedere con la sola password: la sua app di autenticazione e i suoi codici di recupero smettono di funzionare. Usalo solo quando è rimasto chiuso fuori, e solo dopo aver verificato che sia davvero la persona interessata.",
-      "after": "Potrà riattivare la verifica in due passaggi dal proprio account. Gli spazi di lavoro che la richiedono restano chiusi per {{name}} finché non lo fa. La reimpostazione viene registrata nel registro delle attività.",
+      "body": "{{name}} verrà disconnesso da tutti i dispositivi e dovrà configurare di nuovo la verifica in due passaggi. La sua app di autenticazione e i suoi codici di recupero smettono di funzionare e, finché non la riattiva, può accedere con la sola password.",
+      "after": "Usalo solo quando è rimasto chiuso fuori, dopo aver verificato che sia davvero la persona interessata. Gli spazi di lavoro che richiedono la verifica in due passaggi restano chiusi per {{name}} finché non la configura. La reimpostazione viene registrata nel registro delle attività.",
+      "password": "La tua password",
+      "passwordHelp": "Per confermare che la richiesta viene da te e non da qualcuno che usa il tuo browser aperto.",
+      "passwordRequired": "Inserisci la tua password.",
+      "codeHelp": "Il tuo codice, perché anche tu usi la verifica in due passaggi.",
       "confirm": "Reimposta la verifica",
       "done": "La verifica in due passaggi di {{name}} è stata reimpostata"
-    }
+    },
+    "ownTwoStep": "Per disattivare la tua verifica in due passaggi, usa Sicurezza nel tuo account.",
+    "ownTwoStepLink": "Apri Sicurezza"
   },
   "status": {
     "title": "Stato",

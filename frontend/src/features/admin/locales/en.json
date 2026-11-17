@@ -63,11 +63,17 @@
     "twoStep": "Two-step on",
     "resetTwoStep": {
       "title": "Reset two-step verification for {{name}}?",
-      "body": "{{name}} will be able to sign in with the password alone: their authenticator app and recovery codes stop working. Use this only when they're locked out, and only after making sure it really is them.",
-      "after": "They can turn two-step verification on again from their account. Workspaces that require it stay closed to {{name}} until they do. The reset is recorded in the audit log.",
+      "body": "{{name}} will be signed out on all devices and asked to set up two-step verification again. Their authenticator app and recovery codes stop working, and until they turn it on again they can sign in with the password alone.",
+      "after": "Use this only when they're locked out, after making sure it really is them. Workspaces that require two-step verification stay closed to {{name}} until they set it up. The reset is recorded in the audit log.",
+      "password": "Your password",
+      "passwordHelp": "To confirm that it's you who asks, not someone using your open browser.",
+      "passwordRequired": "Enter your own password.",
+      "codeHelp": "Your own code, since you use two-step verification too.",
       "confirm": "Reset two-step verification",
       "done": "Two-step verification of {{name}} was reset"
-    }
+    },
+    "ownTwoStep": "To turn off your own two-step verification, use Security in your account.",
+    "ownTwoStepLink": "Open Security"
   },
   "status": {
     "title": "Status",

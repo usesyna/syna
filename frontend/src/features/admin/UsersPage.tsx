@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Ellipsis, PauseCircle, PlayCircle, ShieldMinus, ShieldOff, ShieldPlus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useMe } from '@/api/hooks'
@@ -28,16 +29,18 @@ import {
   TableRow,
 } from '@/components/ui/Table'
 import { formatDate } from '@/lib/format'
+import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
 import { AdminPage } from './AdminPage'
+import { ResetTwoStepDialog } from './ResetTwoStepDialog'
 import { adminKeys, useInstanceUsers } from './api'
 import type { InstanceUser } from './api'
 
 const PAGE = 100
-type Change = 'deactivate' | 'reactivate' | 'grant' | 'revoke' | 'resetTwoStep'
+type Change = 'deactivate' | 'reactivate' | 'grant' | 'revoke'
 
-const BODIES: Record<Exclude<Change, 'resetTwoStep'>, Schemas['InstanceUserUpdate']> = {
+const BODIES: Record<Change, Schemas['InstanceUserUpdate']> = {
   deactivate: { is_active: false },
   reactivate: { is_active: true },
   grant: { is_instance_admin: true },
@@ -52,6 +55,7 @@ export function UsersPage() {
   const narrow = useMediaQuery(NARROW_SCREEN)
   const [query, setQuery] = useState('')
   const [pending, setPending] = useState<{ user: InstanceUser; change: Change } | null>(null)
+  const [resetting, setResetting] = useState<InstanceUser | null>(null)
 
   const needle = query.trim().toLowerCase()
   const shown = (users.data ?? []).filter(
@@ -65,6 +69,7 @@ export function UsersPage() {
         user={user}
         lastAdmin={user.is_instance_admin && user.is_active && activeAdmins.length === 1}
         onChange={(change) => setPending({ user, change })}
+        onResetTwoStep={() => setResetting(user)}
       />
     )
 
@@ -77,6 +82,14 @@ export function UsersPage() {
         placeholder={t('users.search')}
         className="mb-4 max-w-80"
       />
+      {me?.user.two_step_enabled ? (
+        <p className="mb-4 text-sm text-fg-subtle">
+          {t('users.ownTwoStep')}{' '}
+          <Link to={paths.security} className="font-medium underline underline-offset-2">
+            {t('users.ownTwoStepLink')}
+          </Link>
+        </p>
+      ) : null}
       {users.isPending ? (
         <ListLoading rows={4} />
       ) : users.isError ? (
@@ -138,6 +151,7 @@ export function UsersPage() {
         </Button>
       ) : null}
       <ChangeDialog pending={pending} onClose={() => setPending(null)} />
+      <ResetTwoStepDialog user={resetting} onClose={() => setResetting(null)} />
     </AdminPage>
   )
 }
@@ -184,10 +198,12 @@ function UserActions({
   user,
   lastAdmin,
   onChange,
+  onResetTwoStep,
 }: {
   user: InstanceUser
   lastAdmin: boolean
   onChange: (change: Change) => void
+  onResetTwoStep: () => void
 }) {
   const { t } = useTranslation('admin')
   return (
@@ -229,10 +245,7 @@ function UserActions({
           </DropdownMenuItem>
         )}
         {user.two_step_enabled ? (
-          <DropdownMenuItem
-            icon={<ShieldOff aria-hidden />}
-            onSelect={() => onChange('resetTwoStep')}
-          >
+          <DropdownMenuItem icon={<ShieldOff aria-hidden />} onSelect={onResetTwoStep}>
             {t('users.menu.resetTwoStep')}
           </DropdownMenuItem>
         ) : null}
@@ -258,19 +271,12 @@ function ChangeDialog({
   const notify = useToast()
   const update = useMutation({
     mutationFn: ({ user, change }: { user: InstanceUser; change: Change }) =>
-      change === 'resetTwoStep'
-        ? unwrap(
-            api.POST('/api/v1/instance/users/{user_id}/two-step/reset', {
-              params: { path: { user_id: user.id } },
-              body: {},
-            }),
-          )
-        : unwrap(
-            api.PATCH('/api/v1/instance/users/{user_id}', {
-              params: { path: { user_id: user.id } },
-              body: BODIES[change],
-            }),
-          ),
+      unwrap(
+        api.PATCH('/api/v1/instance/users/{user_id}', {
+          params: { path: { user_id: user.id } },
+          body: BODIES[change],
+        }),
+      ),
     onSuccess: async (_, { user, change }) => {
       await queryClient.invalidateQueries({ queryKey: adminKeys.allUsers })
       notify({ title: t(`users.${change}.done`, { name: user.name }) })
@@ -290,13 +296,12 @@ function ChangeDialog({
       }}
       title={t(`users.${change}.title`, { name })}
       confirmLabel={t(`users.${change}.confirm`)}
-      destructive={change === 'deactivate' || change === 'revoke' || change === 'resetTwoStep'}
+      destructive={change === 'deactivate' || change === 'revoke'}
       pending={update.isPending}
       error={update.isError ? update.error : undefined}
       onConfirm={() => pending && update.mutate(pending)}
     >
       <p>{t(`users.${change}.body`, { name })}</p>
-      {change === 'resetTwoStep' ? <p>{t('users.resetTwoStep.after', { name })}</p> : null}
     </ConfirmDialog>
   )
 }
