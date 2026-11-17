@@ -11,9 +11,6 @@ Public API
 * :func:`emit`: record an event. Who did it (user, token) and from which IP
   address come from the current request; pass ``actor_user_id`` when the actor
   is not the authenticated caller (sign-in, a new account, the command line).
-  Pass ``audit=False`` for an event other domains react to but that does not
-  belong in the audit log (every message of a conversation): it reaches the
-  subscribers only.
 * :class:`Event`: what sinks and subscribers receive.
 * :func:`subscribe` / :func:`unsubscribe`: in-process handlers
   ``async (session, event)``, optionally limited to some actions. They run
@@ -39,7 +36,8 @@ events without one are instance-level and only visible to instance admins.
 Content travels in ``payload``: it reaches the subscribers and is never stored
 (a title or a text must not end up in the audit log, whose readers may not be
 cleared for it). ``audit=False`` skips the audit sinks altogether, for frequent
-events that are only signals between domains, such as ``page.change_content``.
+events that are only signals between domains, such as ``page.change_content``
+or the messages of a conversation.
 """
 
 import uuid
