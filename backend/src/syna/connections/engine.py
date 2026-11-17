@@ -738,19 +738,16 @@ async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) ->
             target_type="connection",
             target_id=connection.id,
             outcome="failure" if isinstance(outcome, Problem) else "success",
+            # No totals: they count items some readers of the audit log cannot see.
             metadata={
                 "run_id": run.id,
                 "trigger": run.trigger,
                 "full": run.full,
                 "status": record.status,
                 "error_code": record.error_code,
-                **{key: values[key] for key in _TOTALS},
             },
         )
         await session.commit()
-
-
-_TOTALS = ("seen", "created", "updated", "deleted", "skipped", "failed")
 
 
 def _record_failure(connection: Connection, problem: Problem, now: datetime) -> None:

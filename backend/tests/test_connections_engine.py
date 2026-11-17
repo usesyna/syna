@@ -408,8 +408,11 @@ async def test_a_run_writes_one_audit_event_with_its_totals(
     )
     assert imports == 0
     [run] = [event for event in events if event.action == "connection.sync"]
-    assert run.details["created"] == 40
     assert (run.details["status"], run.outcome) == ("succeeded", "success")
+    # Totals count items some audit readers cannot see: they stay in the run history.
+    assert set(run.details) == {"run_id", "trigger", "full", "status", "error_code"}
+    recorded = await db.get(engine.ConnectionRun, uuid.UUID(run.details["run_id"]))
+    assert recorded.created == 40
 
 
 # --- Restricted content -----------------------------------------------------
