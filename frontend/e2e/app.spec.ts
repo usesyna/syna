@@ -159,7 +159,7 @@ test('invite a second person, who joins from another browser', async ({ browser 
   await bobContext.close()
 
   await page.reload()
-  await expect(page.getByRole('cell', { name: /Bob Marley/ })).toBeVisible()
+  await expect(page.getByRole('cell', { name: /^Bob Marley/ })).toBeVisible()
 })
 
 test('create an access token, use it, and revoke it', async ({ request }) => {
@@ -203,4 +203,239 @@ test('an expired session sends to sign in, and back to the same page', async () 
   await signIn(page, ada)
   await expect(page).toHaveURL(/\/w\/acme-corp\/people$/)
   await expect(page.getByRole('heading', { name: 'People', level: 1 })).toBeVisible()
+})
+
+// --- Administration -----------------------------------------------------------
+
+function memberRow(name: string) {
+  return page.getByRole('row', { name: new RegExp(name) })
+}
+
+async function memberAction(name: string, action: string) {
+  await page.getByRole('button', { name: `Actions for ${name}` }).click()
+  await page.getByRole('menuitem', { name: action }).click()
+}
+
+test('workspace settings open from the sidebar, people first', async () => {
+  await page.goto('/w/acme-corp')
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(page).toHaveURL(/\/w\/acme-corp\/settings$/)
+  await expect(page.getByRole('heading', { name: 'General', level: 1 })).toBeVisible()
+
+  const tabs = page.getByRole('navigation', { name: 'Workspace settings' })
+  await tabs.getByRole('link', { name: 'People' }).click()
+  await expect(page).toHaveURL(/\/w\/acme-corp\/people$/)
+  await expect(page.getByText('What roles and clearances mean')).toBeVisible()
+})
+
+test('change the role and clearance of a member', async () => {
+  await page.goto('/w/acme-corp/people')
+  await memberAction('Bob Marley', 'Change role or clearance')
+  const dialog = page.getByRole('dialog', { name: 'Role and clearance of Bob Marley' })
+  // Each role is explained in plain words before it is given.
+  await expect(dialog.getByText(/Reads, searches and asks questions/)).toBeVisible()
+  await dialog.getByRole('radio', { name: /^Viewer/ }).check()
+  await dialog.getByLabel('Clearance', { exact: true }).selectOption({ label: 'Restricted' })
+  await dialog.getByRole('button', { name: 'Save' }).click()
+
+  await expect(dialog).toBeHidden()
+  await expect(memberRow('Bob Marley')).toContainText('Viewer')
+  await expect(memberRow('Bob Marley')).toContainText('Restricted')
+})
+
+test('suspend a member, then reactivate them', async () => {
+  await memberAction('Bob Marley', 'Suspend')
+  const suspend = page.getByRole('dialog', { name: 'Suspend Bob Marley?' })
+  await expect(suspend).toContainText('access tokens for this workspace are revoked')
+  await suspend.getByRole('button', { name: 'Suspend' }).click()
+  await expect(memberRow('Bob Marley')).toContainText('Suspended')
+
+  await memberAction('Bob Marley', 'Reactivate')
+  await page.getByRole('dialog').getByRole('button', { name: 'Reactivate' }).click()
+  await expect(memberRow('Bob Marley')).not.toContainText('Suspended')
+})
+
+test('invite several people at once, then withdraw an invitation', async () => {
+  await page.getByRole('button', { name: 'Invite people' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog
+    .getByRole('textbox', { name: 'Emails' })
+    .fill('dan@example.com, eve@example.com\nbob@example.com')
+  await dialog.getByRole('radio', { name: /^Viewer/ }).check()
+  await dialog.getByLabel('Clearance', { exact: true }).selectOption({ label: 'Public' })
+  await dialog.getByRole('checkbox', { name: 'Atlas' }).click()
+  await dialog.getByRole('button', { name: 'Create 3 invitations' }).click()
+
+  await expect(dialog.getByRole('heading', { name: '2 invitations ready' })).toBeVisible()
+  await expect(dialog.getByRole('textbox', { name: 'dan@example.com' })).toHaveValue(/\/invite\//)
+  await expect(dialog).toContainText('Already a member, so not invited: bob@example.com.')
+  await dialog.getByRole('button', { name: 'Done' }).click()
+
+  const dan = page.getByRole('row', { name: /dan@example\.com/ })
+  await expect(dan).toContainText('Viewer')
+  await expect(dan).toContainText('+ 1 project')
+  await dan.getByRole('button', { name: 'Withdraw the invitation for dan@example.com' }).click()
+  const confirm = page.getByRole('dialog', { name: 'Withdraw the invitation for dan@example.com?' })
+  await expect(confirm).toContainText('The link stops working at once')
+  await confirm.getByRole('button', { name: 'Withdraw invitation' }).click()
+  await expect(dan).toHaveCount(0)
+  await expect(page.getByRole('row', { name: /eve@example\.com/ })).toBeVisible()
+})
+
+test('add a confidentiality level and rename it', async () => {
+  await page.goto('/w/acme-corp/settings/levels')
+  await expect(page.getByText(/order of existing levels can't change/)).toBeVisible()
+  await page.getByRole('button', { name: 'Add a level' }).click()
+  const add = page.getByRole('dialog', { name: 'Add a confidentiality level' })
+  await add.getByRole('textbox', { name: 'Name' }).fill('Board only')
+  await expect(add.getByLabel('Position')).toHaveValue('40')
+  await add.getByRole('button', { name: 'Add level' }).click()
+
+  const list = page.getByRole('list', { name: /from the most open/ })
+  await expect(list.getByRole('listitem').last()).toContainText('Board only')
+
+  await page.getByRole('button', { name: 'Edit the level Board only' }).click()
+  const edit = page.getByRole('dialog', { name: 'Edit “Board only”' })
+  await edit.getByRole('textbox', { name: 'Name' }).fill('Board')
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await expect(list.getByRole('listitem').last()).toContainText('Board')
+  await expect(list.getByRole('listitem').last()).toContainText('1 of 2 active members')
+})
+
+test('change the settings and the members of a project', async () => {
+  await page.goto('/w/acme-corp/settings/projects')
+  await page.getByRole('table').getByRole('link', { name: 'Atlas' }).click()
+  await expect(page).toHaveURL(/\/settings\/projects\/atlas$/)
+
+  // Opening a private project shows who gains access before it happens.
+  await page.getByRole('radio', { name: /^Everyone in/ }).check()
+  await page.getByRole('radio', { name: /Use them right away/ }).check()
+  await page.getByLabel('Default confidentiality level').selectOption({ label: 'Internal' })
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  const open = page.getByRole('dialog', { name: 'Open “Atlas” to the whole workspace?' })
+  await expect(open).toContainText('1 more person will be able to open this project')
+  await expect(open).toContainText('Bob Marley')
+  await open.getByRole('button', { name: 'Open to everyone' }).click()
+  await expect(open).toBeHidden()
+
+  await page.getByRole('radio', { name: /^Only people you add/ }).check()
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  const close = page.getByRole('dialog', { name: 'Make “Atlas” private?' })
+  await expect(close).toContainText('1 person will lose access to this project at once')
+  await close.getByRole('button', { name: 'Make it private' }).click()
+  await expect(close).toBeHidden()
+
+  await page.getByRole('button', { name: 'Add a member' }).click()
+  const add = page.getByRole('dialog', { name: 'Add someone to Atlas' })
+  await add
+    .getByLabel('Person', { exact: true })
+    .selectOption({ label: 'Bob Marley (bob@example.com)' })
+  await add.getByLabel('Role in this project').selectOption({ label: 'Editor' })
+  await add.getByRole('button', { name: 'Add to project' }).click()
+  await expect(page.getByLabel('Role of Bob Marley in this project')).toHaveValue('editor')
+})
+
+test('the access overview answers both questions', async () => {
+  await page.goto('/w/acme-corp/settings/access')
+  await page
+    .getByLabel('Person', { exact: true })
+    .selectOption({ label: 'Bob Marley (bob@example.com)' })
+  await expect(
+    page.getByRole('heading', { name: 'Bob Marley can open 2 of 2 projects' }),
+  ).toBeVisible()
+  await expect(page.getByText(/As Viewer, they see content in these projects up to/)).toBeVisible()
+
+  await page.getByRole('tab', { name: 'Who can see this project?' }).click()
+  await page.getByLabel('Project', { exact: true }).selectOption({ label: 'Atlas' })
+  await expect(page.getByRole('heading', { name: '2 people can open Atlas' })).toBeVisible()
+  const bob = page.getByRole('row', { name: /Bob Marley/ })
+  await expect(bob).toContainText('Editor')
+  await expect(bob).toContainText('Restricted')
+})
+
+test('the activity log reads as sentences and filters by action', async () => {
+  await page.goto('/w/acme-corp/settings/activity')
+  await expect(
+    page.getByText('Ada Lovelace changed the role of bob@example.com from Editor to Viewer'),
+  ).toBeVisible()
+  await expect(page.getByText('Ada Lovelace invited dan@example.com as Viewer')).toBeVisible()
+
+  await page.getByLabel('What happened').selectOption({ label: 'Role changed' })
+  await expect(page.getByText('Ada Lovelace invited dan@example.com as Viewer')).toHaveCount(0)
+  await expect(
+    page.getByText('Ada Lovelace changed the role of bob@example.com from Editor to Viewer'),
+  ).toBeVisible()
+
+  await page.getByLabel('Who did it').selectOption({ label: 'Bob Marley' })
+  await expect(page.getByRole('heading', { name: 'Nothing matches these filters' })).toBeVisible()
+})
+
+test('model settings: the test button explains an unconfigured provider', async () => {
+  await page.goto('/w/acme-corp/settings/models')
+  const answers = page.getByRole('region', { name: 'Answers model' })
+  await answers.getByLabel('Provider').selectOption({ label: 'OpenAI-compatible' })
+  await answers.getByRole('textbox', { name: 'Model' }).fill('test-model')
+  await answers.getByRole('textbox', { name: /Base URL/ }).fill('http://127.0.0.1:9/v1')
+  await answers.getByRole('button', { name: 'Save' }).click()
+  await expect(answers.getByText('The address must start with https://.')).toBeVisible()
+
+  await answers.getByRole('textbox', { name: /Base URL/ }).fill('https://127.0.0.1:9/v1')
+  await answers.getByRole('button', { name: 'Save' }).click()
+  await expect(answers.getByText('Set for this workspace')).toBeVisible()
+
+  // No key for this address: the test says so in plain words.
+  await answers.getByRole('button', { name: 'Test' }).click()
+  await expect(answers.getByRole('alert')).toContainText('This model has no API key')
+
+  await answers.getByLabel('API key').fill('sk-not-a-real-key')
+  await answers.getByRole('button', { name: 'Save' }).click()
+  await expect(answers.getByText(/A key is saved for this workspace/)).toBeVisible()
+  await answers.getByRole('button', { name: 'Test' }).click()
+  await expect(answers.getByRole('alert')).toContainText("Syna can't reach the provider", {
+    timeout: 20_000,
+  })
+
+  await answers.getByRole('button', { name: 'Use the server default' }).click()
+  await expect(answers.getByText('Set for this workspace')).toHaveCount(0)
+})
+
+test('rename the workspace', async () => {
+  await page.goto('/w/acme-corp/settings')
+  await page.getByRole('textbox', { name: 'Workspace name' }).fill('Acme Corporation')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('button', { name: /current: Acme Corporation/ })).toBeVisible()
+})
+
+test('instance admin: deactivate and reactivate an account', async () => {
+  await page.getByRole('link', { name: 'Instance admin' }).click()
+  await expect(page).toHaveURL(/\/admin$/)
+  await expect(page.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible()
+  await expect(page.getByText(/gives no access to the content of any workspace/)).toBeVisible()
+
+  const bob = page.getByRole('row', { name: /Bob Marley/ })
+  await bob.getByRole('button', { name: 'Actions for Bob Marley' }).click()
+  await page.getByRole('menuitem', { name: 'Deactivate account' }).click()
+  const deactivate = page.getByRole('dialog', { name: 'Deactivate the account of Bob Marley?' })
+  await expect(deactivate).toContainText('all their access tokens are revoked')
+  await deactivate.getByRole('button', { name: 'Deactivate' }).click()
+  await expect(bob).toContainText('Deactivated')
+
+  await bob.getByRole('button', { name: 'Actions for Bob Marley' }).click()
+  await page.getByRole('menuitem', { name: 'Reactivate account' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Reactivate' }).click()
+  await expect(bob).toContainText('Active')
+  await expect(bob).not.toContainText('Deactivated')
+})
+
+test('instance status says what needs attention', async () => {
+  await page
+    .getByRole('navigation', { name: 'Instance administration' })
+    .getByRole('link', {
+      name: 'Status',
+    })
+    .click()
+  await expect(page.getByRole('heading', { name: 'Status', level: 1 })).toBeVisible()
+  // The end-to-end stack runs no worker.
+  await expect(page.getByText(/No worker is running/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Database' })).toBeVisible()
 })
