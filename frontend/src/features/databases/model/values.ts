@@ -241,7 +241,9 @@ export function cellText(prop: Property, value: unknown, ctx: CellContext): stri
     case 'checkbox':
       return value === true ? '✓' : ''
     case 'date':
-      return value ? formatDate(value as DateValue, prop.config, ctx.locale) : ''
+      return value && typeof (value as DateValue).start === 'string'
+        ? formatDate(value as DateValue, prop.config, ctx.locale)
+        : ''
     case 'created_time':
     case 'last_edited_time':
       return typeof value === 'string'

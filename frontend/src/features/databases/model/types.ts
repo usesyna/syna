@@ -88,9 +88,8 @@ export type ComputedValue =
   | {
       type: 'empty' | 'boolean' | 'number' | 'text' | 'date' | 'list'
       value: unknown
-      partial?: boolean
     }
-  | { error: string }
+  | { error: string; code?: 'too_large' | string }
 
 export interface Sort {
   property: string

@@ -108,12 +108,13 @@
     "addGroup": "Add a group",
     "clear": "Remove all filters",
     "remove": "Remove this condition",
-    "deletedProperty": "A deleted property",
+    "deletedProperty": "A deleted property: this condition is ignored",
     "byProperty": "Filter",
     "count_one": "{{count}} filter",
     "count_other": "{{count}} filters",
     "quickOnly": "Show only this {{name}}",
-    "quickExclude": "Hide this {{name}}"
+    "quickExclude": "Hide this {{name}}",
+    "misfit": "This condition no longer fits its property and is ignored. Change it or remove it."
   },
   "operators": {
     "equals": "is",
@@ -307,7 +308,8 @@
     "blocked": "Some rows you can't open have a value that would be lost, so the type can't change. Ask someone with a higher clearance.",
     "confirm_one": "I understand that {{count}} value will be lost",
     "confirm_other": "I understand that {{count}} values will be lost",
-    "submit": "Change type"
+    "submit": "Change type",
+    "needsOptions": "Some rows at a higher level have values that would become options. Add the options yourself to continue."
   },
   "formula": {
     "label": "Formula",
@@ -324,8 +326,9 @@
     "unchecked": "Not checked",
     "someone": "Someone",
     "formulaError": "Can't compute",
-    "partial": "Based only on the related rows you can open",
-    "notANumber": "That isn't a number. Try 12, 3.5 or -4."
+    "notANumber": "That isn't a number. Try 12, 3.5 or -4.",
+    "tooLarge": "Too large to compute",
+    "tooLargeHelp": "The relation or the rollup reads too many rows. Narrow the relation, or roll up fewer rows, to see a value."
   },
   "picker": {
     "search": "Search or create",
@@ -387,7 +390,13 @@
     "edit": "Edit property",
     "applyToAll": "Apply to all",
     "bulkPlaceholder": "New value, empty to clear",
-    "clearSelection": "Clear selection"
+    "clearSelection": "Clear selection",
+    "gone": "“{{title}}” is no longer available to you",
+    "goneHelp": "Someone changed who can open it, or moved it to the trash. Your change was not saved.",
+    "someGone": "Some rows are no longer available to you",
+    "someGoneHelp": "Nothing was changed. The view now shows the rows you can open.",
+    "duplicateChanged": "The row changed meanwhile",
+    "duplicateChangedHelp": "It wasn’t copied. Open it again to see how it is now, then duplicate it."
   },
   "row": {
     "properties": "Properties",

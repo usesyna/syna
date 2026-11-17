@@ -2,6 +2,7 @@ import { Check, FileText, Paperclip, TriangleAlert } from 'lucide-react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/ui/Avatar'
+import { Tooltip } from '@/components/ui/Tooltip'
 import { attachmentUrl } from '@/features/pages/page/upload'
 import { cn } from '@/lib/cn'
 import type { CellContext } from '../model/values'
@@ -27,7 +28,12 @@ interface CellDisplayProps {
   className?: string
 }
 
-/** How a cell reads, for every property type. Editing happens elsewhere. */
+function isDateValue(value: unknown): value is DateValue {
+  return Boolean(value) && typeof (value as DateValue).start === 'string'
+}
+
+/** How a cell reads, for every property type. Editing happens elsewhere. A value that does not
+ * fit its type arrives empty and reads as empty. */
 export const CellDisplay = memo(function CellDisplay({
   prop,
   value,
@@ -96,7 +102,7 @@ export const CellDisplay = memo(function CellDisplay({
         </span>
       )
     case 'date':
-      return value ? (
+      return isDateValue(value) ? (
         <span className={cn('truncate text-fg-muted tabular-nums', className)}>
           {formatDate(value as DateValue, prop.config, ctx.locale)}
         </span>
@@ -217,6 +223,19 @@ export const CellDisplay = memo(function CellDisplay({
     case 'rollup': {
       const computed = value as ComputedValue | undefined
       if (!computed) return null
+      if ('error' in computed && computed.code === 'too_large') {
+        // Not broken: the relation or the rollup reads too many rows to compute here.
+        return (
+          <Tooltip content={t('cell.tooLargeHelp')}>
+            <span
+              tabIndex={-1}
+              className={cn('min-w-0 truncate text-xs text-fg-subtle italic', className)}
+            >
+              {t('cell.tooLarge')}
+            </span>
+          </Tooltip>
+        )
+      }
       if ('error' in computed) {
         return (
           <span
@@ -251,14 +270,8 @@ export const CellDisplay = memo(function CellDisplay({
             computed.type === 'date' && 'text-fg-muted',
             className,
           )}
-          title={computed.partial ? t('cell.partial') : undefined}
         >
           {text}
-          {computed.partial ? (
-            <span aria-label={t('cell.partial')} className="ml-0.5 text-fg-subtle">
-              *
-            </span>
-          ) : null}
         </span>
       )
     }

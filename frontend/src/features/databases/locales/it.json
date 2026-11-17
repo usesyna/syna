@@ -108,12 +108,13 @@
     "addGroup": "Aggiungi un gruppo",
     "clear": "Togli tutti i filtri",
     "remove": "Togli questa condizione",
-    "deletedProperty": "Una proprietà eliminata",
+    "deletedProperty": "Una proprietà eliminata: la condizione viene ignorata",
     "byProperty": "Filtra",
     "count_one": "{{count}} filtro",
     "count_other": "{{count}} filtri",
     "quickOnly": "Mostra solo questo valore di {{name}}",
-    "quickExclude": "Nascondi questo valore di {{name}}"
+    "quickExclude": "Nascondi questo valore di {{name}}",
+    "misfit": "Questa condizione non è più adatta alla sua proprietà e viene ignorata. Cambiala o toglila."
   },
   "operators": {
     "equals": "è",
@@ -307,7 +308,8 @@
     "blocked": "Alcune righe che non puoi aprire hanno un valore che andrebbe perso, quindi il tipo non si può cambiare. Chiedi a qualcuno con un livello di accesso più alto.",
     "confirm_one": "Ho capito che {{count}} valore andrà perso",
     "confirm_other": "Ho capito che {{count}} valori andranno persi",
-    "submit": "Cambia tipo"
+    "submit": "Cambia tipo",
+    "needsOptions": "Alcune righe a un livello più alto hanno valori che diventerebbero opzioni. Aggiungi tu le opzioni per continuare."
   },
   "formula": {
     "label": "Formula",
@@ -324,8 +326,9 @@
     "unchecked": "Non spuntata",
     "someone": "Qualcuno",
     "formulaError": "Non calcolabile",
-    "partial": "Calcolato solo sulle righe collegate che puoi aprire",
-    "notANumber": "Non è un numero. Prova con 12, 3,5 o -4."
+    "notANumber": "Non è un numero. Prova con 12, 3,5 o -4.",
+    "tooLarge": "Troppo grande da calcolare",
+    "tooLargeHelp": "La relazione o l'aggregazione legge troppe righe. Restringi la relazione, o aggrega meno righe, per vedere un valore."
   },
   "picker": {
     "search": "Cerca o crea",
@@ -387,7 +390,13 @@
     "edit": "Modifica una proprietà",
     "applyToAll": "Applica a tutte",
     "bulkPlaceholder": "Nuovo valore, vuoto per svuotare",
-    "clearSelection": "Annulla la selezione"
+    "clearSelection": "Annulla la selezione",
+    "gone": "“{{title}}” non è più disponibile per te",
+    "goneHelp": "Qualcuno ha cambiato chi può aprirla, oppure l’ha spostata nel cestino. La tua modifica non è stata salvata.",
+    "someGone": "Alcune righe non sono più disponibili per te",
+    "someGoneHelp": "Non è cambiato nulla. Ora la vista mostra le righe che puoi aprire.",
+    "duplicateChanged": "La riga è cambiata nel frattempo",
+    "duplicateChangedHelp": "Non è stata copiata. Riaprila per vedere com’è ora, poi duplicala."
   },
   "row": {
     "properties": "Proprietà",
