@@ -312,8 +312,13 @@ async def require_webhook(
 
 
 async def update_webhook(
-    session: AsyncSession, webhook: IncomingWebhook, payload: IncomingWebhookUpdate
+    session: AsyncSession,
+    principal: Principal,
+    webhook: IncomingWebhook,
+    payload: IncomingWebhookUpdate,
 ) -> None:
+    """Rename it, change how its posts look, pause it. Lifting a pause lets its holder post
+    again: a browser session."""
     changes = payload.model_dump(exclude_unset=True)
     changed = []
     for field in ("name", "display_name", "icon"):
@@ -325,6 +330,8 @@ async def update_webhook(
             changed.append(field)
     paused = changes.get("paused")
     if paused is not None and (webhook.paused_at is not None) != paused:
+        if not paused:
+            permissions.ensure_browser_session(principal)
         webhook.paused_at = datetime.now(UTC) if paused else None
         changed.append("paused")
     if not changed:

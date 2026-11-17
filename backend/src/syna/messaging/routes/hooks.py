@@ -64,10 +64,14 @@ async def create_channel_webhook(
 
 @router.patch("/webhooks/{webhook_id}")
 async def update_channel_webhook(
-    payload: IncomingWebhookUpdate, webhook: ManagedWebhook, session: SessionDep
+    payload: IncomingWebhookUpdate,
+    webhook: ManagedWebhook,
+    principal: PrincipalDep,
+    session: SessionDep,
 ) -> IncomingWebhookOut:
-    """Rename it, change how its posts look, or pause it."""
-    await hooks.update_webhook(session, webhook, payload)
+    """Rename it, change how its posts look, or pause it. Resuming a paused one takes a
+    browser session (403 `auth.session_required` for a token)."""
+    await hooks.update_webhook(session, principal, webhook, payload)
     await session.commit()
     return hooks.webhook_out(webhook)
 

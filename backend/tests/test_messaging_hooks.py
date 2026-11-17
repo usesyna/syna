@@ -351,3 +351,27 @@ async def test_creating_a_webhook_or_rotating_its_secret_needs_a_browser_session
     assert (await world.editor.client.post(f"/webhooks/{webhook['id']}/secret")).status_code == 200
     # Taking the access away narrows it: a token still may.
     assert (await editor.delete(f"/webhooks/{webhook['id']}")).status_code == 204
+
+
+async def test_resuming_a_paused_webhook_needs_a_browser_session(
+    api: Api, world: World, channel: dict, anonymous: AsyncClient
+) -> None:
+    """A pause is a protection: a token may put it on, only a person at a browser lifts it."""
+    webhook = await create(world.editor, channel)
+    editor, _ = await api.token(world.editor, include_conversations=True)
+    paused = await editor.patch(f"/webhooks/{webhook['id']}", json={"paused": True})
+    assert paused.status_code == 200
+    assert paused.json()["paused"] is True
+
+    refused = await editor.patch(f"/webhooks/{webhook['id']}", json={"paused": False})
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "auth.session_required"
+    assert (await send(anonymous, webhook, {"text": "x"})).json()["code"] == "webhook.paused"
+    # Renaming it, or asking for the state it is in, is no grant.
+    renamed = await editor.patch(f"/webhooks/{webhook['id']}", json={"name": "Builds"})
+    assert renamed.status_code == 200
+
+    resumed = await world.editor.client.patch(f"/webhooks/{webhook['id']}", json={"paused": False})
+    assert resumed.json()["paused"] is False
+    assert (await editor.patch(f"/webhooks/{webhook['id']}", json={"paused": False})).is_success
+    assert (await send(anonymous, webhook, {"text": "back"})).status_code == 200
