@@ -443,6 +443,32 @@ test('share a page with its preview, read it without signing in, then stop shari
   expect(calls.length).toBeGreaterThan(0)
   expect(calls.filter((path) => !path.startsWith('/api/v1/public/'))).toEqual([])
 
+  // A sub-page added after publishing stays private until someone reviews it.
+  const later = await (
+    await adaContext.request.post(`/api/v1/projects/${projectId}/pages`, {
+      data: { title: 'Comms plan', parent_id: pageId },
+    })
+  ).json()
+  await visitor.goto(new URL(url).pathname)
+  await expect(visitor.getByRole('heading', { level: 1, name: 'Release checklist' })).toBeVisible()
+  await expect(visitor.getByRole('link', { name: 'Comms plan' })).toHaveCount(0)
+  const hidden = await anonymous.request.get(
+    `/api/v1/public/shares/${url.split('/share/')[1]}/pages/${later.id}`,
+  )
+  expect(hidden.status()).toBe(404)
+  await page.getByRole('button', { name: 'Public', exact: true }).click()
+  await expect(dialog.getByText('1 new sub-page is not public yet.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Review and publish them' }).click()
+  await expect(dialog.getByText('Publishing them makes this public:')).toBeVisible()
+  await expect(dialog).toContainText('New to the link: 1 new sub-page.')
+  await dialog.getByRole('button', { name: 'Publish them' }).click()
+  await expect(page.getByText('Published', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('1 new sub-page is not public yet.')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Close' }).last().click()
+  await expect(dialog).toHaveCount(0)
+  await visitor.reload()
+  await expect(visitor.getByRole('link', { name: 'Comms plan' }).first()).toBeVisible()
+
   // Stop sharing: the link dies at once.
   await page.getByRole('button', { name: 'Public', exact: true }).click()
   await dialog.getByRole('button', { name: 'Stop sharing' }).click()
@@ -497,7 +523,83 @@ test('with the setting off, Share explains who can turn it on', async ({ browser
   await graceContext.close()
 
   await page.getByRole('radio', { name: /Editors and admins/ }).click()
-  await expect(page.getByText('Editors and admins can share pages on the web', { exact: true })).toBeVisible()
+  await expect(
+    page.getByText('Editors and admins can share pages on the web', { exact: true }),
+  ).toBeVisible()
+})
+
+test('a link whose publisher can no longer publish is taken over by someone who can', async ({
+  browser,
+}) => {
+  // Grace publishes, then loses the editor role: her link stops being served.
+  const graceContext = await signedIn(browser, grace)
+  const shared = await graceContext.request.post(`/api/v1/pages/${subpageId}/public-link`, {
+    data: { include_subpages: false, confirm: true },
+  })
+  expect(shared.ok()).toBe(true)
+  const { link } = (await shared.json()) as { link: { url: string } }
+  await graceContext.close()
+  const members = await (
+    await adaContext.request.get(`/api/v1/workspaces/${workspaceId}/members`)
+  ).json()
+  const graceId = members.find((member: { email: string }) => member.email === grace.email).user_id
+  const demoted = await adaContext.request.patch(
+    `/api/v1/workspaces/${workspaceId}/members/${graceId}`,
+    { data: { role: 'viewer' } },
+  )
+  expect(demoted.ok()).toBe(true)
+
+  const anonymous = await browser.newContext()
+  const visitor = await anonymous.newPage()
+  await visitor.goto(new URL(link.url).pathname)
+  await expect(visitor.getByRole('heading', { name: "This page isn't available" })).toBeVisible()
+
+  // Ada sees who confirmed it and why it is off, and takes it over after the preview.
+  await page.goto(`${pageUrl.replace(pageId, subpageId)}`)
+  await page.getByRole('button', { name: 'Share', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Share on the web' })
+  await expect(dialog).toContainText(`${grace.name} confirmed this link and can no longer publish`)
+  await expect(dialog.getByText('Taking over publishes this')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Take over this link' }).click()
+  await expect(page.getByText('You now publish this page', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('Public.')).toBeVisible()
+  await visitor.reload()
+  await expect(visitor.getByRole('heading', { level: 1, name: 'Rollback plan' })).toBeVisible()
+  await anonymous.close()
+
+  await adaContext.request.patch(`/api/v1/workspaces/${workspaceId}/members/${graceId}`, {
+    data: { role: 'editor' },
+  })
+  await adaContext.request.delete(`/api/v1/pages/${subpageId}/public-link`)
+})
+
+test('opening a private project to the workspace shows who gains access first', async () => {
+  const created = await (
+    await adaContext.request.post(`/api/v1/workspaces/${workspaceId}/projects`, {
+      data: {
+        name: 'Board notes',
+        visibility: 'private',
+        default_level_rank: INTERNAL,
+        fact_review_mode: 'auto',
+      },
+    })
+  ).json()
+  // Without the confirmation the server refuses, with the same preview.
+  const refused = await adaContext.request.patch(`/api/v1/projects/${created.id}`, {
+    data: { visibility: 'workspace' },
+  })
+  expect(refused.status()).toBe(409)
+
+  await page.goto(`/w/${workspaceSlug}/settings/projects/${created.slug}`)
+  await page.getByRole('radio', { name: /Everyone in/ }).click()
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('3 more people will be able to open this project')
+  await expect(dialog.getByRole('listitem').filter({ hasText: 'Viewer' })).toHaveCount(2)
+  await dialog.getByRole('button', { name: 'Open to everyone' }).click()
+  await expect(page.getByText('Project settings saved', { exact: true })).toBeVisible()
+  const after = await (await adaContext.request.get(`/api/v1/projects/${created.id}`)).json()
+  expect(after.visibility).toBe('workspace')
 })
 
 test('an expired link shows the same friendly page', async ({ browser }) => {
