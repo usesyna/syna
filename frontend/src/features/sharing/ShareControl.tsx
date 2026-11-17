@@ -9,6 +9,7 @@ import {
   Lightbulb,
   Link2,
   Paperclip,
+  Table2,
 } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import { useState } from 'react'
@@ -38,7 +39,8 @@ import {
 import { iconSm } from '@/components/ui/icon'
 import { Input, Select } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { usePage } from '@/features/pages/api'
+import { usePage, usePageChildren } from '@/features/pages/api'
+import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { pagePaths } from '@/features/pages/paths'
 import { fullDate, timeAgo } from '@/features/pages/time'
 import { cn } from '@/lib/cn'
@@ -188,6 +190,7 @@ function CreateLink({
         />
         <Exposure
           workspace={workspace}
+          pageId={page.id}
           preview={preview.data}
           loading={preview.isPending || preview.isPlaceholderData}
           error={preview.error}
@@ -295,6 +298,7 @@ function LinkOptions({
 /** Exactly what becomes public, said so that the consequence cannot be missed. */
 function Exposure({
   workspace,
+  pageId,
   preview,
   loading,
   error,
@@ -302,6 +306,7 @@ function Exposure({
   heading,
 }: {
   workspace: Workspace
+  pageId: string
   preview: PublicLinkPreview | undefined
   loading: boolean
   error: unknown
@@ -310,9 +315,35 @@ function Exposure({
 }) {
   const { t, i18n } = useTranslation('sharing')
   const levels = useLevels(workspace.id)
+  // A database kept inside the page is one of its sub-pages: with them, it is published.
+  const children = usePageChildren(
+    preview?.project_id ?? '',
+    pageId,
+    Boolean(preview?.include_subpages && preview.embedded_databases),
+  )
+  const published = new Set(preview?.page_ids ?? [])
+  const inlineDatabases = preview?.include_subpages
+    ? (children.data ?? []).filter(
+        (node) => node.node === 'page' && node.kind === 'database' && published.has(node.id),
+      ).length
+    : 0
   if (error) return <FormAlert>{errorMessage(error)}</FormAlert>
   const level = levels.data?.find((item) => item.rank === preview?.level_rank)
   const hidden: { icon: ReactNode; text: string }[] = []
+  // Embedded whiteboards and databases are not on the public page at all.
+  const leftOut: { icon: ReactNode; text: string }[] = []
+  if (preview?.embedded_whiteboards) {
+    leftOut.push({
+      icon: <BoardIcon className={iconSm} />,
+      text: t('preview.whiteboards', { count: preview.embedded_whiteboards }),
+    })
+  }
+  if (preview?.embedded_databases) {
+    leftOut.push({
+      icon: <Table2 aria-hidden className={iconSm} />,
+      text: t('preview.databases', { count: preview.embedded_databases }),
+    })
+  }
   if (preview?.citations) {
     hidden.push({
       icon: <Lightbulb aria-hidden className={iconSm} />,
@@ -381,6 +412,23 @@ function Exposure({
                   {entry.text}
                 </span>
               ))}
+            </li>
+          ) : null}
+          {leftOut.length ? (
+            <li className="mt-1 grid gap-1">
+              <span className="text-xs font-semibold text-fg-subtle">{t('preview.leftOut')}</span>
+              {leftOut.map((entry) => (
+                <span key={entry.text} className="flex items-center gap-2">
+                  {entry.icon}
+                  {entry.text}
+                </span>
+              ))}
+            </li>
+          ) : null}
+          {inlineDatabases ? (
+            <li className="flex items-start gap-2 font-medium text-fg">
+              <Table2 aria-hidden className={cn(iconSm, 'mt-0.5 shrink-0')} />
+              {t('preview.inlineDatabases', { count: inlineDatabases })}
             </li>
           ) : null}
           {preview.new_subpages || preview.new_attachments ? (
@@ -554,6 +602,7 @@ function ManageLink({
         {widening ? (
           <Exposure
             workspace={workspace}
+            pageId={page.id}
             preview={preview.data}
             loading={preview.isPending || preview.isPlaceholderData}
             error={preview.error}
