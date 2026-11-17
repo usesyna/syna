@@ -24,6 +24,7 @@ import {
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
+import { previewWhiteboardMove, useMoveWhiteboard } from '@/features/whiteboards/api'
 import { isPageNode, usePageChildren, useMovePage, useMovePreview, wideningOf } from '../api'
 import type { PageNode } from '../api'
 import { PageIcon } from '../PageIcon'
@@ -45,17 +46,23 @@ interface MoveDialogProps {
   /** The project the page is in now. */
   project: Project
   page: Pick<PageNode, 'id' | 'title' | 'parent_id' | 'level_rank' | 'has_children'>
+  /** A whiteboard moves the same way, but only pages that are not databases hold it. */
+  kind?: 'page' | 'whiteboard'
   onClose: () => void
 }
 
 /** Choose where a page goes, with the keyboard or the pointer: the accessible way to move. */
-export function MoveDialog({ workspace, project, page, onClose }: MoveDialogProps) {
-  const { t } = useTranslation('pages')
+export function MoveDialog({ workspace, project, page, kind = 'page', onClose }: MoveDialogProps) {
+  const isBoard = kind === 'whiteboard'
+  const { t: tPages } = useTranslation('pages')
+  const { t } = useTranslation(isBoard ? 'whiteboards' : 'pages')
   const { t: tCommon } = useTranslation()
   const notify = useToast()
   const projects = useProjects(workspace.id)
   const levels = useLevels(workspace.id)
-  const move = useMovePage()
+  const movePage = useMovePage()
+  const moveBoard = useMoveWhiteboard()
+  const move = isBoard ? moveBoard : movePage
   const current = keyOf(project.id, page.parent_id)
   const [choice, setChoice] = useState<Destination | null>(null)
   const title = page.title || t('untitled')
@@ -70,7 +77,11 @@ export function MoveDialog({ workspace, project, page, onClose }: MoveDialogProp
       }
     : null
   // Across projects the dry run says who gains access before anything moves.
-  const preview = useMovePreview(page.id, crossing ? target : null)
+  const preview = useMovePreview(
+    page.id,
+    crossing ? target : null,
+    isBoard ? previewWhiteboardMove : undefined,
+  )
   // A refusal at the last moment carries the fresh change: it replaces what was shown.
   const refused = wideningOf(move.error)
   const change = refused ?? preview.data?.move_change
@@ -81,20 +92,14 @@ export function MoveDialog({ workspace, project, page, onClose }: MoveDialogProp
 
   function submit() {
     if (!choice || !target) return
-    move.mutate(
-      {
-        pageId: page.id,
-        target,
-        // The person read who gains access; a change since then asks again.
-        confirmWidening: Boolean(change?.widening),
-      },
-      {
-        onSuccess: () => {
-          notify({ title: t('move.moved', { title, destination: choice.name }) })
-          onClose()
-        },
-      },
-    )
+    // The person read who gains access; a change since then asks again.
+    const confirmWidening = Boolean(change?.widening)
+    const onSuccess = () => {
+      notify({ title: t('move.moved', { title, destination: choice.name }) })
+      onClose()
+    }
+    if (isBoard) moveBoard.mutate({ whiteboardId: page.id, target, confirmWidening }, { onSuccess })
+    else movePage.mutate({ pageId: page.id, target, confirmWidening }, { onSuccess })
   }
 
   return (
@@ -129,7 +134,7 @@ export function MoveDialog({ workspace, project, page, onClose }: MoveDialogProp
                       current={current === keyOf(target.id, null)}
                       depth={0}
                       icon={<Avatar name={target.name} size="xs" shape="square" decorative />}
-                      label={t('move.topLevel', { project: target.name })}
+                      label={tPages('move.topLevel', { project: target.name })}
                     />
                     <Choices
                       projectId={target.id}
@@ -137,6 +142,7 @@ export function MoveDialog({ workspace, project, page, onClose }: MoveDialogProp
                       depth={1}
                       excludeId={page.id}
                       current={current}
+                      boards={isBoard}
                     />
                   </div>
                 )
@@ -147,9 +153,13 @@ export function MoveDialog({ workspace, project, page, onClose }: MoveDialogProp
             <MoveAudience
               workspaceId={workspace.id}
               change={change}
-              what={t(page.has_children ? 'widening.thesePages' : 'widening.thisPage', {
-                ns: 'common',
-              })}
+              what={tCommon(
+                isBoard
+                  ? 'widening.thisBoard'
+                  : page.has_children
+                    ? 'widening.thesePages'
+                    : 'widening.thisPage',
+              )}
               loading={preview.isPending}
               error={preview.error}
             />
@@ -188,12 +198,15 @@ function Choices({
   depth,
   excludeId,
   current,
+  boards = false,
 }: {
   projectId: string
   parentId: string | null
   depth: number
   excludeId: string
   current: string
+  /** Choosing for a whiteboard: databases don't hold one. */
+  boards?: boolean
 }) {
   const { t } = useTranslation('pages')
   const children = usePageChildren(projectId, parentId)
@@ -203,7 +216,7 @@ function Choices({
   }
   return children.data
     .filter(isPageNode)
-    .filter((page) => page.id !== excludeId)
+    .filter((page) => page.id !== excludeId && !(boards && page.kind === 'database'))
     .map((page) => {
       const name = page.title || t('untitled')
       return (
@@ -215,6 +228,7 @@ function Choices({
           depth={depth}
           excludeId={excludeId}
           current={current}
+          boards={boards}
         />
       )
     })
@@ -227,6 +241,7 @@ function ChoiceRow({
   depth,
   excludeId,
   current,
+  boards,
 }: {
   page: PageNode
   name: string
@@ -234,6 +249,7 @@ function ChoiceRow({
   depth: number
   excludeId: string
   current: string
+  boards: boolean
 }) {
   const { t } = useTranslation('pages')
   const [open, setOpen] = useState(false)
@@ -269,6 +285,7 @@ function ChoiceRow({
           depth={depth + 1}
           excludeId={excludeId}
           current={current}
+          boards={boards}
         />
       ) : null}
     </>
