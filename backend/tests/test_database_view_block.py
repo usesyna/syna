@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.memory.models import MemoryItem
 from syna.pages import document
 
-from .conftest import Actor, World
+from .conftest import Actor, Api, World
 from .database_support import create_database, create_row
 from .test_whiteboards_embedding import page, paragraph, store
 
@@ -150,3 +150,53 @@ async def test_public_links_serve_nothing_of_a_database_shown_in_a_page(
     for hidden in ("databaseView", "Tasks board", "Ship the release", tasks["id"]):
         assert hidden not in body
     assert len(served.json()["content"]["content"][0]["content"]) == 1
+
+
+async def test_agents_read_a_database_shown_in_a_page_as_a_reference_and_keep_it(
+    world: World, api: Api
+) -> None:
+    from .mcp_support import connect, ok
+
+    host = await page(world.owner, world.general, "Host", level_rank=0)
+    tasks = await create_database(world.owner, world.general, "Tasks", level_rank=10)
+    payroll = await create_database(world.owner, world.general, "Payroll", level_rank=20)
+    view_id = tasks["views"][0]["id"]
+    await store(host["id"], view_block(tasks["id"], view_id), view_block(payroll["id"]))
+    _, created = await api.token(world.editor)
+
+    async with connect(created["token"]) as client:
+        read = await ok(client, "get_page", id=host["id"])
+        markdown = read.data["markdown"]
+        assert f"[Tasks](syna://database/{tasks['id']}/views/{view_id})" in markdown
+        assert f"[restricted](syna://database/{payroll['id']})" in markdown
+        assert "Payroll" not in read.dump()
+        mentions = {m["id"]: m for m in read.data["mentions"]}
+        assert mentions[tasks["id"]]["title"] == "Tasks"
+        assert mentions[payroll["id"]]["state"] == "restricted"
+        await ok(
+            client,
+            "update_page",
+            id=host["id"],
+            markdown=markdown,
+            base_version=read.data["page"]["version"],
+        )
+
+    content = (await world.owner.client.get(f"/pages/{host['id']}/content")).json()["content"]
+    blocks = [
+        node for container in content["content"][0]["content"] for node in container["content"]
+    ]
+    assert blocks == [
+        {"type": "databaseView", "attrs": {"databaseId": tasks["id"], "viewId": view_id}},
+        {"type": "databaseView", "attrs": {"databaseId": payroll["id"]}},
+    ]
+
+
+def test_markdown_export_writes_a_link_line_without_a_title() -> None:
+    from syna.pages.markdown import page_content_to_markdown
+
+    database_id = uuid.uuid4()
+    content = {
+        "type": "doc",
+        "content": [{"type": "blockGroup", "content": [view_block(str(database_id))]}],
+    }
+    assert page_content_to_markdown(content) == f"[Database](/pages/{database_id})\n"

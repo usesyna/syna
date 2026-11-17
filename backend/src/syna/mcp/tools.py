@@ -787,7 +787,9 @@ class GetPage(Arguments):
     description=(
         "Read a page as Markdown. Citations of memory items read [title](syna://memory/<id>) "
         "and links to pages [title](syna://page/<id>); a whiteboard shown in the page is a "
-        "paragraph [title](syna://whiteboard/<id>); one you cannot read shows 'restricted'. "
+        "paragraph [title](syna://whiteboard/<id>), a database shown in it [title]"
+        "(syna://database/<id>) (with /views/<view id> for a saved view); one you cannot read "
+        "shows 'restricted'. "
         "Keep those links when you write the page back with update_page. 'version' is what "
         "update_page takes as base_version. A database row starts with its values; a "
         "database shows its description and properties."
