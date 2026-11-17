@@ -12,7 +12,8 @@
  * The socket authenticates with the session cookie. Close codes:
  *   4401  the session ended: stop, the person signs in again
  *   4408  this client read too slowly: reconnect at once with the cursor
- *   1013  reconnect with the cursor, at once when the reason is "Reconnect"
+ *   4429  too many connections, 1013 the server is busy: wait, 5 seconds at
+ *         first and up to a minute, then reconnect with the cursor
  * anything else reconnects with a growing, jittered delay.
  *
  * Use it through RealtimeProvider and the hooks there; this module has no React.
@@ -51,9 +52,13 @@ interface ClientOptions {
 
 const CLOSE_UNAUTHENTICATED = 4401
 const CLOSE_SLOW_CONSUMER = 4408
+const CLOSE_TOO_MANY = 4429
 const CLOSE_TRY_AGAIN = 1013
 const FIRST_DELAY_MS = 500
 const MAX_DELAY_MS = 30_000
+// When the server asks for patience, the wait starts longer and grows further.
+const THROTTLED_FIRST_DELAY_MS = 5_000
+const THROTTLED_MAX_DELAY_MS = 60_000
 // Without a heartbeat for this many intervals, the connection is presumed dead.
 const MISSED_HEARTBEATS = 2.5
 const DEFAULT_HEARTBEAT_S = 20
@@ -73,6 +78,7 @@ export class RealtimeClient {
   private listeners = new Map<string, Set<Listener>>()
   private statusListeners = new Set<(status: RealtimeStatus) => void>()
   private attempt = 0
+  private throttled = 0
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private watchdog: ReturnType<typeof setTimeout> | null = null
   private heartbeatMs = DEFAULT_HEARTBEAT_S * 1000
@@ -136,6 +142,7 @@ export class RealtimeClient {
     if (this.stopped || this.status === 'open' || this.status === 'signedOut') return
     this.clearTimers()
     this.attempt = 0
+    this.throttled = 0
     this.open()
   }
 
@@ -156,7 +163,7 @@ export class RealtimeClient {
       if (this.socket !== socket) return
       this.socket = null
       this.clearTimers()
-      this.closed(event.code, event.reason)
+      this.closed(event.code)
     }
     socket.onerror = () => {
       // A close event follows: the retry is decided there.
@@ -164,7 +171,7 @@ export class RealtimeClient {
     this.armWatchdog()
   }
 
-  private closed(code: number, reason: string): void {
+  private closed(code: number): void {
     if (this.stopped) return
     if (code === CLOSE_UNAUTHENTICATED) {
       this.stopped = true
@@ -172,10 +179,14 @@ export class RealtimeClient {
       this.options.onSignedOut?.()
       return
     }
+    if (code === CLOSE_TOO_MANY || code === CLOSE_TRY_AGAIN) {
+      // The quiet "reconnecting" state, and no hurry: the server asked for room.
+      this.setStatus('reconnecting')
+      this.scheduleRetry(true)
+      return
+    }
     this.setStatus(this.hadHello ? 'reconnecting' : 'connecting')
-    const atOnce =
-      code === CLOSE_SLOW_CONSUMER || (code === CLOSE_TRY_AGAIN && reason === 'Reconnect')
-    if (atOnce) {
+    if (code === CLOSE_SLOW_CONSUMER) {
       this.attempt = 0
       this.open()
     } else {
@@ -183,12 +194,18 @@ export class RealtimeClient {
     }
   }
 
-  private scheduleRetry(): void {
+  private scheduleRetry(throttled = false): void {
     if (this.stopped) return
-    const base = Math.min(MAX_DELAY_MS, FIRST_DELAY_MS * 2 ** this.attempt)
-    this.attempt += 1
+    let base: number
+    if (throttled) {
+      base = Math.min(THROTTLED_MAX_DELAY_MS, THROTTLED_FIRST_DELAY_MS * 2 ** this.throttled)
+      this.throttled += 1
+    } else {
+      base = Math.min(MAX_DELAY_MS, FIRST_DELAY_MS * 2 ** this.attempt)
+      this.attempt += 1
+    }
     // Jitter, so that a restarted server is not hit by every client at once.
-    const delay = base / 2 + Math.random() * (base / 2)
+    const delay = throttled ? base : base / 2 + Math.random() * (base / 2)
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null
       this.open()
@@ -211,6 +228,7 @@ export class RealtimeClient {
       this.hadHello = true
       this.userId = data.user_id
       this.attempt = 0
+      this.throttled = 0
       if (data.heartbeat_interval) this.heartbeatMs = data.heartbeat_interval * 1000
       this.cursor = frame.seq ?? this.cursor
       this.setStatus('open')

@@ -91,12 +91,37 @@ describe('RealtimeClient', () => {
     expect(signedOut).toHaveBeenCalled()
   })
 
-  it('reconnects at once when the server asks for it', () => {
+  it('reconnects at once when this client read too slowly', () => {
     const { client, sockets } = setup()
     client.start()
     sockets[0]!.frame('hello', { user_id: 'u1', resumed: false }, 1)
-    sockets[0]!.drop(1013, 'Reconnect')
+    sockets[0]!.drop(4408)
     expect(sockets).toHaveLength(2)
+  })
+
+  it('waits 5 seconds, then more up to a minute, when the server asks for room', () => {
+    const { client, sockets } = setup()
+    client.start()
+    sockets[0]!.frame('hello', { user_id: 'u1', resumed: false }, 1)
+    sockets[0]!.drop(4429)
+    expect(client.status).toBe('reconnecting')
+    vi.advanceTimersByTime(4900)
+    expect(sockets).toHaveLength(1)
+    vi.advanceTimersByTime(200)
+    expect(sockets).toHaveLength(2)
+    sockets[1]!.drop(1013, 'Reconnect')
+    vi.advanceTimersByTime(9900)
+    expect(sockets).toHaveLength(2)
+    vi.advanceTimersByTime(200)
+    expect(sockets).toHaveLength(3)
+    for (let i = 0; i < 6; i++) {
+      sockets.at(-1)!.drop(4429)
+      vi.advanceTimersByTime(60_000)
+    }
+    const before = sockets.length
+    sockets.at(-1)!.drop(4429)
+    vi.advanceTimersByTime(60_000)
+    expect(sockets).toHaveLength(before + 1)
   })
 
   it('backs off with growing delays and drops a silent connection', () => {
