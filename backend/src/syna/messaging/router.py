@@ -7,6 +7,7 @@ from syna.messaging.routes import (
     bots,
     commands,
     conversations,
+    hooks,
     messages,
     presence,
     reads,
@@ -22,3 +23,4 @@ router.include_router(search.router)
 router.include_router(bots.router)
 router.include_router(bot_events.router)
 router.include_router(commands.router)
+router.include_router(hooks.router)

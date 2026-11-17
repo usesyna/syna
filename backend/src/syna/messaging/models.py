@@ -225,6 +225,8 @@ class Message(Base):
     author_kind: Mapped[AuthorKind] = mapped_column(
         string_enum(AuthorKind, "author_kind"), server_default=AuthorKind.PERSON.value
     )
+    # Integrations: {"name", "icon", "source"} shown as the author (``syna.messaging.hooks``).
+    integration: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # Markdown. Emptied when the message is deleted: the row stays as a tombstone.
     body: Mapped[str] = mapped_column(Text)
     # What the body refers to, as data: [{"type": "user", "id": "..."}, {"type": "everyone"}].

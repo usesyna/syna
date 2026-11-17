@@ -223,6 +223,7 @@ class _Line:
     body: str
     created_at: datetime
     author_kind: AuthorKind = AuthorKind.PERSON
+    integration: dict | None = None
 
     @property
     def untrusted(self) -> bool:
@@ -237,7 +238,7 @@ def _author(line: _Line, names: dict[uuid.UUID, str]) -> str:
     if line.author_kind is AuthorKind.ASSISTANT:
         return "Syna (assistant)"
     if line.author_kind is AuthorKind.INTEGRATION:
-        return "Integration (integration)"
+        return f"{(line.integration or {}).get('name') or 'Integration'} (integration)"
     return name
 
 
@@ -261,7 +262,14 @@ async def _transcript(session: AsyncSession, lines: list[_Line]) -> str:
 def _live(conversation_id: uuid.UUID):
     """The messages of a conversation that have text to mirror."""
     return (
-        select(Message.id, Message.author_id, Message.body, Message.created_at, Message.author_kind)
+        select(
+            Message.id,
+            Message.author_id,
+            Message.body,
+            Message.created_at,
+            Message.author_kind,
+            Message.integration,
+        )
         .where(
             Message.conversation_id == conversation_id,
             Message.deleted_at.is_(None),

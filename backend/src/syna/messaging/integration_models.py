@@ -32,6 +32,10 @@ __all__ = [
     "BotDeliveryStatus",
     "CommandInvocation",
     "ConversationBot",
+    "IncomingWebhook",
+    "IncomingWebhookDelivery",
+    "IntegrationThread",
+    "WebhookAuth",
 ]
 
 
@@ -188,3 +192,73 @@ class CommandInvocation(Base):
     handle_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WebhookAuth(enum.StrEnum):
+    # The secret in ``Authorization: Bearer``.
+    HEADER = "header"
+    # A timestamped HMAC-SHA256 signature of the body.
+    SIGNATURE = "signature"
+
+
+class IncomingWebhook(UpdatedAtMixin, Base):
+    """An address where an external system posts messages in a channel."""
+
+    __tablename__ = "incoming_webhooks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "conversation_id"],
+            ["conversations.workspace_id", "conversations.id"],
+            name="fk_incoming_webhooks_conversation",
+            ondelete="CASCADE",
+        ),
+        Index(None, "conversation_id"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column()
+    conversation_id: Mapped[uuid.UUID] = mapped_column()
+    name: Mapped[str] = mapped_column(String(80))
+    # Shown as the author of its posts instead of the name.
+    display_name: Mapped[str | None] = mapped_column(String(80))
+    icon: Mapped[str] = mapped_column(String(64), server_default="")
+    auth: Mapped[WebhookAuth] = mapped_column(string_enum(WebhookAuth, "auth"))
+    # Unguessable part of the address.
+    hook_id: Mapped[str] = mapped_column(String(64), unique=True)
+    # Encrypted with syna.crypto.
+    secret: Mapped[str] = mapped_column(Text)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class IncomingWebhookDelivery(Base):
+    """A request received by a webhook: when, how it went, how large. Never its content."""
+
+    __tablename__ = "incoming_webhook_deliveries"
+    __table_args__ = (Index(None, "webhook_id", "created_at"),)
+
+    webhook_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("incoming_webhooks.id", ondelete="CASCADE")
+    )
+    # posted, rejected, paused, rate_limited, invalid, archived.
+    outcome: Mapped[str] = mapped_column(String(16))
+    status_code: Mapped[int] = mapped_column(Integer)
+    size: Mapped[int] = mapped_column(Integer)
+
+
+class IntegrationThread(Base):
+    """The thread an integration's posts with the same key go to."""
+
+    __tablename__ = "integration_threads"
+    __table_args__ = (UniqueConstraint("conversation_id", "source", "key"),)
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE")
+    )
+    source: Mapped[str] = mapped_column(String(120))
+    key: Mapped[str] = mapped_column(String(200))
+    root_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )

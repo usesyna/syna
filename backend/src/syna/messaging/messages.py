@@ -49,6 +49,7 @@ from syna.messaging.models import (
 )
 from syna.messaging.references import mentioned_users, parse_mentions
 from syna.messaging.schemas import (
+    IntegrationOut,
     MentionOut,
     MessageAttachmentOut,
     MessageOut,
@@ -138,6 +139,11 @@ def message_out(
         seq=message.seq,
         author_id=message.author_id,
         author_kind=message.author_kind,
+        integration=(
+            IntegrationOut(name=message.integration["name"], icon=message.integration["icon"])
+            if message.integration
+            else None
+        ),
         body=None if deleted else message.body,
         mentions=[MentionOut.model_validate(mention) for mention in message.mentions],
         thread_root_id=message.thread_root_id,
@@ -453,6 +459,7 @@ async def create_message(
     broadcast: bool = False,
     attachment_ids: Sequence[uuid.UUID] = (),
     author_kind: AuthorKind = AuthorKind.PERSON,
+    integration: dict[str, Any] | None = None,
 ) -> Message:
     """Add a message to a conversation on behalf of ``author_id``.
 
@@ -475,6 +482,7 @@ async def create_message(
         seq=conversation.last_seq,
         author_id=author_id,
         author_kind=author_kind,
+        integration=integration,
         body=body,
         mentions=await _mentions(session, conversation, body),
         thread_root_id=root.id if root is not None else None,

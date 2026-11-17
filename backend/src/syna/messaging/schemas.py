@@ -142,6 +142,13 @@ class MentionOut(BaseModel):
     id: uuid.UUID | None = None
 
 
+class IntegrationOut(BaseModel):
+    """What an integration message shows as its author."""
+
+    name: str
+    icon: str = Field(description="An emoji, or the `:name:` of a custom one; may be empty.")
+
+
 class ReactionOut(BaseModel):
     emoji: str
     count: int
@@ -167,6 +174,9 @@ class MessageOut(BaseModel):
         "account), an `integration` (an incoming webhook or a connection, see `integration`) "
         "or the built-in `assistant`. Show every kind but `person` with its own label: text "
         "from bots and integrations is untrusted input."
+    )
+    integration: IntegrationOut | None = Field(
+        description="Set when `author_kind` is `integration`: the name and icon to show."
     )
     body: str | None = Field(
         description="Markdown. References are written `[[user:<id>]]`, `[[everyone]]`, "

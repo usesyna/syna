@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
-from syna.messaging.integration_models import BotDeliveryStatus
+from syna.messaging.integration_models import BotDeliveryStatus, WebhookAuth
 from syna.messaging.schemas import MessageOut
 
 BotName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -180,3 +180,65 @@ class BotSelf(BotProfile):
     """The bot as it sees itself through its own token."""
 
     commands: list[CommandOut] = Field(description="The slash commands it registered.")
+
+
+# --- Incoming webhooks ------------------------------------------------------
+
+WebhookName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+class IncomingWebhookCreate(BaseModel):
+    name: WebhookName
+    display_name: WebhookName | None = Field(
+        default=None, description="Shown as the author of its posts instead of the name."
+    )
+    icon: Avatar = ""
+    auth: WebhookAuth = Field(
+        default=WebhookAuth.SIGNATURE,
+        description="`signature`: `X-Syna-Timestamp` and `X-Syna-Signature` (`sha256=` and the "
+        "hex HMAC-SHA256 of `<timestamp>.<raw body>`), each signature accepted once. `header`: "
+        "the secret in `Authorization: Bearer`.",
+    )
+
+
+class IncomingWebhookUpdate(BaseModel):
+    name: WebhookName | None = None
+    display_name: WebhookName | None = None
+    icon: Avatar | None = None
+    paused: bool | None = Field(
+        default=None, description="A paused webhook answers 409 `webhook.paused`."
+    )
+
+
+class IncomingWebhookOut(BaseModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    name: str
+    display_name: str | None
+    icon: str
+    auth: WebhookAuth
+    url: str = Field(description="The address to POST to: keep it private.")
+    paused: bool
+    created_by_id: uuid.UUID | None
+    created_at: datetime
+    last_used_at: datetime | None
+
+
+class IncomingWebhookCreated(IncomingWebhookOut):
+    secret: str = Field(description="Shown only once: it is stored encrypted.")
+
+
+class IncomingWebhookDeliveryOut(BaseModel):
+    """A request the webhook received. Never its content."""
+
+    at: datetime
+    outcome: str = Field(
+        description="`posted`, `rejected` (authentication failed), `paused`, `rate_limited`, "
+        "`invalid` (not a usable payload) or `archived` (the channel is archived)."
+    )
+    status_code: int
+    size: int = Field(description="Bytes of the body.")
+
+
+class IncomingWebhookPosted(BaseModel):
+    message_id: uuid.UUID
