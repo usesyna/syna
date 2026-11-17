@@ -23,6 +23,31 @@ Nothing below depends on those names: the conversions walk the tree
 generically, so node types this code has never seen keep their text and
 survive a round trip.
 
+Inline references
+-----------------
+Two inline nodes of the editor point out of the page. Both are *inline content
+without content of their own* (in BlockNote: ``content: "none"``), so in the Yjs
+document each is an XML element placed among the XML texts of a block, with
+its one property as an XML attribute holding a UUID string::
+
+    paragraph
+      text ("See ")
+      memoryCitation {itemId: "<memory item id>"}
+      text (" and ")
+      pageMention {pageId: "<page id>"}
+
+``memoryCitation`` cites an item of the memory (a source, a fact, or the
+mirror of a page). ``pageMention`` links to another page. In the ProseMirror
+JSON snapshot they read ``{"type": "memoryCitation", "attrs": {"itemId": ...}}``
+and ``{"type": "pageMention", "attrs": {"pageId": ...}}``. They carry only the
+id, never a title or an excerpt: what a reader sees of the target is decided
+when the page is read (``GET /pages/{id}/references``), so the document never
+copies content to people who may not read it. They add nothing to the plain text.
+The editor lets a person pick the target with ``GET /references/lookup``.
+
+The server finds them again on every stored change (:func:`references`) and
+keeps them in ``page_references``. An id that is not a UUID is ignored.
+
 Other kinds of page (whiteboards, databases) lay out their document on their
 own; the server stores and synchronizes it without interpreting it.
 """
@@ -34,6 +59,12 @@ from typing import Any
 from pycrdt import Doc, XmlElement, XmlFragment, XmlText
 
 FRAGMENT = "document-store"
+
+# Inline nodes that point out of the page, and the attribute that holds the target id.
+MEMORY_CITATION = "memoryCitation"
+CITATION_ATTRIBUTE = "itemId"
+PAGE_MENTION = "pageMention"
+MENTION_ATTRIBUTE = "pageId"
 
 # Attributes that hold text a reader sees, on nodes without text content (media blocks).
 _TEXT_ATTRIBUTES = ("caption",)
@@ -174,6 +205,32 @@ def _text_nodes(node: XmlText) -> list[Json]:
             ]
         nodes.append(text)
     return nodes
+
+
+def references(snapshot: Json | None) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
+    """The ids of the memory items cited and of the pages mentioned in a JSON snapshot."""
+    items: set[uuid.UUID] = set()
+    pages: set[uuid.UUID] = set()
+    targets = {
+        MEMORY_CITATION: (CITATION_ATTRIBUTE, items),
+        PAGE_MENTION: (MENTION_ATTRIBUTE, pages),
+    }
+    pending: list[Any] = [snapshot]
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, dict):
+            continue
+        pending.extend(node.get("content") or [])
+        target = targets.get(node.get("type"))
+        if target is None:
+            continue
+        attribute, ids = target
+        value = (node.get("attrs") or {}).get(attribute)
+        try:
+            ids.add(uuid.UUID(value))
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return items, pages
 
 
 def from_text(text: str) -> Json:
