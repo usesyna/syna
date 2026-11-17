@@ -29,7 +29,7 @@ A workspace can set the highest level that may be sent to an external model prov
 
 ## Revocation is immediate
 
-Access is computed on every request. Removing or suspending a member cuts their access to that workspace at once and revokes the tokens tied to it. Deactivating an account ends its sessions, revokes all its tokens and pauses its personal connections. Open editing sessions are closed when the person loses access. Saved conversations of Ask Syna check every source again when they are reopened.
+Access is computed on every request. Removing or suspending a member cuts their access to that workspace at once and revokes the tokens tied to it. A message, a scheduled send or an agent's write in a conversation that had already started for that person finishes first; one that starts after the change waits for it and finds the access gone. Deactivating an account ends its sessions, revokes all its tokens and pauses its personal connections. Open editing sessions are closed when the person loses access. Saved conversations of Ask Syna check every source again when they are reopened.
 
 ## Connections declare their audience
 
