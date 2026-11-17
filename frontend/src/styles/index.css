@@ -189,6 +189,8 @@
 
   body {
     background-color: var(--color-canvas);
+    caret-color: var(--color-secondary-text);
+    accent-color: var(--color-secondary);
     color: var(--color-fg);
     font-family: var(--font-text);
     font-size: var(--text-md);
@@ -228,5 +230,212 @@
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
+  }
+}
+
+/*
+ * Materials. Components never spell out a backdrop filter: they take one of
+ * these. Paper is solid; glass is tint and sheen over a blurred, saturated
+ * backdrop, a hairline outside, a highlight inside, and a contact plus an
+ * ambient shadow. Nothing inside a glass layer is blurred again, and at most
+ * four blurred layers are on screen at once: sidebar, top bar, one docked
+ * panel and one floating layer. The tokens swap every tint for its solid twin
+ * when transparency is reduced, contrast is raised or blur is unsupported.
+ */
+@utility glass {
+  --color-fg-subtle: var(--glass-fg-subtle);
+  background: var(--glass-sheen), var(--glass-tint-float);
+  background-clip: padding-box;
+  -webkit-backdrop-filter: var(--glass-filter-float);
+  backdrop-filter: var(--glass-filter-float);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-edge), var(--glass-shadow-2);
+}
+
+/* Sidebar and docked panels: the lightest weight, always over the canvas. */
+@utility glass-chrome {
+  --color-fg-subtle: var(--glass-fg-subtle);
+  background: var(--glass-sheen), var(--glass-tint-chrome);
+  background-clip: padding-box;
+  -webkit-backdrop-filter: var(--glass-filter-chrome);
+  backdrop-filter: var(--glass-filter-chrome);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-edge), var(--glass-shadow-1);
+}
+
+/* Palette, dialogs and phone sheets: always over the veil. */
+@utility glass-modal {
+  --color-fg-subtle: var(--glass-fg-subtle);
+  background: var(--glass-sheen), var(--glass-tint-modal);
+  background-clip: padding-box;
+  -webkit-backdrop-filter: var(--glass-filter-modal);
+  backdrop-filter: var(--glass-filter-modal);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-edge), var(--glass-shadow-3);
+}
+
+/* The top bar of the sheet: paper coloured, so it vanishes until content passes under. */
+@utility glass-bar {
+  --color-fg-subtle: var(--glass-fg-subtle);
+  background: var(--glass-tint-bar);
+  -webkit-backdrop-filter: var(--glass-filter-float);
+  backdrop-filter: var(--glass-filter-float);
+}
+
+/* The solid reading and writing surface. */
+@utility paper {
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-sheet);
+}
+
+/* Behind modal layers: a flat colour that pulls the backdrop toward the canvas, never blurred. */
+@utility veil {
+  background: var(--glass-veil);
+}
+
+/* The static light field glass sits on. It never moves. */
+@utility canvas-ambient {
+  background: var(--canvas-grain), var(--canvas-ambient);
+  background-color: var(--color-canvas);
+}
+
+/*
+ * Motion: one family, exponential ease-out, a light spring where something
+ * physical arrives, and a short ease-in retreat on exit. Radix keeps an
+ * element mounted until its exit animation ends.
+ */
+@keyframes syna-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+@keyframes syna-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+}
+@keyframes syna-retreat {
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes syna-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes syna-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes syna-sheet-left-in {
+  from {
+    transform: translateX(-104%);
+  }
+}
+@keyframes syna-sheet-left-out {
+  to {
+    transform: translateX(-104%);
+  }
+}
+@keyframes syna-sheet-right-in {
+  from {
+    transform: translateX(104%);
+  }
+}
+@keyframes syna-sheet-right-out {
+  to {
+    transform: translateX(104%);
+  }
+}
+@keyframes syna-sheet-up-in {
+  from {
+    transform: translateY(104%);
+  }
+}
+@keyframes syna-sheet-up-out {
+  to {
+    transform: translateY(104%);
+  }
+}
+@keyframes syna-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Menus, popovers, tooltips, toasts: grow from the corner they hang from.
+   Under reduced motion every entrance and exit is a plain fade. */
+@utility anim-pop {
+  animation: syna-pop-in var(--duration-base) var(--ease-spring) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: syna-fade-in;
+  }
+}
+/* Palette and dialogs: settle from slightly small and high. */
+@utility anim-rise {
+  animation: syna-rise-in var(--duration-slow) var(--ease-spring) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: syna-fade-in;
+  }
+}
+@utility anim-fade {
+  animation: syna-fade-in var(--duration-base) var(--ease-out) both;
+}
+/* Any exit: opacity and a 4px retreat, never a bounce. */
+@utility anim-exit {
+  animation: syna-retreat var(--duration-fast) var(--ease-in) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: syna-fade-out;
+  }
+}
+@utility anim-fade-out {
+  animation: syna-fade-out var(--duration-fast) var(--ease-in) both;
+}
+@utility anim-sheet-left {
+  animation: syna-sheet-left-in var(--duration-slow) var(--ease-spring) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: syna-fade-in;
+  }
+}
+@utility anim-sheet-left-out {
+  animation: syna-sheet-left-out var(--duration-slow) var(--ease-in) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: syna-fade-out;
+  }
+}
+@utility anim-sheet-right {
+  animation: syna-sheet-right-in var(--duration-slow) var(--ease-spring) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: syna-fade-in;
+  }
+}
+@utility anim-sheet-right-out {
+  animation: syna-sheet-right-out var(--duration-slow) var(--ease-in) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: syna-fade-out;
+  }
+}
+@utility anim-sheet-up {
+  animation: syna-sheet-up-in var(--duration-slow) var(--ease-spring) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: syna-fade-in;
+  }
+}
+@utility anim-sheet-up-out {
+  animation: syna-sheet-up-out var(--duration-slow) var(--ease-in) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: syna-fade-out;
+  }
+}
+
+/* Pressed controls give a little. */
+@utility press {
+  &:active:not(:disabled, [aria-disabled='true']) {
+    transform: scale(var(--press-scale));
   }
 }
