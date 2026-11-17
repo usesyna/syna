@@ -35,7 +35,13 @@ from syna.databases.access import (
     load_database,
     not_found,
 )
-from syna.databases.models import Database, DatabaseRow, DatabaseView, DatabaseViewLayout
+from syna.databases.models import (
+    Database,
+    DatabaseRow,
+    DatabaseTemplate,
+    DatabaseView,
+    DatabaseViewLayout,
+)
 from syna.databases.properties import (
     AUTOMATIC,
     COMPUTED,
@@ -199,6 +205,15 @@ async def _save(session: AsyncSession, database: Database, schema: Schema) -> No
                     DatabaseRow.values.has_key(property_id),
                 )
                 .values(values=DatabaseRow.values.op("-")(property_id))
+                .execution_options(synchronize_session=False)
+            )
+            await session.execute(
+                update(DatabaseTemplate)
+                .where(
+                    DatabaseTemplate.database_id == database.id,
+                    DatabaseTemplate.values.has_key(property_id),
+                )
+                .values(values=DatabaseTemplate.values.op("-")(property_id))
                 .execution_options(synchronize_session=False)
             )
     database.properties = schema.dump()
@@ -722,6 +737,7 @@ async def convert_property(
                 "sees them"
             )
         await _write_values(session, updates)
+        await _convert_templates(session, found.id, old, new, names_for_render, lookup)
         if old.type is T.RELATION and old.config.get("two_way"):
             await _unpair(session, found, schema, old)
         if type is T.RELATION and new.config["two_way"]:
@@ -736,6 +752,32 @@ async def convert_property(
             {"from": old.type, "to": type, "converted": converted, "lost": lost},
         )
     return Conversion(applied, old.type, type, converted, lost, blocked, new)
+
+
+async def _convert_templates(
+    session: AsyncSession,
+    database_id: uuid.UUID,
+    old: Property,
+    new: Property,
+    names: Mapping[str, str],
+    lookup: Mapping[str, str],
+) -> None:
+    """Convert the values templates hold for the property, as those of the rows."""
+    templates = await session.scalars(
+        select(DatabaseTemplate)
+        .where(DatabaseTemplate.database_id == database_id, DatabaseTemplate.values.has_key(old.id))
+        .with_for_update()
+    )
+    for template in templates:
+        stored = template.values.get(old.id)
+        value, _ = convert(old, new, stored if fits(old, stored) else None, names, lookup)
+        values = dict(template.values)
+        if value is None or value == []:
+            values.pop(old.id, None)
+        else:
+            values[old.id] = value
+        template.values = values
+    await session.flush()
 
 
 async def _write_values(session: AsyncSession, updates: list[dict[str, Any]]) -> None:

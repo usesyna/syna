@@ -182,15 +182,26 @@ def _ids(value: Any) -> list[str]:
 async def visible_values(
     session: AsyncSession, reader: Reader, schema: Schema, values: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Stored values as a reader may see them: rows and files they cannot read are absent."""
+    """Stored values (of a template) as a reader may see them.
+
+    Only values of the properties of the schema, in the form of their type now
+    (a value kept from before a change of type or a removal is left out), and
+    without the rows and files the reader cannot read or the options that are gone.
+    """
     readable = await readable_references(session, reader, schema, [values])
     shown: dict[str, Any] = {}
     for key, value in values.items():
-        prop = schema.get(key, deleted=True)
-        if prop is not None and prop.type in REFERENCE_TYPES:
+        prop = schema.get(key)
+        if prop is None or not fits(prop, value):
+            continue
+        if prop.type in REFERENCE_TYPES:
             value = [item for item in _ids(value) if item in readable]
-            if not value:
-                continue
+        elif prop.type in (T.SELECT, T.STATUS) and prop.option(value) is None:
+            continue
+        elif prop.type is T.MULTI_SELECT:
+            value = [item for item in value if prop.option(item) is not None]
+        if is_empty(value):
+            continue
         shown[key] = value
     return shown
 
