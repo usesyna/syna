@@ -506,7 +506,11 @@ export function SettingsSection({
 
   const irrelevant = irrelevantFields(connector.key, config)
   const configPayload = toPayload(fields, config)
-  const configChanged = stableJson(configPayload) !== stableJson(connection.config)
+  // Compared through the same form model: the stored config also holds defaults
+  // the form leaves out (an empty branch), which would never count as saved.
+  const configChanged =
+    stableJson(configPayload) !==
+    stableJson(toPayload(fields, initialValues(fields, connection.config)))
   const retarget =
     target.projectId !== savedTarget.projectId ||
     target.levelRank !== savedTarget.levelRank ||
