@@ -177,19 +177,22 @@ export function docsPage({ page, nav, pages, previous, next, section }) {
  * A slot for a real screenshot: {{screen:name "alt"}} vignette {{/screen}}. The HTML vignette is
  * shown until website/assets/screens/<name>.png exists, then the screenshot replaces it.
  */
-function screen(screens, name, alt, vignette) {
+function screen(screens, name, alt, vignette, first) {
   const size = screens.get(`${name}.png`);
   if (!size) return vignette;
   // Screenshots are taken at 2x: the CSS size is half the PNG's, which reserves the space.
   const dimensions = `width="${Math.round(size.width / 2)}" height="${Math.round(size.height / 2)}"`;
-  return `<img class="screen" src="/assets/screens/${name}.png" alt="${escape(alt)}" ${dimensions} loading="lazy" decoding="async">`;
+  // The first screenshot is the hero's, in view on arrival: load it at once.
+  const loading = first ? 'fetchpriority="high"' : 'loading="lazy"';
+  return `<img class="screen" src="/assets/screens/${name}.png" alt="${escape(alt)}" ${dimensions} ${loading} decoding="async">`;
 }
 
 export function landingPage({ screens }) {
   let body = readFileSync(join(SRC, 'landing.html'), 'utf8');
+  let slot = 0;
   body = body
     .replace(/\{\{screen:([a-z0-9-]+) "([^"]*)"\}\}([\s\S]*?)\{\{\/screen\}\}/g, (_, name, alt, inner) =>
-      screen(screens, name, alt, inner),
+      screen(screens, name, alt, inner, slot++ === 0),
     )
     .replace(/\{\{icon:([a-z0-9-]+)(?: ([a-z0-9 _-]+))?\}\}/g, (_, name, extra) => icon(name, extra || ''))
     .replace(/\{\{mark\}\}/g, mark());
