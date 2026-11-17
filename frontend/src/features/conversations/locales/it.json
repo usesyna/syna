@@ -100,7 +100,7 @@
   },
   "list": {
     "label": "Messaggi in {{name}}",
-    "new": "Nuovi",
+    "new": "Nuovi messaggi",
     "newMessages": "Da qui i messaggi nuovi",
     "jumpToLatest": "Vai agli ultimi",
     "joined_one": "{{names}} si è unito",
@@ -230,7 +230,6 @@
   "thread": {
     "label": "Thread",
     "title": "Thread",
-    "back": "Torna alla conversazione",
     "close": "Chiudi il thread",
     "follow": "Segui il thread",
     "unfollow": "Smetti di seguire",
@@ -272,7 +271,6 @@
   "search": {
     "label": "Cerca nei messaggi",
     "title": "Cerca",
-    "back": "Torna alla conversazione",
     "close": "Chiudi la ricerca",
     "field": "Parole da cercare",
     "placeholderHere": "Cerca in {{name}}",

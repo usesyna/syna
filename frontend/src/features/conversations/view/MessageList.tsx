@@ -3,7 +3,6 @@ import { ArrowDown } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, MutableRefObject, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 import { setReading } from '../events'
@@ -18,6 +17,9 @@ import type { Join, Row } from './rows'
 const positions = new Map<string, { key: string; delta: number } | 'bottom'>()
 
 // How close to an edge counts as being there.
+/** Messages read as a centred column: a readable measure, also with the sidebar folded away. */
+export const COLUMN = 'mx-auto w-full max-w-[56rem]'
+
 const EDGE_PX = 48
 const LOAD_AHEAD_PX = 600
 
@@ -95,6 +97,8 @@ export function MessageList({
   const [highlight, setHighlight] = useState<string | null>(null)
   const anchor = useRef<{ key: string; delta: number } | null>(null)
   const ready = useRef(false)
+  // Opened at the first unread message: the way to the latest stays offered until it is reached.
+  const keepLatest = useRef(false)
 
   const rows = useMemo(
     () =>
@@ -255,6 +259,7 @@ export function MessageList({
       atBottom.current = false
     } else if (!saved && indexOf('new') > 0) {
       scrollToRow('new', 'start')
+      keepLatest.current = true
       atBottom.current = false
     } else {
       atBottom.current = true
@@ -339,7 +344,8 @@ export function MessageList({
     const up = element.scrollTop < lastTop.current - 1
     lastTop.current = element.scrollTop
     if (up || distance < EDGE_PX) atBottom.current = distance < EDGE_PX
-    setShowLatest(distance > element.clientHeight || timeline.hasNewer)
+    if (distance < EDGE_PX) keepLatest.current = false
+    setShowLatest(distance > element.clientHeight || timeline.hasNewer || keepLatest.current)
     if (element.scrollTop < LOAD_AHEAD_PX && timeline.hasOlder && !anchor.current) {
       anchor.current = captureAnchor()
       void loadOlder()
@@ -375,6 +381,7 @@ export function MessageList({
   async function jumpToLatest() {
     if (timeline.hasNewer) await loadLatest()
     atBottom.current = true
+    keepLatest.current = false
     setShowLatest(false)
     scrollToBottom()
   }
@@ -422,7 +429,7 @@ export function MessageList({
           role="log"
           aria-label={label}
           aria-live="off"
-          className="relative w-full"
+          className={cn(COLUMN, 'relative')}
           style={{ height: virtualizer.getTotalSize() }}
         >
           {items.map((item) => {
@@ -451,7 +458,7 @@ export function MessageList({
             )
           })}
         </div>
-        {footer}
+        <div className={COLUMN}>{footer}</div>
         <div aria-hidden style={{ height: bottomInset }} />
       </div>
       {showLatest ? (
@@ -459,14 +466,14 @@ export function MessageList({
           className="pointer-events-none absolute inset-x-0 flex justify-center"
           style={{ bottom: bottomInset + 8 }}
         >
-          <Button
-            size="sm"
+          <button
+            type="button"
             onClick={() => void jumpToLatest()}
-            className="pointer-events-auto rounded-full shadow-pop"
+            className="press pointer-events-auto inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-raised px-3.5 text-sm font-medium text-fg shadow-pop ring-1 ring-border-strong transition-colors duration-(--duration-fast) hover:bg-subtle focus-visible:shadow-focus focus-visible:outline-none"
           >
-            <ArrowDown aria-hidden className="size-3.5" />
+            <ArrowDown aria-hidden className="size-3.5 text-fg-subtle" />
             {t('list.jumpToLatest')}
-          </Button>
+          </button>
         </div>
       ) : null}
     </div>
@@ -555,19 +562,18 @@ function RowView({
 /** The list while the first messages load: the shape of a conversation, nothing more. */
 export function MessageListSkeleton() {
   return (
-    <div
-      aria-hidden
-      className={cn('flex min-h-0 flex-1 flex-col justify-end gap-5 px-4 pb-32 sm:px-8')}
-    >
-      {[0.66, 0.4, 0.8, 0.55].map((width, index) => (
-        <div key={index} className="flex gap-3">
-          <Skeleton className="size-8 shrink-0 rounded-full" />
-          <div className="grid flex-1 gap-2">
-            <Skeleton className="w-32" />
-            <Skeleton style={{ width: `${width * 100}%` }} />
+    <div aria-hidden className="flex min-h-0 flex-1 flex-col justify-end pb-32">
+      <div className={cn(COLUMN, 'grid gap-5 px-4 sm:px-8')}>
+        {[0.66, 0.4, 0.8, 0.55].map((width, index) => (
+          <div key={index} className="flex gap-3">
+            <Skeleton className="size-8 shrink-0 rounded-full" />
+            <div className="grid flex-1 gap-2">
+              <Skeleton className="w-32" />
+              <Skeleton style={{ width: `${width * 100}%` }} />
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   )
 }

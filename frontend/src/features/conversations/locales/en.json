@@ -100,7 +100,7 @@
   },
   "list": {
     "label": "Messages in {{name}}",
-    "new": "New",
+    "new": "New messages",
     "newMessages": "New messages from here",
     "jumpToLatest": "Jump to latest",
     "joined_one": "{{names}} joined",
@@ -230,7 +230,6 @@
   "thread": {
     "label": "Thread",
     "title": "Thread",
-    "back": "Back to the conversation",
     "close": "Close thread",
     "follow": "Follow thread",
     "unfollow": "Stop following",
@@ -272,7 +271,6 @@
   "search": {
     "label": "Search messages",
     "title": "Search",
-    "back": "Back to the conversation",
     "close": "Close search",
     "field": "Words to find",
     "placeholderHere": "Search in {{name}}",

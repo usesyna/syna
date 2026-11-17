@@ -1,4 +1,4 @@
-import { ArrowLeft, SearchX, X } from 'lucide-react'
+import { SearchX, X } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
@@ -9,7 +9,6 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { SearchField } from '@/components/ui/Input'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { cn } from '@/lib/cn'
 import { useConversations, useMessageSearch } from '../api'
 import type { Conversation, Message } from '../api'
 import { MessageBody } from '../message/MessageBody'
@@ -26,14 +25,12 @@ export function SearchPanel({
   people,
   onClose,
   onOpen,
-  fullView,
 }: {
   conversation: Conversation
   title: string
   people: PeopleDirectory
   onClose: () => void
   onOpen: (message: Message) => void
-  fullView: boolean
 }) {
   const { t, i18n } = useTranslation('conversations')
   const workspace = useCurrentWorkspace()
@@ -50,25 +47,19 @@ export function SearchPanel({
   }
 
   return (
-    <section
-      aria-label={t('search.label')}
-      className={cn('flex h-full min-h-0 flex-col bg-panel', !fullView && 'border-l border-border')}
-    >
-      <header className="flex h-(--topbar-height) shrink-0 items-center gap-2 border-b border-border px-3">
-        {fullView ? (
-          <IconButton label={t('search.back')} icon={<ArrowLeft aria-hidden />} onClick={onClose} />
-        ) : null}
-        <h2 className="font-display text-md font-semibold tracking-heading">{t('search.title')}</h2>
-        {fullView ? null : (
-          <IconButton
-            label={t('search.close')}
-            icon={<X aria-hidden />}
-            onClick={onClose}
-            className="ml-auto"
-          />
-        )}
+    <>
+      <header className="flex h-(--topbar-height) shrink-0 items-center gap-2 border-b border-glass-divider pr-2 pl-4">
+        <h2 className="mr-auto font-display text-lg font-semibold tracking-heading">
+          {t('search.title')}
+        </h2>
+        <IconButton
+          label={t('search.close')}
+          icon={<X aria-hidden />}
+          tooltip={false}
+          onClick={onClose}
+        />
       </header>
-      <div className="grid gap-2 border-b border-border p-3">
+      <div className="grid gap-2 border-b border-glass-divider p-3">
         <SearchField
           autoFocus
           label={t('search.field')}
@@ -116,13 +107,13 @@ export function SearchPanel({
             className="py-10"
           />
         ) : (
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-glass-divider">
             {results.data.items.map((message) => (
               <li key={message.id}>
                 <button
                   type="button"
                   onClick={() => onOpen(message)}
-                  className="block w-full cursor-pointer px-4 py-3 text-left transition-colors duration-(--duration-fast) hover:bg-subtle"
+                  className="block w-full cursor-pointer px-4 py-3 text-left transition-colors duration-(--duration-fast) hover:bg-glass-hover"
                 >
                   <span className="flex items-baseline gap-2 text-xs text-fg-subtle">
                     <b className="truncate font-semibold text-fg">
@@ -154,6 +145,6 @@ export function SearchPanel({
           <p className="px-4 py-3 text-xs text-fg-subtle">{t('search.more')}</p>
         ) : null}
       </div>
-    </section>
+    </>
   )
 }

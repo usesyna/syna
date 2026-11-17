@@ -9,9 +9,11 @@ import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { useFileDrag } from '@/features/files/FileDrop'
+import { DockedPanel } from '@/features/shell/DockedPanel'
+import { ToolPage } from '@/features/shell/ToolPage'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import { useMediaQuery } from '@/lib/useMediaQuery'
+import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { useToast } from '@/lib/toast'
 import { useMessageActions } from '../actions'
 import { useConversationAction, useConversations, useMembers, useSavedMessages } from '../api'
@@ -26,16 +28,13 @@ import type { RowContext } from '../message/MessageRow'
 import { conversationTitle, othersOf } from '../names'
 import { usePeopleDirectory } from '../people'
 import { ConversationHeader } from './ConversationHeader'
-import { MessageList, MessageListSkeleton } from './MessageList'
+import { COLUMN, MessageList, MessageListSkeleton } from './MessageList'
 import { ConnectionNotice } from './ConnectionNotice'
 import { SearchPanel } from './SearchPanel'
 import { ThreadPanel } from './ThreadPanel'
 import { TypingLine } from './TypingLine'
 import { useTimeline } from './useTimeline'
 import { LoadError } from '@/components/LoadError'
-
-// Wide enough for a conversation and a thread side by side.
-const SIDE_PANEL = '(min-width: 80rem)'
 
 interface ConversationViewProps {
   conversation: Conversation
@@ -51,7 +50,7 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
   const notify = useToast()
   const workspace = useCurrentWorkspace()
   const people = usePeopleDirectory()
-  const wide = useMediaQuery(SIDE_PANEL)
+  const phone = useMediaQuery(PHONE)
   const timeline = useTimeline(conversation.id)
   const members = useMembers(conversation.id)
   const saved = useSavedMessages(workspace.id)
@@ -229,8 +228,6 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
   }, [timeline.query.data, people.me])
 
   const showThread = Boolean(threadId)
-  const sidePanel = showThread || searching
-  const fullPanel = sidePanel && !wide
   const closeThread = () => void navigate(paths.conversation(ws, conversation.id))
   const audience = audienceSentence(
     conversation,
@@ -259,16 +256,13 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
         }}
         onJump={(message) => void navigate(linkTo(message))}
       />
-      <div className="flex h-full min-h-0">
-        <section
-          aria-label={title}
-          className={cn('relative flex min-w-0 flex-1 flex-col', fullPanel && 'hidden')}
-        >
+      <ToolPage>
+        <section aria-label={title} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <ConnectionNotice />
           {missingTarget ? (
             <p
               role="status"
-              className="border-b border-border bg-subtle px-4 py-2 text-sm text-fg-muted sm:px-8"
+              className="border-b border-glass-divider bg-glass-hover px-4 py-2 text-sm text-fg-muted sm:px-8"
             >
               {t('list.targetMissing')}
             </p>
@@ -312,105 +306,117 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
           )}
           <div
             ref={composerBox}
-            className="absolute inset-x-2 bottom-2 z-10 sm:inset-x-6 sm:bottom-4"
+            className="absolute inset-x-2 bottom-2 z-(--z-bar) sm:inset-x-6 sm:bottom-4"
           >
-            {archived ? (
-              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border-strong bg-surface px-4 py-3 text-sm text-fg-muted shadow-pop">
-                <Archive aria-hidden className="size-4 text-fg-subtle" />
-                <span className="flex-1">{t('view.archived')}</span>
-                {conversation.can_manage ? (
+            <div className={cn(COLUMN, 'sm:max-w-[52rem]')}>
+              {archived ? (
+                <div className="flex flex-wrap items-center gap-3 glass rounded-xl px-4 py-3 text-sm text-fg-muted">
+                  <Archive aria-hidden className="size-4 text-fg-subtle" />
+                  <span className="flex-1">{t('view.archived')}</span>
+                  {conversation.can_manage ? (
+                    <Button
+                      size="sm"
+                      loading={unarchive.isPending}
+                      onClick={() =>
+                        unarchive.mutate(undefined, {
+                          onError: (error) =>
+                            notify({
+                              tone: 'error',
+                              title: t('view.unarchiveFailed'),
+                              description: errorMessage(error),
+                            }),
+                        })
+                      }
+                    >
+                      {t('view.unarchive')}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : !member && conversation.kind === 'channel' ? (
+                <div className="flex flex-wrap items-center gap-3 glass rounded-xl px-4 py-3 text-sm">
+                  <span className="min-w-0 flex-1 text-fg-muted">
+                    {t('view.previewing', { name: title })}
+                  </span>
                   <Button
+                    variant="primary"
                     size="sm"
-                    loading={unarchive.isPending}
+                    loading={join.isPending}
                     onClick={() =>
-                      unarchive.mutate(undefined, {
+                      join.mutate(undefined, {
+                        onSuccess: () => notify({ title: t('view.joined', { name: title }) }),
                         onError: (error) =>
                           notify({
                             tone: 'error',
-                            title: t('view.unarchiveFailed'),
+                            title: t('view.joinFailed'),
                             description: errorMessage(error),
                           }),
                       })
                     }
                   >
-                    {t('view.unarchive')}
+                    {t('view.join')}
                   </Button>
-                ) : null}
-              </div>
-            ) : !member && conversation.kind === 'channel' ? (
-              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border-strong bg-surface px-4 py-3 text-sm shadow-pop">
-                <span className="min-w-0 flex-1 text-fg-muted">
-                  {t('view.previewing', { name: title })}
-                </span>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  loading={join.isPending}
-                  onClick={() =>
-                    join.mutate(undefined, {
-                      onSuccess: () => notify({ title: t('view.joined', { name: title }) }),
-                      onError: (error) =>
-                        notify({
-                          tone: 'error',
-                          title: t('view.joinFailed'),
-                          description: errorMessage(error),
-                        }),
-                    })
+                </div>
+              ) : (
+                <Composer
+                  conversation={conversation}
+                  people={people}
+                  channels={channels}
+                  placeholder={
+                    conversation.kind === 'channel'
+                      ? t('composer.placeholderChannel', { name: title })
+                      : t('composer.placeholderDirect', { name: title })
                   }
-                >
-                  {t('view.join')}
-                </Button>
-              </div>
-            ) : (
-              <Composer
-                conversation={conversation}
-                people={people}
-                channels={channels}
-                placeholder={
-                  conversation.kind === 'channel'
-                    ? t('composer.placeholderChannel', { name: title })
-                    : t('composer.placeholderDirect', { name: title })
-                }
-                readable={readable}
-                autoFocus={!threadId}
-                onEditLast={editLast}
-                handleRef={(handle) => {
-                  composer.current = handle
-                }}
-                onSend={(message) => actions.send(message)}
-                className={cn(dragging && 'border-secondary ring-2 ring-focus-soft')}
-              />
-            )}
+                  readable={readable}
+                  // A phone keeps its keyboard down until the person asks for it.
+                  autoFocus={!threadId && !phone}
+                  onEditLast={editLast}
+                  handleRef={(handle) => {
+                    composer.current = handle
+                  }}
+                  onSend={(message) => actions.send(message)}
+                  surface="bar"
+                  className={cn(dragging && 'border-secondary ring-2 ring-focus-soft')}
+                />
+              )}
+            </div>
           </div>
         </section>
-        {showThread ? (
-          <div className={cn(wide ? 'w-(--panel-width) shrink-0 2xl:w-96' : 'min-w-0 flex-1')}>
+        <DockedPanel
+          label={t('thread.label')}
+          open={showThread}
+          onOpenChange={(open) => {
+            if (!open) closeThread()
+          }}
+          className="overflow-y-hidden"
+        >
+          {showThread ? (
             <ThreadPanel
               key={threadId}
               conversation={conversation}
               rootId={threadId!}
               context={context}
               onClose={closeThread}
-              fullView={!wide}
               target={target}
             />
-          </div>
-        ) : searching ? (
-          <div className={cn(wide ? 'w-(--panel-width) shrink-0 2xl:w-96' : 'min-w-0 flex-1')}>
-            <SearchPanel
-              conversation={conversation}
-              title={title}
-              people={people}
-              onClose={() => setSearching(false)}
-              fullView={!wide}
-              onOpen={(message) => {
-                if (!wide) setSearching(false)
-                void navigate(linkTo(message))
-              }}
-            />
-          </div>
-        ) : null}
-      </div>
+          ) : null}
+        </DockedPanel>
+        <DockedPanel
+          label={t('search.label')}
+          open={searching && !showThread}
+          onOpenChange={(open) => {
+            if (!open) setSearching(false)
+          }}
+          className="overflow-y-hidden"
+        >
+          <SearchPanel
+            conversation={conversation}
+            title={title}
+            people={people}
+            onClose={() => setSearching(false)}
+            onOpen={(message) => void navigate(linkTo(message))}
+          />
+        </DockedPanel>
+      </ToolPage>
       <div role="status" aria-live="polite" className="sr-only">
         {announcement}
       </div>

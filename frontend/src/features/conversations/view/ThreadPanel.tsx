@@ -1,4 +1,4 @@
-import { ArrowLeft, Bell, BellOff, X } from 'lucide-react'
+import { Bell, BellOff, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '@/api/client'
@@ -6,7 +6,6 @@ import { LoadError } from '@/components/LoadError'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { cn } from '@/lib/cn'
 import type { Conversation } from '../api'
 import { Composer } from '../composer/Composer'
 import type { ComposerHandle } from '../composer/Composer'
@@ -23,15 +22,12 @@ export function ThreadPanel({
   rootId,
   context,
   onClose,
-  fullView,
   target,
 }: {
   conversation: Conversation
   rootId: string
   context: RowContext
   onClose: () => void
-  /** On narrow screens the thread takes the whole view, with a way back. */
-  fullView: boolean
   target?: string | null
 }) {
   const { t } = useTranslation('conversations')
@@ -65,15 +61,9 @@ export function ThreadPanel({
   }, [count, target])
 
   return (
-    <section
-      aria-label={t('thread.label')}
-      className={cn('flex h-full min-h-0 flex-col bg-panel', !fullView && 'border-l border-border')}
-    >
-      <header className="flex h-(--topbar-height) shrink-0 items-center gap-2 border-b border-border px-3">
-        {fullView ? (
-          <IconButton label={t('thread.back')} icon={<ArrowLeft aria-hidden />} onClick={onClose} />
-        ) : null}
-        <h2 className="font-display text-md font-semibold tracking-heading">{t('thread.title')}</h2>
+    <>
+      <header className="flex h-(--topbar-height) shrink-0 items-center gap-2 border-b border-glass-divider pr-2 pl-4">
+        <h2 className="font-display text-lg font-semibold tracking-heading">{t('thread.title')}</h2>
         <span className="min-w-0 truncate text-sm text-fg-subtle">{title}</span>
         <span className="ml-auto flex items-center gap-0.5">
           {thread ? (
@@ -84,16 +74,19 @@ export function ThreadPanel({
               onClick={() => actions.follow(rootId, !thread.following)}
             />
           ) : null}
-          {fullView ? null : (
-            <IconButton label={t('thread.close')} icon={<X aria-hidden />} onClick={onClose} />
-          )}
+          <IconButton
+            label={t('thread.close')}
+            icon={<X aria-hidden />}
+            tooltip={false}
+            onClick={onClose}
+          />
         </span>
       </header>
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
         {query.isPending ? (
           <div aria-busy className="grid gap-4">
             <span className="sr-only">{t('thread.loading')}</span>
-            <Skeleton className="h-20 rounded-lg" />
+            <Skeleton className="h-24 rounded-lg" />
             <Skeleton className="w-3/4" />
             <Skeleton className="w-1/2" />
           </div>
@@ -101,7 +94,7 @@ export function ThreadPanel({
           <LoadError error={query.error} onRetry={() => void query.refetch()} />
         ) : !thread ? null : (
           <>
-            <div className="rounded-lg border border-border bg-surface px-3 py-2.5 shadow-control">
+            <div className="paper rounded-lg px-4 py-3">
               <MessageRow
                 message={thread.root}
                 grouped={false}
@@ -116,7 +109,7 @@ export function ThreadPanel({
                 {t('thread.older')}
               </Button>
             ) : null}
-            <div className="mt-3 mb-1 flex items-center gap-3 text-xs font-semibold text-fg-subtle after:h-px after:flex-1 after:bg-border">
+            <div className="mt-3 mb-1 flex items-center gap-3 text-xs font-semibold text-fg-subtle after:h-px after:flex-1 after:bg-glass-divider">
               {thread.items.length
                 ? t('thread.replies', {
                     count: Math.max(thread.root.reply_count, thread.items.length),
@@ -167,6 +160,7 @@ export function ThreadPanel({
             channels={context.channels}
             placeholder={t('composer.replyPlaceholder')}
             readable={context.readable}
+            surface="inset"
             autoFocus
             handleRef={(handle) => {
               composer.current = handle
@@ -175,6 +169,6 @@ export function ThreadPanel({
           />
         </div>
       ) : null}
-    </section>
+    </>
   )
 }

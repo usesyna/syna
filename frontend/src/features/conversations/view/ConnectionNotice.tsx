@@ -24,7 +24,7 @@ export function ConnectionNotice() {
     <div role="status" aria-live="polite" className="contents">
       {shown ? (
         // Over the list, so that nothing moves when it comes and goes.
-        <p className="absolute top-2 left-1/2 z-10 flex h-7 -translate-x-1/2 items-center gap-2 rounded-sm border border-border-strong bg-raised px-2.5 text-xs whitespace-nowrap text-fg-muted shadow-pop">
+        <p className="absolute top-2 left-1/2 z-10 flex h-7 -translate-x-1/2 items-center gap-2 rounded-sm bg-raised px-2.5 text-xs ring-1 ring-border-strong whitespace-nowrap text-fg-muted shadow-pop">
           <Spinner />
           {t('connection.reconnecting')}
         </p>

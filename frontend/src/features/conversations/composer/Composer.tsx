@@ -69,8 +69,21 @@ interface ComposerProps {
   readable?: Readable
   autoFocus?: boolean
   handleRef?: (handle: ComposerHandle | null) => void
+  /**
+   * What the composer sits on. `bar`: a glass bar floating over the messages.
+   * `inset`: a field inside a glass panel. `paper`: a field on the reading surface.
+   */
+  surface?: 'bar' | 'inset' | 'paper'
   className?: string
 }
+
+const SURFACES = {
+  bar: 'glass rounded-xl focus-within:border-focus',
+  inset:
+    'rounded-lg bg-glass-control shadow-[inset_0_0_0_1px_var(--glass-border)] focus-within:shadow-[inset_0_0_0_1.5px_var(--color-focus)]',
+  paper:
+    'rounded-lg border border-border-strong bg-surface shadow-pop focus-within:border-border-control',
+} as const
 
 /**
  * Writes a message: rich text with the formatting, mentions and references of
@@ -100,6 +113,7 @@ function ComposerEditor({
   readable,
   autoFocus = false,
   handleRef,
+  surface = 'paper',
   className,
   draft,
 }: ComposerProps & { draft: string | null }) {
@@ -290,7 +304,8 @@ function ComposerEditor({
   return (
     <div
       className={cn(
-        'syna-composer @container rounded-lg border border-border-strong bg-surface shadow-pop transition-[border-color] duration-(--duration-fast) focus-within:border-border-control',
+        'syna-composer @container transition-[border-color,box-shadow] duration-(--duration-fast)',
+        SURFACES[surface],
         className,
       )}
       onKeyDownCapture={onKeyDownCapture}
@@ -298,7 +313,7 @@ function ComposerEditor({
       {unreadable.length ? (
         <p
           role="status"
-          className="flex items-start gap-2 border-b border-border px-3 py-2 text-xs text-warning-text"
+          className="flex items-start gap-2 border-b border-glass-divider px-3 py-2 text-xs text-warning-text"
         >
           <TriangleAlert aria-hidden className={cn(iconSm, 'mt-px shrink-0')} />
           {t(conversation.is_private ? 'composer.notMemberWarning' : 'composer.cannotReadWarning', {
