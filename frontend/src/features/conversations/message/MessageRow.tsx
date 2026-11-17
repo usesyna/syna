@@ -44,6 +44,7 @@ import { formatTime, fullMoment } from '../time'
 import type { TimelineMessage } from '../timeline'
 import { GuestTag } from '@/features/guests/GuestTag'
 import { AssistantBody } from '../assistant/AssistantBody'
+import { QuestionLine } from '../assistant/AnsweringRow'
 import { Attachments } from './Attachments'
 import { AuthorAvatar, AuthorTag, authorOf } from './author'
 import { LinkPreviews } from './LinkPreviews'
@@ -393,6 +394,15 @@ export const MessageRow = memo(function MessageRow({
         ) : null}
         {!compact && message.reply_count > 0 && context.openThread ? (
           <ThreadLink message={message} context={context} />
+        ) : null}
+        {!compact && !message.thread_root_id && context.openThread ? (
+          <QuestionLine
+            messageId={message.id}
+            openThread={context.openThread}
+            onAskAgain={(body) =>
+              actions.send({ body, attachments: [], broadcast: false, previews: {} }, message.id)
+            }
+          />
         ) : null}
       </div>
       {tools}

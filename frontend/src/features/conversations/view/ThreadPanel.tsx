@@ -8,6 +8,8 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import type { Conversation } from '../api'
+import { AnsweringRow } from '../assistant/AnsweringRow'
+import { useThreadQuestions } from '../assistant/answering'
 import { EphemeralLines } from '../commands/EphemeralLines'
 import { Composer } from '../composer/Composer'
 import type { ComposerHandle } from '../composer/Composer'
@@ -50,6 +52,7 @@ export function ThreadPanel({
   const workspace = useCurrentWorkspace()
   // The replies cite pages and memories too (an answer of Syna, its sources): resolved here.
   const targets = useMemo(() => (thread ? targetsOf([thread.root, ...thread.items]) : []), [thread])
+  const questions = useThreadQuestions(rootId)
 
   // Opening a thread reads the notifications about it.
   useEffect(() => {
@@ -65,7 +68,7 @@ export function ThreadPanel({
       return
     }
     element.scrollTop = element.scrollHeight
-  }, [count, target])
+  }, [count, target, questions.length])
 
   return (
     <MessageReferencesProvider workspace={workspace} targets={targets}>
@@ -116,14 +119,16 @@ export function ThreadPanel({
                 {t('thread.older')}
               </Button>
             ) : null}
-            <div className="mt-3 mb-1 flex items-center gap-3 text-xs font-semibold text-fg-subtle after:h-px after:flex-1 after:bg-glass-divider">
-              {thread.items.length
-                ? t('thread.replies', {
-                    count: Math.max(thread.root.reply_count, thread.items.length),
-                  })
-                : t('thread.noReplies')}
-            </div>
-            {thread.items.length === 0 ? (
+            {thread.items.length || !questions.length ? (
+              <div className="mt-3 mb-1 flex items-center gap-3 text-xs font-semibold text-fg-subtle after:h-px after:flex-1 after:bg-glass-divider">
+                {thread.items.length
+                  ? t('thread.replies', {
+                      count: Math.max(thread.root.reply_count, thread.items.length),
+                    })
+                  : t('thread.noReplies')}
+              </div>
+            ) : null}
+            {thread.items.length === 0 && !questions.length ? (
               <EmptyState
                 title={t('thread.emptyTitle')}
                 description={t('thread.emptyBody')}
@@ -154,6 +159,16 @@ export function ThreadPanel({
                 })}
               </div>
             )}
+            {questions.map((question) => (
+              <AnsweringRow
+                key={question.messageId}
+                question={question}
+                onAskAgain={(body) =>
+                  actions.send({ body, attachments: [], broadcast: false, previews: {} }, rootId)
+                }
+                className="mt-3"
+              />
+            ))}
           </>
         )}
       </div>

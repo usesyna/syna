@@ -626,6 +626,12 @@
     "saved": "Settings saved"
   },
   "assistant": {
+    "answering": "Syna is answering…",
+    "late": "No answer came from Syna.",
+    "limited_one": "Syna has had a lot of questions here just now. Ask again in a minute.",
+    "limited_other": "Syna has had a lot of questions here just now. Ask again in {{count}} minutes.",
+    "askAgain": "Ask again",
+    "dismiss": "Dismiss",
     "sources": "Sources",
     "source": "Source {{number}}",
     "sourceNamed": "Source {{number}}: {{title}}",
