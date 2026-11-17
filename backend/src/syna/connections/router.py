@@ -202,7 +202,7 @@ async def discover_connection(
     outcome = await service.discover(connection)
     connector = registry.get_connector(connection.connector_key)
     field = connector.manifest.discovery_field if connector else None
-    chosen = set(connection.config.get(field) or []) if field else set()
+    chosen = service.chosen_resources(connector, connection.config)
     return DiscoveryOut.of(
         outcome,
         field=field,

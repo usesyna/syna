@@ -39,11 +39,17 @@ SETUP = {
 async def test_status_reports_setup_until_the_first_account_exists(
     api: Api, anonymous: AsyncClient
 ) -> None:
-    assert (await anonymous.get("/auth/status")).json() == {"setup_required": True}
+    assert (await anonymous.get("/auth/status")).json() == {
+        "setup_required": True,
+        "identity_providers": [],
+    }
 
     await api.setup()
 
-    assert (await anonymous.get("/auth/status")).json() == {"setup_required": False}
+    assert (await anonymous.get("/auth/status")).json() == {
+        "setup_required": False,
+        "identity_providers": [],
+    }
 
 
 async def test_setup_creates_the_instance_admin_and_logs_in(anonymous: AsyncClient) -> None:
@@ -53,7 +59,8 @@ async def test_setup_creates_the_instance_admin_and_logs_in(anonymous: AsyncClie
     body = response.json()
     assert body["user"]["email"] == "owner@example.com"
     assert body["user"]["is_instance_admin"] is True
-    assert "password" not in str(body)
+    assert "password_hash" not in str(body)
+    assert "argon2" not in str(body)
     # The personal workspace, owned by the new user.
     [personal] = body["workspaces"]
     assert (personal["kind"], personal["role"]) == ("personal", "owner")
@@ -99,7 +106,7 @@ async def test_setup_validates_email_and_password(anonymous: AsyncClient) -> Non
         await anonymous.post("/auth/setup", json={**SETUP, "password": "short"})
     ).status_code == 422
     assert (await anonymous.post("/auth/setup", json={**SETUP, "email": "nope"})).status_code == 422
-    assert (await anonymous.get("/auth/status")).json() == {"setup_required": True}
+    assert (await anonymous.get("/auth/status")).json()["setup_required"] is True
 
 
 # --- Login and sessions -----------------------------------------------------
@@ -214,6 +221,8 @@ async def test_invited_person_creates_an_account_and_joins(
         "name": "Nia New",
         "is_instance_admin": False,
         "language": None,
+        "two_step_enabled": False,
+        "has_password": True,
     }
     by_kind = {workspace["kind"]: workspace for workspace in body["workspaces"]}
     assert by_kind["personal"]["role"] == "owner"
@@ -321,6 +330,61 @@ async def test_invite_token_is_stored_hashed(api: Api, db: AsyncSession) -> None
     token = await api.invite(owner, acme["id"], "new@example.com")
 
     assert await db.scalar(select(Invite.token_hash)) == hash_token(token)
+
+
+async def test_pending_invite_gets_a_new_link(
+    api: Api, anonymous: AsyncClient, db: AsyncSession, world: World
+) -> None:
+    old = await api.invite(world.owner, world.acme, "new@example.com", clearance_rank=20)
+    [pending] = (await world.admin.client.get(f"/workspaces/{world.acme}/invites")).json()
+    url = f"/workspaces/{world.acme}/invites/{pending['id']}/regenerate"
+
+    regenerated = await world.admin.client.post(url)
+
+    assert regenerated.status_code == 200
+    body = regenerated.json()
+    assert body["token"] != old
+    assert body["link"] == f"http://localhost:5180/invite/{body['token']}"
+    assert (body["id"], body["email"], body["role"]) == (pending["id"], "new@example.com", "editor")
+    stored = await db.scalar(select(Invite.token_hash).where(Invite.id == uuid.UUID(pending["id"])))
+    assert stored == hash_token(body["token"])
+    assert (await anonymous.get(f"/auth/invites/{old}")).status_code == 404
+    assert (await anonymous.get(f"/auth/invites/{body['token']}")).status_code == 200
+    [event] = await api.audit(world.owner, world.acme, action="invite.regenerate")
+    assert (event["target_id"], event["metadata"]) == (pending["id"], {"email": "new@example.com"})
+
+    accepted = await anonymous.post(
+        f"/auth/invites/{body['token']}/accept", json={"name": "New", "password": PASSWORD}
+    )
+    assert accepted.status_code == 200
+    gone = await world.admin.client.post(url)
+    assert (gone.status_code, gone.json()["code"]) == (404, "invite.not_found")
+
+
+async def test_invite_link_is_regenerated_with_the_permissions_of_creating_it(
+    api: Api, world: World
+) -> None:
+    await api.invite(world.owner, world.acme, "high@example.com", clearance_rank=30)
+    await api.invite(world.owner, world.acme, "low@example.com", clearance_rank=10)
+    pending = {
+        invite["email"]: invite["id"]
+        for invite in (await world.owner.client.get(f"/workspaces/{world.acme}/invites")).json()
+    }
+    url = f"/workspaces/{world.acme}/invites/{{}}/regenerate"
+
+    above = await world.admin.client.post(url.format(pending["high@example.com"]))
+    assert (above.status_code, above.json()["code"]) == (403, "permission.clearance_above_own")
+    as_editor = await world.editor.client.post(url.format(pending["low@example.com"]))
+    assert (as_editor.status_code, as_editor.json()["code"]) == (403, "permission.role_required")
+    foreign = await world.outsider.client.post(url.format(pending["low@example.com"]))
+    assert foreign.status_code == 404
+    elsewhere = await world.owner.client.post(
+        f"/workspaces/{world.other}/invites/{pending['low@example.com']}/regenerate"
+    )
+    assert (elsewhere.status_code, elsewhere.json()["code"]) == (404, "invite.not_found")
+    assert (
+        await world.admin.client.post(url.format(pending["low@example.com"]))
+    ).status_code == 200
 
 
 async def test_only_owners_and_admins_invite(anonymous: AsyncClient, world: World) -> None:
@@ -533,6 +597,65 @@ async def test_changing_the_password_needs_the_current_one(api: Api) -> None:
         "/auth/me/password", json={"current_password": PASSWORD, "new_password": "short"}
     )
     assert weak.json()["code"] == "request.invalid"
+
+
+async def test_account_without_a_password_sets_one_from_a_recent_session(
+    api: Api, anonymous: AsyncClient, db: AsyncSession, world: World
+) -> None:
+    """Accounts created through single sign-on have no password until their owner sets one."""
+    await db.execute(update(User).where(User.id == world.editor.id).values(password_hash=None))
+    await db.commit()
+    me = (await world.editor.client.get("/auth/me")).json()
+    assert me["user"]["has_password"] is False
+
+    # Password sign-in fails exactly like an unknown account.
+    no_password = await anonymous.post(
+        "/auth/login", json={"email": world.editor.email, "password": PASSWORD}
+    )
+    unknown = await anonymous.post(
+        "/auth/login", json={"email": "nobody@example.com", "password": PASSWORD}
+    )
+    assert no_password.status_code == unknown.status_code == 401
+    assert no_password.json() == unknown.json()
+    two_step = await world.editor.client.post("/auth/two-step/setup", json={"password": ""})
+    assert (two_step.status_code, two_step.json()["code"]) == (409, "two_step.password_required")
+
+    # Only from a session opened in the last minutes.
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == world.editor.id)
+        .values(created_at=datetime.now(UTC) - timedelta(minutes=11))
+    )
+    await db.commit()
+    stale = await world.editor.client.post(
+        "/auth/me/password", json={"new_password": "a-first-password"}
+    )
+    assert (stale.status_code, stale.json()["code"]) == (403, "auth.recent_sign_in_required")
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == world.editor.id)
+        .values(created_at=datetime.now(UTC))
+    )
+    await db.commit()
+    token_client, _ = await api.token(world.editor)
+    by_token = await token_client.post("/auth/me/password", json={"new_password": "a-first-one"})
+    assert by_token.status_code == 403
+
+    created = await world.editor.client.post(
+        "/auth/me/password", json={"new_password": "a-first-password"}
+    )
+    assert created.status_code == 204
+    [event] = await api.audit(world.owner, action="user.set_password")
+    assert event["actor"]["user_id"] == str(world.editor.id)
+    signed_in = await anonymous.post(
+        "/auth/login", json={"email": world.editor.email, "password": "a-first-password"}
+    )
+    assert signed_in.status_code == 200
+    # From now on the current password is required.
+    again = await world.editor.client.post(
+        "/auth/me/password", json={"new_password": "another-password"}
+    )
+    assert (again.status_code, again.json()["code"]) == (422, "auth.wrong_password")
 
 
 async def test_sessions_can_be_listed_and_ended(api: Api, world: World) -> None:

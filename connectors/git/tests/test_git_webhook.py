@@ -1,0 +1,235 @@
+import base64
+import json
+from pathlib import Path
+
+import pytest
+from git_fakes import SECRETS, Recorder, SourceRepo, connect, push_request
+from syna_connector_git import connector as connector_module
+from syna_connector_git import git as git_module
+from syna_connector_git.webhook import authentic, delivery_id, pushed_branches
+from syna_connector_sdk import ItemDelete, ItemUpsert, WebhookRejectedError, WebhookRequest
+from syna_connector_sdk.testing import webhook_request
+
+SECRET = SECRETS["webhook_secret"]
+BODY = {"ref": "refs/heads/main"}
+
+
+def signed(header: str, prefix: str = "", secret: str = SECRET) -> WebhookRequest:
+    return webhook_request(BODY, secret=secret, signature_header=header, signature_prefix=prefix)
+
+
+def with_headers(**headers: str) -> WebhookRequest:
+    return webhook_request(BODY, headers={k.replace("_", "-"): v for k, v in headers.items()})
+
+
+# --- Authentication ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("header", "prefix"),
+    [
+        ("X-Hub-Signature-256", "sha256="),  # GitHub, Gitea, Forgejo
+        ("X-Hub-Signature", "sha256="),  # Bitbucket Cloud and Data Center
+        ("X-Gitea-Signature", ""),
+        ("X-Forgejo-Signature", ""),
+        ("X-Gogs-Signature", ""),
+    ],
+)
+def test_signatures_of_every_host_are_verified(header: str, prefix: str):
+    assert authentic(SECRET, signed(header, prefix))
+    assert not authentic(SECRET, signed(header, prefix, secret="another-secret"))
+
+
+def test_a_sha1_signature_is_not_enough():
+    assert not authentic(SECRET, signed("X-Hub-Signature", "sha1="))
+
+
+def test_shared_token_and_basic_authentication():
+    assert authentic(SECRET, with_headers(X_Gitlab_Token=SECRET))
+    assert not authentic(SECRET, with_headers(X_Gitlab_Token="guess"))
+    good = base64.b64encode(f"azure:{SECRET}".encode()).decode()
+    bad = base64.b64encode(b"azure:guess").decode()
+    assert authentic(SECRET, with_headers(Authorization=f"Basic {good}"))
+    assert not authentic(SECRET, with_headers(Authorization=f"Basic {bad}"))
+    assert not authentic(SECRET, with_headers(Authorization="Basic !!!"))
+    assert not authentic(SECRET, webhook_request(BODY))
+
+
+async def test_requests_without_the_secret_are_rejected(repo: SourceRepo):
+    with pytest.raises(WebhookRejectedError, match="not signed"):
+        await connect(repo).webhook(push_request(secret="forged"))
+    with pytest.raises(WebhookRejectedError, match="no webhook secret"):
+        await connect(repo, secrets={}).webhook(push_request())
+
+
+# --- Delivery identifiers and payloads -----------------------------------------
+
+
+def test_delivery_identifiers():
+    assert delivery_id(with_headers(X_GitHub_Delivery="abc")) == "x-github-delivery:abc"
+    assert delivery_id(with_headers(Idempotency_Key="k1", X_Gitlab_Event_UUID="u1")) == (
+        "idempotency-key:k1"
+    )
+    assert delivery_id(with_headers(X_Request_UUID="b1")) == "x-request-uuid:b1"
+    anonymous = webhook_request(BODY)
+    assert delivery_id(anonymous).startswith("sha256:")
+    assert delivery_id(anonymous) == delivery_id(webhook_request(BODY))
+
+
+def test_pushed_branches_of_every_host():
+    assert pushed_branches({"ref": "refs/heads/main"}) == {"main"}
+    assert pushed_branches({"ref": "refs/tags/v1.0"}) == set()
+    assert pushed_branches(
+        {"changes": [{"refId": "refs/heads/develop"}, {"refId": "refs/tags/v2"}]}
+    ) == {"develop"}
+    bitbucket_cloud = {
+        "push": {
+            "changes": [
+                {"new": {"type": "branch", "name": "main"}, "old": None},
+                {"new": {"type": "tag", "name": "v3"}},
+            ]
+        }
+    }
+    assert pushed_branches(bitbucket_cloud) == {"main"}
+    azure = {"eventType": "git.push", "resource": {"refUpdates": [{"name": "refs/heads/docs"}]}}
+    assert pushed_branches(azure) == {"docs"}
+    assert pushed_branches({"zen": "Keep it simple."}) is None
+    assert pushed_branches([1, 2]) is None
+
+
+# --- Bringing the connection up to date ------------------------------------------
+
+
+async def test_a_push_brings_the_changes_since_the_last_sync(repo: SourceRepo):
+    first = await connect(repo).pull()
+    ids = {item.metadata["path"]: item.external_id for item in first.upserts}
+    repo.commit({"docs/onboarding.md": "# First week\n", "docs/notes.txt": None})
+
+    tester = connect(repo)
+    result = await tester.webhook(push_request())
+    assert result.delivery_id == "x-github-delivery:d-1"
+    upserts = [event.item for event in result.events if isinstance(event, ItemUpsert)]
+    deletes = [event.external_id for event in result.events if isinstance(event, ItemDelete)]
+    assert [(item.external_id, item.title) for item in upserts] == [
+        (ids["docs/onboarding.md"], "First week")
+    ]
+    assert upserts[0].metadata["commit"] == repo.head()
+    assert deletes == [ids["docs/notes.txt"]]
+    tester.assert_no_secret_leaked(result)
+
+    # A replayed delivery changes nothing.
+    replayed = await tester.webhook(push_request())
+    assert replayed.events == ()
+    assert tester.replayed == ["x-github-delivery:d-1"]
+
+    # The next sync confirms the same state from its own cursor.
+    second = await connect(repo).pull(first.cursor)
+    assert [item.external_id for item in second.upserts] == [ids["docs/onboarding.md"]]
+    assert second.deletes == [ids["docs/notes.txt"]]
+
+
+async def test_pushes_to_other_branches_and_tags_are_ignored(
+    repo: SourceRepo, monkeypatch: pytest.MonkeyPatch
+):
+    await connect(repo).pull()
+    repo.commit({"docs/new.md": "# New\n"})
+    recorder = Recorder()
+    monkeypatch.setattr(git_module, "_spawn", recorder)
+
+    other = await connect(repo, branch="main").webhook(push_request("feature"))
+    assert other.events == ()
+    assert recorder.calls == []  # Decided from the payload alone.
+
+    default_branch = await connect(repo).webhook(push_request("feature", delivery="d-2"))
+    assert default_branch.events == ()
+
+    tag = webhook_request(
+        {"ref": "refs/tags/v1"},
+        headers={"X-Gitea-Delivery": "t-1"},
+        secret=SECRET,
+        signature_header="X-Gitea-Signature",
+    )
+    assert (await connect(repo).webhook(tag)).events == ()
+
+    ping = webhook_request(
+        {"zen": "hello"},
+        headers={"X-GitHub-Event": "ping", "X-GitHub-Delivery": "p-1"},
+        secret=SECRET,
+        signature_header="X-Hub-Signature-256",
+        signature_prefix="sha256=",
+    )
+    assert (await connect(repo).webhook(ping)).events == ()
+
+
+async def test_a_gitlab_push_without_branch_details_still_updates(repo: SourceRepo):
+    await connect(repo).pull()
+    repo.commit({"docs/new.md": "# New\n"})
+    request = WebhookRequest(
+        body=json.dumps({"object_kind": "push"}).encode(),
+        headers={"X-Gitlab-Token": SECRET, "Idempotency-Key": "g-1"},
+    )
+    result = await connect(repo).webhook(request)
+    assert [event.item.title for event in result.events] == ["New"]
+
+
+async def test_without_a_completed_sync_the_push_waits_for_the_next_one(repo: SourceRepo):
+    result = await connect(repo).webhook(push_request())
+    assert result.events == ()
+    assert result.delivery_id == "x-github-delivery:d-1"
+
+
+async def test_changed_settings_wait_for_the_next_sync(repo: SourceRepo):
+    await connect(repo).pull()
+    repo.commit({"docs/new.md": "# New\n"})
+    result = await connect(repo, code=True, code_paths=["src/**"]).webhook(push_request())
+    assert result.events == ()
+
+
+async def test_a_large_push_is_left_to_the_next_sync(
+    repo: SourceRepo, monkeypatch: pytest.MonkeyPatch
+):
+    await connect(repo).pull()
+    repo.commit({f"docs/page-{n}.md": f"# Page {n}\n" for n in range(5)})
+    monkeypatch.setattr(connector_module, "WEBHOOK_MAX_CHANGES", 3)
+    tester = connect(repo)
+    result = await tester.webhook(push_request())
+    assert result.events == ()
+    assert "changes too much" in "\n".join(tester.logs)
+
+
+async def test_a_slow_host_is_left_to_the_next_sync(
+    repo: SourceRepo, monkeypatch: pytest.MonkeyPatch
+):
+    await connect(repo).pull()
+    repo.commit({"docs/new.md": "# New\n"})
+    monkeypatch.setattr(connector_module, "WEBHOOK_BUDGET", 0.000001)
+    tester = connect(repo)
+    result = await tester.webhook(push_request())
+    assert result.events == ()
+    assert "The push is left to the next sync" in "\n".join(tester.logs)
+
+
+async def test_an_unreachable_host_is_left_to_the_next_sync(tmp_path, repo: SourceRepo):
+    await connect(repo).pull()
+    tester = connect(f"file://{tmp_path}/missing")
+    result = await tester.webhook(push_request())
+    assert result.events == ()
+    assert "No repository was found" in "\n".join(tester.logs)
+
+
+def damage_packs(cache: Path) -> None:
+    for pack in cache.glob("*/objects/pack/*"):
+        pack.chmod(0o600)
+        pack.write_bytes(b"not a pack")
+
+
+async def test_a_damaged_cache_is_left_to_the_next_sync(repo: SourceRepo, cache: Path):
+    first = await connect(repo).pull()
+    repo.commit({"docs/new.md": "# New\n"})
+    damage_packs(cache)
+    tester = connect(repo)
+    result = await tester.webhook(push_request())
+    assert result.events == ()
+    assert "The push is left to the next sync" in "\n".join(tester.logs)
+    second = await connect(repo).pull(first.cursor)
+    assert [item.title for item in second.upserts] == ["New"]

@@ -60,16 +60,16 @@ async def test_setup_token_command(
     api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert "SYNA_SETUP_TOKEN" in await cli.setup_token(db)
-    with pytest.raises(cli.CommandError, match="SYNA_SETUP_TOKEN"):
-        await cli.setup_token(db, rotate=True)
 
     with monkeypatch.context() as patch:
         patch.setattr(get_settings(), "setup_token", None)
         token = await cli.setup_token(db)
-        assert await cli.setup_token(db) == token
-        rotated = await cli.setup_token(db, rotate=True)
-        assert rotated != token
-        assert await setup.verify_setup_token(db, rotated)
+        assert await setup.verify_setup_token(db, token)
+        # Only the hash is stored: every call prints a new token, and the old one stops working.
+        replaced = await cli.setup_token(db)
+        assert replaced != token
+        assert await setup.verify_setup_token(db, replaced)
+        assert not await setup.verify_setup_token(db, token)
     await db.rollback()
 
     await api.setup()
@@ -80,7 +80,7 @@ async def test_setup_token_command(
 def test_command_line_arguments() -> None:
     parser = cli._parser()
 
-    assert parser.parse_args(["admin", "setup-token", "--rotate"]).rotate is True
+    assert parser.parse_args(["admin", "setup-token"]).command == "setup-token"
     assert parser.parse_args(["admin", "promote", "a@example.com"]).email == "a@example.com"
     assert (
         parser.parse_args(["admin", "reset-password", "a@example.com"]).command == "reset-password"

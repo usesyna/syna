@@ -562,7 +562,8 @@ async def test_github_happy_path(db: AsyncSession, world: World) -> None:
         db,
         world,
         connector="github",
-        config={"repositories": ["octo/app"]},
+        # Issues only: files and releases are covered by the suite of the connector.
+        config={"repositories": ["octo/app"], "documentation": False, "releases": False},
         secrets={"access_token": "github_pat_TEST1234567890"},
         transport=source.transport,
     )

@@ -53,8 +53,12 @@ class Settings(BaseSettings):
     # Hosts and CIDR ranges a workspace may point a model endpoint at although they
     # are not public (a model server on this machine or the LAN), over http too.
     llm_allowed_hosts: Annotated[list[str], NoDecode] = []
+    # The same for the identity providers of single sign-on (one on the LAN), over http too.
+    oidc_allowed_hosts: Annotated[list[str], NoDecode] = []
+    # Lets workspaces publish pages with public links; false forbids them on the instance.
+    public_links_enabled: bool = True
 
-    @field_validator("cors_origins", "llm_allowed_hosts", mode="before")
+    @field_validator("cors_origins", "llm_allowed_hosts", "oidc_allowed_hosts", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):
