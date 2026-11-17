@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { isApiError, onTwoStepRequired, onUnauthorized } from '@/api/client'
 import { queryKeys } from '@/api/hooks'
+import { RealtimeProvider } from '@/api/RealtimeProvider'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { UploadsProvider } from '@/features/files/UploadsProvider'
 import { ThemeProvider } from '@/lib/theme'
@@ -48,11 +49,13 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
-        <TooltipProvider delayDuration={400} skipDelayDuration={200}>
-          <Toaster>
-            <UploadsProvider>{children}</UploadsProvider>
-          </Toaster>
-        </TooltipProvider>
+        <RealtimeProvider>
+          <TooltipProvider delayDuration={400} skipDelayDuration={200}>
+            <Toaster>
+              <UploadsProvider>{children}</UploadsProvider>
+            </Toaster>
+          </TooltipProvider>
+        </RealtimeProvider>
       </QueryClientProvider>
     </ThemeProvider>
   )

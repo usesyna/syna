@@ -60,7 +60,7 @@ function PendingChip({ id, title, href }: { id: string; title?: string; href: st
   )
 }
 
-function MemoryCitationView({ itemId }: { itemId: string }) {
+export function MemoryCitationView({ itemId }: { itemId: string }) {
   const references = useReferences()
   const citation = references?.data?.citations.find((entry) => entry.item_id === itemId)
   if (!references) return <CitationUnavailable />
@@ -207,7 +207,7 @@ function ReferencePreview({
   )
 }
 
-function PageMentionView({ pageId }: { pageId: string }) {
+export function PageMentionView({ pageId }: { pageId: string }) {
   const { t } = useTranslation('pages')
   const references = useReferences()
   const mention = references?.data?.mentions.find((entry) => entry.page_id === pageId)

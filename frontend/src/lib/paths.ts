@@ -14,6 +14,14 @@ export const paths = {
     query ? `/w/${workspace}/search?q=${encodeURIComponent(query)}` : `/w/${workspace}/search`,
   sources: (workspace: string) => `/w/${workspace}/sources`,
   people: (workspace: string) => `/w/${workspace}/people`,
+  conversations: (workspace: string, view?: 'threads' | 'saved' | 'unread') =>
+    view ? `/w/${workspace}/c/${view}` : `/w/${workspace}/c`,
+  /** A conversation; with a message, opened at that message and highlighted. */
+  conversation: (workspace: string, conversationId: string, messageId?: string) =>
+    `/w/${workspace}/c/${conversationId}${messageId ? `?message=${encodeURIComponent(messageId)}` : ''}`,
+  /** A thread of a conversation, opened next to it. */
+  conversationThread: (workspace: string, conversationId: string, rootId: string) =>
+    `/w/${workspace}/c/${conversationId}/t/${rootId}`,
   project: (workspace: string, project: string) => `/w/${workspace}/p/${project}`,
   settings: (workspace: string, section?: SettingsSection) =>
     section ? `/w/${workspace}/settings/${section}` : `/w/${workspace}/settings`,

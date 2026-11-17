@@ -24,7 +24,9 @@
     "transcript": "Transcript",
     "fact": "Fact",
     "commit": "Commit",
-    "release": "Release"
+    "release": "Release",
+    "thread": "Thread",
+    "messages": "Messages"
   },
   "kinds": {
     "note": "Notes",

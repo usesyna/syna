@@ -1,0 +1,434 @@
+import { en, it } from '@blocknote/core/locales'
+import { SuggestionMenu } from '@blocknote/core/extensions'
+import { BlockNoteView } from '@blocknote/mantine'
+import '@blocknote/mantine/style.css'
+import {
+  BasicTextStyleButton,
+  CreateLinkButton,
+  FormattingToolbar,
+  FormattingToolbarController,
+  useCreateBlockNote,
+} from '@blocknote/react'
+import { ArrowUp, AtSign, Paperclip, Smile, TriangleAlert } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useRealtimeSend } from '@/api/RealtimeProvider'
+import { Button, IconButton } from '@/components/ui/Button'
+import { Checkbox } from '@/components/ui/Checkbox'
+import { iconSm } from '@/components/ui/icon'
+import { Kbd } from '@/components/ui/Kbd'
+import '@/features/pages/editor/editor.css'
+import { editorTheme } from '@/features/pages/editor/theme'
+import { useToast } from '@/lib/toast'
+import { cn } from '@/lib/cn'
+import type { Attachment, Conversation } from '../api'
+import type { Readable } from '../audience'
+import { EmojiPicker } from '../emoji/EmojiPicker'
+import type { PeopleDirectory } from '../people'
+import { PendingFiles } from './PendingFiles'
+import { draftKey, readDraft, writeDraft } from './drafts'
+import type { Draft } from './drafts'
+import { blocksToMarkdown, markdownToBlocks, mentionedUsers } from './markdown'
+import type { Block } from './markdown'
+import { ComposerMenus } from './menus'
+import { messageSchema } from './schema'
+import type { MessageEditor } from './schema'
+import { useAttachments } from './useAttachments'
+import type { Refused } from './useAttachments'
+
+// A typing signal lasts a few seconds on the other side: repeat it while typing.
+const TYPING_EVERY_MS = 3_000
+const DRAFT_SAVE_MS = 300
+
+export interface Outgoing {
+  body: string
+  attachments: Attachment[]
+  broadcast: boolean
+  /** Local pictures of the images, by attachment id. */
+  previews: Record<string, string>
+}
+
+export interface ComposerHandle {
+  focus: () => void
+  addFiles: (files: File[]) => void
+}
+
+interface ComposerProps {
+  conversation: Conversation
+  /** Set in a thread: replies go there and can also go to the conversation. */
+  rootId?: string | null
+  people: PeopleDirectory
+  channels: Conversation[]
+  placeholder: string
+  /** Editing a message: its text, and no attachments or drafts. */
+  editing?: { markdown: string; onCancel: () => void }
+  onSend: (message: Outgoing) => void
+  /** ↑ in an empty composer: edit the person's last message. */
+  onEditLast?: () => void
+  readable?: Readable
+  autoFocus?: boolean
+  handleRef?: (handle: ComposerHandle | null) => void
+  className?: string
+}
+
+/**
+ * Writes a message: rich text with the formatting, mentions and references of
+ * pages, files with previews, a draft kept per conversation and thread.
+ * Enter sends, Shift+Enter starts a new line.
+ */
+export function Composer(props: ComposerProps) {
+  const key = props.editing ? null : draftKey(props.conversation.id, props.rootId ?? null)
+  // A composer per draft: switching conversations brings the right one back.
+  return <ComposerEditor key={key ?? 'edit'} draft={key} {...props} />
+}
+
+function startBlocks(editing: ComposerProps['editing'], saved: Draft | null): Block[] {
+  if (editing) return markdownToBlocks(editing.markdown)
+  return (saved?.blocks as Block[] | undefined) ?? []
+}
+
+function ComposerEditor({
+  conversation,
+  rootId = null,
+  people,
+  channels,
+  placeholder,
+  editing,
+  onSend,
+  onEditLast,
+  readable,
+  autoFocus = false,
+  handleRef,
+  className,
+  draft,
+}: ComposerProps & { draft: string | null }) {
+  const { t, i18n } = useTranslation('conversations')
+  const notify = useToast()
+  const sendRealtime = useRealtimeSend()
+  const language = i18n.resolvedLanguage === 'it' ? 'it' : 'en'
+  const [saved] = useState(() => (draft ? readDraft(draft) : null))
+  const attachments = useAttachments(conversation.id, saved?.attachments ?? [])
+  // What a restored draft or the edited message holds, before any typing.
+  const [empty, setEmpty] = useState(() => !blocksToMarkdown(startBlocks(editing, saved)))
+  const [mentioned, setMentioned] = useState(() => mentionedUsers(startBlocks(editing, saved)))
+  const [broadcast, setBroadcast] = useState(false)
+  const [emojiOpen, setEmojiOpen] = useState(false)
+  const menuCount = useRef(0)
+  const lastTyping = useRef(0)
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  const [initialContent] = useState(() => {
+    const blocks = startBlocks(editing, saved)
+    return blocks.length ? blocks : undefined
+  })
+
+  const dictionary = useMemo(() => {
+    const base = language === 'it' ? it : en
+    return {
+      ...base,
+      placeholders: { ...base.placeholders, default: placeholder, emptyDocument: placeholder },
+    }
+  }, [language, placeholder])
+
+  const reportRefused = useCallback(
+    (refused: Refused[]) => {
+      for (const file of refused) {
+        notify({
+          tone: 'error',
+          title: t(`composer.refused.${file.reason}`, { name: file.name }),
+        })
+      }
+    },
+    [notify, t],
+  )
+  const addFiles = useCallback(
+    (files: File[]) => reportRefused(attachments.add(files)),
+    [attachments, reportRefused],
+  )
+  const addFilesRef = useRef(addFiles)
+  useEffect(() => {
+    addFilesRef.current = addFiles
+  })
+
+  const editor = useCreateBlockNote(
+    {
+      schema: messageSchema,
+      dictionary,
+      trailingBlock: false,
+      animations: false,
+      // The placeholder is drawn by CSS: the text box is named for assistive technology.
+      domAttributes: { editor: { 'aria-label': placeholder, 'aria-multiline': 'true' } },
+      initialContent: initialContent as never,
+      pasteHandler: ({ event, defaultPasteHandler }) => {
+        const files = Array.from(event.clipboardData?.files ?? [])
+        if (files.length && !editing) {
+          addFilesRef.current(files)
+          return true
+        }
+        return defaultPasteHandler()
+      },
+    },
+    [dictionary, placeholder],
+  ) as unknown as MessageEditor
+
+  const document = () => editor.document as unknown as Block[]
+
+  const focus = useCallback(() => {
+    const last = editor.document.at(-1)
+    if (last) editor.setTextCursorPosition(last, 'end')
+    editor.focus()
+  }, [editor])
+
+  useEffect(() => {
+    handleRef?.({ focus, addFiles })
+    return () => handleRef?.(null)
+  }, [handleRef, focus, addFiles])
+
+  useEffect(() => {
+    if (autoFocus) requestAnimationFrame(focus)
+  }, [autoFocus, focus])
+
+  const saveDraft = useCallback(() => {
+    if (!draft) return
+    const blocks = document()
+    const hasText = blocksToMarkdown(blocks) !== ''
+    writeDraft(
+      draft,
+      hasText || attachments.ready.length
+        ? { blocks: hasText ? blocks : [], attachments: attachments.ready }
+        : null,
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, attachments.ready])
+
+  // The files belong to the draft as soon as they are uploaded.
+  useEffect(() => {
+    if (draft) saveDraft()
+  }, [draft, saveDraft])
+
+  const onChange = useCallback(() => {
+    const blocks = document()
+    const markdown = blocksToMarkdown(blocks)
+    setEmpty(markdown === '')
+    setMentioned(mentionedUsers(blocks))
+    clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(saveDraft, DRAFT_SAVE_MS)
+    if (!editing && markdown && Date.now() - lastTyping.current > TYPING_EVERY_MS) {
+      lastTyping.current = Date.now()
+      sendRealtime({ type: 'typing', conversation_id: conversation.id, thread_root_id: rootId })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveDraft, editing, sendRealtime, conversation.id, rootId])
+
+  useEffect(() => () => clearTimeout(saveTimer.current), [])
+
+  const canSend = !attachments.uploading && (!empty || attachments.ready.length > 0)
+
+  function send() {
+    if (attachments.uploading) {
+      notify({ tone: 'error', title: t('composer.stillUploading') })
+      return
+    }
+    const body = blocksToMarkdown(document())
+    if (!body && !attachments.ready.length) return
+    const previews: Record<string, string> = {}
+    for (const file of attachments.files) {
+      if (file.attachment && file.preview) previews[file.attachment.id] = file.preview
+    }
+    onSend({ body, attachments: attachments.ready, broadcast, previews })
+    if (editing) return
+    editor.replaceBlocks(editor.document, [{ type: 'paragraph' }])
+    attachments.clear()
+    setBroadcast(false)
+    if (draft) writeDraft(draft, null)
+    lastTyping.current = 0
+    focus()
+  }
+
+  function onKeyDownCapture(event: KeyboardEvent) {
+    if (event.nativeEvent.isComposing || event.key === 'Process') return
+    const menuOpen = editor.getExtension(SuggestionMenu)?.shown() ?? false
+    if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
+      if (menuOpen && menuCount.current > 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (menuOpen) editor.getExtension(SuggestionMenu)?.closeMenu()
+      send()
+      return
+    }
+    if (event.key === 'Enter' && event.shiftKey && !menuOpen) {
+      // A new line, a new list item or the end of a list: what Enter does in a page.
+      event.preventDefault()
+      event.stopPropagation()
+      editor._tiptapEditor.commands.keyboardShortcut('Enter')
+      return
+    }
+    if (event.key === 'Escape' && editing && !menuOpen) {
+      event.preventDefault()
+      event.stopPropagation()
+      editing.onCancel()
+      return
+    }
+    if (event.key === 'ArrowUp' && empty && !menuOpen && onEditLast && !attachments.files.length) {
+      event.preventDefault()
+      event.stopPropagation()
+      onEditLast()
+    }
+  }
+
+  const unreadable = readable
+    ? mentioned.filter((userId) => readable(userId) === false && userId !== people.me)
+    : []
+
+  const openMention = () => {
+    editor.focus()
+    editor.insertInlineContent('@')
+  }
+
+  return (
+    <div
+      className={cn(
+        'syna-composer @container rounded-lg border border-border-strong bg-surface shadow-pop transition-[border-color] duration-(--duration-fast) focus-within:border-border-control',
+        className,
+      )}
+      onKeyDownCapture={onKeyDownCapture}
+    >
+      {unreadable.length ? (
+        <p
+          role="status"
+          className="flex items-start gap-2 border-b border-border px-3 py-2 text-xs text-warning-text"
+        >
+          <TriangleAlert aria-hidden className={cn(iconSm, 'mt-px shrink-0')} />
+          {t(conversation.is_private ? 'composer.notMemberWarning' : 'composer.cannotReadWarning', {
+            names: unreadable.map((id) => people.name(id) ?? t('people.someone')).join(', '),
+            count: unreadable.length,
+          })}
+        </p>
+      ) : null}
+      {attachments.files.length ? (
+        <PendingFiles
+          files={attachments.files}
+          onRemove={attachments.remove}
+          onRetry={attachments.retry}
+        />
+      ) : null}
+      <div className="max-h-[40dvh] overflow-y-auto px-1 pt-1.5">
+        <BlockNoteView
+          editor={editor}
+          theme={editorTheme}
+          className="syna-editor syna-composer-editor"
+          slashMenu={false}
+          sideMenu={false}
+          formattingToolbar={false}
+          filePanel={false}
+          tableHandles={false}
+          emojiPicker={false}
+          onChange={onChange}
+        >
+          <FormattingToolbarController
+            formattingToolbar={() => (
+              <FormattingToolbar>
+                <BasicTextStyleButton basicTextStyle="bold" key="bold" />
+                <BasicTextStyleButton basicTextStyle="italic" key="italic" />
+                <BasicTextStyleButton basicTextStyle="strike" key="strike" />
+                <BasicTextStyleButton basicTextStyle="code" key="code" />
+                <CreateLinkButton key="link" />
+              </FormattingToolbar>
+            )}
+          />
+          <ComposerMenus
+            editor={editor}
+            people={people}
+            conversation={conversation}
+            channels={channels}
+            onCount={(count) => {
+              menuCount.current = count
+            }}
+          />
+        </BlockNoteView>
+      </div>
+      <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
+        {editing ? null : (
+          <>
+            <IconButton
+              label={t('composer.attach')}
+              icon={<Paperclip aria-hidden />}
+              onClick={() => fileInput.current?.click()}
+            />
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              hidden
+              onChange={(event) => {
+                addFiles(Array.from(event.target.files ?? []))
+                event.target.value = ''
+              }}
+            />
+          </>
+        )}
+        <IconButton
+          label={t('composer.mentionSomeone')}
+          icon={<AtSign aria-hidden />}
+          onClick={openMention}
+        />
+        <EmojiPicker
+          open={emojiOpen}
+          onOpenChange={setEmojiOpen}
+          side="top"
+          align="start"
+          onPick={(value) => {
+            editor.focus()
+            editor.insertInlineContent(value)
+          }}
+        >
+          <IconButton label={t('composer.emojiButton')} icon={<Smile aria-hidden />} />
+        </EmojiPicker>
+        {rootId && !editing ? (
+          <Checkbox
+            checked={broadcast}
+            onCheckedChange={(value) => setBroadcast(value === true)}
+            label={
+              conversation.kind === 'channel'
+                ? t('composer.alsoSend')
+                : t('composer.alsoSendDirect')
+            }
+            className="ml-1.5 text-xs whitespace-nowrap text-fg-muted"
+          />
+        ) : null}
+        <span className="ml-auto hidden items-center gap-1 pr-2 text-xs whitespace-nowrap text-fg-subtle @xl:inline-flex">
+          {editing ? (
+            <>
+              <Kbd>esc</Kbd> {t('composer.cancelHint')} <Kbd>↵</Kbd> {t('composer.saveHint')}
+            </>
+          ) : (
+            <>
+              <Kbd>↵</Kbd> {t('composer.sendHint')} <Kbd>⇧↵</Kbd> {t('composer.newLineHint')}
+            </>
+          )}
+        </span>
+        {editing ? (
+          <span className="ml-auto flex gap-1.5 @xl:ml-0">
+            <Button size="sm" onClick={editing.onCancel}>
+              {t('composer.cancel')}
+            </Button>
+            <Button size="sm" variant="primary" onClick={send} disabled={!canSend}>
+              {t('composer.save')}
+            </Button>
+          </span>
+        ) : (
+          <IconButton
+            variant="primary"
+            label={rootId ? t('composer.sendReply') : t('composer.send')}
+            icon={<ArrowUp aria-hidden className="stroke-2" />}
+            onClick={send}
+            disabled={!canSend}
+            className="ml-auto @xl:ml-0"
+          />
+        )}
+      </div>
+    </div>
+  )
+}

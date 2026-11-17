@@ -102,6 +102,8 @@ const ITEM_TYPES = new Set([
   'fact',
   'commit',
   'release',
+  'thread',
+  'messages',
 ])
 
 /** A key under `type.` for the item type, or null to show the raw type. */

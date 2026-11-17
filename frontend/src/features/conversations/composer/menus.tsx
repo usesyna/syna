@@ -1,0 +1,352 @@
+import { SuggestionMenuController } from '@blocknote/react'
+import type { DefaultReactSuggestionItem, SuggestionMenuProps } from '@blocknote/react'
+import { FileText, Hash, Lock, Megaphone } from 'lucide-react'
+import { useCallback, useEffect, useMemo } from 'react'
+import type { ReactElement, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useProjects } from '@/api/hooks'
+import { Avatar } from '@/components/ui/Avatar'
+import { Kbd } from '@/components/ui/Kbd'
+import { Spinner } from '@/components/ui/Spinner'
+import { iconSm } from '@/components/ui/icon'
+import { ItemIcon, ItemLevel, useTypeName } from '@/features/memories/marks'
+import { useReferences } from '@/features/pages/editor/references'
+import { suggest } from '@/features/search/api'
+import { cn } from '@/lib/cn'
+import type { Conversation } from '../api'
+import { searchEmoji, useEmojiSections } from '../emoji/data'
+import type { EmojiEntry } from '../emoji/data'
+import { PresenceDot } from '../presence/PresenceDot'
+import type { PeopleDirectory } from '../people'
+import type { MessageEditor } from './schema'
+
+// Fast enough to follow typing, slow enough to skip most keystrokes.
+const TYPING_MS = 80
+
+/**
+ * Commands typed after "/" at the start of a message. None yet: when the
+ * backend offers some (bots, reminders), listing them here opens the menu.
+ */
+export interface SlashCommand {
+  name: string
+  description: string
+  run: (editor: MessageEditor) => void
+}
+export const slashCommands: SlashCommand[] = []
+
+interface MenuItem extends Omit<DefaultReactSuggestionItem, 'icon'> {
+  key: string
+  group: string
+  icon: ReactElement
+  subtitle?: string
+  trailing?: ReactNode
+  insert: () => void
+}
+
+/** Told how many choices the open menu shows: Enter sends the message only when it shows none. */
+export type MenuCount = (count: number) => void
+
+function MenuList({
+  items,
+  loadingState,
+  selectedIndex,
+  onItemClick,
+  label,
+  empty,
+  count,
+}: SuggestionMenuProps<MenuItem> & { label: string; empty: string | null; count: MenuCount }) {
+  const { t } = useTranslation('conversations')
+  const loading = loadingState !== 'loaded'
+  const selected = Math.min(selectedIndex ?? 0, items.length - 1)
+  useEffect(() => {
+    count(items.length)
+    return () => count(0)
+  }, [items.length, count])
+  if (!items.length && !loading && !empty) return null
+  return (
+    <div
+      id="bn-suggestion-menu"
+      role="listbox"
+      aria-label={label}
+      className="w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-md border border-border-strong bg-raised text-sm text-fg shadow-pop"
+    >
+      <div className="max-h-72 overflow-y-auto p-1">
+        {items.map((item, index) => {
+          const header = index === 0 || items[index - 1]!.group !== item.group
+          return (
+            <div key={item.key}>
+              {header && item.group ? (
+                <div
+                  className="px-2 pt-2 pb-1 text-xs font-semibold text-fg-subtle"
+                  role="presentation"
+                >
+                  {item.group}
+                </div>
+              ) : null}
+              <div
+                id={`bn-suggestion-menu-item-${index}`}
+                role="option"
+                aria-selected={index === selected}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => onItemClick?.(item)}
+                className={cn(
+                  'flex min-h-8 cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1 transition-colors duration-(--duration-fast)',
+                  index === selected ? 'bg-muted' : 'hover:bg-subtle',
+                )}
+              >
+                <span className="grid w-5 shrink-0 place-items-center">{item.icon}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{item.title}</span>
+                  {item.subtitle ? (
+                    <span className="block truncate text-xs text-fg-subtle">{item.subtitle}</span>
+                  ) : null}
+                </span>
+                {item.trailing}
+              </div>
+            </div>
+          )
+        })}
+        {items.length === 0 ? (
+          <div
+            className="flex min-h-8 items-center gap-2 px-2 py-1.5 text-fg-subtle"
+            role="presentation"
+          >
+            {loading ? <Spinner /> : null}
+            {loading ? t('composer.searching') : empty}
+          </div>
+        ) : null}
+      </div>
+      <div className="flex items-center gap-3 border-t border-border bg-subtle px-3 py-1.5 text-xs text-fg-subtle">
+        <span className="inline-flex items-center gap-1">
+          <Kbd>↑</Kbd>
+          <Kbd>↓</Kbd>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Kbd>↵</Kbd>
+          {t('composer.insert')}
+        </span>
+        {loading && items.length ? <Spinner className="ml-auto" /> : null}
+      </div>
+    </div>
+  )
+}
+
+function matches(name: string, query: string) {
+  const text = query.trim().toLowerCase()
+  if (!text) return true
+  const lower = name.toLowerCase()
+  return lower.startsWith(text) || lower.split(/\s+/).some((word) => word.startsWith(text))
+}
+
+interface MenusProps {
+  editor: MessageEditor
+  people: PeopleDirectory
+  conversation: Conversation
+  /** Channels the person can mention with #. */
+  channels: Conversation[]
+  onCount: MenuCount
+}
+
+/** The menus opened by typing: @ for people, pages and memories, # for channels, : for emoji. */
+export function ComposerMenus({ editor, people, conversation, channels, onCount }: MenusProps) {
+  const { t } = useTranslation('conversations')
+  const references = useReferences()
+  const typeName = useTypeName()
+  const projects = useProjects(people.workspaceId).data
+  const emoji = useEmojiSections()
+  const projectName = useCallback(
+    (id: string | undefined) => projects?.find((project) => project.id === id)?.name,
+    [projects],
+  )
+
+  const insert = useCallback(
+    (content: Parameters<MessageEditor['insertInlineContent']>[0]) =>
+      editor.insertInlineContent([...content, ' ']),
+    [editor],
+  )
+
+  const getPeople = useCallback(
+    async (query: string): Promise<MenuItem[]> => {
+      const group = t('composer.people')
+      const found: MenuItem[] = people.people
+        .filter((person) => person.status === 'active' && matches(person.name, query))
+        .slice(0, 8)
+        .map((person) => ({
+          key: `user-${person.user_id}`,
+          title:
+            person.user_id === people.me ? t('composer.you', { name: person.name }) : person.name,
+          group,
+          icon: (
+            <span className="relative">
+              <Avatar name={person.name} size="sm" decorative />
+              <PresenceDot
+                presence={people.presence(person.user_id)}
+                className="absolute -right-0.5 -bottom-0.5"
+              />
+            </span>
+          ),
+          subtitle: people.status(person.user_id)?.text || undefined,
+          onItemClick: () => {},
+          insert: () => insert([{ type: 'userMention', props: { userId: person.user_id } }]),
+        }))
+      if (conversation.kind !== 'direct') {
+        for (const kind of ['here', 'everyone'] as const) {
+          if (!matches(kind, query)) continue
+          found.push({
+            key: kind,
+            title: `@${kind}`,
+            group,
+            icon: <Megaphone aria-hidden className={cn(iconSm, 'text-fg-subtle')} />,
+            subtitle: t(`composer.${kind}Help`),
+            onItemClick: () => {},
+            insert: () => insert([{ type: 'broadcastMention', props: { kind } }]),
+          })
+        }
+      }
+      const text = query.trim()
+      if (!text || !references) return found
+      await new Promise((resolve) => setTimeout(resolve, TYPING_MS))
+      try {
+        const results = await suggest({ q: text, workspaceId: people.workspaceId, limit: 6 })
+        for (const item of results) {
+          const page = Boolean(item.page_id)
+          found.push({
+            key: page ? `page-${item.page_id}` : `memory-${item.item_id}`,
+            title: item.title || t('composer.untitled'),
+            group: page ? t('composer.pages') : t('composer.memories'),
+            icon: page ? (
+              <FileText aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+            ) : (
+              <ItemIcon
+                item={{ kind: item.kind, source_type: item.source_type }}
+                className={iconSm}
+              />
+            ),
+            subtitle: [
+              page ? null : typeName({ kind: item.kind, item_type: item.item_type }),
+              projectName(item.project_id),
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            trailing: <ItemLevel rank={item.level_rank} plain className="shrink-0 text-xs" />,
+            onItemClick: () => {},
+            insert: () => {
+              references.remember(page ? item.page_id! : item.item_id, {
+                title: item.title,
+                kind: page ? undefined : item.kind,
+                sourceType: item.source_type,
+              })
+              insert([
+                page
+                  ? { type: 'pageMention', props: { pageId: item.page_id! } }
+                  : { type: 'memoryCitation', props: { itemId: item.item_id } },
+              ])
+            },
+          })
+        }
+      } catch {
+        // Searching failed: people are still offered.
+      }
+      return found
+    },
+    [people, conversation.kind, references, insert, t, typeName, projectName],
+  )
+
+  const getChannels = useCallback(
+    async (query: string): Promise<MenuItem[]> =>
+      channels
+        .filter((channel) => channel.kind === 'channel' && matches(channel.name ?? '', query))
+        .slice(0, 8)
+        .map((channel) => ({
+          key: channel.id,
+          title: channel.name ?? '',
+          group: '',
+          icon: channel.is_private ? (
+            <Lock aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+          ) : (
+            <Hash aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+          ),
+          subtitle: projectName(channel.project_id ?? undefined),
+          onItemClick: () => {},
+          insert: () => insert([{ type: 'channelMention', props: { conversationId: channel.id } }]),
+        })),
+    [channels, insert, projectName],
+  )
+
+  const getEmoji = useCallback(
+    async (query: string): Promise<MenuItem[]> =>
+      searchEmoji(emoji.data ?? [], query, 8).map((entry: EmojiEntry) => ({
+        key: entry.value,
+        title: entry.label,
+        group: '',
+        icon: <span className="text-lg leading-none">{entry.value}</span>,
+        trailing: entry.shortcodes[0] ? (
+          <span className="font-mono text-xs text-fg-subtle">:{entry.shortcodes[0]}:</span>
+        ) : undefined,
+        onItemClick: () => {},
+        insert: () => editor.insertInlineContent(entry.value),
+      })),
+    [emoji.data, editor],
+  )
+
+  const getSlash = useCallback(
+    async (query: string): Promise<MenuItem[]> =>
+      slashCommands
+        .filter((command) => command.name.startsWith(query))
+        .map((command) => ({
+          key: command.name,
+          title: `/${command.name}`,
+          subtitle: command.description,
+          group: '',
+          icon: <span className="font-mono text-fg-subtle">/</span>,
+          onItemClick: () => {},
+          insert: () => command.run(editor),
+        })),
+    [editor],
+  )
+
+  // Stable components: a new one on every render would close the open menu.
+  const lists = useMemo(() => {
+    const make = (label: string, empty: string | null) =>
+      function List(props: SuggestionMenuProps<MenuItem>) {
+        return <MenuList {...props} label={label} empty={empty} count={onCount} />
+      }
+    return {
+      people: make(t('composer.mention'), t('composer.nobody')),
+      channels: make(t('composer.channels'), t('composer.noChannel')),
+      emoji: make(t('composer.emoji'), null),
+    }
+  }, [t, onCount])
+
+  return (
+    <>
+      <SuggestionMenuController
+        triggerCharacter="@"
+        getItems={getPeople}
+        onItemClick={(item: MenuItem) => item.insert()}
+        suggestionMenuComponent={lists.people}
+      />
+      <SuggestionMenuController
+        triggerCharacter="#"
+        getItems={getChannels}
+        onItemClick={(item: MenuItem) => item.insert()}
+        suggestionMenuComponent={lists.channels}
+      />
+      <SuggestionMenuController
+        triggerCharacter=":"
+        minQueryLength={2}
+        getItems={getEmoji}
+        onItemClick={(item: MenuItem) => item.insert()}
+        suggestionMenuComponent={lists.emoji}
+      />
+      {slashCommands.length ? (
+        <SuggestionMenuController
+          triggerCharacter="/"
+          getItems={getSlash}
+          onItemClick={(item: MenuItem) => item.insert()}
+          suggestionMenuComponent={lists.emoji}
+        />
+      ) : null}
+    </>
+  )
+}

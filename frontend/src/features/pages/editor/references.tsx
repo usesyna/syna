@@ -27,7 +27,7 @@ const MAX_RETRIES = 8
 // Picks up titles renamed and access changed elsewhere.
 const REFRESH_MS = 60_000
 
-interface ReferencesValue {
+export interface ReferencesValue {
   pageId: string
   workspace: Workspace
   /** Editors learn how many readers of the page can follow a citation. */
@@ -40,7 +40,8 @@ interface ReferencesValue {
   expect: (id: string) => void
 }
 
-const ReferencesContext = createContext<ReferencesValue | null>(null)
+/** Also provided by other views that show the same chips, such as conversations. */
+export const ReferencesContext = createContext<ReferencesValue | null>(null)
 
 export function usePageReferences(pageId: string) {
   return useQuery({

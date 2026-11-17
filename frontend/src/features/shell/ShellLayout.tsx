@@ -28,6 +28,10 @@ import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { useAskShortcut } from '@/features/ask/shortcut'
+import { ConversationsRuntime } from '@/features/conversations/ConversationsRuntime'
+import { withConversations } from '@/features/conversations/PaletteConversations'
+import { ConversationsSection } from '@/features/conversations/sidebar/ConversationsSection'
+import { useConversationCommands } from '@/features/conversations/useConversationCommands'
 import { ActivityDock } from '@/features/files/ActivityDock'
 import { useImportCommands } from '@/features/imports/useImportCommands'
 import { useAutomationShell } from '@/features/automations/useAutomationShell'
@@ -59,6 +63,9 @@ import { useSidebarCollapsed, useSidebarShortcut } from './sidebarPreference'
 import { ShellPageContext } from './WorkspaceContext'
 import type { ShellPageValue, TopBarSlots } from './WorkspaceContext'
 import { useWorkspaceLabel } from './workspaceLabel'
+
+// ⌘K finds conversations and people too, before pages and memories.
+const ShellPaletteSearch = withConversations(PaletteSearch)
 
 /** The signed-in app: sidebar, top bar and the page of the current route. */
 export function ShellLayout() {
@@ -133,6 +140,7 @@ export function ShellLayout() {
     [sidebarCollapsed, setSidebarCollapsed],
   )
   useSidebarShortcut(!phone, toggleSidebar)
+  const conversationCommands = useConversationCommands(workspace)
 
   if (!workspace || !pageValue) {
     // Every account has a personal workspace; this only happens if it was removed.
@@ -260,6 +268,7 @@ export function ShellLayout() {
             onSelect: toggleSidebar,
           },
         ]),
+    ...conversationCommands,
     ...pageCommands,
     ...whiteboardCommands,
     ...importCommands,
@@ -345,7 +354,7 @@ export function ShellLayout() {
     <ShellPageContext.Provider value={pageValue}>
       <AppShell
         commands={commands}
-        paletteSearch={PaletteSearch}
+        paletteSearch={ShellPaletteSearch}
         sidebarCollapsed={sidebarCollapsed}
         onSidebarCollapsedChange={setSidebarCollapsed}
         sidebar={
@@ -358,6 +367,7 @@ export function ShellLayout() {
             }}
             onCreateWorkspace={() => setCreatingWorkspace(true)}
             nav={nav}
+            conversations={isPersonal ? undefined : <ConversationsSection workspace={workspace} />}
             projects={sidebarProjects}
             onCreateProject={
               isAdminRole(workspace.role) ? () => setCreatingProject(true) : undefined
@@ -399,6 +409,7 @@ export function ShellLayout() {
         open={creatingProject}
         onOpenChange={setCreatingProject}
       />
+      {isPersonal ? null : <ConversationsRuntime workspace={workspace} />}
     </ShellPageContext.Provider>
   )
 }
