@@ -5,7 +5,11 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import type { Components } from 'react-markdown'
 import { Link } from 'react-router'
 import remarkGfm from 'remark-gfm'
-import { MemoryCitationView, PageMentionView } from '@/features/pages/editor/ReferenceChips'
+import {
+  MemoryCitationView,
+  PageMentionView,
+  WhiteboardMentionView,
+} from '@/features/pages/editor/ReferenceChips'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useCustomEmoji, withCustomEmoji } from '../emoji/custom'
@@ -14,18 +18,40 @@ import { useChannelName } from '../names'
 
 /*
  * The text of a message: Markdown, with references written `[[user:<id>]]`,
- * `[[channel:<id>]]`, `[[page:<id>]]`, `[[memory:<id>]]`, `[[everyone]]` and
+ * `[[channel:<id>]]`, `[[page:<id>]]`, `[[whiteboard:<id>]]`, `[[memory:<id>]]`, `[[everyone]]` and
  * `[[here]]` (backend messaging/references.py). References become links with
  * a `syna:` address before the Markdown is read, and are drawn as chips.
  * Raw HTML is dropped and images are not loaded from the text.
  */
 
-const REFERENCE = /\[\[(?:(user|channel|page|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/g
+const REFERENCE =
+  /\[\[(?:(user|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/g
 
 export function withReferenceLinks(body: string): string {
   return body.replace(REFERENCE, (_, kind: string | undefined, id: string, broadcast) =>
     kind ? `[${kind}](syna:${kind}/${id})` : `[${broadcast}](syna:${broadcast})`,
   )
+}
+
+const OWN_LINK = /^\/w\/[^/]+\/p\/[^/]+\/(pages|whiteboards)\/([0-9a-fA-F-]{36})\/?$/
+
+/**
+ * A link pasted as it is to a page or a whiteboard of this app: the server lists it among
+ * the references of the message, and it is drawn as the same chip as `[[page:<id>]]`.
+ */
+export function ownLink(
+  href: string | undefined,
+): { kind: 'page' | 'whiteboard'; id: string } | null {
+  if (!href) return null
+  try {
+    const url = new URL(href, window.location.origin)
+    if (url.origin !== window.location.origin) return null
+    const match = OWN_LINK.exec(url.pathname)
+    if (!match) return null
+    return { kind: match[1] === 'pages' ? 'page' : 'whiteboard', id: match[2]!.toLowerCase() }
+  } catch {
+    return null
+  }
 }
 
 function urlTransform(url: string): string {
@@ -75,6 +101,7 @@ function makeComponents(me: string, emojiById: Map<string, { url: string }>): Co
         if (kind === 'user' && id) return <UserMention userId={id} me={me} />
         if (kind === 'channel' && id) return <ChannelMention conversationId={id} />
         if (kind === 'page' && id) return <PageMentionView pageId={id} />
+        if (kind === 'whiteboard' && id) return <WhiteboardMentionView whiteboardId={id} />
         if (kind === 'memory' && id) return <MemoryCitationView itemId={id} />
         if (kind === 'everyone' || kind === 'here') return <Mention>@{kind}</Mention>
         if (kind === 'emoji' && id) {
@@ -91,6 +118,9 @@ function makeComponents(me: string, emojiById: Map<string, { url: string }>): Co
           )
         }
       }
+      const own = typeof children === 'string' && children === href ? ownLink(href) : null
+      if (own?.kind === 'page') return <PageMentionView pageId={own.id} />
+      if (own?.kind === 'whiteboard') return <WhiteboardMentionView whiteboardId={own.id} />
       return (
         <a
           href={href}

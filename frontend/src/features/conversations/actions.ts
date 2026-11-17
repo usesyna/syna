@@ -32,7 +32,8 @@ import {
 } from './timeline'
 import type { ThreadState, Timeline, TimelineMessage } from './timeline'
 
-const REFERENCE = /\[\[(?:(user|channel|page|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/g
+const REFERENCE =
+  /\[\[(?:(user|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/g
 
 /** The references of a body, as the server will list them. */
 export function mentionsOf(body: string): Message['mentions'] {

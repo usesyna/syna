@@ -23,6 +23,7 @@ test.describe.configure({ mode: 'serial' })
 let workspaceId: string
 let slug: string
 let projectId: string
+let projectSlug: string
 let channelId: string
 let adaContext: BrowserContext
 let graceContext: BrowserContext
@@ -126,6 +127,7 @@ test.beforeAll(async ({ browser }) => {
     })
   ).json()
   projectId = project.id
+  projectSlug = project.slug
   await invite(adaContext, browser, grace, 'editor', CONFIDENTIAL)
   await invite(adaContext, browser, linus, 'viewer', INTERNAL)
   graceContext = await signedIn(browser, grace)
@@ -436,6 +438,40 @@ test('a conversation with many unread messages opens at the first of them', asyn
   await latest.click()
   await expect(messages(ada1).getByText('Backlog line 24 ', { exact: false })).toBeVisible()
   await expect(latest).toBeHidden()
+})
+
+test('whiteboards in messages are chips that open the board; unreadable ones stay restricted', async ({
+  browser,
+}) => {
+  const board = async (title: string, level: number) =>
+    (await (
+      await adaContext.request.post(`/api/v1/projects/${projectId}/whiteboards`, {
+        data: { title, level_rank: level },
+      })
+    ).json()) as { id: string }
+  const open = await board('Rollout map', INTERNAL)
+  const secret = await board('Layoff scenarios', CONFIDENTIAL)
+  const origin = new URL(grace1.url()).origin
+  await post(adaContext, channelId, `Map: [[whiteboard:${open.id}]]`)
+  await post(adaContext, channelId, `Secret: [[whiteboard:${secret.id}]]`)
+  await post(adaContext, channelId, `${origin}/w/${slug}/p/${projectSlug}/whiteboards/${open.id}`)
+
+  await grace1.goto(`/w/${slug}/c/${channelId}`)
+  const chips = messages(grace1).getByRole('link', { name: 'Rollout map' })
+  await expect(chips).toHaveCount(2)
+  await expect(chips.first()).toHaveAttribute('href', new RegExp(`/whiteboards/${open.id}$`))
+  await expect(messages(grace1).getByRole('link', { name: 'Layoff scenarios' })).toBeVisible()
+
+  const alan = await signedIn(browser, linus)
+  const alanPage = await alan.newPage()
+  await alanPage.goto(`/w/${slug}/c/${channelId}`)
+  await expect(messages(alanPage).getByRole('link', { name: 'Rollout map' })).toHaveCount(2)
+  await expect(messages(alanPage).getByText('Not available to you')).toBeVisible()
+  await expect(messages(alanPage).getByText('Layoff scenarios')).toHaveCount(0)
+  await alan.close()
+
+  await chips.first().click()
+  await expect(grace1).toHaveURL(new RegExp(`/p/${projectSlug}/whiteboards/${open.id}$`))
 })
 
 test('in Italian', async () => {

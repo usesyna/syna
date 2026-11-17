@@ -120,3 +120,17 @@ describe('mentionedUsers', () => {
     ).toEqual([USER])
   })
 })
+
+describe('whiteboard references', () => {
+  const BOARD = '2d8f3d1e-2a4c-4c1e-9f7a-1d2e3f4a5b6c'
+
+  it('are written and read back as a whiteboard mention', () => {
+    const inline = [
+      text('See '),
+      { type: 'whiteboardMention' as const, props: { whiteboardId: BOARD } },
+    ]
+    const markdown = blocksToMarkdown([paragraph(...inline)])
+    expect(markdown).toBe(`See [[whiteboard:${BOARD}]]`)
+    expect(markdownToInline(markdown)).toEqual(inline)
+  })
+})

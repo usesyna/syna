@@ -1,5 +1,12 @@
 import { createReactInlineContentSpec } from '@blocknote/react'
-import { ArrowRight, ArrowUpRight, FileText, Lightbulb, TriangleAlert } from 'lucide-react'
+import {
+  ArrowRight,
+  ArrowUpRight,
+  FileText,
+  Lightbulb,
+  Presentation,
+  TriangleAlert,
+} from 'lucide-react'
 import { HoverCard } from 'radix-ui'
 import { useEffect } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
@@ -24,6 +31,7 @@ import {
 import { mirrorPath } from '@/lib/mirrors'
 import { paths } from '@/lib/paths'
 import { cn } from '@/lib/cn'
+import { whiteboardPaths } from '@/features/whiteboards/paths'
 import { pagePaths } from '../paths'
 import { useReferences } from './references'
 import type { PageCitation } from './references'
@@ -233,6 +241,34 @@ export function PageMentionView({ pageId }: { pageId: string }) {
   )
 }
 
+export function WhiteboardMentionView({ whiteboardId }: { whiteboardId: string }) {
+  const { t } = useTranslation('pages')
+  const references = useReferences()
+  const board = references?.data?.whiteboards.find((entry) => entry.whiteboard_id === whiteboardId)
+  const href = references
+    ? whiteboardPaths.board(references.workspace.slug, '-', whiteboardId)
+    : null
+  const open = useOpen(href)
+  if (!references) return <CitationUnavailable />
+  if (!board) {
+    return (
+      <PendingChip id={whiteboardId} title={references.known(whiteboardId)?.title} href={href!} />
+    )
+  }
+  if (board.state === 'restricted') return <CitationUnavailable />
+  if (board.state === 'removed') return <CitationUnavailable removed />
+  return (
+    <CitationChip
+      href={href ?? undefined}
+      onClick={open}
+      source="generic"
+      icon={Presentation}
+      citeKey={board.title || t('untitled')}
+      className={chipText}
+    />
+  )
+}
+
 // The chips are atoms inside the text: the editor keeps only the id.
 function Atom({ children }: { children: ReactNode }) {
   return <span className="syna-reference">{children}</span>
@@ -263,6 +299,21 @@ export const pageMention = createReactInlineContentSpec(
     render: ({ inlineContent }) => (
       <Atom>
         <PageMentionView pageId={inlineContent.props.pageId} />
+      </Atom>
+    ),
+  },
+)
+
+export const whiteboardMention = createReactInlineContentSpec(
+  {
+    type: 'whiteboardMention',
+    propSchema: { whiteboardId: { default: '' } },
+    content: 'none',
+  },
+  {
+    render: ({ inlineContent }) => (
+      <Atom>
+        <WhiteboardMentionView whiteboardId={inlineContent.props.whiteboardId} />
       </Atom>
     ),
   },

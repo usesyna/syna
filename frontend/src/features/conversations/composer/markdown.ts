@@ -8,7 +8,8 @@
  * stray `*` or `_` stays a character.
  */
 
-export type ReferenceKind = 'user' | 'channel' | 'page' | 'memory' | 'everyone' | 'here'
+export type ReferenceKind =
+  'user' | 'channel' | 'page' | 'whiteboard' | 'memory' | 'everyone' | 'here'
 
 export interface Styles {
   bold?: boolean
@@ -24,6 +25,7 @@ export type Inline =
   | { type: 'channelMention'; props: { conversationId: string } }
   | { type: 'broadcastMention'; props: { kind: 'everyone' | 'here' } }
   | { type: 'pageMention'; props: { pageId: string } }
+  | { type: 'whiteboardMention'; props: { whiteboardId: string } }
   | { type: 'memoryCitation'; props: { itemId: string } }
 
 export type BlockType = 'paragraph' | 'quote' | 'bulletListItem' | 'numberedListItem' | 'codeBlock'
@@ -85,6 +87,8 @@ export function inlineToMarkdown(content: Inline[]): string {
           return `[[${item.props.kind}]]`
         case 'pageMention':
           return `[[page:${item.props.pageId}]]`
+        case 'whiteboardMention':
+          return `[[whiteboard:${item.props.whiteboardId}]]`
         case 'memoryCitation':
           return `[[memory:${item.props.itemId}]]`
       }
@@ -155,7 +159,8 @@ export function blocksToMarkdown(blocks: Block[]): string {
 
 // --- Reading ----------------------------------------------------------------
 
-const REFERENCE = /^\[\[(?:(user|channel|page|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/
+const REFERENCE =
+  /^\[\[(?:(user|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/
 
 function referenceInline(kind: string, id: string): Inline {
   switch (kind) {
@@ -165,6 +170,8 @@ function referenceInline(kind: string, id: string): Inline {
       return { type: 'channelMention', props: { conversationId: id } }
     case 'page':
       return { type: 'pageMention', props: { pageId: id } }
+    case 'whiteboard':
+      return { type: 'whiteboardMention', props: { whiteboardId: id } }
     default:
       return { type: 'memoryCitation', props: { itemId: id } }
   }

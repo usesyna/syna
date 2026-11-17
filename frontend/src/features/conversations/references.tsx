@@ -8,6 +8,7 @@ import type {
   KnownTarget,
   PageCitation,
   PageMentionRef,
+  PageWhiteboardRef,
   ReferencesValue,
 } from '@/features/pages/editor/references'
 
@@ -19,7 +20,7 @@ import type {
  */
 
 export interface ReferenceTarget {
-  type: 'page' | 'memory'
+  type: 'page' | 'whiteboard' | 'memory'
   id: string
 }
 
@@ -120,6 +121,44 @@ async function resolvePage(pageId: string): Promise<PageMentionRef> {
   }
 }
 
+const unavailableBoard = (
+  whiteboardId: string,
+  state: 'restricted' | 'removed',
+): PageWhiteboardRef => ({
+  whiteboard_id: whiteboardId,
+  state,
+  has_preview: null,
+  level_rank: null,
+  project_id: null,
+  title: null,
+  version: null,
+})
+
+async function resolveWhiteboard(whiteboardId: string): Promise<PageWhiteboardRef> {
+  try {
+    const board = await unwrap(
+      api.GET('/api/v1/whiteboards/{whiteboard_id}', {
+        params: { path: { whiteboard_id: whiteboardId } },
+      }),
+    )
+    if (board.trashed_at) return unavailableBoard(whiteboardId, 'removed')
+    return {
+      whiteboard_id: whiteboardId,
+      state: 'available',
+      has_preview: board.has_preview,
+      level_rank: board.level_rank,
+      project_id: board.project_id,
+      title: board.title,
+      version: board.version,
+    }
+  } catch (error) {
+    if (isApiError(error, 404) || isApiError(error, 403)) {
+      return unavailableBoard(whiteboardId, 'restricted')
+    }
+    throw error
+  }
+}
+
 /** Resolves the pages and memories of the messages below, for their chips. */
 export function MessageReferencesProvider({
   workspace,
@@ -141,24 +180,36 @@ export function MessageReferencesProvider({
   const data = useQueries({
     queries: all.map((target) => ({
       queryKey: referenceKey(target),
-      queryFn: () => (target.type === 'memory' ? resolveMemory(target.id) : resolvePage(target.id)),
+      queryFn: () =>
+        target.type === 'memory'
+          ? resolveMemory(target.id)
+          : target.type === 'whiteboard'
+            ? resolveWhiteboard(target.id)
+            : resolvePage(target.id),
       staleTime: 60_000,
     })),
     combine: (results) => {
       const citations: PageCitation[] = []
       const mentions: PageMentionRef[] = []
+      const whiteboards: PageWhiteboardRef[] = []
       for (const result of results) {
         if (!result.data) continue
         if ('item_id' in result.data) citations.push(result.data)
+        else if ('whiteboard_id' in result.data) whiteboards.push(result.data)
         else mentions.push(result.data)
       }
-      return { citations, mentions, page_readers: null, whiteboards: [] }
+      return { citations, mentions, page_readers: null, whiteboards }
     },
   })
 
   const remember = useCallback((id: string, target: KnownTarget) => {
     setKnown((current) => new Map(current).set(id, target))
-    const type = target.kind === 'page' || target.kind === undefined ? 'page' : 'memory'
+    const type =
+      target.kind === 'whiteboard'
+        ? 'whiteboard'
+        : target.kind === 'page' || target.kind === undefined
+          ? 'page'
+          : 'memory'
     setExtra((current) => [...current, { type, id }])
   }, [])
 
@@ -184,7 +235,10 @@ export function targetsOf(
   const found: ReferenceTarget[] = []
   for (const message of messages) {
     for (const mention of message.mentions) {
-      if ((mention.type === 'page' || mention.type === 'memory') && mention.id) {
+      if (
+        (mention.type === 'page' || mention.type === 'whiteboard' || mention.type === 'memory') &&
+        mention.id
+      ) {
         found.push({ type: mention.type, id: mention.id })
       }
     }

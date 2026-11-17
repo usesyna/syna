@@ -11,6 +11,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { iconSm } from '@/components/ui/icon'
 import { ItemIcon, ItemLevel, useTypeName } from '@/features/memories/marks'
 import { useReferences } from '@/features/pages/editor/references'
+import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { suggest } from '@/features/search/api'
 import { cn } from '@/lib/cn'
 import type { Conversation } from '../api'
@@ -213,12 +214,19 @@ export function ComposerMenus({
       try {
         const results = await suggest({ q: text, workspaceId: people.workspaceId, limit: 6 })
         for (const item of results) {
-          const page = Boolean(item.page_id)
+          const board = Boolean(item.whiteboard_id)
+          const page = Boolean(item.page_id) || board
           found.push({
-            key: page ? `page-${item.page_id}` : `memory-${item.item_id}`,
+            key: board
+              ? `whiteboard-${item.whiteboard_id}`
+              : page
+                ? `page-${item.page_id}`
+                : `memory-${item.item_id}`,
             title: item.title || t('composer.untitled'),
             group: page ? t('composer.pages') : t('composer.memories'),
-            icon: page ? (
+            icon: board ? (
+              <BoardIcon className={cn(iconSm, 'text-fg-subtle')} />
+            ) : page ? (
               <FileText aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
             ) : (
               <ItemIcon
@@ -235,15 +243,20 @@ export function ComposerMenus({
             trailing: <ItemLevel rank={item.level_rank} plain className="shrink-0 text-xs" />,
             onItemClick: () => {},
             insert: () => {
-              references.remember(page ? item.page_id! : item.item_id, {
-                title: item.title,
-                kind: page ? undefined : item.kind,
-                sourceType: item.source_type,
-              })
+              references.remember(
+                board ? item.whiteboard_id! : page ? item.page_id! : item.item_id,
+                {
+                  title: item.title,
+                  kind: board ? 'whiteboard' : page ? undefined : item.kind,
+                  sourceType: item.source_type,
+                },
+              )
               insert([
-                page
-                  ? { type: 'pageMention', props: { pageId: item.page_id! } }
-                  : { type: 'memoryCitation', props: { itemId: item.item_id } },
+                board
+                  ? { type: 'whiteboardMention', props: { whiteboardId: item.whiteboard_id! } }
+                  : page
+                    ? { type: 'pageMention', props: { pageId: item.page_id! } }
+                    : { type: 'memoryCitation', props: { itemId: item.item_id } },
               ])
             },
           })
