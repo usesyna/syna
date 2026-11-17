@@ -606,6 +606,12 @@ class BlockRemoved(Exception):
 
 
 async def living_block(ctx: RunContext) -> None:
+    """Write the block of a page from the passages that answer the rule's instruction.
+
+    The instruction is a question in plain language, so retrieval matches any
+    meaningful word of it and ranks by coverage (``match="any"``), like an answer;
+    every-word matching is for exact look-ups in the search box.
+    """
     action: RuleLivingBlockAction = ctx.action
     binding = await ctx.session.scalar(
         select(AutomationPageBlock).where(
@@ -638,6 +644,7 @@ async def living_block(ctx: RunContext) -> None:
         k=LIVING_PASSAGES,
         # Only what may reach the model: content above the ceiling takes no place.
         within_ceiling=True,
+        match="any",
     )
     items = {
         item.id: item

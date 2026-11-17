@@ -464,6 +464,13 @@ class Search(Arguments):
     ),
 )
 async def search(call: Call, args: Search) -> Outcome:
+    """Search for an agent, which asks in sentences more often than in exact words.
+
+    ``match="any"``: a hit needs any meaningful word of the query, ranked by
+    coverage, as for a question. Every-word matching (``match="all"``) stays the
+    mode of the search box, where people type the exact words they look for; an
+    agent keeps a phrase whole with double quotes.
+    """
     results = await search_service.search(
         call.session,
         call.principal,
