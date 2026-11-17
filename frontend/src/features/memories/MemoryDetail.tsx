@@ -36,6 +36,7 @@ import { iconSm } from '@/components/ui/icon'
 import { FileBlock, isFileItem } from '@/features/files/FileBlock'
 import { BacklinkList } from '@/features/pages/Backlinks'
 import { ItemResults } from '@/features/automations/ItemResults'
+import { ShowInGraphItem } from '@/features/graph/ShowInGraph'
 import { useCurrentWorkspace, useIsPersonal } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatDate, formatDateTime, formatRelative } from '@/lib/format'
@@ -344,6 +345,11 @@ function DetailBody({
                   <IconButton label={t('detail.more')} icon={<Ellipsis aria-hidden />} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  {item.kind === 'page' && item.external_id ? (
+                    <ShowInGraphItem type="page" id={item.external_id} />
+                  ) : (
+                    <ShowInGraphItem type="item" id={item.id} />
+                  )}
                   <DropdownMenuItem icon={<Flag aria-hidden />} onSelect={() => setReporting(true)}>
                     {t('detail.report')}
                   </DropdownMenuItem>

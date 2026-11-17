@@ -25,6 +25,7 @@ import { CommentRail, CommentsColumn } from '@/features/comments/CommentRail'
 import { CommentsButton } from '@/features/comments/CommentsButton'
 import { CommentsProvider } from '@/features/comments/CommentsContext'
 import { CommentsPanel } from '@/features/comments/CommentsPanel'
+import { ShowInGraphItem } from '@/features/graph/ShowInGraph'
 import { PageReviewLine } from '@/features/health/PageReviewLine'
 import { useMembers } from '@/features/people/api'
 import { ShareControl } from '@/features/sharing/ShareControl'
@@ -299,41 +300,50 @@ function PageView({
           icon={<History aria-hidden />}
           onClick={() => setVersionsOpen(true)}
         />
-        {canEdit ? (
+        {
           <DropdownMenu onOpenChange={() => setWidthFailed(false)}>
             <DropdownMenuTrigger asChild>
               <IconButton label={tCommon('page.actions')} icon={<Ellipsis aria-hidden />} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {phone ? null : (
+              <ShowInGraphItem type="page" id={page.id} />
+              {canEdit ? (
                 <>
-                  <FullWidthItem
-                    checked={page.full_width}
-                    onCheckedChange={setFullWidth}
-                    failed={widthFailed}
-                  />
                   <DropdownMenuSeparator />
+                  {phone ? null : (
+                    <>
+                      <FullWidthItem
+                        checked={page.full_width}
+                        onCheckedChange={setFullWidth}
+                        failed={widthFailed}
+                      />
+                      <DropdownMenuSeparator />
+                    </>
+                  )}
+                  <DropdownMenuItem
+                    icon={<FolderInput aria-hidden />}
+                    onSelect={() => setMoving(true)}
+                  >
+                    {t('tree.moveTo')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    icon={<History aria-hidden />}
+                    onSelect={() => setVersionsOpen(true)}
+                  >
+                    {t('versions.title')}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    icon={<Trash2 aria-hidden />}
+                    onSelect={() => actions.trashPage(page)}
+                  >
+                    {t('tree.trash')}
+                  </DropdownMenuItem>
                 </>
-              )}
-              <DropdownMenuItem icon={<FolderInput aria-hidden />} onSelect={() => setMoving(true)}>
-                {t('tree.moveTo')}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                icon={<History aria-hidden />}
-                onSelect={() => setVersionsOpen(true)}
-              >
-                {t('versions.title')}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                icon={<Trash2 aria-hidden />}
-                onSelect={() => actions.trashPage(page)}
-              >
-                {t('tree.trash')}
-              </DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
-        ) : null}
+        }
       </TopBarSlot>
 
       <CommentsColumn
