@@ -15,6 +15,11 @@ Writing values
 * A two-way relation is kept consistent on both sides in the same transaction.
 * ``database_row.update`` carries the changed values in its payload, enough
   for a realtime channel to broadcast the change.
+* Every change first takes the lock of the page service on the content of the
+  row (or of the database, for bulk changes) and checks the caller's access
+  again against the row as it is then: a level change, move or trash that
+  committed while the request waited is seen, and none can start before the
+  transaction ends.
 """
 
 import uuid
@@ -22,6 +27,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from fastapi import HTTPException, status
 from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,6 +58,7 @@ from syna.databases.properties import (
     is_empty,
 )
 from syna.databases.query import row_json
+from syna.errors import ApiError
 from syna.pages import document
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
@@ -232,6 +239,20 @@ async def _sync_two_way(
                 ),
                 {**params, "targets": removed},
             )
+
+
+async def _relock(session: AsyncSession, found: PageAccess, what: str) -> PageAccess:
+    """Lock the content of a row or database page and check the caller's access again."""
+    try:
+        return await pages.lock_for_content(session, found)
+    except ApiError:
+        raise
+    except HTTPException as error:
+        if error.status_code == status.HTTP_404_NOT_FOUND:
+            raise not_found(what) from error
+        if error.status_code == status.HTTP_409_CONFLICT:
+            raise conflict(str(error.detail)) from error
+        raise
 
 
 async def _lock_row(session: AsyncSession, row_id: uuid.UUID) -> DatabaseRow:
@@ -474,6 +495,7 @@ async def update_row(
     permissions.ensure_role(found.access, Role.EDITOR)
     if found.page.trashed_at is not None:
         raise conflict("This row is in the trash")
+    await _relock(session, found.page_access, "Row")
     row = await _lock_row(session, found.id)
     if base_version is not None and base_version != row.version:
         raise conflict(
@@ -539,6 +561,7 @@ async def move_row(
     permissions.ensure_role(found.access, Role.EDITOR)
     if found.id in (before_id, after_id):
         raise invalid("A row cannot be placed next to itself")
+    await _relock(session, found.page_access, "Row")
     row = await _lock_row(session, found.id)
     row.position = await _position(
         session,
@@ -570,6 +593,7 @@ async def duplicate_row(
     References the caller cannot read are not copied. Flush the realtime room
     of the source first so that its body is current.
     """
+    level = found.page.level_rank
     schema = Schema(database.database.properties)
     current = found.row.values if found.row is not None else {}
     readable = await readable_references(session, Reader(principal), schema, [current])
@@ -588,9 +612,13 @@ async def duplicate_row(
         title=found.page.title,
         icon=found.page.icon,
         values=values,
-        level_rank=found.page.level_rank,
+        level_rank=level,
         after_id=found.id,
     )
+    # Creating the copy locked the tree: the source as it is now decides.
+    now = await get_row(session, principal, found.id, Role.EDITOR)
+    if now.page.level_rank != level:
+        raise conflict("The row changed while it was copied: try again")
     source = (
         await session.execute(
             select(Page.state, Page.content_text, Page.content_json).where(Page.id == found.id)
@@ -646,6 +674,8 @@ async def bulk_update(
 ) -> list[uuid.UUID]:
     """Set the same values on many rows; returns the ids of the rows that changed."""
     permissions.ensure_role(database.access, Role.EDITOR)
+    # The rows are in the project of the database: its lock covers them all.
+    await _relock(session, database.page_access, "Database")
     rows_ = await _readable_rows(session, principal, database, row_ids)
     schema = Schema(database.database.properties)
     cleaned, title = clean_input(schema, values)

@@ -1,6 +1,7 @@
 """Databases under access control: nothing a caller cannot read leaks through rows,
 counts, groups, relations, rollups, formulas, exports or plain text."""
 
+import asyncio
 import uuid
 from pathlib import Path
 
@@ -10,8 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
 from syna.databases import rows as rows_service
+from syna.pages import service as pages_service
 
-from .conftest import Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 from .database_support import (
     add_property,
     create_database,
@@ -131,6 +133,58 @@ async def test_raising_a_row_is_individual(world: World, mixed: dict) -> None:
     # A row cannot be less confidential than its database.
     lower = await world.owner.client.put(f"/pages/{row['id']}/level", json={"level_rank": 0})
     assert lower.status_code == 409
+
+
+async def raise_without_committing(db: AsyncSession, owner: Actor, row: dict, level: int) -> None:
+    """Raise a row in a transaction the test keeps open: it holds the lock of the tree."""
+    found = await pages_service.get_page(db, owner.principal, uuid.UUID(row["id"]))
+    await pages_service.change_level(
+        db, owner.principal, found, level, confirm_lowering=False, dry_run=False
+    )
+
+
+async def test_a_value_update_waiting_for_a_level_change_is_checked_again(
+    world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    amount = await add_property(world.owner, database, "Amount", "number")
+    row = await create_row(world.owner, database, "Acquire Globex")
+    await raise_without_committing(db, world.owner, row, 30)
+
+    writing = asyncio.create_task(
+        world.editor.client.patch(
+            f"/database-rows/{row['id']}", json={"base_version": 0, "values": {amount["id"]: 5}}
+        )
+    )
+    await wait_until_blocked(writing)
+    await db.commit()
+
+    assert (await writing).status_code == 404
+    stored = await get_row(world.owner, row)
+    assert (stored["version"], stored["values"][amount["id"]]) == (0, None)
+
+
+async def test_a_bulk_update_waiting_for_a_level_change_is_checked_again(
+    world: World, db: AsyncSession
+) -> None:
+    database = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    amount = await add_property(world.owner, database, "Amount", "number")
+    public = await create_row(world.owner, database, "Lemonade stand")
+    secret = await create_row(world.owner, database, "Acquire Globex")
+    await raise_without_committing(db, world.owner, secret, 30)
+
+    writing = asyncio.create_task(
+        world.editor.client.post(
+            f"/databases/{database['id']}/rows/bulk-update",
+            json={"row_ids": [public["id"], secret["id"]], "values": {amount["id"]: 5}},
+        )
+    )
+    await wait_until_blocked(writing)
+    await db.commit()
+
+    assert (await writing).status_code == 404
+    for row in (public, secret):
+        assert (await get_row(world.owner, row))["values"][amount["id"]] is None
 
 
 # --- Other projects, workspaces, tokens -------------------------------------
