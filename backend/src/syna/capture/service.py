@@ -4,6 +4,7 @@ Functions flush; the caller commits. Every function takes the owner: a capture
 is reached only by the person who made it.
 """
 
+import asyncio
 import enum
 import uuid
 from collections.abc import Sequence
@@ -13,12 +14,12 @@ from urllib.parse import quote, urljoin
 
 import httpx
 from fastapi import status
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs, net, permissions
+from syna import events, jobs, limits, net, permissions
 from syna.auth.models import User
-from syna.capture.extract import MAX_TEXT_CHARS, Readable, readable
+from syna.capture.extract import MAX_TEXT_CHARS, Readable, TooComplex, readable
 from syna.capture.models import Capture, CaptureToken, FetchState
 from syna.config import get_settings
 from syna.errors import ApiError
@@ -28,6 +29,7 @@ from syna.pages import service as pages
 from syna.pages.markdown import page_content, paragraph_block
 from syna.pages.models import PageKind
 from syna.permissions import Principal, Role
+from syna.ratelimit import RateLimiter
 from syna.security import hash_token, new_token
 
 CAPTURE_TOKEN_PREFIX = "syna_cap_"
@@ -37,16 +39,27 @@ MAX_PAGE_BYTES = 2 * 1024 * 1024
 # Largest request body of the capture routes (`main.BODY_LIMITS`): room for the longest
 # selection, note, title and link, escaped.
 MAX_BODY_BYTES = 1024 * 1024
+# Each read of the site, and the whole fetch: connection, redirects and body.
 FETCH_TIMEOUT = 10.0
+FETCH_DEADLINE = 20.0
+# Runs of the job for one capture; after the last one it fails for good.
+MAX_FETCH_ATTEMPTS = 3
+MAX_PENDING_FETCHES = limits.CAPTURE_PENDING_FETCHES_PER_PERSON
 MAX_REDIRECTS = 5
-# A pending fetch older than this is queued again by the sweeper.
+# A pending fetch older than this is queued again by the sweeper, unless its job runs.
 STALE_FETCH = timedelta(minutes=10)
+# A fetch still pending after this long (a worker stopped in the middle) fails for good.
+GIVE_UP_FETCH = timedelta(hours=1)
 _LAST_USED_RESOLUTION = timedelta(minutes=1)
 _HTML_TYPES = ("text/html", "application/xhtml+xml")
 _TEXT_TYPES = ("text/plain",)
 # Captured pages are on the public internet: no operator allowlist applies.
 _PUBLIC_ONLY = net.Allowlist()
 _FETCH_TASK = "capture.fetch_page"
+_GAVE_UP = "The page could not be read after several attempts: only the link was kept"
+
+# Captures a person adds per hour, counted in the memory of the API process.
+hourly_limiter = RateLimiter(limits.CAPTURES_PER_HOUR_PER_PERSON, 3600.0)
 
 
 class FileAs(enum.StrEnum):
@@ -77,10 +90,43 @@ def display_title(capture: Capture) -> str | None:
 # --- The inbox --------------------------------------------------------------
 
 
+def _count_capture(owner_id: uuid.UUID) -> None:
+    """Count a capture or a new reading against the hourly limit of its owner."""
+    wait = hourly_limiter.hit(str(owner_id))
+    if wait is not None:
+        raise ApiError(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "capture.rate_limited",
+            f"You added more than {hourly_limiter.limit} captures in the last hour: "
+            "try again later",
+            params={"retry_after": wait, "limit": hourly_limiter.limit},
+            headers={"Retry-After": str(wait)},
+        )
+
+
+async def _ensure_room_to_fetch(session: AsyncSession, owner_id: uuid.UUID) -> None:
+    """At most :data:`MAX_PENDING_FETCHES` pages being read for one person at a time."""
+    # One request of a person at a time: the count holds under concurrency.
+    await session.execute(select(User.id).where(User.id == owner_id).with_for_update())
+    pending = await session.scalar(
+        select(func.count()).where(
+            Capture.owner_id == owner_id, Capture.fetch_state == FetchState.PENDING
+        )
+    )
+    if pending >= MAX_PENDING_FETCHES:
+        raise ApiError(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "capture.too_many_pending",
+            f"{MAX_PENDING_FETCHES} pages are already being read for you: wait until some are done",
+            params={"limit": MAX_PENDING_FETCHES},
+        )
+
+
 async def _queue_fetch(session: AsyncSession, capture: Capture) -> None:
     capture.fetch_state = FetchState.PENDING
     capture.fetch_requested_at = datetime.now(UTC)
     capture.fetch_error = None
+    capture.fetch_attempts = 0
     await session.flush()
     await jobs.enqueue(
         session, _FETCH_TASK, capture_id=capture.id, idempotency_key=f"{_FETCH_TASK}:{capture.id}"
@@ -104,6 +150,9 @@ async def create_capture(
             "capture.empty",
             "Give at least a link, some text, a title or a note",
         )
+    if url and not selection:
+        await _ensure_room_to_fetch(session, owner_id)
+    _count_capture(owner_id)
     capture = Capture(
         owner_id=owner_id,
         url=url,
@@ -160,6 +209,8 @@ async def refetch(session: AsyncSession, capture: Capture) -> Capture:
             status.HTTP_409_CONFLICT, "capture.no_url", "This capture has no link to read"
         )
     if capture.fetch_state is not FetchState.PENDING:
+        await _ensure_room_to_fetch(session, capture.owner_id)
+        _count_capture(capture.owner_id)
         await _queue_fetch(session, capture)
     return capture
 
@@ -179,8 +230,24 @@ async def fetch_page(url: str, *, transport: httpx.AsyncBaseTransport | None = N
 
     Redirects are followed by hand, at most :data:`MAX_REDIRECTS`, and every
     address is checked again. Only HTML and plain text up to
-    :data:`MAX_PAGE_BYTES` are read. ``transport`` replaces the guarded one in tests.
+    :data:`MAX_PAGE_BYTES` are read, all within :data:`FETCH_DEADLINE`. The
+    page is taken apart in a thread, away from the other jobs of the worker.
+    ``transport`` replaces the guarded one in tests.
     """
+    try:
+        async with asyncio.timeout(FETCH_DEADLINE):
+            text, content_type = await _download(url, transport)
+    except TimeoutError as exc:
+        raise FetchFailed("The site took too long to answer") from exc
+    if content_type in _TEXT_TYPES:
+        return Readable(title=None, text=text[:MAX_TEXT_CHARS])
+    try:
+        return await asyncio.to_thread(readable, text)
+    except TooComplex as exc:
+        raise FetchFailed("This page is too complex to read: only the link was kept") from exc
+
+
+async def _download(url: str, transport: httpx.AsyncBaseTransport | None) -> tuple[str, str]:
     async with httpx.AsyncClient(
         transport=transport or net.guarded_transport(_PUBLIC_ONLY),
         follow_redirects=False,
@@ -191,7 +258,8 @@ async def fetch_page(url: str, *, transport: httpx.AsyncBaseTransport | None = N
         current = url
         for _ in range(MAX_REDIRECTS + 1):
             try:
-                net.check_url(current, allow=_PUBLIC_ONLY)
+                # Plain http too: the address rules are the same, checked again on connect.
+                net.check_url(current, allow=_PUBLIC_ONLY, public_http=True)
                 async with client.stream("GET", current) as response:
                     if response.is_redirect:
                         location = response.headers.get("location")
@@ -209,7 +277,8 @@ async def fetch_page(url: str, *, transport: httpx.AsyncBaseTransport | None = N
         raise FetchFailed("The site redirects too many times")
 
 
-async def _read(response: httpx.Response) -> Readable:
+async def _read(response: httpx.Response) -> tuple[str, str]:
+    """The decoded body of a page and its content type."""
     if response.status_code != 200:
         raise FetchFailed(f"The site answered with an error ({response.status_code})")
     content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -229,10 +298,7 @@ async def _read(response: httpx.Response) -> Readable:
         body += chunk
         if len(body) > MAX_PAGE_BYTES:
             raise too_large
-    text = _decode(bytes(body), response.charset_encoding)
-    if content_type in _TEXT_TYPES:
-        return Readable(title=None, text=text[:MAX_TEXT_CHARS])
-    return readable(text)
+    return _decode(bytes(body), response.charset_encoding), content_type
 
 
 async def run_fetch(
@@ -241,13 +307,23 @@ async def run_fetch(
     *,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> FetchState | None:
-    """Read the page of a pending capture and store its title and text. The caller commits."""
-    capture = await session.get(Capture, capture_id)
+    """Read the page of a pending capture and store its title and text. The caller commits.
+
+    Each run is counted and committed before the site is asked, so that a run
+    that never ends (a worker stopped in the middle) still counts: after
+    :data:`MAX_FETCH_ATTEMPTS` the capture fails for good.
+    """
+    capture = await session.get(Capture, capture_id, with_for_update=True)
     if capture is None or capture.fetch_state is not FetchState.PENDING or capture.url is None:
         return None
+    if capture.fetch_attempts >= MAX_FETCH_ATTEMPTS:
+        capture.fetch_state, capture.fetch_error = FetchState.FAILED, _GAVE_UP
+        await session.flush()
+        return capture.fetch_state
+    capture.fetch_attempts += 1
     url = capture.url
     # No transaction stays open while the site answers.
-    await session.rollback()
+    await session.commit()
     try:
         page = await fetch_page(url, transport=transport)
     except FetchFailed as exc:
@@ -266,12 +342,35 @@ async def run_fetch(
     return capture.fetch_state
 
 
+# The job of a capture waiting or running: its key is the idempotency key it was queued with.
+_JOB_ALIVE = text(
+    "SELECT 1 FROM procrastinate_jobs WHERE queueing_lock = :prefix || captures.id::text "
+    "AND status IN ('todo', 'doing')"
+).bindparams(prefix=f"{_FETCH_TASK}:")
+
+
+async def give_up_stalled(session: AsyncSession) -> None:
+    """Fail the fetches pending for far too long: a run stopped and will not finish."""
+    await session.execute(
+        update(Capture)
+        .where(
+            Capture.fetch_state == FetchState.PENDING,
+            Capture.fetch_requested_at < datetime.now(UTC) - GIVE_UP_FETCH,
+        )
+        .values(fetch_state=FetchState.FAILED, fetch_error=_GAVE_UP)
+    )
+
+
 async def stale_fetches(session: AsyncSession, *, limit: int = 500) -> list[uuid.UUID]:
+    """Pending fetches to queue again: older than :data:`STALE_FETCH`, with attempts left
+    and no job waiting or running for them."""
     rows = await session.scalars(
         select(Capture.id)
         .where(
             Capture.fetch_state == FetchState.PENDING,
             Capture.fetch_requested_at < datetime.now(UTC) - STALE_FETCH,
+            Capture.fetch_attempts < MAX_FETCH_ATTEMPTS,
+            ~func.exists(_JOB_ALIVE),
         )
         .limit(limit)
     )

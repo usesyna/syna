@@ -24,6 +24,7 @@ from syna.comments.models import Comment, CommentThread
 from syna.config import get_settings
 from syna.connections.models import Connection
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
+from syna.exports import tasks as export_tasks
 from syna.memory.models import MemoryItem
 from syna.messaging import tasks as messaging_tasks
 from syna.messaging.integration_models import Bot, ConversationBot, IncomingWebhook
@@ -342,3 +343,21 @@ async def test_removing_a_sample_takes_what_its_rules_recorded_with_it(
 
     for model in (AutomationModelUsage, AutomationOutboundWrite, Connection):
         assert await count(db, model, model.workspace_id == workspace_id) == 0, model
+
+
+async def test_removing_a_sample_takes_its_export_files_with_it(
+    api: Api, db: AsyncSession, storage_dir: Path
+) -> None:
+    owner = await api.setup()
+    sample = await service.start_sample_workspace(db, await db.get_one(User, owner.id))
+    await db.commit()
+    ws = str(sample.workspace_id)
+    requested = await owner.client.post(f"/workspaces/{ws}/exports", json={})
+    assert requested.status_code == 201, requested.text
+    await export_tasks.build_export.func(export_id=requested.json()["id"])
+    blob = storage_dir / "exports" / uuid.UUID(requested.json()["id"]).hex
+    assert blob.exists()
+
+    assert (await owner.client.delete(f"/workspaces/{ws}/sample")).status_code == 204
+
+    assert not blob.exists()

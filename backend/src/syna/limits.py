@@ -34,6 +34,10 @@ EMOJI_UPLOADS_PER_MINUTE = 30
 MULTIPART_ENVELOPE = 64 * 1024
 # The body of a request to the incoming webhook of a channel (``syna.messaging.hooks``).
 INCOMING_WEBHOOK_MAX_BYTES = 256 * 1024
+# Quick capture (``syna.capture``): captures one person adds in an hour, and the pages
+# being read for them at a time.
+CAPTURES_PER_HOUR_PER_PERSON = 200
+CAPTURE_PENDING_FETCHES_PER_PERSON = 20
 
 
 class BodyTooLarge(HTTPException):

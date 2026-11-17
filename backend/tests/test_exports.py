@@ -16,6 +16,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
+from syna.auth.models import SessionMethod, UserSession
 from syna.config import get_settings
 from syna.exports import service, tasks
 from syna.exports.models import Export
@@ -24,7 +25,7 @@ from syna.messaging import tasks as messaging_tasks
 
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row
-from .messaging import create_channel, post
+from .messaging import add_member, create_channel, post
 from .test_database_view_block import view_block
 from .test_page_memory import create, mirror_of, note, settle
 from .test_two_step_domains import require_two_step
@@ -271,12 +272,70 @@ async def test_only_the_requester_downloads_with_a_session(
     assert [item["id"] for item in listed.json()] == [export["id"]]
     assert (await world.owner.client.get(f"/workspaces/{world.acme}/exports")).json() == []
 
-    # Losing the admin role stops the download.
+    # Losing the admin role stops the download, as if the export did not exist.
     response = await world.owner.client.patch(
         f"/workspaces/{world.acme}/members/{world.admin.id}", json={"role": "editor"}
     )
     assert response.status_code == 200, response.text
-    await download(world.admin, export, 403)
+    assert (await download(world.admin, export, 404))["code"] == "export.not_found"
+    assert (await world.admin.client.get(f"/exports/{export['id']}")).status_code == 404
+
+
+async def test_an_export_is_gone_once_the_requester_no_longer_reads_all_of_it(
+    db: AsyncSession, world: World
+) -> None:
+    await create(world.owner, world.general, "Restricted plan", level_rank=20)
+    export = await build(await request(world.admin, world.acme))
+    member = f"/workspaces/{world.acme}/members/{world.admin.id}"
+
+    # The admin's clearance (Restricted, 20) is lowered below a page in the export.
+    lowered = await world.owner.client.patch(member, json={"clearance_rank": 10})
+    assert lowered.status_code == 200, lowered.text
+
+    assert (await world.admin.client.get(f"/exports/{export['id']}")).status_code == 404
+    assert (await download(world.admin, export, 404))["code"] == "export.not_found"
+    listed = (await world.admin.client.get(f"/workspaces/{world.acme}/exports")).json()
+    assert [item["download_path"] for item in listed] == [None]
+
+    restored = await world.owner.client.patch(member, json={"clearance_rank": 20})
+    assert restored.status_code == 200
+    await download(world.admin, export)
+
+    # Removed from the workspace: nothing about the export answers any more.
+    removed = await world.owner.client.delete(member)
+    assert removed.status_code == 204, removed.text
+    assert (await world.admin.client.get(f"/exports/{export['id']}")).status_code == 404
+
+
+async def test_an_export_is_gone_once_the_requester_leaves_a_private_channel_in_it(
+    world: World,
+) -> None:
+    board = await create_channel(world.editor, world.general, "Board", is_private=True)
+    assert (await add_member(world.editor, board, world.admin)).status_code == 200
+    await post(world.editor, board, "the osprey supplier is late")
+    await messaging_tasks.sync_memory.func(conversation_id=board["id"])
+    export = await build(await request(world.admin, world.acme))
+    assert "osprey" in (await download(world.admin, export)).read("memory/items.jsonl").decode()
+
+    removed = await world.editor.client.delete(
+        f"/conversations/{board['id']}/members/{world.admin.id}"
+    )
+    assert removed.status_code == 204, removed.text
+
+    assert (await download(world.admin, export, 404))["code"] == "export.not_found"
+    assert (await world.admin.client.get(f"/exports/{export['id']}")).status_code == 404
+
+
+async def test_an_export_ready_before_its_contents_were_recorded_is_not_downloadable(
+    db: AsyncSession, world: World
+) -> None:
+    export = await build(await request(world.admin, world.acme))
+    await db.execute(
+        update(Export).where(Export.id == uuid.UUID(export["id"])).values(contents=None)
+    )
+    await db.commit()
+
+    assert (await download(world.admin, export, 404))["code"] == "export.not_found"
 
 
 async def test_one_export_at_a_time_and_progress(db: AsyncSession, world: World) -> None:
@@ -304,6 +363,72 @@ async def test_a_person_prepares_two_exports_at_a_time(db: AsyncSession, world: 
     await request(world.admin, world.acme)
     await build(second)
     await request(world.owner, world.acme, project_id=world.secret)
+
+
+async def test_exports_kept_for_download_are_limited(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "export_max_ready_per_person", 2)
+    monkeypatch.setattr(get_settings(), "export_max_ready_per_workspace", 3)
+    first = await build(await request(world.owner, world.acme))
+    await build(await request(world.owner, world.acme, project_id=world.general))
+
+    held = await request(world.owner, world.acme, 409, project_id=world.secret)
+
+    assert (held["code"], held["params"]) == ("export.too_many_ready", {"limit": 2})
+    assert "2 exports" in held["detail"]
+    # Another workspace counts too: the limit is per person.
+    other = await request(world.owner, world.other, 409)
+    assert other["code"] == "export.too_many_ready"
+    # Once one has expired, there is room again.
+    await db.execute(
+        update(Export)
+        .where(Export.id == uuid.UUID(first["id"]))
+        .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    )
+    await db.commit()
+    await request(world.owner, world.acme, project_id=world.secret)
+
+    # Three exports of the workspace kept or being prepared: nobody adds a fourth.
+    await request(world.admin, world.acme)
+    full = await request(world.admin, world.acme, 409, project_id=world.general)
+    assert (full["code"], full["params"]) == ("export.workspace_too_many_ready", {"limit": 3})
+
+
+async def test_files_in_the_exports_folder_without_an_export_are_removed(
+    db: AsyncSession, world: World, storage_dir: Path, tmp_path: Path
+) -> None:
+    ready = await build(await request(world.admin, world.acme))
+    preparing = await request(world.owner, world.acme)
+    folder = storage_dir / "exports"
+    kept = folder / uuid.UUID(ready["id"]).hex
+    being_written = folder / uuid.UUID(preparing["id"]).hex
+    being_written.write_bytes(b"zip")
+    orphan = folder / uuid.uuid4().hex
+    orphan.write_bytes(b"left behind")
+    attachment = storage_dir / "attachments" / "a1"
+    attachment.parent.mkdir(parents=True)
+    attachment.write_bytes(b"not an export")
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"keep me")
+    linked = folder / uuid.uuid4().hex
+    linked.symlink_to(outside)
+    outside_folder = tmp_path / "elsewhere"
+    outside_folder.mkdir()
+    (outside_folder / uuid.uuid4().hex).write_bytes(b"keep me too")
+    (folder / "linked-folder").symlink_to(outside_folder, target_is_directory=True)
+
+    await tasks.expire_exports.func()
+
+    assert kept.exists()
+    assert being_written.exists()
+    assert attachment.exists()
+    assert not orphan.exists()
+    # A link is removed, never what it points to.
+    assert not linked.is_symlink()
+    assert outside.read_bytes() == b"keep me"
+    assert [path.read_bytes() for path in outside_folder.iterdir()] == [b"keep me too"]
+    await download(world.admin, ready)
 
 
 async def test_exports_expire_and_their_file_is_removed(
@@ -372,7 +497,10 @@ async def test_failures_are_explained(
     )
     assert response.status_code == 200
     await build(stopped)
-    state = await status_of(world.admin, stopped)
+    # No longer an admin: the export itself answers 404, the list still says why.
+    assert (await world.admin.client.get(f"/exports/{stopped['id']}")).status_code == 404
+    listed = (await world.admin.client.get(f"/workspaces/{world.acme}/exports")).json()
+    state = next(item for item in listed if item["id"] == stopped["id"])
     assert (state["status"], state["error"]["code"]) == ("failed", "no_access")
 
 
@@ -466,3 +594,33 @@ async def test_a_workspace_that_requires_two_step_verification(
     assert (await status_of(world.owner, export))["status"] == "ready"
     archive = await download(world.owner, export)
     assert "pages/general/Policy.md" in archive.namelist()
+
+
+async def test_an_admin_signed_in_with_single_sign_on_exports_a_workspace_requiring_two_step(
+    db: AsyncSession, world: World
+) -> None:
+    """The admin has a password but no two-step verification: the identity provider
+    vouches for the second factor of this session, and so for the export it requests."""
+    await create(world.owner, world.general, "Policy", level_rank=0)
+    await require_two_step(world)
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == world.admin.id)
+        .values(method=SessionMethod.OIDC)
+    )
+    await db.commit()
+
+    export = await build(await request(world.admin, world.acme))
+
+    assert (await status_of(world.admin, export))["status"] == "ready"
+    assert "pages/general/Policy.md" in (await download(world.admin, export)).namelist()
+
+    # Only that requirement is taken from the request: the role is read again at build time.
+    stopped = await request(world.admin, world.acme, project_id=world.general)
+    demoted = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.admin.id}", json={"role": "editor"}
+    )
+    assert demoted.status_code == 200, demoted.text
+    await build(stopped)
+    stored = await db.get_one(Export, uuid.UUID(stopped["id"]), populate_existing=True)
+    assert (stored.status, stored.error_code) == ("failed", "no_access")
