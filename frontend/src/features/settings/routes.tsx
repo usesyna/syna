@@ -29,6 +29,10 @@ export default {
           lazy: async () => ({ Component: (await import('./LevelsPage')).LevelsPage }),
         },
         {
+          path: 'models',
+          lazy: async () => ({ Component: (await import('./ModelsPage')).ModelsPage }),
+        },
+        {
           path: 'activity',
           lazy: async () => ({ Component: (await import('./ActivityPage')).ActivityPage }),
         },
