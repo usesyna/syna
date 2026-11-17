@@ -1,0 +1,418 @@
+"""The demo of the sample company, seeded once for the whole module.
+
+Every test reads the same instance: the accounts of ``syna demo seed`` around
+the English sample company. The tables are emptied once, after the last test.
+"""
+
+import uuid
+from collections.abc import AsyncIterator
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
+
+from syna.auth.models import PersonalAccessToken, User
+from syna.connections.models import (
+    Connection,
+    ConnectionRun,
+    ConnectionState,
+    DeliveryStatus,
+    RunStatus,
+    WebhookDelivery,
+)
+from syna.db import SessionLocal
+from syna.main import app
+from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, ReviewStatus
+from syna.pages import document
+from syna.pages.models import Page, PageReference, PageRevision, PageRevisionKind
+from syna.permissions import UNLIMITED_CLEARANCE
+from syna.sample import content, demo
+from syna.whiteboards.models import Whiteboard
+from syna.workspaces.models import (
+    Project,
+    ProjectMember,
+    Role,
+    Workspace,
+    WorkspaceKind,
+    WorkspaceMember,
+)
+
+from .conftest import PASSWORD, clean_state
+
+DATA = content.load("en")
+PAGE_TITLES = {page["key"]: page["title"] for page in DATA["pages"]["pages"]}
+ITEM_TITLES = {item["key"]: item["title"] for item in DATA["memory"]["ingested"]}
+
+
+@pytest.fixture(autouse=True)
+async def _clean_state() -> None:
+    """The module shares one demo: nothing is emptied between its tests."""
+
+
+@pytest.fixture(scope="module")
+async def seeded() -> AsyncIterator[demo.DemoResult]:
+    async with SessionLocal() as session:
+        result = await demo.seed(session, password=PASSWORD)
+    yield result
+    await clean_state()
+
+
+@pytest.fixture
+async def db() -> AsyncIterator[AsyncSession]:
+    async with SessionLocal() as session:
+        yield session
+
+
+async def _client(persona: str) -> AsyncClient:
+    client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test/api/v1")
+    response = await client.post(
+        "/auth/login", json={"email": demo.email_of(persona), "password": PASSWORD}
+    )
+    assert response.status_code == 200, response.text
+    return client
+
+
+@pytest.fixture
+async def clients(seeded: demo.DemoResult) -> AsyncIterator[dict[str, AsyncClient]]:
+    clients = {
+        persona: await _client(persona) for persona in ("admin", "writer", "reader", "support")
+    }
+    yield clients
+    for client in clients.values():
+        await client.aclose()
+
+
+async def _page(db: AsyncSession, workspace_id: uuid.UUID, key: str) -> Page:
+    return await db.scalar(
+        select(Page).where(Page.workspace_id == workspace_id, Page.title == PAGE_TITLES[key])
+    )
+
+
+async def _item(db: AsyncSession, workspace_id: uuid.UUID, key: str) -> MemoryItem:
+    return await db.scalar(
+        select(MemoryItem).where(
+            MemoryItem.workspace_id == workspace_id, MemoryItem.title == ITEM_TITLES[key]
+        )
+    )
+
+
+async def _user(db: AsyncSession, persona: str) -> User:
+    return await db.scalar(select(User).where(User.email == demo.email_of(persona)))
+
+
+async def _search(client: AsyncClient, query: str) -> list[dict]:
+    response = await client.get("/search", params={"q": query, "limit": 50})
+    assert response.status_code == 200, response.text
+    return response.json()["hits"]
+
+
+async def test_every_persona_has_its_account_role_and_clearance(
+    seeded: demo.DemoResult, db: AsyncSession
+) -> None:
+    assert {account.persona for account in seeded.accounts} == {
+        "operator",
+        "admin",
+        "writer",
+        "reader",
+        "support",
+        "solo",
+    }
+    assert all(account.password == PASSWORD for account in seeded.accounts)
+    assert all(account.email.endswith("@demo.example") for account in seeded.accounts)
+    operator = await _user(db, "operator")
+    assert operator.is_instance_admin
+
+    rows = await db.execute(
+        select(User.email, WorkspaceMember.role, WorkspaceMember.clearance_rank)
+        .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+        .where(WorkspaceMember.workspace_id == seeded.workspace_id)
+    )
+    members = {email.split("@")[0]: (role, clearance) for email, role, clearance in rows}
+    assert members == {
+        "admin": (Role.OWNER, 30),
+        "writer": (Role.EDITOR, 20),
+        "reader": (Role.VIEWER, 10),
+        "support": (Role.VIEWER, 10),
+    }
+    support = await _user(db, "support")
+    project_roles = await db.execute(
+        select(Project.name, ProjectMember.role)
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
+        .where(ProjectMember.user_id == support.id)
+    )
+    assert project_roles.all() == [("Customer support", Role.EDITOR)]
+
+    token = await db.scalar(
+        select(PersonalAccessToken).where(
+            PersonalAccessToken.user_id == (await _user(db, "admin")).id
+        )
+    )
+    assert (token.read_only, token.max_level_rank, token.workspace_id) == (
+        True,
+        10,
+        seeded.workspace_id,
+    )
+    assert seeded.token is not None
+
+
+async def test_the_sample_company_is_complete(seeded: demo.DemoResult, db: AsyncSession) -> None:
+    workspace_id = seeded.workspace_id
+    workspace = await db.get(Workspace, workspace_id)
+    assert workspace.is_sample
+    assert workspace.name == "Larchwood"
+    projects = set(
+        await db.scalars(select(Project.name).where(Project.workspace_id == workspace_id))
+    )
+    assert projects == {
+        "General",
+        "Dispatch 3.0 launch",
+        "Customer support",
+        "Engineering",
+        "People and operations",
+    }
+
+    pages = list(
+        await db.scalars(
+            select(Page)
+            .where(Page.workspace_id == workspace_id)
+            .options(undefer(Page.content_text))
+        )
+    )
+    live = [page for page in pages if page.trashed_at is None]
+    assert 25 <= len(live) <= 35
+    assert [page.title for page in pages if page.trashed_at] == [PAGE_TITLES["launch-date-options"]]
+    assert all(page.content_text for page in pages)
+    launch_plan = await _page(db, workspace_id, "launch-plan")
+    labels = await db.scalars(
+        select(PageRevision.label).where(
+            PageRevision.page_id == launch_plan.id, PageRevision.kind == PageRevisionKind.MANUAL
+        )
+    )
+    assert set(labels) == {"First draft", "After the pilot review"}
+
+    items = list(
+        await db.scalars(
+            select(MemoryItem).where(
+                MemoryItem.workspace_id == workspace_id, MemoryItem.kind != MemoryKind.PAGE
+            )
+        )
+    )
+    assert 60 <= len(items) <= 100
+    assert {item.source_type for item in items} == {
+        "manual",
+        "upload",
+        "ingest",
+        "webhook",
+        "github",
+        "automation",
+    }
+    assert {"message", "transcript", "email", "document", "issue", "pull_request"} <= {
+        item.item_type for item in items
+    }
+    facts = [item for item in items if item.kind is MemoryKind.FACT]
+    assert sum(fact.review_status is ReviewStatus.PENDING for fact in facts) >= 3
+    assert sum(fact.verified for fact in facts) >= 3
+    assert any(
+        f.origin is FactOrigin.AUTO and f.review_status is ReviewStatus.APPROVED for f in facts
+    )
+    assert [item.title for item in items if item.trashed_at] == [
+        next(n["title"] for n in DATA["memory"]["notes"] if n["key"] == "note-launch-date-guess")
+    ]
+    assert len([item for item in items if item.audience_id]) == 1
+    assert any(item.summary for item in items)
+    occurred = sorted(item.occurred_at for item in items if item.source_type != "manual")
+    assert (occurred[-1] - occurred[0]).days > 60
+
+    connections = {
+        c.connector_key: c
+        for c in await db.scalars(select(Connection).where(Connection.workspace_id == workspace_id))
+    }
+    assert connections["webhook"].state is ConnectionState.ACTIVE
+    delivered = await db.scalars(
+        select(WebhookDelivery.status).where(
+            WebhookDelivery.connection_id == connections["webhook"].id
+        )
+    )
+    assert list(delivered) == [DeliveryStatus.PROCESSED] * len(
+        DATA["sources"]["helpdesk"]["tickets"]
+    )
+    assert connections["github"].state is ConnectionState.PAUSED
+    run = await db.scalar(
+        select(ConnectionRun).where(ConnectionRun.connection_id == connections["github"].id)
+    )
+    assert run.status is RunStatus.SUCCEEDED
+    assert run.created >= 15
+    assert run.failed == 0
+
+    board = await db.scalar(
+        select(Whiteboard)
+        .where(Whiteboard.workspace_id == workspace_id)
+        .options(undefer(Whiteboard.content_json))
+    )
+    kinds = {element["type"] for element in board.content_json["elements"]}
+    assert kinds == {"rectangle", "arrow", "text"}
+
+
+async def test_every_citation_and_mention_resolves(
+    seeded: demo.DemoResult, db: AsyncSession
+) -> None:
+    pages = list(
+        await db.scalars(
+            select(Page)
+            .where(Page.workspace_id == seeded.workspace_id)
+            .options(undefer(Page.content_text), undefer(Page.content_json))
+        )
+    )
+    page_ids = {page.id for page in pages}
+    cited: set[uuid.UUID] = set()
+    for page in pages:
+        assert "{{" not in page.content_text, page.title
+        items, mentioned = document.references(page.content_json)
+        assert mentioned <= page_ids, page.title
+        cited |= items
+    found = set(await db.scalars(select(MemoryItem.id).where(MemoryItem.id.in_(cited))))
+    assert found == cited
+    assert len(cited) > 40
+    # The references are recorded, so backlinks and "cited in" are populated.
+    references = await db.scalar(
+        select(func.count()).select_from(PageReference).where(PageReference.page_id.in_(page_ids))
+    )
+    assert references > 100
+
+
+async def test_levels_are_as_intended_and_within_each_author_clearance(
+    seeded: demo.DemoResult, db: AsyncSession
+) -> None:
+    workspace_id = seeded.workspace_id
+    expected = {
+        "welcome": 0,
+        "release-notes": 0,
+        "help-faq": 0,
+        "launch-plan": 10,
+        "pricing": 20,
+        "contract-harbourline": 20,
+        "incident-export-links": 20,
+        "hiring-plan": 20,
+        "salary-bands": 30,
+    }
+    for key, rank in expected.items():
+        assert (await _page(db, workspace_id, key)).level_rank == rank, key
+
+    clearance = {
+        user_id: UNLIMITED_CLEARANCE if role is Role.OWNER else rank
+        for user_id, role, rank in await db.execute(
+            select(
+                WorkspaceMember.user_id, WorkspaceMember.role, WorkspaceMember.clearance_rank
+            ).where(WorkspaceMember.workspace_id == workspace_id)
+        )
+    }
+    for title, level, author in await db.execute(
+        select(Page.title, Page.level_rank, Page.created_by_id).where(
+            Page.workspace_id == workspace_id
+        )
+    ):
+        assert level <= clearance[author], title
+    for title, level, author in await db.execute(
+        select(MemoryItem.title, MemoryItem.level_rank, MemoryItem.created_by_user_id).where(
+            MemoryItem.workspace_id == workspace_id, MemoryItem.created_by_user_id.is_not(None)
+        )
+    ):
+        assert level <= clearance[author], title
+
+
+async def test_the_reader_cannot_find_or_open_what_is_above_their_clearance(
+    seeded: demo.DemoResult, db: AsyncSession, clients: dict[str, AsyncClient]
+) -> None:
+    workspace_id = seeded.workspace_id
+    contract = await _page(db, workspace_id, "contract-harbourline")
+    salaries = await _page(db, workspace_id, "salary-bands")
+    renewal = await _item(db, workspace_id, "email-harbourline-renewal")
+    reader, writer, admin = clients["reader"], clients["writer"], clients["admin"]
+
+    for query in ("Harbourline renewal 24 months", "salary bands", "export links incident"):
+        assert all(hit["level_rank"] <= 10 for hit in await _search(reader, query)), query
+    for target in (f"/pages/{contract.id}", f"/pages/{salaries.id}", f"/memory/items/{renewal.id}"):
+        assert (await reader.get(target)).status_code == 404, target
+    projects = await reader.get(f"/workspaces/{workspace_id}/projects")
+    assert "People and operations" not in {project["name"] for project in projects.json()}
+
+    hits = await _search(writer, "Harbourline renewal 24 months")
+    assert str(renewal.id) in {hit["item_id"] for hit in hits}
+    assert (await writer.get(f"/pages/{contract.id}")).status_code == 200
+    assert (await writer.get(f"/memory/items/{renewal.id}")).status_code == 200
+    assert (await writer.get(f"/pages/{salaries.id}")).status_code == 404
+    assert (await admin.get(f"/pages/{salaries.id}")).status_code == 200
+
+
+async def test_the_private_conversation_is_only_for_its_participants(
+    seeded: demo.DemoResult, db: AsyncSession, clients: dict[str, AsyncClient]
+) -> None:
+    conversation = await _item(db, seeded.workspace_id, "chat-private-escalation")
+    assert conversation.audience_id is not None
+    for persona, status in (("writer", 200), ("support", 200), ("admin", 404), ("reader", 404)):
+        response = await clients[persona].get(f"/memory/items/{conversation.id}")
+        assert response.status_code == status, persona
+    for persona in ("admin", "reader"):
+        hits = await _search(clients[persona], "operations director other tools")
+        assert str(conversation.id) not in {hit["item_id"] for hit in hits}, persona
+
+
+async def test_text_search_works_as_soon_as_it_is_created(
+    seeded: demo.DemoResult, clients: dict[str, AsyncClient]
+) -> None:
+    response = await clients["writer"].get("/search", params={"q": "idempotency key", "limit": 50})
+    page = response.json()
+    assert page["mode"] == "text"
+    kinds = {(hit["kind"], hit["source_type"]) for hit in page["hits"]}
+    assert {("page", "page"), ("source", "github"), ("fact", "manual")} <= kinds
+
+
+async def test_the_agent_token_reads_up_to_the_internal_level(seeded: demo.DemoResult) -> None:
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test/api/v1",
+        headers={"Authorization": f"Bearer {seeded.token}"},
+    ) as agent:
+        hits = await _search(agent, "Harbourline")
+        assert hits
+        assert all(hit["level_rank"] <= 10 for hit in hits)
+        response = await agent.post("/memory/items", json={"title": "x", "body": "y"})
+        assert response.status_code in (403, 422)
+
+
+async def test_the_solo_user_has_a_private_second_brain(
+    seeded: demo.DemoResult, db: AsyncSession
+) -> None:
+    solo = await _user(db, "solo")
+    workspace_id = await db.scalar(
+        select(Workspace.id)
+        .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id)
+        .where(WorkspaceMember.user_id == solo.id, Workspace.kind == WorkspaceKind.PERSONAL)
+    )
+    pages = await db.scalar(
+        select(func.count()).select_from(Page).where(Page.workspace_id == workspace_id)
+    )
+    notes = await db.scalar(
+        select(func.count())
+        .select_from(MemoryItem)
+        .where(MemoryItem.workspace_id == workspace_id, MemoryItem.item_type == "note")
+    )
+    assert (pages, notes) == (3, 4)
+
+
+async def test_seeding_again_changes_nothing(seeded: demo.DemoResult, db: AsyncSession) -> None:
+    users_before = await db.scalar(select(func.count()).select_from(User))
+    workspaces_before = await db.scalar(select(func.count()).select_from(Workspace))
+    tokens_before = await db.scalar(select(func.count()).select_from(PersonalAccessToken))
+
+    again = await demo.seed(db)
+
+    assert again.workspace_id == seeded.workspace_id
+    assert again.token is None
+    assert all(account.password is None for account in again.accounts)
+    assert await db.scalar(select(func.count()).select_from(User)) == users_before
+    assert await db.scalar(select(func.count()).select_from(Workspace)) == workspaces_before
+    assert await db.scalar(select(func.count()).select_from(PersonalAccessToken)) == tokens_before
+    await (await _client("reader")).aclose()  # The password is the one set the first time.
