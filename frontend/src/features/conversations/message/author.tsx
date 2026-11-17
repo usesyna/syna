@@ -5,6 +5,7 @@ import type { AvatarSize } from '@/components/ui/Avatar'
 import { Mark } from '@/components/ui/Mark'
 import { cn } from '@/lib/cn'
 import type { Message } from '../api'
+import { GuestTag } from '@/features/guests/GuestTag'
 import { Glyph } from '../emoji/Glyph'
 import { usePeopleDirectory } from '../people'
 import type { PeopleDirectory } from '../people'
@@ -19,6 +20,8 @@ export interface Author {
   icon: string
   /** The account of a person or a bot. */
   userId: string | null
+  /** A person from outside the workspace, in only some of its conversations. */
+  guest?: boolean
 }
 
 type Authored = Pick<Message, 'author_id' | 'author_kind' | 'integration'>
@@ -26,7 +29,12 @@ type Authored = Pick<Message, 'author_id' | 'author_kind' | 'integration'>
 /** The name of the assistant of the product, as it signs its messages. */
 const ASSISTANT_NAME = 'Syna'
 
-export function authorOf(message: Authored, people: PeopleDirectory, unknown: string): Author {
+export function authorOf(
+  message: Authored,
+  people: PeopleDirectory,
+  unknown: string,
+  unnamedBot = unknown,
+): Author {
   switch (message.author_kind) {
     case 'assistant':
       return { kind: 'assistant', name: ASSISTANT_NAME, icon: '', userId: null }
@@ -41,7 +49,7 @@ export function authorOf(message: Authored, people: PeopleDirectory, unknown: st
       const bot = people.bot(message.author_id)
       return {
         kind: 'bot',
-        name: bot?.name ?? unknown,
+        name: bot?.name ?? unnamedBot,
         icon: bot?.avatar ?? '',
         userId: message.author_id,
       }
@@ -52,6 +60,7 @@ export function authorOf(message: Authored, people: PeopleDirectory, unknown: st
         name: people.name(message.author_id) ?? unknown,
         icon: '',
         userId: message.author_id,
+        guest: message.author_id ? people.person(message.author_id)?.role === 'guest' : false,
       }
   }
 }
@@ -120,11 +129,12 @@ export function AuthorTag({ kind, className }: { kind: AuthorKind; className?: s
 export function AuthorName({ message, className }: { message: Authored; className?: string }) {
   const { t } = useTranslation('conversations')
   const people = usePeopleDirectory()
-  const author = authorOf(message, people, t('people.someone'))
+  const author = authorOf(message, people, t('people.someone'), t('author.unnamedBot'))
   return (
     <>
       <b className={cn('truncate font-semibold', className)}>{author.name}</b>
       <AuthorTag kind={author.kind} />
+      {author.guest ? <GuestTag /> : null}
     </>
   )
 }

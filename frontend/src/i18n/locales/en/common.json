@@ -177,7 +177,8 @@
     "owner": "Owner",
     "admin": "Admin",
     "editor": "Editor",
-    "viewer": "Viewer"
+    "viewer": "Viewer",
+    "guest": "Guest"
   },
   "errors": {
     "network": "Syna can't be reached right now. Check your connection, then try again.",

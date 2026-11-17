@@ -1,5 +1,8 @@
 import { useMemo } from 'react'
 import { useMe } from '@/api/hooks'
+import { isGuest } from '@/features/guests/access'
+import { useContacts } from '@/features/guests/api'
+import type { Contact } from '@/features/guests/api'
 import { useBots } from '@/features/bots/api'
 import type { Bot } from '@/features/bots/api'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
@@ -24,12 +27,45 @@ export interface PeopleDirectory {
   status: (userId: string) => UserStatus | null
 }
 
+/** The contacts of a guest in the shape of the member list: what they have is a name and a role. */
+function asPeople(query: { data?: Contact[]; isPending: boolean }) {
+  return {
+    isPending: query.isPending,
+    data: query.data?.map((contact): WorkspaceMember => ({
+      user_id: contact.user_id,
+      name: contact.name,
+      email: '',
+      role: contact.is_guest ? 'guest' : 'viewer',
+      status: 'active',
+      account_active: true,
+      // A guest adds no one to anything: no level gets in the way.
+      clearance_rank: Number.MAX_SAFE_INTEGER,
+      joined_at: '',
+    })),
+  }
+}
+
+function asPresence(query: { data?: Contact[] }) {
+  return {
+    data: query.data?.map((contact): PresenceEntry => ({
+      user_id: contact.user_id,
+      presence: contact.presence,
+      status: contact.status,
+    })),
+  }
+}
+
 /** Names, presence and statuses of the people of the current workspace. */
 export function usePeopleDirectory(): PeopleDirectory {
   const workspace = useCurrentWorkspace()
   const me = useMe().data!.user
-  const people = usePeople(workspace.id)
-  const presence = usePresence(workspace.id)
+  // A guest sees only the people they share a conversation with, from their contacts.
+  const guest = isGuest(workspace)
+  const members = usePeople(guest ? undefined : workspace.id)
+  const everyone = usePresence(guest ? undefined : workspace.id)
+  const contacts = useContacts(guest ? workspace.id : undefined)
+  const people = guest ? asPeople(contacts) : members
+  const presence = guest ? asPresence(contacts) : everyone
   const bots = useBots(workspace.id)
   return useMemo(() => {
     const byId = new Map(people.data?.map((person) => [person.user_id, person]))

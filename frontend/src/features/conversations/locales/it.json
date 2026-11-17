@@ -474,7 +474,8 @@
     "assistant": "Assistente",
     "botHelp": "Pubblicato da un bot di questo spazio di lavoro. Il testo non è di una persona.",
     "integrationHelp": "Pubblicato da un webhook in ingresso o da una connessione. Il testo non è di una persona.",
-    "assistantHelp": "Scritto dall'assistente di questo spazio di lavoro."
+    "assistantHelp": "Scritto dall'assistente di questo spazio di lavoro.",
+    "unnamedBot": "Un bot"
   },
   "previews": {
     "remove": "Rimuovi anteprima",

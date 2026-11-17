@@ -39,6 +39,7 @@ import { paths } from '@/lib/paths'
 import { useConversations, useMyStatus } from '../api'
 import type { Conversation } from '../api'
 import { draftKey, useDrafts } from '../composer/drafts'
+import { isGuest } from '@/features/guests/access'
 import { openCount, useScheduled } from '../scheduled/api'
 import { useConversationDialogs } from '../manage/dialogs'
 import { conversationTitle, othersOf } from '../names'
@@ -74,7 +75,9 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
   const dialogs = useConversationDialogs()
   const queryClient = useQueryClient()
   const ws = workspace.slug
-  const canCreate = workspace.role !== 'viewer'
+  const tGuests = useTranslation('guests').t
+  const guest = isGuest(workspace)
+  const canCreate = workspace.role !== 'viewer' && !guest
   const status = useMyStatus().data
 
   const groups = useMemo(() => {
@@ -94,12 +97,17 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
           .get(project.id)!
           .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')),
       }))
+    // Channels of projects the person cannot list (a guest knows only the channels they were added to).
+    const placed = new Set(ordered.flatMap((group) => group.channels.map((channel) => channel.id)))
+    const loose = channels
+      .filter((channel) => !placed.has(channel.id))
+      .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''))
     const direct = live
       .filter((item) => item.kind !== 'channel')
       .sort((a, b) =>
         (b.last_message_at ?? b.created_at).localeCompare(a.last_message_at ?? a.created_at),
       )
-    return { ordered, direct }
+    return { ordered, loose, direct }
   }, [conversations.data, projects])
 
   const currentId = /\/c\/([0-9a-f-]{36})/.exec(pathname)?.[1]
@@ -191,12 +199,14 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
             >
               {t('sidebar.newMessage')}
             </DropdownMenuItem>
-            <DropdownMenuItem
-              icon={<Compass aria-hidden />}
-              onSelect={() => dialogs.open('browse')}
-            >
-              {t('sidebar.browse')}
-            </DropdownMenuItem>
+            {guest ? null : (
+              <DropdownMenuItem
+                icon={<Compass aria-hidden />}
+                onSelect={() => dialogs.open('browse')}
+              >
+                {t('sidebar.browse')}
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -276,6 +286,27 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
             )}
           </Group>
         ))}
+        {groups.loose.length ? (
+          <Group
+            id="loose"
+            label={tGuests('channelsGroup')}
+            collapsed={sections.isCollapsed('loose')}
+            onToggle={() => sections.toggle('loose')}
+            unread={groups.loose.some((item) => unreadOf(item).unread && !item.membership?.muted)}
+          >
+            {groups.loose.map((channel) =>
+              row(
+                channel,
+                channel.is_private ? (
+                  <Lock aria-hidden className={iconSm} />
+                ) : (
+                  <Hash aria-hidden className={iconSm} />
+                ),
+                channel.name ?? '',
+              ),
+            )}
+          </Group>
+        ) : null}
         {groups.direct.length ? (
           <Group
             id="direct"
@@ -317,7 +348,18 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
             })}
           </Group>
         ) : null}
-        {!conversations.isPending && !groups.ordered.length && !groups.direct.length ? (
+        {!conversations.isPending &&
+        !groups.ordered.length &&
+        !groups.loose.length &&
+        !groups.direct.length &&
+        guest ? (
+          <p className="px-2 py-2 text-sm text-fg-subtle">{tGuests('waiting.body')}</p>
+        ) : null}
+        {!conversations.isPending &&
+        !groups.ordered.length &&
+        !groups.loose.length &&
+        !groups.direct.length &&
+        !guest ? (
           <button
             type="button"
             onClick={() => dialogs.open(canCreate ? 'channel' : 'browse')}

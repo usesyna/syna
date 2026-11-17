@@ -51,11 +51,13 @@ import { lastWorkspace, paths, rememberWorkspace } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { AppShell } from './AppShell'
-import type { PaletteCommand } from './CommandPalette'
+import type { PaletteCommand, PaletteSearchProps } from './CommandPalette'
 import { CreateWorkspaceDialog } from './CreateWorkspaceDialog'
 import { NotFoundPage } from './NotFoundPage'
 import { Sidebar } from './Sidebar'
 import type { SidebarNavItem, SidebarProject } from './Sidebar'
+import { GuestGate } from '@/features/guests/GuestGate'
+import { isGuest } from '@/features/guests/access'
 import { NotificationBell } from '@/features/notifications/NotificationBell'
 import { TopBar } from './TopBar'
 import type { Crumb } from './TopBar'
@@ -67,6 +69,14 @@ import { useWorkspaceLabel } from './workspaceLabel'
 
 // ⌘K finds conversations and people too, before pages and memories.
 const ShellPaletteSearch = withConversations(PaletteSearch)
+
+// A guest finds only their conversations and people: nothing of pages, memory or search.
+function NoSearch({ onResults }: PaletteSearchProps) {
+  useEffect(() => onResults({ commands: [], loading: false }), [onResults])
+  return null
+}
+const GuestPaletteSearch = withConversations(NoSearch)
+const GUEST_COMMANDS = /^(conversations-|toggle-sidebar$|account$|sign-out$)/
 
 /** The signed-in app: sidebar, top bar and the page of the current route. */
 export function ShellLayout() {
@@ -150,8 +160,9 @@ export function ShellLayout() {
 
   const ws = workspace.slug
   const isPersonal = workspace.kind === 'personal'
+  const guest = isGuest(workspace)
 
-  const navItems: (Omit<SidebarNavItem, 'current'> & { exact?: boolean })[] = [
+  const memberNav: (Omit<SidebarNavItem, 'current'> & { exact?: boolean })[] = [
     {
       id: 'home',
       label: t('nav.home'),
@@ -206,12 +217,14 @@ export function ShellLayout() {
         ]
       : []),
   ]
+  // A guest has no areas of the workspace to go to: only their conversations.
+  const navItems = guest ? [] : memberNav
   const nav: SidebarNavItem[] = navItems.map(({ exact, ...item }) => ({
     ...item,
     current: exact ? pathname === item.href : pathname.startsWith(item.href),
   }))
 
-  const sidebarProjects: SidebarProject[] = (projects.data ?? []).map((project) => {
+  const sidebarProjects: SidebarProject[] = (guest ? [] : (projects.data ?? [])).map((project) => {
     const href = paths.project(ws, project.slug)
     return {
       id: project.id,
@@ -354,8 +367,8 @@ export function ShellLayout() {
   return (
     <ShellPageContext.Provider value={pageValue}>
       <AppShell
-        commands={commands}
-        paletteSearch={ShellPaletteSearch}
+        commands={guest ? commands.filter((item) => GUEST_COMMANDS.test(item.id)) : commands}
+        paletteSearch={guest ? GuestPaletteSearch : ShellPaletteSearch}
         sidebarCollapsed={sidebarCollapsed}
         onSidebarCollapsedChange={setSidebarCollapsed}
         sidebar={
@@ -378,6 +391,7 @@ export function ShellLayout() {
             onAddSource={sourceShell.onAdd}
             sourcesHref={sourcesHref}
             sourcesCurrent={pathname.startsWith(sourcesHref)}
+            conversationsOnly={guest}
             user={{
               name: me.user.name,
               role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
@@ -402,7 +416,15 @@ export function ShellLayout() {
         <CloseDrawerOnNavigate pathname={pathname} />
         {/* Inside the shell, so it can keep the end of the page clear; it renders in a portal. */}
         <ActivityDock />
-        {unknownWorkspace ? <WorkspaceUnavailable slug={slug!} /> : <Outlet />}
+        {unknownWorkspace ? (
+          <WorkspaceUnavailable slug={slug!} />
+        ) : guest ? (
+          <GuestGate slug={ws}>
+            <Outlet />
+          </GuestGate>
+        ) : (
+          <Outlet />
+        )}
       </AppShell>
       <CreateWorkspaceDialog open={creatingWorkspace} onOpenChange={setCreatingWorkspace} />
       <CreateProjectDialog

@@ -42,6 +42,7 @@ import type { PeopleDirectory } from '../people'
 import { PresenceDot } from '../presence/PresenceDot'
 import { formatTime, fullMoment } from '../time'
 import type { TimelineMessage } from '../timeline'
+import { GuestTag } from '@/features/guests/GuestTag'
 import { Attachments } from './Attachments'
 import { AuthorAvatar, AuthorTag, authorOf } from './author'
 import { LinkPreviews } from './LinkPreviews'
@@ -95,7 +96,7 @@ export const MessageRow = memo(function MessageRow({
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [picking, setPicking] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const writer = authorOf(message, people, t('people.formerMember'))
+  const writer = authorOf(message, people, t('people.formerMember'), t('author.unnamedBot'))
   const author = writer.name
   const mine = message.author_id === people.me
   const deleted = Boolean(message.deleted_at)
@@ -312,6 +313,7 @@ export const MessageRow = memo(function MessageRow({
           <div className="flex items-baseline gap-2 leading-snug">
             <span className="truncate font-semibold text-fg">{author}</span>
             <AuthorTag kind={writer.kind} className="self-center" />
+            {writer.guest ? <GuestTag className="self-center" /> : null}
             {writer.kind === 'person' &&
             message.author_id &&
             people.status(message.author_id)?.emoji ? (

@@ -9,6 +9,12 @@ const SHOTS = process.env.SYNA_E2E_SHOTS
 
 const ida: Person = { name: 'Ida Rhodes', email: 'rhodes@example.com', password: 'univac-1950' }
 
+const guestPerson: Person = {
+  name: 'Ana Costa',
+  email: 'ana@partner.example',
+  password: 'partner-pass-77',
+}
+
 test.describe.configure({ mode: 'serial' })
 
 let workspaceId: string
@@ -352,6 +358,90 @@ test('an incoming webhook is created from the channel details and posts as an in
   await expect(message.getByText('Integration', { exact: true })).toBeVisible()
   await expect(message.getByText('Deploys')).toBeVisible()
   await adaPage.keyboard.press('Escape')
+})
+
+test('a guest is invited to one channel, sees only that, and is tagged', async ({ browser }) => {
+  await adaPage.goto(`/w/${slug}/c/${channelId}`)
+  await adaPage.getByRole('button', { name: 'More', exact: true }).click()
+  await adaPage.getByRole('menuitem', { name: 'Details' }).click()
+  const details = adaPage.getByRole('dialog')
+  await details.getByRole('tab', { name: 'Members' }).click()
+  await details.getByRole('button', { name: 'Invite a guest' }).click()
+  // The invitation says what a guest reaches and counts the readers it has today.
+  await expect(details).toContainText('reads and writes only in this channel')
+  await expect(details).toContainText('people read it today')
+  await details.getByRole('textbox', { name: 'Email addresses' }).fill(guestPerson.email)
+  await details.getByRole('button', { name: 'Create invitations' }).click()
+  const link = await details
+    .getByRole('textbox', { name: `Link for ${guestPerson.email}` })
+    .inputValue()
+  await shot(adaPage, 'p8-invite-guest')
+  await details.getByRole('button', { name: 'I have copied them' }).click()
+  await adaPage.keyboard.press('Escape')
+
+  const token = link.split('/invite/')[1]!
+  const guestContext = await browser.newContext()
+  const accepted = await guestContext.request.post(`/api/v1/auth/invites/${token}/accept`, {
+    data: { name: guestPerson.name, password: guestPerson.password },
+  })
+  expect(accepted.ok()).toBe(true)
+  const guestPage = await guestContext.newPage()
+  const guestConsole = watchConsole(guestPage)
+  await guestPage.goto(`/w/${slug}`)
+  // The home of the workspace is for members: a guest lands on their conversations.
+  await expect(guestPage).toHaveURL(new RegExp(`/w/${slug}/c`))
+  const side = guestPage.getByRole('complementary', { name: 'Workspace' })
+  await expect(side.getByRole('link', { name: /^launch/ })).toBeVisible()
+  for (const hidden of ['Memories', 'Search', 'People', 'Automations', 'Settings', 'Ask Syna']) {
+    await expect(side.getByRole('link', { name: hidden, exact: true })).toHaveCount(0)
+  }
+  await expect(side.getByText('Projects')).toHaveCount(0)
+  await expect(side.getByRole('button', { name: 'Add a source' })).toHaveCount(0)
+
+  // Another area is a calm page, not an error.
+  await guestPage.goto(`/w/${slug}/memories`)
+  await expect(
+    guestPage.getByRole('heading', { name: "This part of Syna isn't available to guests" }),
+  ).toBeVisible()
+  await shot(guestPage, 'p8-guest-unavailable')
+  await guestPage.getByRole('link', { name: 'Go to my conversations' }).click()
+  await expect(guestPage).toHaveURL(new RegExp(`/w/${slug}/c`))
+
+  // The palette offers conversations and nothing of the workspace's areas.
+  await guestPage.keyboard.press('ControlOrMeta+K')
+  const palette = guestPage.getByRole('dialog')
+  await expect(palette.getByRole('option', { name: /Threads/ })).toBeVisible()
+  await expect(palette.getByRole('option', { name: /Memories/ })).toHaveCount(0)
+  await guestPage.keyboard.press('Escape')
+
+  // The guest writes in their channel; everyone else sees the Guest tag.
+  await guestPage.goto(`/w/${slug}/c/${channelId}`)
+  const editor = guestPage
+    .locator('section[aria-label] .syna-composer [contenteditable="true"]')
+    .first()
+  await editor.click()
+  await guestPage.keyboard.type('Hello from the partner side')
+  await guestPage.keyboard.press('Enter')
+  await shot(guestPage, 'p8-guest-channel')
+  await idaPage.goto(`/w/${slug}/c/${channelId}`)
+  const message = idaPage.getByRole('article').filter({ hasText: 'Hello from the partner side' })
+  await expect(message.getByText('Guest', { exact: true })).toBeVisible()
+
+  // An admin sees what making them a member would give, before confirming.
+  await adaPage.goto(`/w/${slug}/c/${channelId}`)
+  await adaPage.getByRole('button', { name: 'More', exact: true }).click()
+  await adaPage.getByRole('menuitem', { name: 'Details' }).click()
+  const members = adaPage.getByRole('dialog')
+  await members.getByRole('tab', { name: 'Members' }).click()
+  await members.getByRole('button', { name: 'Make a member…' }).click()
+  const convert = adaPage.getByRole('dialog', { name: /Make .* a member/ })
+  await expect(convert).toContainText('they would read')
+  await shot(adaPage, 'p8-convert-preview')
+  await convert.getByRole('button', { name: 'Cancel' }).click()
+  await adaPage.keyboard.press('Escape')
+
+  expect(guestConsole).toEqual([])
+  await guestContext.close()
 })
 
 test('screens of the notification centre', async () => {

@@ -4,6 +4,7 @@ import { authorOf, sameAuthor } from './author'
 
 const people = {
   name: (id: string | null | undefined) => (id === 'ada' ? 'Ada Lovelace' : undefined),
+  person: (id: string) => (id === 'guest-1' ? { role: 'guest' } : undefined),
   bot: (id: string | null | undefined) =>
     id === 'ci' ? { name: 'Build bot', avatar: '🤖' } : undefined,
 } as unknown as PeopleDirectory
@@ -13,6 +14,18 @@ describe('authorOf', () => {
     expect(
       authorOf({ author_id: 'ada', author_kind: 'person', integration: null }, people, '?'),
     ).toMatchObject({ kind: 'person', name: 'Ada Lovelace' })
+  })
+
+  it('marks a guest, and nobody else', () => {
+    const guest = authorOf(
+      { author_id: 'guest-1', author_kind: 'person', integration: null },
+      people,
+      '?',
+    )
+    expect(guest.guest).toBe(true)
+    expect(
+      authorOf({ author_id: 'ada', author_kind: 'person', integration: null }, people, '?').guest,
+    ).toBe(false)
   })
 
   it('names a bot from its account and keeps its avatar', () => {

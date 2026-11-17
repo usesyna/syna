@@ -177,7 +177,8 @@
     "owner": "Proprietario",
     "admin": "Amministratore",
     "editor": "Editor",
-    "viewer": "Lettore"
+    "viewer": "Lettore",
+    "guest": "Ospite"
   },
   "errors": {
     "network": "Al momento Syna non è raggiungibile. Controlla la connessione e riprova.",
