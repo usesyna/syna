@@ -1,11 +1,12 @@
 """Removing a sample workspace takes away what every domain attached to it, and nothing else."""
 
+import asyncio
 import uuid
 from datetime import date
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import health
@@ -23,6 +24,7 @@ from syna.automations.models import (
 from syna.comments.models import Comment, CommentThread
 from syna.config import get_settings
 from syna.connections.models import Connection
+from syna.db import SessionLocal
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
 from syna.memory.models import MemoryItem
 from syna.messaging import tasks as messaging_tasks
@@ -41,6 +43,7 @@ from syna.realtime.models import RealtimeEvent
 from syna.sample import service
 from syna.sharing.models import PublicLink
 from syna.storage.models import Attachment
+from syna.workspaces.models import Workspace
 
 from .bot_support import add_bot, bot_post, bot_token, install_bot
 from .conftest import Api
@@ -342,3 +345,57 @@ async def test_removing_a_sample_takes_what_its_rules_recorded_with_it(
 
     for model in (AutomationModelUsage, AutomationOutboundWrite, Connection):
         assert await count(db, model, model.workspace_id == workspace_id) == 0, model
+
+
+async def test_removing_a_sample_survives_a_deadlock_with_a_running_job(
+    api: Api, db: AsyncSession
+) -> None:
+    """A job holding a row of the workspace while it writes a run: the removal and the job
+    wait for each other. The database ends one of them; the removal goes on."""
+    owner = await api.setup()
+    sample = await service.start_sample_workspace(db, await db.get_one(User, owner.id))
+    await db.commit()
+    workspace_id = sample.workspace_id
+    rule_id = await db.scalar(
+        select(AutomationRule.id).where(AutomationRule.workspace_id == workspace_id).limit(1)
+    )
+    assert rule_id is not None
+    holding = asyncio.Event()
+
+    async def job() -> None:
+        """What a rule run does: lock the rule, then write its run (which needs the workspace)."""
+        async with SessionLocal() as session:
+            await session.execute(text("SET deadlock_timeout = '10s'"))
+            await session.execute(
+                select(AutomationRule.id).where(AutomationRule.id == rule_id).with_for_update()
+            )
+            holding.set()
+            await asyncio.sleep(1.0)  # The removal has the workspace and waits for the rule.
+            session.add(
+                AutomationRun(
+                    rule_id=rule_id,
+                    workspace_id=workspace_id,
+                    trigger="manual",
+                    dedupe_key="job:1",
+                    status=RunStatus.SUCCEEDED,
+                )
+            )
+            try:
+                await session.commit()
+            except Exception:  # The database may end the job instead: it is retried.
+                await session.rollback()
+
+    async def removal() -> None:
+        async with SessionLocal() as session:
+            # The database ends the one whose wait it examines first: the removal, which
+            # starts waiting first, looks again once the job waits too (after one second).
+            await session.execute(text("SET deadlock_timeout = '1500ms'"))
+            await holding.wait()
+            await service.remove_sample_workspace(session, workspace_id)
+            await session.commit()
+
+    async with asyncio.timeout(60):
+        await asyncio.gather(job(), removal())
+
+    assert await count(db, Workspace, Workspace.id == workspace_id) == 0
+    assert await count(db, AutomationRule, AutomationRule.workspace_id == workspace_id) == 0

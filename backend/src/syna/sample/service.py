@@ -18,6 +18,7 @@ from datetime import timedelta
 
 from fastapi import status
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs
@@ -39,6 +40,8 @@ logger = logging.getLogger("syna.sample")
 FILL_TASK = "sample.fill"
 # A sample still being created after this long lost its job: it is marked failed.
 STALLED_AFTER = timedelta(minutes=15)
+# The SQLSTATE of a transaction ended to settle a deadlock.
+DEADLOCK = "40P01"
 
 
 def _already_exists() -> ApiError:
@@ -192,6 +195,11 @@ async def fail_stalled(session: AsyncSession) -> int:
 async def remove_sample_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> None:
     """Delete a sample workspace with everything in it, files included. The caller commits.
 
+    The jobs of a sample just created (indexing, embeddings, rule runs) may still be
+    writing: when the database ends the removal to settle a deadlock with one of
+    them, it is tried once more, in a savepoint so that nothing else of the caller's
+    transaction is lost. The job it waited for has finished by then.
+
     Only a workspace created as a sample can be removed this way. Its content
     goes with it (the database cascades from its projects and from the
     workspace: pages with their databases, rows, views and templates, comment
@@ -203,6 +211,18 @@ async def remove_sample_workspace(session: AsyncSession, workspace_id: uuid.UUID
     leaves a workspace that can be removed again. Saved answers asked elsewhere
     keep no excerpt or answer built on its items, as when an item is purged.
     """
+    for attempt in (1, 2):
+        try:
+            async with session.begin_nested():
+                await _remove(session, workspace_id)
+            return
+        except DBAPIError as error:
+            if attempt == 2 or getattr(error.orig, "sqlstate", None) != DEADLOCK:
+                raise
+            logger.warning("Removing the sample workspace %s: deadlock, trying again", workspace_id)
+
+
+async def _remove(session: AsyncSession, workspace_id: uuid.UUID) -> None:
     workspace = await session.scalar(
         select(Workspace).where(Workspace.id == workspace_id).with_for_update()
     )
