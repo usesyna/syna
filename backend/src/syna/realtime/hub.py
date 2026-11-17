@@ -23,7 +23,7 @@ from pydantic_core import to_jsonable_python
 from sqlalchemy import func, make_url, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions
+from syna import crypto, events, permissions
 from syna.auth.models import User, UserSession
 from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
 from syna.config import get_settings
@@ -131,6 +131,23 @@ async def _still_allowed(connection: Connection, recipients: Recipients) -> bool
             return await _still_allowed(connection, recipients)
         connection.rechecked[recipients] = allowed
     return connection.rechecked[recipients]
+
+
+def cursor_of(seq: int) -> str:
+    """The cursor a client sees for a position of the stream: opaque, and different every
+    time it is made, so that it tells nothing of the events of other people."""
+    return crypto.encrypt(f"stream:{seq:020d}")
+
+
+def seq_of(cursor: str | None) -> int | None:
+    """The position a cursor stands for; None when it is not one."""
+    if not cursor:
+        return None
+    try:
+        kind, _, value = crypto.decrypt(cursor).partition(":")
+    except crypto.DecryptionError:
+        return None
+    return int(value) if kind == "stream" and value.isdigit() else None
 
 
 def _conninfo() -> str:
@@ -284,7 +301,7 @@ class Hub:
                 logger.exception("The realtime heartbeat failed")
             if self._listening.is_set():
                 # Everything up to last_seq is already queued on every connection.
-                text = frame("heartbeat", None, seq=self.last_seq)
+                text = frame("heartbeat", None, seq=cursor_of(self.last_seq))
                 for connection in self.connections():
                     connection.send(text)
 
@@ -335,7 +352,7 @@ def event_frame(event: RealtimeEvent) -> str:
     return frame(
         event.type,
         event.payload,
-        seq=event.seq,
+        seq=cursor_of(event.seq),
         at=event.created_at,
         workspace_id=event.workspace_id,
     )
@@ -351,10 +368,6 @@ def _origin_allowed(websocket: WebSocket) -> bool:
     """Browsers send the session cookie with any WebSocket they open: accept only our pages."""
     origin = websocket.headers.get("origin")
     return origin is None or origin_allowed(origin, websocket.headers.get("host"))
-
-
-def _cursor(value: str | None) -> int | None:
-    return int(value) if value is not None and value.isdigit() else None
 
 
 async def serve(websocket: WebSocket, hub: Hub) -> None:
@@ -374,7 +387,7 @@ async def serve(websocket: WebSocket, hub: Hub) -> None:
     connection = Connection(principal, hash_token(token))
     try:
         await hub.attach(connection)
-        await _greet(websocket, connection, _cursor(websocket.query_params.get("cursor")))
+        await _greet(websocket, connection, seq_of(websocket.query_params.get("cursor")))
         reader = asyncio.create_task(_read(websocket, connection, hub))
 
         def reader_done(task: asyncio.Task[None]) -> None:
@@ -421,7 +434,8 @@ async def _greet(websocket: WebSocket, connection: Connection, cursor: int | Non
             "resumed": resumed,
             "heartbeat_interval": presence.HEARTBEAT_INTERVAL,
         }
-        await websocket.send_text(frame("hello", hello, seq=cursor if resumed else newest))
+        position = cursor if resumed and cursor is not None else newest
+        await websocket.send_text(frame("hello", hello, seq=cursor_of(position)))
         if resumed:
             member_of: dict[Recipients, bool] = {}
             for event in replay:

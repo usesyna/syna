@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import realtime
 from syna.auth.principal import Principal
 from syna.messaging import throttle
-from syna.realtime.hub import CLOSE_TRY_AGAIN, Connection, _write
+from syna.realtime.hub import CLOSE_TRY_AGAIN, Connection, _write, seq_of
 from syna.realtime.models import RealtimeEvent
 
 from .conftest import Actor, Api, Stream, Streams, World
@@ -91,7 +91,7 @@ async def test_messages_reach_exactly_the_people_who_can_read_the_conversation(
     # The event carries the message as the API returns it.
     [event] = [f for f in frames["peer"] if f["data"].get("message", {}).get("id") == sent["id"]]
     assert event["data"]["message"] == sent
-    assert (event["workspace_id"], event["seq"] > 0) == (world.acme, True)
+    assert (event["workspace_id"], seq_of(event["seq"]) > 0) == (world.acme, True)
 
 
 async def test_the_messages_of_a_conversation_arrive_in_their_order(
@@ -111,7 +111,9 @@ async def test_the_messages_of_a_conversation_arrive_in_their_order(
     frames = (await received(db, {"owner": reader}))["owner"]
     messages = [frame["data"]["message"] for frame in frames if frame["type"] == "message.created"]
     assert [message["seq"] for message in messages] == list(range(1, 31))
-    assert [frame["seq"] for frame in frames] == sorted(frame["seq"] for frame in frames)
+    assert [seq_of(frame["seq"]) for frame in frames] == sorted(
+        seq_of(frame["seq"]) for frame in frames
+    )
     history = await world.owner.client.get(f"/conversations/{channel['id']}/messages")
     assert [message["id"] for message in messages][-50:] == [
         item["id"] for item in history.json()["items"]

@@ -20,6 +20,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 import psycopg
 import pytest
@@ -66,6 +67,7 @@ from syna.auth.throttle import login_throttle  # noqa: E402
 from syna.db import Base, SessionLocal, engine  # noqa: E402
 from syna.llm import config as llm_config  # noqa: E402
 from syna.main import app  # noqa: E402
+from syna.realtime.hub import cursor_of  # noqa: E402
 
 # Model providers come from each test, never from the developer's environment.
 llm_config.get_environment = lambda: llm_config.ModelEnvironment.model_construct()
@@ -400,9 +402,12 @@ class Streams:
         self.open: list[Stream] = []
 
     async def connect(
-        self, actor: Actor, *, cursor: int | None = None, url: str | None = None, **options
+        self, actor: Actor, *, cursor: str | int | None = None, url: str | None = None, **options
     ) -> Stream:
-        target = (url or self.url) + (f"?cursor={cursor}" if cursor is not None else "")
+        """``cursor``: one received from the stream, or a position of the log (a test)."""
+        if isinstance(cursor, int):
+            cursor = cursor_of(cursor)
+        target = (url or self.url) + (f"?cursor={quote(cursor)}" if cursor is not None else "")
         cookie = actor.client.cookies.get(SESSION_COOKIE)
         socket = await connect(
             target, additional_headers={"Cookie": f"{SESSION_COOKIE}={cookie}"}, **options

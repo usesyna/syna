@@ -53,8 +53,11 @@ Protocol
 --------
 ``GET /api/v1/realtime`` upgrades to a WebSocket, authenticated by the session
 cookie. Every frame is a JSON object ``{"type", "seq", "at", "workspace_id",
-"data"}``. ``seq`` is set on durable events and grows in commit order; the
-cursor of a client is the highest ``seq`` it has received in any frame.
+"data"}``. ``seq`` is set on durable events, ``hello`` and ``heartbeat``: it is
+an opaque cursor (a string, different in every frame, that tells nothing about
+the events of other people), and the cursor of a client is the last ``seq`` it
+received. Clients never compare or order cursors: events arrive in commit
+order. The global sequence stays internal (``hub.cursor_of``, ``hub.seq_of``).
 
 Server frames besides the events of the domains:
 
@@ -62,8 +65,9 @@ Server frames besides the events of the domains:
   ``data`` is ``{"user_id", "resumed", "heartbeat_interval"}``. When
   ``resumed`` is false the client loads its state through the REST API;
   everything after ``seq`` then arrives on the stream.
-* ``heartbeat`` every :data:`HEARTBEAT_INTERVAL` seconds, with the newest
-  ``seq``: it keeps the cursor fresh and tells the client the stream is alive.
+* ``heartbeat`` every :data:`HEARTBEAT_INTERVAL` seconds, with a fresh cursor
+  (``seq``): it keeps the cursor of the client current and tells the client the
+  stream is alive.
 * ``pong``: the answer to a client ``ping``.
 * ``error``: a client message was refused, ``data`` is ``{"request", "detail",
   "code", "params"}``: the type of the client message and the fields of an API
@@ -76,7 +80,7 @@ Server frames besides the events of the domains:
 Client frames: ``{"type": "ping"}``, ``{"type": "presence", "state": "active" |
 "away"}`` and the types registered with :func:`client_message`.
 
-Resuming: reconnect with ``?cursor=<seq>``. If the events after the cursor are
+Resuming: reconnect with ``?cursor=<seq>`` (URL-encoded). If the events after the cursor are
 still stored, ``hello`` says ``resumed: true`` and they are replayed in order,
 filtered by the access the person has now. Otherwise ``resumed`` is false.
 
