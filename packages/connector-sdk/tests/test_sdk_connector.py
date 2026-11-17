@@ -6,6 +6,7 @@ from syna_connector_sdk import (
     Capability,
     CheckResult,
     Connector,
+    Item,
     Manifest,
     PermissionLostError,
     Target,
@@ -14,6 +15,7 @@ from syna_connector_sdk import (
     action,
     open_context,
 )
+from syna_connector_sdk.testing import target_finds
 
 
 def manifest(*capabilities: Capability) -> Manifest:
@@ -134,6 +136,16 @@ def test_an_action_on_an_existing_object_names_it_from_its_input():
     assert actions["rename_note"].targets(payload) == ()
     with pytest.raises(ValueError, match="external id, metadata or a title"):
         Target(type="note")
+
+
+def test_target_finds_matches_the_way_syna_does():
+    note = Item(external_id="7", type="note", title="Plan", metadata={"slug": "Plan-A", "rank": 2})
+    assert target_finds(Target(external_id="7"), note)
+    assert target_finds(Target(metadata={"slug": "plan-a", "rank": 2}, type="note"), note)
+    assert target_finds(Target(title="PLAN"), note)
+    assert not target_finds(Target(external_id="8"), note)
+    assert not target_finds(Target(metadata={"slug": "plan-a"}, type="issue"), note)
+    assert not target_finds(Target(metadata={"missing": "x"}), note)
 
 
 def test_action_needs_pydantic_models():
