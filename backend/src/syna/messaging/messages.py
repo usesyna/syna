@@ -58,6 +58,7 @@ from syna.messaging.schemas import (
     ReactionOut,
     RevisionOut,
     SavedMessageOut,
+    SystemEventOut,
     ThreadOut,
 )
 from syna.permissions import Principal
@@ -160,6 +161,9 @@ def message_out(
             if message.integration
             else None
         ),
+        system=SystemEventOut.model_validate(message.system_event)
+        if message.system_event
+        else None,
         body=None if deleted else message.body,
         mentions=[MentionOut.model_validate(mention) for mention in message.mentions],
         thread_root_id=message.thread_root_id,

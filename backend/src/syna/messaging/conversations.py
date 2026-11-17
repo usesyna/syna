@@ -30,6 +30,7 @@ from syna.messaging.access import (
     to_readers,
 )
 from syna.messaging.models import (
+    AuthorKind,
     Conversation,
     ConversationKind,
     ConversationMember,
@@ -231,6 +232,72 @@ async def _publish_updated(session: AsyncSession, conversation: Conversation) ->
     )
 
 
+# --- System messages --------------------------------------------------------
+
+
+async def record_system(
+    session: AsyncSession,
+    conversation: Conversation,
+    event: str,
+    *,
+    actor_id: uuid.UUID | None,
+    user_id: uuid.UUID | None = None,
+    before: str | int | None = None,
+    after: str | int | None = None,
+) -> Message:
+    """Write what happened to the conversation into its history, as a message of the
+    ``system`` kind that holds data and no text.
+
+    It is never mirrored into the memory, never notifies anyone, never counts as
+    unread and never starts a rule: no domain event is emitted for it and the
+    conversation does not count as active because of it. Nothing is published
+    here: the caller ends with :func:`publish_system`, after its last write.
+    """
+    await session.flush()
+    await session.refresh(conversation, with_for_update=ROW_LOCK)
+    conversation.last_seq += 1
+    message = Message(
+        conversation_id=conversation.id,
+        seq=conversation.last_seq,
+        author_kind=AuthorKind.SYSTEM,
+        body="",
+        mentions=[],
+        reply_user_ids=[],
+        system_event={
+            "event": event,
+            "actor_id": str(actor_id) if actor_id else None,
+            "user_id": str(user_id) if user_id else None,
+            "from": before,
+            "to": after,
+        },
+    )
+    session.add(message)
+    await session.flush()
+    session.info.setdefault(_PENDING, []).append(message)
+    return message
+
+
+_PENDING = "syna_system_messages"
+
+
+async def publish_system(session: AsyncSession, conversation: Conversation) -> None:
+    """Tell the readers about the system messages recorded for the conversation."""
+    from syna.messaging.messages import serialize_one
+
+    # What a rolled-back transaction recorded is not in the session any more.
+    pending: list[Message] = [m for m in session.info.get(_PENDING, []) if m in session]
+    mine = [message for message in pending if message.conversation_id == conversation.id]
+    session.info[_PENDING] = [message for message in pending if message not in mine]
+    for message in mine:
+        await realtime.publish(
+            session,
+            "message.created",
+            {"message": await serialize_one(session, message)},
+            recipients(conversation),
+            subject=f"message:{message.id}",
+        )
+
+
 # --- Unread counts ----------------------------------------------------------
 
 
@@ -243,6 +310,7 @@ def unread_count() -> ScalarSelect[int]:
             Message.seq > ConversationMember.last_read_seq,
             IN_TIMELINE,
             Message.deleted_at.is_(None),
+            Message.author_kind != AuthorKind.SYSTEM,
             Message.author_id.is_distinct_from(ConversationMember.user_id),
         )
         .limit(UNREAD_CAP)
@@ -659,6 +727,8 @@ async def update(
         )
         conversation.name = payload.name
         changed.append("name")
+        # Not the names: they stay out of a history that later readers will see.
+        await record_system(session, conversation, "conversation.renamed", actor_id=access.user_id)
     if payload.topic is not None and payload.topic != conversation.topic:
         conversation.topic = payload.topic
         changed.append("topic")
@@ -693,6 +763,14 @@ async def update(
             conversation,
             "conversation.change_level",
             **{"from": previous, "to": level, "widening": widening},
+        )
+        await record_system(
+            session,
+            conversation,
+            "conversation.level_changed",
+            actor_id=access.user_id,
+            before=previous,
+            after=level,
         )
         readers_changed = True
 
@@ -737,6 +815,14 @@ async def update(
                 "widening": not private,
             },
         )
+        await record_system(
+            session,
+            conversation,
+            "conversation.visibility_changed",
+            actor_id=access.user_id,
+            before="public" if private else "private",
+            after="private" if private else "public",
+        )
         readers_changed = True
 
     await session.flush()
@@ -752,6 +838,7 @@ async def update(
             {"workspace_id": conversation.workspace_id},
             realtime.to_workspace(conversation.workspace_id),
         )
+    await publish_system(session, conversation)
 
 
 async def set_archived(session: AsyncSession, access: ConversationAccess, archived: bool) -> None:
@@ -813,6 +900,7 @@ async def publish_member_added(
         },
         recipients(conversation),
     )
+    await publish_system(session, conversation)
 
 
 async def join(
@@ -832,6 +920,9 @@ async def join(
     member = await _add_member(session, conversation, access.user_id)
     await _emit(
         session, conversation, "conversation_member.add", user_id=access.user_id, via="join"
+    )
+    await record_system(
+        session, conversation, "member.joined", actor_id=access.user_id, user_id=access.user_id
     )
     if announce:
         await publish_member_added(session, conversation, member)
@@ -901,6 +992,9 @@ async def set_member(
             user_id=user_id,
             via="add",
             is_manager=is_manager,
+        )
+        await record_system(
+            session, conversation, "member.added", actor_id=access.user_id, user_id=user_id
         )
         await publish_member_added(session, conversation, member)
     elif member.is_manager != is_manager:
@@ -990,6 +1084,14 @@ async def remove_member(
         user_id=user_id,
         via="leave" if leaving else "remove",
     )
+    if conversation.archived_at is None:
+        await record_system(
+            session,
+            conversation,
+            "member.left" if leaving else "member.removed",
+            actor_id=access.user_id,
+            user_id=user_id,
+        )
     removed = {"conversation_id": conversation.id, "user_id": user_id}
     await realtime.publish(session, "membership.removed", removed, recipients(conversation))
     if conversation.is_private:
@@ -997,6 +1099,7 @@ async def remove_member(
         await realtime.publish(session, "membership.removed", removed, realtime.to_users([user_id]))
     if successor is not None:
         await _publish_manager(session, conversation, successor)
+    await publish_system(session, conversation)
 
 
 async def _after_departure(

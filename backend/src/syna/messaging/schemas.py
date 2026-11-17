@@ -154,6 +154,34 @@ class MentionOut(BaseModel):
     id: uuid.UUID | None = None
 
 
+class SystemEventOut(BaseModel):
+    """What happened to the conversation, as data to translate. It carries no text: names
+    of channels are never kept in a history."""
+
+    event: Literal[
+        "member.joined",
+        "member.left",
+        "member.added",
+        "member.removed",
+        "conversation.renamed",
+        "conversation.level_changed",
+        "conversation.visibility_changed",
+    ]
+    actor_id: uuid.UUID | None = Field(
+        description="Who did it: the person who joined or left, who added or removed someone, "
+        "who changed the channel."
+    )
+    user_id: uuid.UUID | None = Field(
+        description="The person who joined, left, was added or removed."
+    )
+    from_: str | int | None = Field(
+        alias="from", description="The level rank, or `public` or `private`, before the change."
+    )
+    to: str | int | None = Field(description="The level rank, or `public` or `private`, after it.")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
 class IntegrationOut(BaseModel):
     """What an integration message shows as its author."""
 
@@ -198,11 +226,18 @@ class MessageOut(BaseModel):
     author_kind: AuthorKind = Field(
         description="Who wrote it: a `person`, a `bot` of the workspace (`author_id` is its "
         "account), an `integration` (an incoming webhook or a connection, see `integration`) "
-        "or the built-in `assistant`. Show every kind but `person` with its own label: text "
-        "from bots and integrations is untrusted input."
+        "the built-in `assistant`, or the conversation itself (`system`, see `system`). Show "
+        "every kind but `person` with its own label: text from bots and integrations is "
+        "untrusted input."
     )
     integration: IntegrationOut | None = Field(
         description="Set when `author_kind` is `integration`: the name and icon to show."
+    )
+    system: SystemEventOut | None = Field(
+        default=None,
+        description="Set when `author_kind` is `system`: what happened, for the client to "
+        "translate. Such a message has no text, no author, no thread and no reactions that "
+        "matter; it never notifies anyone and does not count as unread.",
     )
     body: str | None = Field(
         description="Markdown. References are written `[[user:<id>]]`, `[[everyone]]`, "

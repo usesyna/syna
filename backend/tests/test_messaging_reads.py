@@ -75,7 +75,8 @@ async def test_unread_counts_follow_the_read_position_of_each_person(
     assert await counts(peer, channel) == (3, 0)
     assert await counts(world.editor, channel) == (1, 0)
     listed = (await my_conversations(peer, world.acme))[channel["id"]]
-    assert (listed["membership"]["unread_count"], listed["last_seq"]) == (3, 7)
+    # Seven messages, and the one that told the channel peer had joined.
+    assert (listed["membership"]["unread_count"], listed["last_seq"]) == (3, 8)
 
     url = f"/conversations/{channel['id']}"
     partly = await peer.client.post(f"{url}/read", json={"message_id": first["id"]})
@@ -86,7 +87,7 @@ async def test_unread_counts_follow_the_read_position_of_each_person(
         "mention_count": 0,
     }
     fully = await peer.client.post(f"{url}/read", json={})
-    assert (fully.json()["last_read_seq"], fully.json()["unread_count"]) == (7, 0)
+    assert (fully.json()["last_read_seq"], fully.json()["unread_count"]) == (8, 0)
     back = await peer.client.post(f"{url}/unread", json={"message_id": second["id"]})
     assert (back.json()["last_read_seq"], back.json()["unread_count"]) == (second["seq"] - 1, 2)
     start = await peer.client.post(f"{url}/unread", json={"message_id": before["id"]})
@@ -96,7 +97,7 @@ async def test_unread_counts_follow_the_read_position_of_each_person(
     assert (await world.admin.client.post(f"{url}/read", json={})).status_code == 409
     unknown = await peer.client.post(f"{url}/read", json={"message_id": str(uuid.uuid4())})
     assert unknown.status_code == 404
-    assert reply["seq"] == 4
+    assert reply["seq"] == 5
 
 
 # --- What notifies whom -----------------------------------------------------

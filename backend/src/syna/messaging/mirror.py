@@ -507,6 +507,7 @@ async def _rebuild(session: AsyncSession, conversation_id: uuid.UUID) -> None:
         update(Message)
         .where(
             Message.conversation_id == conversation.id,
+            Message.author_kind != AuthorKind.SYSTEM,
             Message.deleted_at.is_(None) if mirrored else _MARKED,
         )
         .values(memory_sync_requested_at=func.now() if mirrored else None)

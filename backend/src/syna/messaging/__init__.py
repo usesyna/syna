@@ -106,6 +106,12 @@ To a workspace: ``access.changed`` ``{"workspace_id"}`` when the level or the
 visibility of a channel changed, and ``status.changed`` (ephemeral)
 ``{"user_id", "status"}``.
 
+What happens to a conversation (someone joins, leaves, is added or removed; a rename,
+a change of level or visibility) is a message of the ``system`` kind in its history,
+announced as ``message.created``: data in ``message.system``, no text and no author (see
+``conversations.record_system``). It is never mirrored, notified, counted as unread or
+sent to bots, and no domain event is emitted for it.
+
 Conversations and messages in these events are the same for every recipient:
 what depends on the reader (membership, unread counts) is left out and read
 from the REST API. A client sends ``{"type": "typing", "conversation_id": ...,

@@ -61,6 +61,8 @@ class AuthorKind(enum.StrEnum):
     INTEGRATION = "integration"
     # The built-in assistant (no author).
     ASSISTANT = "assistant"
+    # What happened to the conversation itself (``Message.system_event``): no author, no text.
+    SYSTEM = "system"
 
 
 class Conversation(UpdatedAtMixin, Base):
@@ -231,6 +233,8 @@ class Message(Base):
     )
     # Integrations: {"name", "icon", "source"} shown as the author (``syna.messaging.hooks``).
     integration: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # System messages: {"event", "actor_id", "user_id", "from", "to"} (``syna.messaging.system``).
+    system_event: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # Previews of the external links (``syna.messaging.previews``): [{"url", "title",
     # "description", "site_name"}], or {"url", "removed": true} once the author removed one.
     link_previews: Mapped[list[dict[str, Any]]] = mapped_column(

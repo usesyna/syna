@@ -249,6 +249,11 @@ async def list_deliveries(session: AsyncSession, bot: Bot, *, limit: int) -> lis
 # --- Recording events -------------------------------------------------------
 
 
+def _is_system(data: Any) -> bool:
+    message = data.get("message") if isinstance(data, dict) else None
+    return isinstance(message, dict) and message.get("author_kind") == "system"
+
+
 def _own(bot: Bot, type: str, data: Any) -> bool:
     """What the bot did itself is not sent back to it."""
     if not isinstance(data, dict):
@@ -315,6 +320,9 @@ async def _forward(
 ) -> None:
     """Record a delivery for every bot with an address that receives this event."""
     if type not in FORWARDED:
+        return
+    if _is_system(data):
+        # What happened to the conversation is not something a bot is told.
         return
     if recipients.kind == "conversation":
         stmt = (
