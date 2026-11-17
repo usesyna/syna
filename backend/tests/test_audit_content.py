@@ -9,6 +9,7 @@ from syna.mcp.server import rate_limit
 from .conftest import Api, World
 from .database_support import create_database, create_row
 from .mcp_support import connect, ok
+from .test_whiteboards_nesting import page
 
 
 @pytest.fixture(autouse=True)
@@ -118,3 +119,57 @@ async def test_the_pages_of_the_log_follow_the_same_rule(api: Api, world: World)
             break
 
     assert paged == expected
+
+
+async def test_moves_level_changes_and_attachments_follow_the_same_rule(
+    api: Api, world: World
+) -> None:
+    """What an entry counts is content too: the pages a move took along, the sub-pages a
+    level change raised, an attachment with its level and size. The admin (clearance 20)
+    reads none of it once one of them is above them."""
+    handbook = await page(world.owner, world.general, "Handbook", level_rank=0)
+    under = {"parent_id": handbook["id"]}
+    plain = await page(world.owner, world.general, "Plain", level_rank=0, **under)
+    vault = await page(world.owner, world.general, "Vault", level_rank=30, **under)
+    raised = await world.owner.client.put(f"/pages/{handbook['id']}/level", json={"level_rank": 10})
+    assert raised.status_code == 200, raised.text
+    labs = await api.create_project(world.owner, world.acme, "Labs")
+    moved = await world.owner.client.post(
+        f"/pages/{handbook['id']}/move",
+        json={"project_id": labs["id"], "parent_id": None, "confirm_widening": True},
+    )
+    assert moved.status_code == 200, moved.text
+    files = {}
+    for name, level in (("plan.txt", 10), ("salaries.txt", 30)):
+        uploaded = await world.owner.client.post(
+            f"/projects/{world.general}/attachments",
+            files={"file": (name, b"data", "text/plain")},
+            data={"level_rank": str(level)},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        files[name] = uploaded.json()["id"]
+
+    def about(events: list[dict], target: str) -> set[str]:
+        return {e["action"] for e in events if e["target_id"] == target}
+
+    owner = await api.audit(world.owner, world.acme)
+    admin = await api.audit(world.admin, world.acme)
+    # The owner reads every level: the entries hold what an auditor needs.
+    assert {"page.change_level", "page.move"} <= about(owner, handbook["id"])
+    [move] = [e for e in owner if e["action"] == "page.move"]
+    assert {handbook["id"], plain["id"], vault["id"]} == set(move["metadata"]["page_ids"])
+    [level] = [e for e in owner if e["action"] == "page.change_level"]
+    assert level["metadata"]["page_ids"] == [plain["id"]]
+    assert about(owner, files["salaries.txt"]) == {"attachment.create"}
+    # The move took a page the admin cannot read along: it says nothing to them.
+    assert "page.move" not in about(admin, handbook["id"])
+    assert "page.change_level" in about(admin, handbook["id"])
+    assert about(admin, files["plan.txt"]) == {"attachment.create"}
+    assert about(admin, files["salaries.txt"]) == set()
+    assert not any(mentions(e, {vault["id"], files["salaries.txt"]}) for e in admin)
+
+    # The sub-page the level change raised goes above the admin: its count goes with it.
+    higher = await world.owner.client.put(f"/pages/{plain['id']}/level", json={"level_rank": 30})
+    assert higher.status_code == 200, higher.text
+    admin = await api.audit(world.admin, world.acme)
+    assert about(admin, handbook["id"]) & {"page.change_level", "page.move"} == set()

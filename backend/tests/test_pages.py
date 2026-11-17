@@ -401,6 +401,8 @@ async def test_lowering_is_explicit_previewed_and_audited(api: Api, world: World
         "gained_access": 2,
         "lost_access": 0,
         "raised_descendants": 0,
+        "page_ids": [],
+        "whiteboard_ids": [],
     }
 
 

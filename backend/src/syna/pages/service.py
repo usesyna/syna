@@ -61,6 +61,7 @@ from syna.pages.schemas import (
     WhiteboardNode,
 )
 from syna.permissions import Principal, ProjectAccess
+from syna.storage.models import Attachment
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import ConfidentialityLevel, Project, Role
 from syna.workspaces.schemas import ContentMoveChange
@@ -858,6 +859,8 @@ async def move_page(
                     if change is not None
                     else {}
                 ),
+                # What went along, so that the event is listed only to who can read all of it.
+                **({"page_ids": affected, "whiteboard_ids": boards_moved} if affected else {}),
             },
             payload=_with_boards({}, boards_moved),
         )
@@ -965,6 +968,10 @@ async def change_level(
                 "gained_access": len(audience) if lowering else 0,
                 "lost_access": 0 if lowering else len(audience),
                 "raised_descendants": len(changed) - 1,
+                # The sub-pages and boards raised, so that the event is listed only to who
+                # can read every one of them.
+                "page_ids": changed[1:],
+                "whiteboard_ids": boards_raised,
             },
             payload=_with_boards({"page_ids": changed}, boards_raised),
         )
@@ -1406,10 +1413,17 @@ async def get_revision(
 # --- The audit log ----------------------------------------------------------
 
 # What an event targets when it is about content: a database and its rows are pages.
-_AUDITED_CONTENT = ("page", "database", "database_row", "whiteboard")
+_AUDITED_CONTENT = ("page", "database", "database_row", "whiteboard", "attachment")
 # Where an event names the rows or the database it is about (the database of a view or a
-# template, the rows of a bulk change, the row a copy was made from).
-_AUDITED_REFERENCES = ("lax $.database_id", "lax $.source_row_id", "lax $.row_ids[*]")
+# template, the rows of a bulk change, the row a copy was made from), and the pages and
+# whiteboards a move took along or a change of level raised.
+_AUDITED_REFERENCES = (
+    "lax $.database_id",
+    "lax $.source_row_id",
+    "lax $.row_ids[*]",
+    "lax $.page_ids[*]",
+    "lax $.whiteboard_ids[*]",
+)
 
 
 def _metadata_values(path: str, name: str) -> tuple[Any, ColumnElement[str]]:
@@ -1427,10 +1441,11 @@ async def _audited_content(
 ) -> ColumnElement[bool]:
     """An event is listed only to who can read now the content it is about or refers to.
 
-    That is its target when it is a page, a database, a row or a whiteboard, every
-    reference of :data:`_AUDITED_REFERENCES`, and any page or whiteboard of the workspace
-    whose id is somewhere in its metadata. Content that no longer exists is known only to
-    a reader of every level of every project: to anyone else an event about it says nothing.
+    That is its target when it is a page, a database, a row, a whiteboard or an
+    attachment, every reference of :data:`_AUDITED_REFERENCES`, and any page, whiteboard
+    or attachment of the workspace whose id is somewhere in its metadata. Content that no
+    longer exists is known only to a reader of every level of every project: to anyone
+    else an event about it says nothing.
     """
     scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
     readable = union_all(
@@ -1443,6 +1458,12 @@ async def _audited_content(
                 principal, scope, Whiteboard.project_id, Whiteboard.level_rank
             ),
         ),
+        select(cast(Attachment.id, Text)).join(
+            scope,
+            permissions.content_visible(
+                principal, scope, Attachment.project_id, Attachment.level_rank
+            ),
+        ),
     ).cte("audit_readable")
     hidden = union_all(
         *(
@@ -1450,7 +1471,7 @@ async def _audited_content(
                 table.workspace_id == workspace_id,
                 cast(table.id, Text).not_in(select(readable.c.id)),
             )
-            for table in (Page, Whiteboard)
+            for table in (Page, Whiteboard, Attachment)
         )
     ).cte("audit_hidden")
     clearance = await session.scalar(
