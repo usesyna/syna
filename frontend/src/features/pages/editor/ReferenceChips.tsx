@@ -21,6 +21,7 @@ import {
   useSourceName,
   useTypeName,
 } from '@/features/memories/marks'
+import { mirrorPath } from '@/lib/mirrors'
 import { paths } from '@/lib/paths'
 import { cn } from '@/lib/cn'
 import { pagePaths } from '../paths'
@@ -82,9 +83,9 @@ function AvailableCitation({ citation }: { citation: PageCitation }) {
   const { t } = useTranslation('pages')
   const references = useReferences()!
   const { item } = citation
-  const href = citation.page_id
-    ? pagePaths.page(references.workspace.slug, '-', citation.page_id)
-    : paths.memory(references.workspace.slug, citation.item_id)
+  const href =
+    mirrorPath(references.workspace.slug, '-', citation) ??
+    paths.memory(references.workspace.slug, citation.item_id)
   const open = useOpen(href)
   const total = references.data?.page_readers
   const fewer =

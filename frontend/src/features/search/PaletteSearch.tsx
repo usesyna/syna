@@ -7,6 +7,7 @@ import { iconSm } from '@/components/ui/icon'
 import { ItemIcon, useTypeName } from '@/features/memories/marks'
 import type { PaletteCommand, PaletteSearchProps } from '@/features/shell/CommandPalette'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { paths } from '@/lib/paths'
 import { useDebouncedValue, useSuggestions } from './api'
 import { useTargetLinks } from './links'
@@ -55,17 +56,26 @@ export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
     }
     const commands: PaletteCommand[] = []
     // Pages first, then memories, each in the order of the suggestions.
-    const sorted = [...(items ?? [])].sort((a, b) => Number(!a.page_id) - Number(!b.page_id))
+    const sorted = [...(items ?? [])].sort(
+      (a, b) => Number(!(a.page_id ?? a.whiteboard_id)) - Number(!(b.page_id ?? b.whiteboard_id)),
+    )
     for (const item of sorted) {
       const href = linkTo(item)
       if (!href) continue
-      const page = Boolean(item.page_id)
+      const board = Boolean(item.whiteboard_id)
+      const page = Boolean(item.page_id) || board
       commands.push({
         // The same id as the recent pages of the palette, so a page is listed once.
-        id: page ? `page-${item.page_id}` : `memory-${item.item_id}`,
+        id: board
+          ? `whiteboard-${item.whiteboard_id}`
+          : page
+            ? `page-${item.page_id}`
+            : `memory-${item.item_id}`,
         label: item.title,
         group: page ? t('palette.pages') : t('palette.memories'),
-        icon: page ? (
+        icon: board ? (
+          <BoardIcon className={iconSm} />
+        ) : page ? (
           <FileText aria-hidden className={iconSm} />
         ) : (
           <ItemIcon item={item} className={iconSm} />

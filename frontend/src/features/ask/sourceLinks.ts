@@ -1,12 +1,12 @@
 import { useProjects, useWorkspaces } from '@/api/hooks'
-import { pagePaths } from '@/features/pages/paths'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { mirrorPath } from '@/lib/mirrors'
 import { paths } from '@/lib/paths'
 import type { AskSource } from './api'
 
 /**
- * Where a source opens: a page of this workspace opens as a page, any other
+ * Where a source opens: a page or whiteboard of this workspace opens as itself, any other
  * item of this workspace in the memory panel, and an item of another workspace
  * on its own page there.
  */
@@ -28,9 +28,8 @@ export function useSourceTargets() {
         : { kind: 'none' }
     }
     const project = projects?.find((item) => item.id === source.project_id)
-    if (source.page_id && project) {
-      return { kind: 'link', href: pagePaths.page(workspace.slug, project.slug, source.page_id) }
-    }
+    const mirror = project ? mirrorPath(workspace.slug, project.slug, source) : null
+    if (mirror) return { kind: 'link', href: mirror }
     return { kind: 'panel', itemId: source.item_id }
   }
 

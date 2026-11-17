@@ -104,7 +104,8 @@ export function SearchPage() {
     return `?${next.toString()}`
   }
   const hrefFor = (hit: SearchHit) => {
-    if (!hit.page_id && hit.workspace_id === workspace.id && !narrow) return panelHref(hit.item_id)
+    if (!hit.page_id && !hit.whiteboard_id && hit.workspace_id === workspace.id && !narrow)
+      return panelHref(hit.item_id)
     return hrefLinks(hit)
   }
   const closePanel = useCallback(() => {

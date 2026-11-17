@@ -46,6 +46,7 @@ const unavailableItem = (itemId: string, state: 'restricted' | 'removed'): PageC
   item_id: itemId,
   item: { ...NO_ITEM, state },
   page_id: null,
+  whiteboard_id: null,
   readers: null,
 })
 
@@ -65,10 +66,12 @@ async function resolveMemory(itemId: string): Promise<PageCitation> {
       api.GET('/api/v1/memory/items/{item_id}', { params: { path: { item_id: itemId } } }),
     )
     if (item.trashed_at) return unavailableItem(itemId, 'removed')
-    const pageId = item.kind === 'page' ? item.metadata?.page_id : undefined
+    const mirrorsBoard = item.kind === 'page' && item.source_type === 'whiteboard'
+    const pageId = item.kind === 'page' && !mirrorsBoard ? item.metadata?.page_id : undefined
     return {
       item_id: itemId,
       page_id: typeof pageId === 'string' ? pageId : null,
+      whiteboard_id: mirrorsBoard ? item.external_id : null,
       readers: null,
       item: {
         ...NO_ITEM,
@@ -149,7 +152,7 @@ export function MessageReferencesProvider({
         if ('item_id' in result.data) citations.push(result.data)
         else mentions.push(result.data)
       }
-      return { citations, mentions, page_readers: null }
+      return { citations, mentions, page_readers: null, whiteboards: [] }
     },
   })
 

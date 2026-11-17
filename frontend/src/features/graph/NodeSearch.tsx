@@ -22,7 +22,11 @@ export function NodeSearch({ onPick }: { onPick: (nodeId: string) => void }) {
   // One row for each node: a page and the memory that mirrors it are the same node.
   const hits = (results.data?.pages.flatMap((page) => page.hits) ?? [])
     .map((hit) => ({
-      id: hit.page_id ? graphNodeId('page', hit.page_id) : graphNodeId('item', hit.item_id),
+      id: hit.page_id
+        ? graphNodeId('page', hit.page_id)
+        : hit.whiteboard_id
+          ? graphNodeId('whiteboard', hit.whiteboard_id)
+          : graphNodeId('item', hit.item_id),
       title: hit.title ?? '',
       project: hit.project_name,
     }))

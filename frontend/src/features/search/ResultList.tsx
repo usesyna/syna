@@ -124,8 +124,8 @@ function ResultRow({
           aria-describedby={`result-${hit.item_id}`}
           aria-current={selected ? 'true' : undefined}
           onClick={onOpen}
-          onMouseEnter={() => hit.page_id || prefetch(hit.item_id)}
-          onFocus={() => hit.page_id || prefetch(hit.item_id)}
+          onMouseEnter={() => hit.page_id || hit.whiteboard_id || prefetch(hit.item_id)}
+          onFocus={() => hit.page_id || hit.whiteboard_id || prefetch(hit.item_id)}
           className={cn(
             'absolute inset-0 outline-none',
             'transition-colors duration-(--duration-fast) ease-out hover:bg-subtle',
