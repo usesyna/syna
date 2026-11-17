@@ -10,6 +10,7 @@
     syna search reindex [--workspace ID] [--embeddings]
                                          rebuild the search index in the worker
     syna mail test <address>             send a test e-mail with the SMTP settings
+    syna push keys                       print a new key pair for push notifications
 
 Commands talk to the database of ``SYNA_DATABASE_URL`` and record what they do
 in the audit log with ``"via": "cli"``.
@@ -186,6 +187,10 @@ def _parser() -> argparse.ArgumentParser:
     mail_test_parser = mail_commands.add_parser("test", help="send a test e-mail")
     mail_test_parser.add_argument("address")
 
+    push_parser = groups.add_parser("push", help="push notifications")
+    push_commands = push_parser.add_subparsers(dest="command", required=True)
+    push_commands.add_parser("keys", help="print a new application server key pair")
+
     worker_parser = groups.add_parser("worker", help="run background jobs until stopped")
     worker_parser.add_argument(
         "--concurrency", type=int, default=4, help="jobs run at the same time (default 4)"
@@ -232,6 +237,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         except SecretKeyMismatch as error:
             print(f"error: {error}", file=sys.stderr)
             return 1
+        return 0
+    if args.group == "push":
+        from syna.notifications import webpush
+
+        public, private = webpush.generate_keys()
+        print("# Push notifications: add these lines to the environment file.")
+        print(f"SYNA_VAPID_PUBLIC_KEY={public}")
+        print(f"SYNA_VAPID_PRIVATE_KEY={private}")
+        print("SYNA_VAPID_SUBJECT=mailto:<an address of the operator>")
         return 0
     try:
         load_extensions()

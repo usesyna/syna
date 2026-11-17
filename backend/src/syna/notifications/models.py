@@ -10,6 +10,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     Time,
     UniqueConstraint,
     text,
@@ -78,6 +79,23 @@ class Notification(Base):
     thread_id: Mapped[uuid.UUID | None] = mapped_column()
     # Set once the e-mail step is over for it: sent, or not needed.
     emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PushSubscription(Base):
+    """A device of a person that receives push notifications (Web Push)."""
+
+    __tablename__ = "push_subscriptions"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    # The address of the push service for this device: a capability URL.
+    endpoint: Mapped[str] = mapped_column(Text, unique=True)
+    # The keys of the browser (``p256dh``, ``auth``), encrypted with syna.crypto.
+    p256dh: Mapped[str] = mapped_column(Text)
+    auth: Mapped[str] = mapped_column(Text)
+    label: Mapped[str] = mapped_column(String(80), server_default="")
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class NotificationSettings(UpdatedAtMixin, Base):

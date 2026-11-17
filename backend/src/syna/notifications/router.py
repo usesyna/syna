@@ -12,7 +12,7 @@ from syna.auth.models import User
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
-from syna.notifications import channels, email, preferences, service
+from syna.notifications import channels, email, preferences, push, service
 from syna.notifications.preferences import NotificationSettingsOut, NotificationSettingsUpdate
 from syna.notifications.service import NotificationCounts, NotificationItem, NotificationList
 from syna.permissions import Principal, require_instance_admin
@@ -167,6 +167,53 @@ async def send_sample_email(
     except mail.MailError as error:
         return EmailTestResult(sent=False, detail=f"The e-mail could not be sent: {error}")
     return EmailTestResult(sent=True, detail=f"Sent to {to}")
+
+
+# --- Push ---------------------------------------------------------------------------------
+
+
+@router.post(
+    "/push/subscriptions", status_code=status.HTTP_201_CREATED, responses=responses(409, 422)
+)
+async def subscribe_to_push(
+    payload: push.SubscriptionCreate, principal: PrincipalDep, session: SessionDep
+) -> push.SubscriptionOut:
+    """Register this device (the browser's push subscription) for the caller."""
+    row = await push.subscribe(session, principal.user_id, payload)
+    await session.commit()
+    return push.subscription_out(row)
+
+
+@router.get("/push/subscriptions")
+async def list_push_subscriptions(
+    principal: PrincipalDep, session: SessionDep
+) -> list[push.SubscriptionOut]:
+    """The caller's devices that receive push notifications."""
+    return await push.list_subscriptions(session, principal.user_id)
+
+
+@router.delete(
+    "/push/subscriptions/{subscription_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(404),
+)
+async def remove_push_subscription(
+    subscription_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> None:
+    row = await push.get_own(session, principal.user_id, subscription_id)
+    await session.delete(row)
+    await session.commit()
+
+
+@router.post("/push/subscriptions/{subscription_id}/test", responses=responses(404, 409))
+async def test_push_subscription(
+    subscription_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> push.PushTestResult:
+    """Send a test notification to this device now."""
+    row = await push.get_own(session, principal.user_id, subscription_id)
+    result = await push.send_test(session, row)
+    await session.commit()
+    return result
 
 
 @router.patch("/{notification_id}", responses=responses(404))

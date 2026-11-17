@@ -66,6 +66,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
         ],
         "version": None,
         "services": None,
+        "push_public_key": None,
         "can_create_workspace": None,
     }
 

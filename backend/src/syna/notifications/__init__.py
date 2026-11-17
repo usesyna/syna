@@ -37,7 +37,10 @@ message), ``GET``/``PATCH /notifications/settings``.
 Outside the app (``add_delivery``): e-mail (``syna.notifications.email``, when
 SMTP is configured: unread after the person's delay, one e-mail per place,
 ``POST /notifications/email/unsubscribe`` for the signed one-click link, ``POST
-/notifications/email/test`` for instance admins).
+/notifications/email/test`` for instance admins) and push
+(``syna.notifications.push``, with the keys of ``SYNA_VAPID_*``: devices under
+``/notifications/push/subscriptions``, a test per device, the public key in
+``GET /instance`` as ``push_public_key``).
 
 Realtime (``syna.realtime``), to the person on all their devices:
 ``notification.created`` ``{"kind", "workspace_id", "source": {"type", "id"},
@@ -55,8 +58,11 @@ def capabilities() -> tuple[str, ...]:
     found = ["notifications"]
     if channels.email_available():
         found.append("email_notifications")
+    if channels.push_available():
+        found.append("push_notifications")
     return tuple(found)
 
 
 # The deliveries outside the app are registered on import.
 from syna.notifications import email as _email  # noqa: E402, F401
+from syna.notifications import push as _push  # noqa: E402, F401

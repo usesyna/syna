@@ -77,12 +77,21 @@ class Settings(BaseSettings):
     # The From address; defaults to Syna <no-reply@<host of SYNA_PUBLIC_BASE_URL>>.
     smtp_sender: str | None = None
     smtp_timeout_seconds: float = Field(default=20, gt=0)
+    # Push notifications (Web Push): the application server key pair, from `syna push keys`,
+    # and a contact for the push services (mailto: or https:). Without the keys push is off.
+    vapid_public_key: str | None = None
+    vapid_private_key: SecretStr | None = None
+    vapid_subject: str | None = None
+    # Push services allowed besides those of the major browsers: host names, or suffixes
+    # starting with a dot. Names listed here may also be on a private network.
+    push_service_hosts: Annotated[list[str], NoDecode] = []
 
     @field_validator(
         "cors_origins",
         "llm_allowed_hosts",
         "oidc_allowed_hosts",
         "connector_allowed_hosts",
+        "push_service_hosts",
         mode="before",
     )
     @classmethod
