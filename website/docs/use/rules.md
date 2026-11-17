@@ -116,14 +116,7 @@ An admin can take over a rule. It then runs with the admin's access, and a rule 
 
 ## Limits
 
-Limits keep a rule from running away:
-
-- each rule runs at most 120 times per hour;
-- each workspace runs rules at most 120 times per minute;
-- each workspace has a budget of 1,000 model calls a day for rules (the day in UTC), dry runs included. Once it is spent, runs that need a model are skipped until the next day;
-- dry runs are limited too: 30 a minute per workspace, 60 an hour per saved rule and 60 an hour per person trying rules not saved yet. Over that, **Try it** says how many seconds to wait.
-
-Runs that hit a rate limit are put back for later. Provider errors are retried with a delay.
+Limits keep a rule from running away: each rule runs at most 120 times an hour, a workspace at most 120 times a minute, and rules share a budget of 1,000 model calls a day per workspace, dry runs included. Runs over a rate limit are put back for a few minutes; once the budget is spent, runs that need a model are skipped until midnight UTC. Provider errors are retried with a delay. See [Automation limits](../admin/automation-limits.md) for the details and what counts.
 
 ## Try a rule and check what it did
 

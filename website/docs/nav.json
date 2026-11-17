@@ -59,6 +59,7 @@
       "admin/connections",
       "admin/public-links",
       "admin/models-and-usage",
+      "admin/automation-limits",
       "admin/audit"
     ]
   },
