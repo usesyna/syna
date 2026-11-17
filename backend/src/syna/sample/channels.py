@@ -3,8 +3,9 @@
 Channels of several projects (one private, one at the Confidential level), a direct
 conversation, a bot that posts release notices and a scheduled message. They are
 written by the people of the sample as they would be: members join public channels
-by posting, mentions and links are references (``[[user:<id>]]``, ``[[page:<id>]]``,
-``[[memory:<id>]]``) that each reader resolves with their own access.
+by posting (with no line about it in the history), mentions and links are references
+(``[[user:<id>]]``, ``[[page:<id>]]``, ``[[memory:<id>]]``) that each reader resolves
+with their own access.
 
 Messages are given a time in the past, as the comments of the sample are: the
 service stamps them with the present, and they are moved back afterwards in the
@@ -61,7 +62,17 @@ def _moment(context: SampleContext, spec: Json) -> datetime:
 async def _access(
     context: SampleContext, persona: str, conversation_id: uuid.UUID
 ) -> ConversationAccess:
-    return await require_access(context.session, context.principal(persona), conversation_id)
+    """The access of a person of the sample to a conversation, as one of its members.
+
+    They were in their channels all along: whoever writes in a public channel joins it
+    first, with no "joined" line dated today in a history that is moved back in time.
+    """
+    session = context.session
+    access = await require_access(session, context.principal(persona), conversation_id)
+    if access.member is None:
+        await conversations.join(session, access, record=False)
+        access = await require_access(session, context.principal(persona), conversation_id)
+    return access
 
 
 async def _post(
@@ -176,7 +187,7 @@ async def _channel(context: SampleContext, spec: Json) -> uuid.UUID:
     for member in spec.get("members", []):
         if context.user(member) != context.user(persona):
             await conversations.set_member(
-                session, principal, created, context.user(member), is_manager=False
+                session, principal, created, context.user(member), is_manager=False, record=False
             )
     bot = await _bot(context, spec["bot"]) if spec.get("bot") else None
     if bot is not None:

@@ -36,6 +36,7 @@ from syna.messaging.models import (
     AuthorKind,
     Conversation,
     ConversationKind,
+    ConversationMember,
     Message,
     MessageReaction,
     ScheduledMessage,
@@ -801,6 +802,30 @@ async def test_the_company_talks_in_channels_at_the_levels_of_their_projects(
         )
     )
     assert 38 <= total <= 46
+
+
+async def test_the_history_of_a_channel_has_no_line_about_who_joined_today(
+    seeded: demo.DemoResult, db: AsyncSession
+) -> None:
+    """The people of the sample were in their channels all along: its history is what they
+    wrote, in the order and at the times of the data, with no "joined" line of the load."""
+    channels = await _channels(db, seeded.workspace_id)
+    for name, channel in channels.items():
+        history = list(
+            await db.scalars(
+                select(Message).where(Message.conversation_id == channel.id).order_by(Message.seq)
+            )
+        )
+        assert [m for m in history if m.author_kind is AuthorKind.SYSTEM] == [], name
+        moments = [m.created_at for m in history if m.thread_root_id is None]
+        assert moments == sorted(moments), name
+    # They are members all the same: whoever wrote in a channel is in it.
+    launch = await db.scalar(
+        select(func.count())
+        .select_from(ConversationMember)
+        .where(ConversationMember.conversation_id == channels["launch"].id)
+    )
+    assert launch >= 3
 
 
 async def test_the_messages_are_spread_over_days_and_refer_to_the_company(
