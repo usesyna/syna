@@ -4,9 +4,14 @@ import type { Browser, BrowserContext, Locator, Page, WebSocketRoute } from '@pl
 // Must match e2e/stack.py and the first account of app.spec.ts.
 const SETUP_TOKEN = 'e2e-setup-token'
 const ada = { name: 'Ada Lovelace', email: 'ada@example.com', password: 'analytical-engine' }
-// Grace writes with the highest clearance; Linus reads, up to Internal.
-const grace = { name: 'Grace Hopper', email: 'grace@example.com', password: 'compiler-first' }
-const linus = { name: 'Linus Pauling', email: 'linus@example.com', password: 'vitamin-c-daily' }
+// Accounts of their own, so that other stories can still invite theirs.
+// Margaret writes with the highest clearance; Alan reads, up to Internal.
+const grace = {
+  name: 'Margaret Hamilton',
+  email: 'margaret@example.com',
+  password: 'apollo-guidance',
+}
+const linus = { name: 'Alan Kay', email: 'alan@example.com', password: 'dynabook-1972' }
 
 const INTERNAL = 10
 const CONFIDENTIAL = 30
@@ -145,7 +150,7 @@ test('first run explains conversations, then a channel is created and a post arr
   channelId = ada1.url().split('/c/')[1]!
   await expect(ada1.getByRole('heading', { name: '#launch' })).toBeVisible()
 
-  // Grace joins, then waits elsewhere in the app.
+  // Margaret joins, then waits elsewhere in the app.
   expect((await graceContext.request.post(`/api/v1/conversations/${channelId}/join`)).ok()).toBe(
     true,
   )
@@ -156,7 +161,7 @@ test('first run explains conversations, then a channel is created and a post arr
 
   await send(ada1, 'Hello from Ada, the launch is on Tuesday')
   await expect(messages(ada1)).toContainText('Hello from Ada, the launch is on Tuesday')
-  // Live: bold and unread in Grace's sidebar, without a reload.
+  // Live: bold and unread in Margaret's sidebar, without a reload.
   await expect(row).toHaveAccessibleName(/Unread/)
   await row.click()
   await expect(messages(grace1)).toContainText('Hello from Ada, the launch is on Tuesday')
@@ -168,11 +173,11 @@ test('a mention shows as a count in the sidebar of the person mentioned', async 
   const row = sidebar(grace1).getByRole('link', { name: /^launch/ })
   await expect(row).toBeVisible()
   await composer(ada1).click()
-  await ada1.keyboard.type('Can you check this @Gra')
-  await ada1.getByRole('option', { name: /Grace Hopper/ }).click()
+  await ada1.keyboard.type('Can you check this @Marg')
+  await ada1.getByRole('option', { name: /Margaret Hamilton/ }).click()
   await ada1.keyboard.type('please')
   await ada1.keyboard.press('Enter')
-  await expect(messages(ada1).getByText('@Grace Hopper')).toBeVisible()
+  await expect(messages(ada1).getByText('@Margaret Hamilton')).toBeVisible()
   await expect(row).toHaveAccessibleName(/1 waiting for you/)
 })
 
@@ -263,10 +268,10 @@ test('a direct conversation between two people', async () => {
   await sidebar(ada1).getByRole('button', { name: 'New conversation' }).click()
   await ada1.getByRole('menuitem', { name: 'New message' }).click()
   const dialog = ada1.getByRole('dialog', { name: 'New message' })
-  await dialog.getByRole('searchbox', { name: 'To' }).fill('Grace')
-  await dialog.getByRole('option', { name: /Grace Hopper/ }).click()
+  await dialog.getByRole('searchbox', { name: 'To' }).fill('Margaret')
+  await dialog.getByRole('option', { name: /Margaret Hamilton/ }).click()
   await dialog.getByRole('button', { name: 'Open conversation' }).click()
-  await expect(ada1.getByRole('heading', { name: 'Grace Hopper' })).toBeVisible()
+  await expect(ada1.getByRole('heading', { name: 'Margaret Hamilton' })).toBeVisible()
   await send(ada1, 'Just between us')
   await grace1.goto(`/w/${slug}`)
   const row = sidebar(grace1).getByRole('link', { name: /^Ada Lovelace/ })
@@ -361,10 +366,10 @@ test('after the stream drops, what was missed arrives without a reload', async (
 
   blocked = true
   for (const socket of sockets) await socket.close({ code: 4000 })
-  await post(adaContext, channelId, 'Sent while Grace was away')
+  await post(adaContext, channelId, 'Sent while Margaret was away')
   await expect(grace1.getByText('Reconnecting')).toBeVisible()
   blocked = false
-  await expect(messages(grace1).getByText('Sent while Grace was away')).toBeVisible({
+  await expect(messages(grace1).getByText('Sent while Margaret was away')).toBeVisible({
     timeout: 20_000,
   })
   await expect(grace1.getByText('Reconnecting')).toHaveCount(0)
@@ -402,6 +407,6 @@ test('in Italian', async () => {
   await grace1.goto(`/w/${slug}/c/${channelId}`)
   await expect(grace1.getByRole('textbox', { name: 'Scrivi in #launch' })).toBeVisible()
   await expect(grace1.getByText('per andare a capo')).toBeVisible()
-  await expect(sidebar(grace1).getByRole('heading', { name: 'Conversazioni' })).toBeVisible()
+  await expect(grace1.getByRole('heading', { name: 'Conversazioni' })).toBeVisible()
   await grace1.evaluate(() => localStorage.setItem('syna.language', 'en'))
 })
