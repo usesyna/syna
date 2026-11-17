@@ -121,7 +121,10 @@ test('an editor turns full width on, and a viewer sees the wide page without the
 
   // The viewer's open page follows without a reload.
   await expect.poll(() => widthOf(column(reader)), { timeout: 40_000 }).toBeGreaterThan(1000)
-  await expect(reader.getByRole('button', { name: 'Page actions' })).toHaveCount(0)
+  // The viewer's menu holds only the graph: no switch.
+  await reader.getByRole('button', { name: 'Page actions' }).click()
+  await expect(reader.getByRole('menuitem')).toHaveText(['Show in graph'])
+  await reader.keyboard.press('Escape')
 
   // A viewer opening the page afterwards gets the wide one straight away, with no way to change it.
   await reader.reload()
