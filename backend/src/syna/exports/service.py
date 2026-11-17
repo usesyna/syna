@@ -1,0 +1,794 @@
+"""Workspace exports: request, build in the worker, download once ready, expire.
+
+Functions flush; the caller commits, except the build, which records its own
+progress so that the requester can follow it.
+"""
+
+import json
+import posixpath
+import tempfile
+import uuid
+import zipfile
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import IO, Any
+
+from fastapi import status
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, jobs, permissions
+from syna.auth.models import User
+from syna.config import get_settings
+from syna.db import SessionLocal
+from syna.errors import ApiError
+from syna.exports.models import Export, ExportStatus
+from syna.files.models import MemoryFile
+from syna.memory import access
+from syna.memory.models import FactEvidence, MemoryItem, MemoryKind
+from syna.pages import document
+from syna.pages.markdown import page_content_to_markdown
+from syna.pages.models import Page
+from syna.pages.service import visible_pages
+from syna.permissions import Principal, Role
+from syna.storage.backend import CHUNK_SIZE, BlobNotFound, get_storage
+from syna.storage.models import Attachment
+from syna.storage.service import safe_file_name
+from syna.workspaces import service as workspaces
+from syna.workspaces.models import Project, Workspace, WorkspaceMember
+
+FORMAT_VERSION = 1
+BUILD_TASK = "exports.build"
+# A build that has not moved for this long is queued again by the sweeper.
+STALE_BUILD = timedelta(minutes=30)
+_BATCH = 200
+_NAME_LENGTH = 100
+PARTIAL_NOTE = (
+    "Some content of this workspace is not in this export because it is beyond your access "
+    "(confidentiality level, private project or private conversation)."
+)
+
+
+class ExportTooLarge(Exception):
+    pass
+
+
+def _not_found() -> ApiError:
+    return ApiError(status.HTTP_404_NOT_FOUND, "export.not_found", "Export not found")
+
+
+def lifetime() -> timedelta:
+    return timedelta(hours=get_settings().export_retention_hours)
+
+
+def limit_bytes() -> int:
+    return get_settings().export_max_mb * 2**20
+
+
+# --- Requests ---------------------------------------------------------------
+
+
+async def ensure_can_export(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID | None,
+) -> None:
+    """Workspace owners and admins export a workspace; project admins a project."""
+    if project_id is None:
+        await permissions.require_workspace_access(session, principal, workspace_id, Role.ADMIN)
+        return
+    project = await permissions.require_project_access(session, principal, project_id, Role.ADMIN)
+    if project.workspace_id != workspace_id:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "project.not_found", "Project not found")
+
+
+async def request_export(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID | None,
+) -> Export:
+    await ensure_can_export(session, principal, workspace_id, project_id)
+    running = await session.scalar(
+        select(Export.id).where(
+            Export.workspace_id == workspace_id,
+            Export.requested_by_id == principal.user_id,
+            Export.project_id.is_(None) if project_id is None else Export.project_id == project_id,
+            Export.status.in_((ExportStatus.QUEUED, ExportStatus.RUNNING)),
+        )
+    )
+    if running is not None:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "export.in_progress",
+            "An export of this workspace is already being prepared for you",
+            params={"export_id": running},
+        )
+    export = Export(
+        workspace_id=workspace_id, project_id=project_id, requested_by_id=principal.user_id
+    )
+    session.add(export)
+    await session.flush()
+    await jobs.enqueue(
+        session, BUILD_TASK, export_id=export.id, idempotency_key=f"{BUILD_TASK}:{export.id}"
+    )
+    await events.emit(
+        session,
+        "export.request",
+        workspace_id=workspace_id,
+        target_type="export",
+        target_id=export.id,
+        metadata={"project_id": project_id},
+    )
+    return export
+
+
+async def list_exports(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> list[Export]:
+    """The caller's own exports of a workspace, newest first."""
+    rows = await session.scalars(
+        select(Export)
+        .where(Export.workspace_id == workspace_id, Export.requested_by_id == principal.user_id)
+        .order_by(Export.created_at.desc(), Export.id)
+    )
+    return list(rows)
+
+
+async def get_own(session: AsyncSession, principal: Principal, export_id: uuid.UUID) -> Export:
+    export = await session.scalar(
+        select(Export).where(Export.id == export_id, Export.requested_by_id == principal.user_id)
+    )
+    if export is None:
+        raise _not_found()
+    return export
+
+
+async def open_download(
+    session: AsyncSession, principal: Principal, export: Export
+) -> AsyncIterator[bytes]:
+    """The content of a ready export for its requester, who must still be allowed to export.
+
+    Records the download in the audit log; the caller commits before streaming.
+    """
+    await ensure_can_export(session, principal, export.workspace_id, export.project_id)
+    expired = export.expires_at is not None and export.expires_at <= datetime.now(UTC)
+    if export.status is ExportStatus.EXPIRED or (export.status is ExportStatus.READY and expired):
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "export.expired",
+            "This export is no longer available: request a new one",
+        )
+    if export.status is not ExportStatus.READY or export.storage_key is None:
+        raise ApiError(
+            status.HTTP_409_CONFLICT, "export.not_ready", "This export is not ready to download"
+        )
+    try:
+        stream = await get_storage().open(export.storage_key)
+    except BlobNotFound as exc:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "export.expired",
+            "The file of this export is no longer available: request a new one",
+        ) from exc
+    export.downloaded_at = func.now()
+    await session.flush()
+    await events.emit(
+        session,
+        "export.download",
+        workspace_id=export.workspace_id,
+        target_type="export",
+        target_id=export.id,
+        metadata={"project_id": export.project_id, "size_bytes": export.size_bytes},
+    )
+    return stream
+
+
+async def file_name(session: AsyncSession, export: Export) -> str:
+    workspace = await session.get_one(Workspace, export.workspace_id)
+    name = f"syna-export-{workspace.slug}"
+    if export.project_id is not None:
+        project = await session.get_one(Project, export.project_id)
+        name += f"-{project.slug}"
+    return f"{name}-{export.created_at:%Y%m%d-%H%M}.zip"
+
+
+# --- Expiry and sweeping ----------------------------------------------------
+
+
+async def expire(session: AsyncSession, *, now: datetime | None = None) -> int:
+    """Remove the files of the exports whose time is over. The caller commits."""
+    rows = (
+        await session.execute(
+            select(Export.id, Export.storage_key)
+            .where(
+                Export.status == ExportStatus.READY,
+                Export.expires_at <= (now or datetime.now(UTC)),
+            )
+            .with_for_update(skip_locked=True)
+            .limit(500)
+        )
+    ).all()
+    storage = get_storage()
+    for export_id, storage_key in rows:
+        if storage_key:
+            await storage.delete(storage_key)
+        await session.execute(
+            update(Export)
+            .where(Export.id == export_id)
+            .values(status=ExportStatus.EXPIRED, storage_key=None)
+        )
+    return len(rows)
+
+
+async def stale_builds(session: AsyncSession) -> list[uuid.UUID]:
+    rows = await session.scalars(
+        select(Export.id).where(
+            Export.status.in_((ExportStatus.QUEUED, ExportStatus.RUNNING)),
+            Export.updated_at < datetime.now(UTC) - STALE_BUILD,
+        )
+    )
+    return list(rows)
+
+
+async def requeue(session: AsyncSession, export_ids: list[uuid.UUID]) -> None:
+    for export_id in export_ids:
+        await jobs.enqueue(
+            session, BUILD_TASK, export_id=export_id, idempotency_key=f"{BUILD_TASK}:{export_id}"
+        )
+
+
+# --- The archive ------------------------------------------------------------
+
+
+class _Zip:
+    """A zip written to a temporary file, refusing to grow past the size limit."""
+
+    def __init__(self, file: IO[bytes], limit: int) -> None:
+        self.limit = limit
+        self.size = 0
+        self.file = file
+        self.zip = zipfile.ZipFile(self.file, "w", compression=zipfile.ZIP_DEFLATED)
+
+    def count(self, size: int) -> None:
+        self.size += size
+        if self.size > self.limit:
+            raise ExportTooLarge
+
+    def text(self, name: str, content: str) -> None:
+        data = content.encode()
+        self.count(len(data))
+        self.zip.writestr(name, data)
+
+    def open(self, name: str) -> IO[bytes]:
+        return self.zip.open(name, "w", force_zip64=True)
+
+    def finish(self) -> int:
+        self.zip.close()
+        self.file.seek(0, 2)
+        size = self.file.tell()
+        self.file.seek(0)
+        return size
+
+    async def chunks(self) -> AsyncIterator[bytes]:
+        while chunk := self.file.read(CHUNK_SIZE):
+            yield chunk
+
+    def discard(self) -> None:
+        self.zip.close()
+
+
+def _json_line(value: dict[str, Any]) -> bytes:
+    return (json.dumps(value, ensure_ascii=False, default=str) + "\n").encode()
+
+
+def _front_matter(fields: dict[str, Any]) -> str:
+    # JSON values are valid YAML, and safe whatever the title holds.
+    lines = [
+        f"{name}: {json.dumps(value, ensure_ascii=False, default=str)}"
+        for name, value in fields.items()
+    ]
+    return "---\n" + "\n".join(lines) + "\n---\n\n"
+
+
+@dataclass
+class _Content:
+    """What the requester can read, gathered before anything is written."""
+
+    principal: Principal
+    workspace: Workspace
+    project_id: uuid.UUID | None
+    levels: dict[int, str]
+    projects: dict[uuid.UUID, Project]
+    people: dict[uuid.UUID, str]
+    items: dict[uuid.UUID, str | None] = field(default_factory=dict)
+    pages: list[Page] = field(default_factory=list)
+    paths: dict[uuid.UUID, str] = field(default_factory=dict)
+    mirrors: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+
+
+async def _gather(session: AsyncSession, principal: Principal, export: Export) -> _Content:
+    workspace = await session.get_one(Workspace, export.workspace_id)
+    levels = {
+        level.rank: level.name for level in await workspaces.list_levels(session, workspace.id)
+    }
+    reachable = [
+        access_row.project_id
+        for access_row in await permissions.list_project_access(
+            session, principal, workspace_id=workspace.id
+        )
+        if export.project_id is None or access_row.project_id == export.project_id
+    ]
+    projects = {
+        project.id: project
+        for project in await session.scalars(
+            select(Project).where(Project.id.in_(reachable)).order_by(Project.name, Project.id)
+        )
+    }
+    people = {
+        row.id: row.name
+        for row in await session.execute(
+            select(User.id, User.name)
+            .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+            .where(WorkspaceMember.workspace_id == workspace.id)
+        )
+    }
+    content = _Content(principal, workspace, export.project_id, levels, projects, people)
+    items = access.readable_items(
+        principal, workspace_id=workspace.id, project_id=export.project_id
+    ).where(MemoryItem.kind != MemoryKind.PAGE)
+    for row in await session.execute(
+        select(MemoryItem.id, MemoryItem.title).where(
+            MemoryItem.id.in_(items.with_only_columns(MemoryItem.id))
+        )
+    ):
+        content.items[row.id] = row.title
+    rows = await session.execute(
+        visible_pages(principal, project_id=export.project_id)
+        .where(Page.workspace_id == workspace.id, Page.trashed_at.is_(None))
+        .order_by(Page.position, Page.created_at, Page.id)
+    )
+    content.pages = [row.Page for row in rows]
+    _place_pages(content)
+    content.mirrors = {
+        row.id: uuid.UUID(row.external_id)
+        for row in await session.execute(
+            select(MemoryItem.id, MemoryItem.external_id).where(
+                MemoryItem.kind == MemoryKind.PAGE,
+                MemoryItem.external_id.in_([str(page.id) for page in content.pages]),
+            )
+        )
+    }
+    return content
+
+
+def _place_pages(content: _Content) -> None:
+    """A file per page in the tree of its project: ``pages/<project>/<parent>/<title>.md``."""
+    by_parent: dict[uuid.UUID | None, list[Page]] = {}
+    ids = {page.id for page in content.pages}
+    for page in content.pages:
+        parent = page.parent_id if page.parent_id in ids else None
+        by_parent.setdefault(parent, []).append(page)
+    pending: list[tuple[uuid.UUID | None, str | None]] = [(None, None)]
+    while pending:
+        parent_id, folder = pending.pop()
+        taken: set[str] = set()
+        for page in by_parent.get(parent_id, []):
+            base = folder or f"pages/{content.projects[page.project_id].slug}"
+            stem = safe_file_name(page.title or "Untitled")[:_NAME_LENGTH].strip() or "Untitled"
+            name, counter = stem, 1
+            while name.lower() in taken:
+                counter += 1
+                name = f"{stem} ({counter})"
+            taken.add(name.lower())
+            content.paths[page.id] = f"{base}/{name}.md"
+            pending.append((page.id, f"{base}/{name}"))
+
+
+def _link(text: str, href: str) -> dict[str, Any]:
+    return {"type": "text", "text": text, "marks": [{"type": "link", "attrs": {"href": href}}]}
+
+
+def _rewrite(content: _Content, page: Page, node: Any) -> Any:
+    """The snapshot with citations and mentions turned into links to what the export holds."""
+    if isinstance(node, list):
+        return [_rewrite(content, page, child) for child in node]
+    if not isinstance(node, dict):
+        return node
+    kind = node.get("type")
+    if kind in (document.MEMORY_CITATION, document.PAGE_MENTION):
+        attribute = (
+            document.CITATION_ATTRIBUTE
+            if kind == document.MEMORY_CITATION
+            else document.MENTION_ATTRIBUTE
+        )
+        try:
+            target = uuid.UUID(str((node.get("attrs") or {}).get(attribute)))
+        except ValueError:
+            target = None
+        here = posixpath.dirname(content.paths[page.id])
+        if kind == document.MEMORY_CITATION and target in content.items:
+            return _link(content.items[target] or "source", f"memory:{target}")
+        page_id = content.mirrors.get(target, target) if target else None
+        if page_id in content.paths:
+            title = next((p.title for p in content.pages if p.id == page_id), "") or "Untitled"
+            return _link(title, posixpath.relpath(content.paths[page_id], here))
+        return {"type": "text", "text": "(not included in this export)"}
+    rewritten = dict(node)
+    if "content" in node:
+        rewritten["content"] = _rewrite(content, page, node["content"])
+    return rewritten
+
+
+async def _write_pages(session: AsyncSession, content: _Content, archive: _Zip, progress) -> int:
+    total = len(content.pages)
+    for start in range(0, total, _BATCH):
+        batch = content.pages[start : start + _BATCH]
+        snapshots = dict(
+            (
+                await session.execute(
+                    select(Page.id, Page.content_json).where(
+                        Page.id.in_([page.id for page in batch])
+                    )
+                )
+            ).all()
+        )
+        for page in batch:
+            snapshot = snapshots.get(page.id)
+            items, pages = document.references(snapshot)
+            citations = sorted(str(i) for i in items if i in content.items)
+            mentions = sorted(
+                {
+                    str(content.mirrors.get(i, i))
+                    for i in items | pages
+                    if content.mirrors.get(i, i) in content.paths
+                }
+            )
+            header = _front_matter(
+                {
+                    "id": page.id,
+                    "title": page.title,
+                    "kind": page.kind,
+                    "project": content.projects[page.project_id].name,
+                    "project_id": page.project_id,
+                    "level": content.levels.get(page.level_rank),
+                    "level_rank": page.level_rank,
+                    "parent_id": page.parent_id,
+                    "author": content.people.get(page.created_by_id)
+                    if page.created_by_id
+                    else None,
+                    "created_at": page.created_at.isoformat(),
+                    "updated_at": page.updated_at.isoformat(),
+                    "citations": citations,
+                    "mentions": mentions,
+                }
+            )
+            body = page_content_to_markdown(_rewrite(content, page, snapshot) if snapshot else None)
+            archive.text(content.paths[page.id], header + body)
+        await progress("pages", (start + len(batch)) * 40 // max(total, 1))
+    return total
+
+
+async def _evidence(
+    session: AsyncSession, content: _Content, fact_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[dict[str, str]]]:
+    evidence: dict[uuid.UUID, list[dict[str, str]]] = {}
+    if not fact_ids:
+        return evidence
+    rows = await session.execute(
+        select(FactEvidence.fact_id, FactEvidence.source_id)
+        .where(FactEvidence.fact_id.in_(fact_ids))
+        .order_by(FactEvidence.created_at, FactEvidence.id)
+    )
+    for fact_id, source_id in rows:
+        if source_id in content.items:
+            evidence.setdefault(fact_id, []).append({"item_id": str(source_id)})
+        elif content.mirrors.get(source_id) in content.paths:
+            evidence.setdefault(fact_id, []).append({"page_id": str(content.mirrors[source_id])})
+    return evidence
+
+
+async def _write_items(
+    session: AsyncSession, content: _Content, archive: _Zip, files: dict[uuid.UUID, str], progress
+) -> dict[str, int]:
+    counts = {"memory_items": 0, "facts": 0}
+    ids = sorted(content.items)
+    with archive.open("memory/items.jsonl") as out:
+        for start in range(0, len(ids), _BATCH):
+            batch = list(
+                await session.scalars(
+                    select(MemoryItem)
+                    .where(MemoryItem.id.in_(ids[start : start + _BATCH]))
+                    .order_by(MemoryItem.created_at, MemoryItem.id)
+                )
+            )
+            evidence = await _evidence(
+                session, content, [item.id for item in batch if item.kind is MemoryKind.FACT]
+            )
+            for item in batch:
+                record = {
+                    "id": str(item.id),
+                    "kind": item.kind,
+                    "item_type": item.item_type,
+                    "project_id": str(item.project_id),
+                    "project": content.projects[item.project_id].name,
+                    "level": content.levels.get(item.level_rank),
+                    "level_rank": item.level_rank,
+                    "restricted_to_audience": item.audience_id is not None,
+                    "title": item.title,
+                    "body": item.body,
+                    "body_format": item.body_format,
+                    "summary": item.summary,
+                    "labels": item.labels,
+                    "provenance": {
+                        "source_type": item.source_type,
+                        "connection_id": item.connection_id,
+                        "external_id": item.external_id,
+                        "url": item.url,
+                        "author_name": item.author_name,
+                        "client_name": item.client_name,
+                    },
+                    "parent_id": str(item.parent_id) if item.parent_id in content.items else None,
+                    "occurred_at": item.occurred_at,
+                    "created_at": item.created_at,
+                    "updated_at": item.updated_at,
+                    "attachment": files.get(item.id),
+                }
+                if item.kind is MemoryKind.FACT:
+                    record.update(
+                        origin=item.origin,
+                        verified=item.verified,
+                        evidence=evidence.get(item.id, []),
+                    )
+                    counts["facts"] += 1
+                line = _json_line(record)
+                archive.count(len(line))
+                out.write(line)
+                counts["memory_items"] += 1
+            await progress("memory", 40 + (start + len(batch)) * 30 // max(len(ids), 1))
+    return counts
+
+
+async def _attachments(
+    session: AsyncSession, content: _Content
+) -> list[tuple[Attachment, uuid.UUID | None]]:
+    """Readable attachments; the file of a memory item only goes with its item."""
+    scope = permissions.access_scope_cte(
+        content.principal, workspace_id=content.workspace.id, project_id=content.project_id
+    )
+    rows = await session.execute(
+        select(Attachment, MemoryFile.item_id)
+        .join(
+            scope,
+            permissions.content_visible(
+                content.principal, scope, Attachment.project_id, Attachment.level_rank
+            ),
+        )
+        .outerjoin(MemoryFile, MemoryFile.attachment_id == Attachment.id)
+        .where(Attachment.trashed_at.is_(None))
+        .order_by(Attachment.created_at, Attachment.id)
+    )
+    return [
+        (attachment, item_id)
+        for attachment, item_id in rows
+        if item_id is None or item_id in content.items
+    ]
+
+
+async def _write_attachments(
+    archive: _Zip, attachments: list[tuple[Attachment, uuid.UUID | None]], progress
+) -> None:
+    storage = get_storage()
+    with archive.open("attachments/index.jsonl") as index:
+        for attachment, item_id in attachments:
+            line = _json_line(
+                {
+                    "id": str(attachment.id),
+                    "path": f"attachments/{attachment.id}/{attachment.file_name}",
+                    "file_name": attachment.file_name,
+                    "content_type": attachment.content_type,
+                    "size_bytes": attachment.size_bytes,
+                    "sha256": attachment.sha256,
+                    "project_id": str(attachment.project_id),
+                    "level_rank": attachment.level_rank,
+                    "memory_item_id": str(item_id) if item_id else None,
+                }
+            )
+            archive.count(len(line))
+            index.write(line)
+    for number, (attachment, _) in enumerate(attachments, start=1):
+        archive.count(attachment.size_bytes)
+        with archive.open(f"attachments/{attachment.id}/{attachment.file_name}") as out:
+            async for chunk in await storage.open(attachment.storage_key):
+                out.write(chunk)
+        await progress("attachments", 70 + number * 25 // len(attachments))
+
+
+async def _manifest(
+    session: AsyncSession, content: _Content, export: Export, counts: dict[str, int]
+) -> tuple[dict[str, Any], bool]:
+    workspace_id, project_id = content.workspace.id, content.project_id
+
+    def within(model):
+        conditions = [model.workspace_id == workspace_id]
+        if project_id is not None:
+            conditions.append(model.project_id == project_id)
+        return conditions
+
+    totals = {
+        "pages": await session.scalar(
+            select(func.count()).where(*within(Page), Page.trashed_at.is_(None))
+        ),
+        "memory_items": await session.scalar(
+            select(func.count()).where(
+                *within(MemoryItem), MemoryItem.kind != MemoryKind.PAGE, access.shown()
+            )
+        ),
+        "attachments": await session.scalar(
+            select(func.count()).where(*within(Attachment), Attachment.trashed_at.is_(None))
+        ),
+    }
+    partial = any(totals[name] > counts[name] for name in totals)
+    if project_id is None:
+        members = await workspaces.list_members(session, workspace_id)
+        people = [
+            {
+                "name": member.name,
+                "email": member.email,
+                "role": member.role,
+                "clearance_rank": member.clearance_rank,
+                "status": member.status,
+            }
+            for member in members
+        ]
+    else:
+        overview = permissions.workspace_access_overview(workspace_id).subquery()
+        rows = await session.execute(
+            select(User.name, User.email, overview.c.role, overview.c.clearance_rank)
+            .join(overview, overview.c.user_id == User.id)
+            .where(overview.c.project_id == project_id)
+            .order_by(User.name, User.id)
+        )
+        people = [
+            {"name": name, "email": email, "role": role, "clearance_rank": clearance}
+            for name, email, role, clearance in rows
+        ]
+    requester = await session.get_one(User, export.requested_by_id)
+    manifest = {
+        "format": "syna-export",
+        "format_version": FORMAT_VERSION,
+        "generated_at": datetime.now(UTC).isoformat(),
+        "workspace": {
+            "id": str(workspace_id),
+            "name": content.workspace.name,
+            "kind": content.workspace.kind,
+        },
+        "project_id": str(project_id) if project_id else None,
+        "requested_by": {"id": str(requester.id), "name": requester.name},
+        "partial": partial,
+        "partial_note": PARTIAL_NOTE if partial else None,
+        "counts": counts,
+        "levels": [{"rank": rank, "name": name} for rank, name in sorted(content.levels.items())],
+        "projects": [
+            {
+                "id": str(project.id),
+                "name": project.name,
+                "slug": project.slug,
+                "visibility": project.visibility,
+                "folder": f"pages/{project.slug}",
+            }
+            for project in content.projects.values()
+        ],
+        "members": people,
+        "layout": {
+            "pages": "pages/<project>/<page>.md, children in a folder named after the page; "
+            "front matter in YAML. A citation links to memory:<item id>.",
+            "memory": "memory/items.jsonl, one item per line; facts list their evidence.",
+            "attachments": "attachments/<id>/<file name>, described in attachments/index.jsonl.",
+        },
+    }
+    return manifest, partial
+
+
+# --- The build --------------------------------------------------------------
+
+
+async def _set(export_id: uuid.UUID, **values: Any) -> None:
+    """Record the state of a build at once, outside the transaction that reads content."""
+    async with SessionLocal() as session:
+        await session.execute(update(Export).where(Export.id == export_id).values(**values))
+        await session.commit()
+
+
+async def _fail(export_id: uuid.UUID, code: str, message: str) -> None:
+    await _set(
+        export_id,
+        status=ExportStatus.FAILED,
+        error_code=code,
+        error_message=message,
+        finished_at=func.now(),
+    )
+
+
+async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | None:
+    """Build the zip of an export as its requester may read the workspace today."""
+    export = await session.get(Export, export_id)
+    if export is None or export.status not in (ExportStatus.QUEUED, ExportStatus.RUNNING):
+        return None
+    principal = Principal(user_id=export.requested_by_id)
+    try:
+        await ensure_can_export(session, principal, export.workspace_id, export.project_id)
+    except ApiError:
+        await _fail(
+            export_id,
+            "no_access",
+            "You no longer manage this workspace or project, so the export was stopped",
+        )
+        return ExportStatus.FAILED
+    await _set(
+        export_id,
+        status=ExportStatus.RUNNING,
+        stage="pages",
+        progress=0,
+        started_at=func.now(),
+        error_code=None,
+        error_message=None,
+    )
+
+    async def progress(stage: str, percent: int) -> None:
+        await _set(export_id, stage=stage, progress=min(percent, 99))
+
+    with tempfile.TemporaryFile() as handle:
+        archive = _Zip(handle, limit_bytes())
+        try:
+            content = await _gather(session, principal, export)
+            attachments = await _attachments(session, content)
+            files = {
+                item_id: f"attachments/{attachment.id}/{attachment.file_name}"
+                for attachment, item_id in attachments
+                if item_id is not None
+            }
+            counts = {"pages": await _write_pages(session, content, archive, progress)}
+            counts.update(await _write_items(session, content, archive, files, progress))
+            await _write_attachments(archive, attachments, progress)
+            counts["attachments"] = len(attachments)
+            manifest, partial = await _manifest(session, content, export, counts)
+            archive.text("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+            await progress("packing", 99)
+            size = archive.finish()
+            storage_key = f"exports/{export_id.hex}"
+            await get_storage().write(storage_key, archive.chunks())
+        except ExportTooLarge:
+            limit = get_settings().export_max_mb
+            await _fail(
+                export_id,
+                "too_large",
+                f"The export would be larger than {limit} MB: export one project at a time, "
+                "or ask the operator to raise SYNA_EXPORT_MAX_MB",
+            )
+            return ExportStatus.FAILED
+        except Exception:
+            await _fail(
+                export_id,
+                "failed",
+                "Something went wrong while preparing the export. Try again; if it fails again, "
+                "the operator can find the error on the status page",
+            )
+            raise
+        finally:
+            archive.discard()
+    await _set(
+        export_id,
+        status=ExportStatus.READY,
+        stage=None,
+        progress=100,
+        partial=partial,
+        counts=counts,
+        size_bytes=size,
+        storage_key=storage_key,
+        finished_at=func.now(),
+        expires_at=datetime.now(UTC) + lifetime(),
+    )
+    return ExportStatus.READY

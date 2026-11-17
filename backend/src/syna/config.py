@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     import_max_mb: int = Field(default=500, gt=0)
     import_max_files: int = Field(default=10_000, gt=0)
     import_max_unpacked_mb: int = Field(default=2000, gt=0)
+    # Workspace exports: how long a finished export can be downloaded, and the
+    # largest export (content before compression).
+    export_retention_hours: int = Field(default=24, gt=0)
+    export_max_mb: int = Field(default=2048, gt=0)
     # Collaborative documents (pages, whiteboards): the largest single update a client may
     # send, the largest stored document, and the messages per second one connection may send.
     realtime_max_update_bytes: int = Field(default=4 * 1024 * 1024, gt=0)
