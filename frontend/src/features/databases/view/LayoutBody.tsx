@@ -12,7 +12,7 @@ export function LayoutBody({ layout, scroller }: { layout: Layout; scroller: HTM
     case 'board':
       return <BoardView />
     case 'list':
-      return <ListView scroller={scroller} />
+      return <ListView />
     case 'gallery':
       return <GalleryView />
     case 'calendar':
