@@ -549,7 +549,7 @@ async def test_shared_answers_use_only_what_every_reader_can_read(
 
 
 async def test_shared_answers_in_a_private_conversation(
-    db: AsyncSession, world: World, fake: FakeChat, corpus: dict[str, uuid.UUID]
+    api: Api, db: AsyncSession, world: World, fake: FakeChat, corpus: dict[str, uuid.UUID]
 ) -> None:
     dm = await db.scalar(select(MemoryItem.audience_id).where(MemoryItem.id == corpus["dm"]))
     readers = [world.editor, world.admin]
@@ -557,7 +557,8 @@ async def test_shared_answers_in_a_private_conversation(
     assert await shared(db, world, fake, readers, dm) == {"public", "internal", "dm"}
     assert await shared(db, world, fake, readers) == {"public", "internal"}
     assert await shared(db, world, fake, [*readers, world.owner], dm) == {"public", "internal"}
-    token = Principal(user_id=world.admin.id, token_id=uuid.uuid4())
+    _, created = await api.token(world.admin)
+    token = Principal(user_id=world.admin.id, token_id=uuid.UUID(created["id"]))
     assert await shared(db, world, fake, [world.editor, token], dm) == {"public", "internal"}
     elsewhere = await audiences.create_audience(db, uuid.UUID(world.acme), [world.editor.id])
     await db.commit()

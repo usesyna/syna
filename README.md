@@ -148,6 +148,7 @@ Team conversations live next to the knowledge they are about.
 ### Ask Syna
 
 - A question targets one project, one workspace or every workspace of the asker. The answer is built only from passages retrieved under the asker's access and within the external processing ceiling, cites them by number, and is plain text: the only links are its sources. When nothing relevant is found, or the model finds the sources insufficient, the answer says that the workspace's knowledge does not cover the question; there is no general-knowledge fallback. An answer without a valid citation counts as not covered.
+- Right before a model is called (rewriting a follow-up or answering), what it will receive is read again with the asker's current access and credential: what they can no longer read is left out, and levels and ceilings are those of that moment.
 - When readable sources were left out because of the ceiling, the answer says so without telling which. Without a chat model, Ask returns the best passages instead; a "sources only" mode does the same on request.
 - Retrieval reads the question as a question: a passage matches by words when it contains any meaningful word of it (stop words and question words are dropped; codes, numbers and quoted phrases are kept), and the passages covering more of the question, and its rarer words, come first. The search box keeps matching every word.
 - Follow-up questions are rewritten into a standalone question by the `fast` model, then retrieved again with the asker's current access.

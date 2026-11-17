@@ -40,7 +40,7 @@ import json
 import math
 import uuid
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import combinations
@@ -101,12 +101,15 @@ __all__ = [
     "Facets",
     "InvalidCursor",
     "Match",
+    "Readable",
     "RetrievedChunk",
     "SearchFilters",
     "SearchHit",
     "SearchResults",
     "SnippetPart",
     "Suggestion",
+    "readable_now",
+    "readable_now_shared",
     "retrieve",
     "retrieve_shared",
     "search",
@@ -922,6 +925,73 @@ async def retrieve(
         within_ceiling=within_ceiling,
         match=match,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class Readable:
+    """An item as a caller can read it at this moment: where it is and its level."""
+
+    workspace_id: uuid.UUID
+    level_rank: int
+
+
+async def _readable_now(
+    session: AsyncSession,
+    visibility: _Visibility,
+    item_ids: Collection[uuid.UUID],
+    workspace_ids: Sequence[uuid.UUID] | None,
+    project_ids: Sequence[uuid.UUID] | None,
+) -> dict[uuid.UUID, Readable]:
+    if not item_ids:
+        return {}
+    # Columns, not entities: an item loaded earlier in the session would keep its old level.
+    stmt = (
+        select(MemoryItem.id, MemoryItem.workspace_id, MemoryItem.level_rank)
+        .join(visibility.scope, visibility.condition)
+        .where(MemoryItem.id.in_(list(item_ids)))
+    )
+    if workspace_ids is not None:
+        stmt = stmt.where(MemoryItem.workspace_id.in_(list(workspace_ids)))
+    if project_ids is not None:
+        stmt = stmt.where(MemoryItem.project_id.in_(list(project_ids)))
+    rows = await session.execute(stmt)
+    return {row.id: Readable(row.workspace_id, row.level_rank) for row in rows}
+
+
+async def readable_now(
+    session: AsyncSession,
+    principal: Principal,
+    item_ids: Collection[uuid.UUID],
+    *,
+    workspace_ids: Sequence[uuid.UUID] | None = None,
+    project_ids: Sequence[uuid.UUID] | None = None,
+) -> dict[uuid.UUID, Readable]:
+    """The items among ``item_ids`` the caller still reads, as they are now.
+
+    For what was retrieved a while ago and is about to be used (a prompt):
+    project, level, audience, trash and review status are read again, within
+    the same limits as :func:`retrieve`.
+    """
+    return await _readable_now(
+        session, _visibility(principal), item_ids, workspace_ids, project_ids
+    )
+
+
+async def readable_now_shared(
+    session: AsyncSession,
+    principals: Sequence[Principal],
+    item_ids: Collection[uuid.UUID],
+    *,
+    workspace_id: uuid.UUID,
+    audience_id: uuid.UUID | None = None,
+) -> dict[uuid.UUID, Readable]:
+    """:func:`readable_now` for what every one of ``principals`` reads (:func:`retrieve_shared`)."""
+    if not principals:
+        return {}
+    visibility = await _shared_visibility(session, principals, workspace_id, audience_id)
+    if visibility is None:
+        return {}
+    return await _readable_now(session, visibility, item_ids, [workspace_id], None)
 
 
 async def _passages(
