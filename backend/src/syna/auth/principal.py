@@ -190,7 +190,9 @@ def add_request_check(check: RequestCheck) -> None:
     _request_checks.append(check)
 
 
-@declares(401, 403)
+# The refusal of an account that is only a guest (403) is not declared on every route: it
+# only happens on the routes that are not open to guests (``syna.permissions``).
+@declares(401)
 async def current_principal(
     request: Request,
     session: SessionDep,
