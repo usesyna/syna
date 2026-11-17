@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from syna import permissions
 from syna.auth.principal import PrincipalDep
@@ -116,8 +116,15 @@ async def update_member(
 @workspaces_router.delete(
     "/{workspace_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT
 )
-async def remove_member(user_id: uuid.UUID, access: AsMember, session: SessionDep) -> None:
+async def remove_member(
+    user_id: uuid.UUID, access: AsMember, principal: PrincipalDep, session: SessionDep
+) -> None:
     """Remove a member (owners and admins), or leave the workspace (anyone, for themselves)."""
+    if user_id == principal.user_id and principal.project_ids is not None:
+        # Leaving ends access to every project of the workspace, beyond the token's own.
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "A token limited to projects cannot leave the workspace"
+        )
     await service.remove_member(session, access, user_id)
     await session.commit()
 

@@ -643,6 +643,16 @@ async def test_token_limited_to_projects_is_a_viewer_of_the_workspace(
     assert (await client.post("/workspaces", json={"name": "Escape"})).status_code == 403
 
 
+async def test_token_limited_to_projects_cannot_leave_the_workspace(api: Api, world: World) -> None:
+    """Leaving would end access to every project of the workspace, not only its own."""
+    client, _ = await api.token(world.editor, project_ids=[world.general])
+
+    left = await client.delete(f"/workspaces/{world.acme}/members/{world.editor.id}")
+
+    assert left.status_code == 403
+    assert (await world.editor.client.get(f"/workspaces/{world.acme}")).status_code == 200
+
+
 async def test_token_with_a_maximum_level_caps_the_clearance(
     api: Api, db: AsyncSession, world: World
 ) -> None:
