@@ -19,7 +19,7 @@ import { paths } from '@/lib/paths'
 import type { DryRun, Rule } from './api'
 import { dryRun, dryRunUnsaved, isItemAction, useMatches } from './api'
 import type { Draft, Problem } from './draft'
-import { behaviourChanged, draftBody, problemOf } from './draft'
+import { behaviourChanged, checkDraft, draftBody, problemOf } from './draft'
 import { ItemPicker } from './pickers'
 import type { PickedItem } from './pickers'
 
@@ -42,8 +42,10 @@ export function TestPanel({
   const { t } = useTranslation('automations')
   const itemRule = isItemAction(draft.action.type)
   const [picked, setPicked] = useState<PickedItem | null>(null)
+  // A rule half written is refused by the server: say what is missing rather than ask.
+  const missing = checkDraft(draft)[0]
   // The most recent item the rule would act on, as the server finds it: only what the person can read.
-  const recent = useMatches(workspace.id, draftBody(draft), 1, itemRule && !picked)
+  const recent = useMatches(workspace.id, draftBody(draft), 1, itemRule && !picked && !missing)
   const latest = recent.data?.items[0]
   const item: PickedItem | null =
     picked ??
@@ -100,6 +102,10 @@ export function TestPanel({
               value={picked}
               onChange={setPicked}
             />
+          ) : missing ? (
+            <p className="text-sm text-fg-subtle">
+              {t(`editor.problems.${missing.key}` as 'editor.problems.server')}
+            </p>
           ) : recent.isPending ? (
             <Skeleton className="h-8 w-full rounded-sm" />
           ) : (
