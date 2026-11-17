@@ -45,6 +45,8 @@ Trusted callers (no principal: the caller decided the audience):
 * ``sweep_connection(session, connection_id=, seen_before=, purge=False)``:
   after a full sync, remove what the run did not emit.
 * ``purge_connection_items(session, connection_id)``: remove a connection's imports.
+* ``restrict_source_item(session, item_id, level_rank)``: the source restricts an
+  imported item: raise its level (never lowers); derived facts follow.
 * ``mirror_page(session, page_id=, project_id=, level_rank=, title=, body=, ...)``
   / ``remove_page_mirror(session, page_id, purge=False)``: the index mirror of a page.
 * ``set_summary(session, item_id, summary)``: store an automation's summary.

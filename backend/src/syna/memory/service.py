@@ -63,6 +63,7 @@ __all__ = [
     "report_item",
     "resolve_report",
     "restore_item",
+    "restrict_source_item",
     "review_fact",
     "set_audience",
     "set_summary",
@@ -652,6 +653,25 @@ async def purge_connection_items(session: AsyncSession, connection_id: uuid.UUID
         select(MemoryItem.id).where(MemoryItem.connection_id == connection_id)
     )
     return await _purge(session, list(imported), "connection_removed")
+
+
+async def restrict_source_item(session: AsyncSession, item_id: uuid.UUID, level_rank: int) -> bool:
+    """The source now restricts an imported item: raise it to ``level_rank``.
+
+    For the connector engine. It only ever raises (lowering stays with
+    :func:`lower_level`); the facts derived from the item are raised with it.
+    Returns whether the level changed.
+    """
+    item = await session.get(MemoryItem, item_id, with_for_update=True)
+    if item is None or item.level_rank >= level_rank:
+        return False
+    previous, item.level_rank = item.level_rank, level_rank
+    await session.flush()
+    await _emit(
+        session, "raise_level", item, **{"from": previous, "to": level_rank}, cause="source"
+    )
+    await _raise_derived_facts(session, item)
+    return True
 
 
 async def ingest(
