@@ -267,7 +267,7 @@ export function GraphPage() {
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2.5 sm:px-5">
       <nav
         aria-label={t('crumbs.label')}
-        className="flex min-w-0 flex-1 basis-56 items-center gap-1.5 text-sm whitespace-nowrap"
+        className="flex min-w-0 flex-1 basis-80 items-center gap-1.5 text-sm whitespace-nowrap"
       >
         {mode === 'clusters' ? (
           <>
@@ -298,7 +298,7 @@ export function GraphPage() {
                     </span>
                     <Link
                       to={graphPaths.project(workspace.slug, center.project_id)}
-                      className="max-w-56 truncate rounded-xs font-medium text-fg-muted underline-offset-2 hover:text-fg hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+                      className="min-w-0 shrink-[3] truncate rounded-xs font-medium text-fg-muted underline-offset-2 hover:text-fg hover:underline focus-visible:shadow-focus focus-visible:outline-none"
                     >
                       {projectName(center.project_id)}
                     </Link>
@@ -307,7 +307,7 @@ export function GraphPage() {
                 <span aria-hidden className="text-fg-subtle">
                   /
                 </span>
-                <h1 className="truncate font-semibold">{center.label}</h1>
+                <h1 className="min-w-0 truncate font-semibold">{center.label}</h1>
               </>
             ) : null}
           </>
@@ -454,16 +454,25 @@ export function GraphPage() {
                   }
                 />
               ) : (
-                <p className="pointer-events-none absolute bottom-3 left-3 max-w-xs text-xs text-fg-subtle">
-                  {t('overview.bridges')}
-                </p>
+                // The two lines stack, so that they never run into each other.
+                <div className="pointer-events-none absolute bottom-3 left-3 grid max-w-lg gap-0.5 text-xs text-fg-subtle">
+                  <p>{t('overview.bridges')}</p>
+                  <p
+                    aria-hidden
+                    className="hidden opacity-0 transition-opacity duration-(--duration-fast) group-focus-visible/canvas:opacity-100 sm:block"
+                  >
+                    {t('hint')}
+                  </p>
+                </div>
               )}
-              <p
-                aria-hidden
-                className="pointer-events-none absolute right-16 bottom-4 hidden max-w-sm text-right text-xs text-fg-subtle opacity-0 transition-opacity duration-(--duration-fast) group-focus-visible/canvas:opacity-100 sm:block"
-              >
-                {t('hint')}
-              </p>
+              {mode !== 'clusters' ? (
+                <p
+                  aria-hidden
+                  className="pointer-events-none absolute right-16 bottom-4 hidden max-w-md text-right text-xs text-fg-subtle opacity-0 transition-opacity duration-(--duration-fast) group-focus-visible/canvas:opacity-100 sm:block"
+                >
+                  {t('hint')}
+                </p>
+              ) : null}
               {hovered && screen ? (
                 <div
                   className="glass pointer-events-none absolute z-(--z-float) flex max-w-64 -translate-x-1/2 flex-col gap-1 rounded-lg px-2.5 py-1.5 text-xs"
