@@ -55,13 +55,13 @@ function cursorColor(name: string): string {
   return value || 'currentColor'
 }
 
-/** "Elenco Numerato" as Italian writes it: "Elenco numerato". */
+/** "Numbered List" as the rest of the app writes it: "Numbered list", "Elenco numerato". */
 function sentenceCase(text: string): string {
   return text.charAt(0) + text.slice(1).toLowerCase()
 }
 
-/** BlockNote's Italian menu in sentence case, with one name for the basic blocks. */
-function italianSlashMenu(menu: typeof it.slash_menu): typeof it.slash_menu {
+/** BlockNote's menu in sentence case, with one Italian name for the basic blocks. */
+function slashMenuInSentenceCase(menu: typeof it.slash_menu): typeof it.slash_menu {
   return Object.fromEntries(
     Object.entries(menu).map(([key, item]) => {
       const group = sentenceCase(item.group)
@@ -79,7 +79,8 @@ function italianSlashMenu(menu: typeof it.slash_menu): typeof it.slash_menu {
 
 /** The editor's strings in the language of the app, with those of columns. */
 function dictionaryFor(language: 'en' | 'it', t: TFunction<'pages'>) {
-  const base = language === 'it' ? { ...it, slash_menu: italianSlashMenu(it.slash_menu) } : en
+  const words = language === 'it' ? it : en
+  const base = { ...words, slash_menu: slashMenuInSentenceCase(words.slash_menu) }
   return { ...base, multi_column: columnsDictionary(t, base.slash_menu.paragraph.group) }
 }
 
