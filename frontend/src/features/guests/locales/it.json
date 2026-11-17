@@ -50,5 +50,23 @@
     "done": "{{name}} ora è un membro",
     "failed": "Impossibile cambiare questa persona."
   },
-  "channelsGroup": "Canali"
+  "channelsGroup": "Canali",
+  "setting": {
+    "title": "Ospiti",
+    "lead": "Persone esterne all'azienda, che partecipano solo ai canali in cui vengono aggiunte.",
+    "who": "Chi può invitare ospiti",
+    "modes": {
+      "off": "Nessuno",
+      "offHelp": "Gli ospiti sono disattivati. Gli inviti non ancora accettati smettono di funzionare.",
+      "admins": "Gli admin",
+      "adminsHelp": "Solo proprietari e admin invitano ospiti e li aggiungono ai canali.",
+      "managers": "Gli admin e chi gestisce un canale",
+      "managersHelp": "Anche chi gestisce un canale può invitarvi ospiti."
+    },
+    "saved": {
+      "off": "Ospiti disattivati",
+      "admins": "Ora solo gli admin invitano ospiti",
+      "managers": "Ora anche chi gestisce un canale può invitare ospiti"
+    }
+  }
 }

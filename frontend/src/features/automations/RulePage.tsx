@@ -109,6 +109,7 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
       : (members.find((member) => member.user_id === rule.owner_id)?.name ?? null)
   const project = projects.find((item) => item.id === rule.project_id)
   const pageId = rule.action.type === 'living_block' ? rule.action.page_id : null
+  const channelId = 'conversation_id' in rule.action ? rule.action.conversation_id : null
   const canRun = rule.can_edit && rule.state !== 'disabled' && rule.state !== 'paused'
 
   return (
@@ -230,6 +231,23 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
                 >
                   {ctx.pageTitle(pageId) ?? t('detail.openPage')}
                 </Link>
+              </dd>
+            </>
+          ) : null}
+          {channelId ? (
+            <>
+              <dt className="font-semibold text-fg-subtle">{t('detail.channel')}</dt>
+              <dd>
+                {ctx.channelName(channelId) ? (
+                  <Link
+                    to={paths.conversation(workspace.slug, channelId)}
+                    className="font-medium text-secondary-text hover:underline"
+                  >
+                    #{ctx.channelName(channelId)}
+                  </Link>
+                ) : (
+                  <span className="text-fg-muted">{t('pickers.channelUnavailable')}</span>
+                )}
               </dd>
             </>
           ) : null}

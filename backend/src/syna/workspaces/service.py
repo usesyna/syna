@@ -248,6 +248,7 @@ def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> Work
         index_direct_messages=(
             None if role is Role.GUEST else settings.get_settings(workspace).index_direct_messages
         ),
+        guests=None if role is Role.GUEST else settings.get_settings(workspace).guests,
     )
 
 

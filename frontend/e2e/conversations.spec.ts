@@ -396,6 +396,35 @@ test('a draft survives a reload and is marked in the sidebar', async () => {
   await expect(sidebar(ada1).getByRole('link', { name: /^launch.*Draft/ })).toBeVisible()
 })
 
+test('the name of the channel keeps its room in the top bar, next to a long topic', async () => {
+  const topic = 'Dispatch 3.0, from the go/no-go to general availability, and the weeks after'
+  const set = await adaContext.request.patch(`/api/v1/conversations/${channelId}`, {
+    data: { topic },
+  })
+  expect(set.ok()).toBe(true)
+  const name = ada1.getByRole('navigation', { name: 'Breadcrumb' }).locator('[aria-current=page]')
+  for (const width of [1440, 1100, 1020, 900]) {
+    await ada1.setViewportSize({ width, height: 800 })
+    await ada1.goto(`/w/${slug}/c/${channelId}`)
+    await expect(name).toHaveText('#launch')
+    await expect(ada1.getByRole('button', { name: topic })).toBeAttached()
+    // Not cut, not even by a fraction of a pixel (which already shows an ellipsis).
+    const room = await name.evaluate((node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const style = getComputedStyle(node)
+      const inner =
+        node.getBoundingClientRect().width -
+        parseFloat(style.paddingLeft) -
+        parseFloat(style.paddingRight)
+      return inner - range.getBoundingClientRect().width
+    })
+    expect(room, `at ${width} px`).toBeGreaterThanOrEqual(0)
+  }
+  await ada1.setViewportSize({ width: 1280, height: 800 })
+  await adaContext.request.patch(`/api/v1/conversations/${channelId}`, { data: { topic: null } })
+})
+
 test('on a phone: the list, the conversation and its thread, one after the other', async () => {
   await grace1.setViewportSize({ width: 390, height: 844 })
   await grace1.goto(`/w/${slug}/c`)

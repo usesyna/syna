@@ -113,13 +113,16 @@ export function ConversationHeader({
           </button>
         </Tooltip>
         {conversation.topic ? (
-          <button
-            type="button"
-            onClick={() => setDetails('about')}
-            className="hidden min-w-0 cursor-pointer truncate text-sm text-fg-subtle hover:text-fg-muted md:block"
-          >
-            {conversation.topic}
-          </button>
+          // The topic takes only the room left over: the name of the conversation keeps its own.
+          <div className="hidden min-w-0 flex-1 basis-0 md:flex">
+            <button
+              type="button"
+              onClick={() => setDetails('about')}
+              className="min-w-0 cursor-pointer truncate text-sm text-fg-subtle hover:text-fg-muted"
+            >
+              {conversation.topic}
+            </button>
+          </div>
         ) : null}
       </TopBarSlot>
       <TopBarSlot slot="presence">

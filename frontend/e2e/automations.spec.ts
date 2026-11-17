@@ -439,3 +439,36 @@ test('a living block fills itself, live for everyone, and becomes text when deta
   await expect(bobEditor).toContainText('Signing keys rotate every 90 days')
   await bobContext.close()
 })
+
+test('a digest posted in a channel, run now, arrives there as the rule', async () => {
+  const channel = await json(
+    await context.request.post(`/api/v1/projects/${ids.atlas}/channels`, {
+      data: { name: 'atlas-digest', level_rank: 10 },
+    }),
+  )
+  await page.goto(`/w/${WORKSPACE}/automations/new?project=${ids.atlas}`)
+  const sentence = page.getByRole('region', { name: 'What it does' })
+  await page.getByRole('button', { name: /^When:/ }).click()
+  await page.getByText('Only when run by hand', { exact: true }).click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /^Then:/ }).click()
+  await page.getByText('Write a digest', { exact: true }).click()
+  await page.getByText('In a channel', { exact: true }).click()
+  await page.getByRole('combobox', { name: 'Channel' }).selectOption({ label: '#atlas-digest' })
+  await page.keyboard.press('Escape')
+  await expect(sentence).toContainText('post what changed in #atlas-digest.')
+  await page.getByRole('textbox', { name: 'Name' }).fill('Atlas digest')
+  await page.getByRole('button', { name: 'Create rule' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Atlas digest', level: 1 })).toBeVisible()
+  await expect(page.getByText('post what changed in #atlas-digest.')).toBeVisible()
+  await expect(page.getByRole('link', { name: '#atlas-digest' })).toBeVisible()
+  await page.getByRole('button', { name: 'Run now' }).click()
+  runJobs()
+
+  await page.getByRole('link', { name: '#atlas-digest' }).click()
+  await expect(page).toHaveURL(new RegExp(`/c/${channel.id}`))
+  const message = page.getByRole('article').filter({ hasText: 'Atlas digest' }).first()
+  await expect(message).toBeVisible()
+  await expect(message.getByText('Integration', { exact: true })).toBeVisible()
+})

@@ -151,8 +151,10 @@ async def test_a_channel_that_can_never_receive_the_rule_is_refused(api: Api, wo
     # The Secret project is read by fewer people than the channel.
     refused = await attempt(world.secret, notify)
     assert refused["code"] == "automation_rule.channel_audience"
+    assert refused["params"] == {"reason": "project"}
     refused = await attempt(None, notify, conditions={"min_level_rank": 20})
     assert refused["code"] == "automation_rule.channel_audience"
+    assert refused["params"] == {"reason": "level"}
     refused = await attempt(None, {"type": "notify", "conversation_id": direct["id"]})
     assert refused["code"] == "automation_rule.channel_target"
 
@@ -192,6 +194,7 @@ async def test_a_channel_with_a_guest_is_refused_and_checked_again_at_each_run(
     )
     assert refused.status_code == 422, refused.text
     assert refused.json()["code"] == "automation_rule.channel_audience"
+    assert refused.json()["params"] == {"reason": "guest"}
 
     # A guest who comes after the rule: nothing is posted from then on.
     channel = await create_channel(world.owner, world.general, "outages", level_rank=10)

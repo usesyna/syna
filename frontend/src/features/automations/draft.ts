@@ -172,7 +172,10 @@ export function checkDraft(draft: Draft): Problem[] {
     }
     if (folded.includes('none')) problems.push({ part: 'action', key: 'labelNone' })
   }
-  if (action.type === 'notify' && action.user_ids.length === 0) {
+  if (action.type === 'digest' && action.target === 'channel' && !action.conversation_id) {
+    problems.push({ part: 'action', key: 'channelRequired' })
+  }
+  if (action.type === 'notify' && action.user_ids.length === 0 && !action.conversation_id) {
     problems.push({ part: 'action', key: 'peopleRequired' })
   }
   if (action.type === 'connection_action' && (!action.connection_id || !action.action)) {
@@ -198,10 +201,22 @@ const DETAIL_PARTS: [RegExp, Problem['part']][] = [
   [/input|template|model_text/i, 'action'],
 ]
 
+/** Refusals of the channel a rule posts in, by code and reason, as `editor.problems` keys. */
+const CHANNEL_PROBLEMS: Record<string, string> = {
+  'automation_rule.channel_audience:guest': 'channelGuest',
+  'automation_rule.channel_audience:project': 'channelProject',
+  'automation_rule.channel_audience:level': 'channelLevel',
+  'automation_rule.channel_target': 'channelTarget',
+  'conversation.not_found': 'channelMissing',
+}
+
 /** Which part a refusal of the server is about, with its words. */
 export function problemOf(error: unknown): Problem {
   if (!(error instanceof ApiError)) return { part: 'general', key: 'server' }
   const detail = error.detail ?? undefined
+  const reason = typeof error.params.reason === 'string' ? `:${error.params.reason}` : ''
+  const channel = CHANNEL_PROBLEMS[`${error.code}${reason}`] ?? CHANNEL_PROBLEMS[error.code ?? '']
+  if (channel) return { part: 'action', key: channel }
   if (error.code && CODE_PARTS[error.code]) {
     return { part: CODE_PARTS[error.code]!, key: 'server', detail }
   }

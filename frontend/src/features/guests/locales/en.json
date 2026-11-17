@@ -50,5 +50,23 @@
     "done": "{{name}} is now a member",
     "failed": "Couldn't change this person."
   },
-  "channelsGroup": "Channels"
+  "channelsGroup": "Channels",
+  "setting": {
+    "title": "Guests",
+    "lead": "People from outside the company, who take part only in the channels they are added to.",
+    "who": "Who may invite guests",
+    "modes": {
+      "off": "Nobody",
+      "offHelp": "Guests are switched off. Invitations not yet accepted stop working.",
+      "admins": "Admins",
+      "adminsHelp": "Only owners and admins invite guests and add them to channels.",
+      "managers": "Admins and channel managers",
+      "managersHelp": "The managers of a channel may also invite guests into it."
+    },
+    "saved": {
+      "off": "Guests are switched off",
+      "admins": "Only admins invite guests now",
+      "managers": "Channel managers can invite guests too"
+    }
+  }
 }

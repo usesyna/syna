@@ -444,6 +444,48 @@ test('a guest is invited to one channel, sees only that, and is tagged', async (
   await guestContext.close()
 })
 
+test('who may invite guests follows the workspace setting, chosen under People', async () => {
+  const managed = await adaContext.request.put(
+    `/api/v1/conversations/${channelId}/members/${idaId}`,
+    { data: { is_manager: true } },
+  )
+  expect(managed.ok()).toBe(true)
+  const inviteIn = async (page: Page) => {
+    await page.goto(`/w/${slug}/c/${channelId}`)
+    await page.getByRole('button', { name: 'More', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Details' }).click()
+    const details = page.getByRole('dialog')
+    await details.getByRole('tab', { name: 'Members' }).click()
+    await expect(details.getByRole('button', { name: /^Add/ })).toBeVisible()
+    const invite = details.getByRole('button', { name: 'Invite a guest' })
+    const shown = await invite.isVisible()
+    await page.keyboard.press('Escape')
+    return shown
+  }
+  const choose = async (name: RegExp, saved: string) => {
+    await adaPage.goto(`/w/${slug}/people`)
+    const who = adaPage.getByRole('group', { name: 'Who may invite guests' })
+    await who.getByRole('radio', { name }).click()
+    await expect(adaPage.getByText(saved)).toBeVisible()
+  }
+
+  // By default only admins: Ida manages #launch but is not offered the invitation.
+  await adaPage.goto(`/w/${slug}/people`)
+  await expect(adaPage.getByRole('heading', { name: 'Guests', level: 2 })).toBeVisible()
+  await expect(adaPage.getByRole('radio', { name: /^Admins Only owners/ })).toBeChecked()
+  expect(await inviteIn(idaPage)).toBe(false)
+  expect(await inviteIn(adaPage)).toBe(true)
+
+  await choose(/^Admins and channel managers/, 'Channel managers can invite guests too')
+  expect(await inviteIn(idaPage)).toBe(true)
+
+  await choose(/^Nobody/, 'Guests are switched off')
+  expect(await inviteIn(adaPage)).toBe(false)
+  expect(await inviteIn(idaPage)).toBe(false)
+
+  await choose(/^Admins Only owners/, 'Only admins invite guests now')
+})
+
 test('screens of the notification centre', async () => {
   test.skip(!SHOTS, 'screenshots are written only when SYNA_E2E_SHOTS is set')
   await open(idaPage, `/w/${slug}`)
