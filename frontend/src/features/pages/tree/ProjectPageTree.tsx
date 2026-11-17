@@ -78,6 +78,8 @@ interface TreeContext {
   actions: ReturnType<typeof usePageActions>
   move: (page: { id: string; title: string }, target: MoveTarget) => void
   openMoveDialog: (page: PageNode) => void
+  /** The project shows other rows, so it is not empty without pages. */
+  hasOtherRows: boolean
 }
 
 /** Something else to create from the "+" of a project, next to a page. */
@@ -95,6 +97,7 @@ export function ProjectPageTree({
   pathname,
   newItems = [],
   children,
+  hasOtherRows = false,
 }: {
   workspace: Workspace
   project: Project
@@ -103,6 +106,8 @@ export function ProjectPageTree({
   newItems?: NewItem[]
   /** More rows of the project, under its pages, while it is open. */
   children?: ReactNode
+  /** Whether `children` shows any row: the "no pages" hint is left out then. */
+  hasOtherRows?: boolean
 }) {
   const { t } = useTranslation('pages')
   const notify = useToast()
@@ -148,6 +153,7 @@ export function ProjectPageTree({
         },
       ),
     openMoveDialog: setMoving,
+    hasOtherRows,
   }
 
   const branchId = `project-${project.id}-pages`
@@ -309,7 +315,7 @@ function PageList({
 
   const pages = children.data
   if (pages.length === 0) {
-    if (parentId !== null) return null
+    if (parentId !== null || context.hasOtherRows) return null
     return (
       <p className="py-1 pr-2 text-xs text-fg-subtle" style={{ paddingLeft: guide + 10 }}>
         {t('tree.empty')}

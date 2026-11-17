@@ -14,6 +14,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { errorMessage } from '@/api/errors'
@@ -27,6 +28,7 @@ import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { PaletteSearch } from '@/features/search/PaletteSearch'
 import { useSourceShell } from '@/features/sources/useSourceShell'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
+import { useWhiteboards } from '@/features/whiteboards/api'
 import { WhiteboardRows } from '@/features/whiteboards/tree/WhiteboardRows'
 import { useWhiteboardCreator } from '@/features/whiteboards/useWhiteboardActions'
 import { useWhiteboardCommands } from '@/features/whiteboards/useWhiteboardCommands'
@@ -176,7 +178,7 @@ export function ShellLayout() {
       href,
       current: pathname === href,
       node: (
-        <ProjectPageTree
+        <ProjectNode
           workspace={workspace}
           project={project}
           pathname={pathname}
@@ -190,7 +192,7 @@ export function ShellLayout() {
           ]}
         >
           <WhiteboardRows workspace={workspace} project={project} pathname={pathname} />
-        </ProjectPageTree>
+        </ProjectNode>
       ),
     }
   })
@@ -325,6 +327,12 @@ export function ShellLayout() {
 }
 
 /** On narrow screens the sidebar is a drawer: following one of its links closes it. */
+/** A project in the sidebar: its pages, then its whiteboards. */
+function ProjectNode(props: Omit<ComponentProps<typeof ProjectPageTree>, 'hasOtherRows'>) {
+  const boards = useWhiteboards(props.project.id)
+  return <ProjectPageTree {...props} hasOtherRows={Boolean(boards.data?.length)} />
+}
+
 function CloseDrawerOnNavigate({ pathname }: { pathname: string }) {
   const { setSidebarOpen } = useShell()
   useEffect(() => setSidebarOpen(false), [pathname, setSidebarOpen])
