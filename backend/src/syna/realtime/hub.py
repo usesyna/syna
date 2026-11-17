@@ -466,6 +466,8 @@ _SESSION_ENDED = frozenset(
         "user.change_password",
         "user.set_password",
         "auth.sign_out",
+        "session.end",
+        "session.end_others",
     }
 )
 # What the sessions of a person satisfy changed: their streams start again.

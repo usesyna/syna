@@ -7,13 +7,14 @@ import uuid
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from websockets.exceptions import ConnectionClosed
 
 from syna import realtime
 from syna.messaging import throttle
-from syna.realtime.hub import CLOSE_TRY_AGAIN
+from syna.realtime.hub import CLOSE_TRY_AGAIN, CLOSE_UNAUTHENTICATED
 from syna.realtime.models import RealtimeEvent
 
-from .conftest import Actor, Api, Stream, Streams, World
+from .conftest import FRAME_TIMEOUT, PASSWORD, Actor, Api, Stream, Streams, World
 from .messaging import add_member, create_channel, join, mention, open_direct, post
 from .test_two_step import enrol
 
@@ -523,3 +524,66 @@ async def test_a_session_without_two_step_gets_nothing_of_a_workspace_that_requi
     assert (await resumed.expect("message.created"))["data"]["message"]["body"] == (
         "for verified sessions"
     )
+
+
+# --- Sessions and clearance ---------------------------------------------------
+
+
+async def test_lowering_a_clearance_stops_the_events_of_channels_above_it_at_once(
+    world: World, peer: Actor, streams: Streams, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.admin, world.general, "Board")
+    connected = await connect(streams, world.admin, peer)
+    await post(world.admin, channel, "before")
+
+    lowered = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{peer.id}", json={"clearance_rank": 0}
+    )
+    assert lowered.status_code == 200, lowered.text
+    await post(world.admin, channel, "after")
+
+    frames = await received(db, connected)
+    assert bodies(frames["admin"]) == ["before", "after"]
+    assert types(frames["peer"]) == ["message.created", "access.changed"]
+    assert (await peer.client.get(f"/conversations/{channel['id']}/messages")).status_code == 404
+
+
+@pytest.mark.parametrize("ended", ["that session", "the other sessions"])
+async def test_ending_a_session_from_another_one_closes_its_stream_at_once(
+    api: Api, world: World, streams: Streams, ended: str
+) -> None:
+    stream = await streams.connect(world.editor)
+    other = api.client()
+    login = {"email": world.editor.email, "password": PASSWORD}
+    assert (await other.post("/auth/login", json=login)).status_code == 200
+
+    if ended == "that session":
+        [first] = [s for s in (await other.get("/auth/sessions")).json() if not s["current"]]
+        response = await other.delete(f"/auth/sessions/{first['id']}")
+    else:
+        response = await other.delete("/auth/sessions")
+
+    assert response.status_code == 204, response.text
+    # Long before a heartbeat checks the sessions again.
+    assert await asyncio.wait_for(stream.closed(), FRAME_TIMEOUT) == CLOSE_UNAUTHENTICATED
+
+
+async def test_an_administrator_resetting_two_step_stops_the_stream_at_once(
+    world: World, streams: Streams
+) -> None:
+    await enrol(world.editor)
+    stream = await streams.connect(world.editor)
+
+    reset = await world.owner.client.post(
+        f"/instance/users/{world.editor.id}/two-step/reset", json={"password": PASSWORD}
+    )
+
+    assert reset.status_code == 204, reset.text
+    assert await asyncio.wait_for(stream.closed(), FRAME_TIMEOUT) in (
+        CLOSE_TRY_AGAIN,
+        CLOSE_UNAUTHENTICATED,
+    )
+    # The sessions of the person ended with the reset: the stream does not come back.
+    with pytest.raises(ConnectionClosed) as closed:
+        await streams.connect(world.editor)
+    assert closed.value.rcvd.code == CLOSE_UNAUTHENTICATED
