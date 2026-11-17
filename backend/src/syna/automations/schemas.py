@@ -391,15 +391,21 @@ class AutomationOverviewRule(BaseModel):
     trigger: str
     state: RuleState
     is_default: bool
-    last_run_at: datetime | None
+    last_run_at: datetime | None = Field(
+        description="Null too when the caller is not cleared for all the rule reads."
+    )
     last_status: str | None
-    failures_24h: int
-    runs_24h: int
+    failures_24h: int | None = Field(
+        description="Null unless the caller is cleared for all the rule reads (its owner's level)."
+    )
+    runs_24h: int | None
 
 
 class AutomationOverview(BaseModel):
     model_configured: bool
-    model_calls_24h: int
+    model_calls_24h: int | None = Field(
+        description="Null unless the caller is an admin cleared for every level of the workspace."
+    )
     model_call_budget: int
     cost_usd_24h: Decimal | None
     rules: list[AutomationOverviewRule]

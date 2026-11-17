@@ -27,7 +27,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,6 +37,7 @@ from syna.automations import actions
 from syna.automations.actions import ActionFailed, BlockRemoved, BudgetExhausted, RunContext
 from syna.automations.living import human_hash
 from syna.automations.models import AutomationRule, AutomationRun, RunStatus
+from syna.automations.origin import imported_echo
 from syna.automations.schemas import (
     ITEM_ACTIONS,
     MODEL_ACTIONS,
@@ -65,9 +66,13 @@ DAILY_MODEL_CALLS = 1000
 PAUSE_AFTER_FAILURES = 5
 RATE_LIMIT_DELAY = timedelta(minutes=5)
 BATCH_LIMIT = 50
+# Items looked at in one batch, matching the conditions or not.
+BATCH_SCAN = 500
 BATCH_WINDOW = timedelta(days=7)
-# A run left ``running`` this long belongs to a worker that died: it can be taken over.
-STALE_RUN = timedelta(minutes=30)
+# A run belongs to its worker this long after it last showed progress (``actions.renew_lease``);
+# past it, the worker died: a redelivery takes it over, or the sweeper runs it again.
+RUN_LEASE = timedelta(minutes=15)
+ABANDONED_BATCH = 100
 
 RUN_TASK = "automations.run_rule"
 
@@ -168,16 +173,6 @@ async def pause(session: AsyncSession, rule: AutomationRule, code: str, reason: 
     )
 
 
-async def model_calls_today(session: AsyncSession, workspace_id: uuid.UUID) -> int:
-    used = await session.scalar(
-        select(func.coalesce(func.sum(AutomationRun.model_calls), 0)).where(
-            AutomationRun.workspace_id == workspace_id,
-            AutomationRun.created_at > func.now() - timedelta(days=1),
-        )
-    )
-    return int(used or 0)
-
-
 async def _rate_limited(session: AsyncSession, rule: AutomationRule) -> bool:
     per_rule = await session.scalar(
         select(func.count()).where(
@@ -238,20 +233,35 @@ async def page_mirror(session: AsyncSession, page_id: uuid.UUID) -> MemoryItem |
 
 
 async def _batch(ctx: RunContext) -> list[MemoryItem]:
-    """For a scheduled or manual run of an item rule: the items changed since its last run."""
-    last = await ctx.session.scalar(
-        select(func.max(AutomationRun.created_at)).where(
-            AutomationRun.rule_id == ctx.rule.id, AutomationRun.status == RunStatus.SUCCEEDED
+    """For a scheduled or manual run of an item rule: the items changed after its cursor.
+
+    Oldest first by ``(updated_at, id)``, so that the cursor moves only past
+    what was looked at (:func:`_act`), and the rest waits for the next batch.
+    """
+    rule = ctx.rule
+    if rule.batch_cursor_at is not None and rule.batch_cursor_id is not None:
+        at, after_id = rule.batch_cursor_at, rule.batch_cursor_id
+    else:
+        last = await ctx.session.scalar(
+            select(func.max(AutomationRun.created_at)).where(
+                AutomationRun.rule_id == rule.id, AutomationRun.status == RunStatus.SUCCEEDED
+            )
         )
-    )
-    since = last or datetime.now(UTC) - BATCH_WINDOW
+        at, after_id = last or datetime.now(UTC) - BATCH_WINDOW, uuid.UUID(int=0)
     stmt = (
-        readable_items(ctx.principal, workspace_id=ctx.workspace.id, project_id=ctx.rule.project_id)
-        .where(MemoryItem.updated_at >= since)
-        .order_by(MemoryItem.updated_at.desc())
-        .limit(BATCH_LIMIT)
+        readable_items(ctx.principal, workspace_id=ctx.workspace.id, project_id=rule.project_id)
+        .where(
+            or_(
+                MemoryItem.updated_at > at,
+                and_(MemoryItem.updated_at == at, MemoryItem.id > after_id),
+            )
+        )
+        .order_by(MemoryItem.updated_at, MemoryItem.id)
+        .limit(BATCH_SCAN)
     )
-    return list(await ctx.session.scalars(stmt))
+    items = list(await ctx.session.scalars(stmt))
+    ctx.more = len(items) == BATCH_SCAN
+    return items
 
 
 # --- Running --------------------------------------------------------------------
@@ -296,6 +306,7 @@ async def _claim(
             status=RunStatus.RUNNING,
             target_type=target_type,
             target_id=target_id,
+            lease_until=func.now() + RUN_LEASE,
         )
         .on_conflict_do_nothing(index_elements=["rule_id", "dedupe_key"])
         .returning(AutomationRun.id)
@@ -308,15 +319,14 @@ async def _claim(
         )
         if existing is None:
             return None
-        stale = (
-            existing.status is RunStatus.RUNNING
-            and existing.created_at < datetime.now(UTC) - STALE_RUN
-        )
+        held_until = existing.lease_until or existing.created_at + RUN_LEASE
+        stale = existing.status is RunStatus.RUNNING and held_until < datetime.now(UTC)
         if existing.status is not RunStatus.FAILED and not stale:
             return None
         existing.status = RunStatus.RUNNING
         existing.attempts += 1
         existing.error = None
+        existing.lease_until = datetime.now(UTC) + RUN_LEASE
         run_id = existing.id
     else:
         run_id = inserted
@@ -383,7 +393,7 @@ async def _context(
     ready: bool,
     dry_run: bool,
 ) -> RunContext:
-    budget = DAILY_MODEL_CALLS - await model_calls_today(session, workspace.id)
+    budget = DAILY_MODEL_CALLS - await actions.model_calls_today(session, workspace.id)
     return RunContext(
         session=session,
         rule=rule,
@@ -393,6 +403,7 @@ async def _context(
         ceiling=get_settings(workspace).external_processing_max_rank,
         model_ready=ready,
         budget_left=max(budget, 0),
+        budget_limit=DAILY_MODEL_CALLS,
         dry_run=dry_run,
     )
 
@@ -403,20 +414,30 @@ async def _act(ctx: RunContext, items: list[MemoryItem] | None, batch: bool) -> 
     if action not in ITEM_ACTIONS:
         await actions.PAGE_ACTIONS[action](ctx)
         return
+    matched = 0
     for item in items or []:
+        # A batch moves its checkpoint past each item once it is done with it.
+        position = (item.updated_at, item.id)
+        if batch:
+            if not matches(ctx.rule, ctx.definition.conditions, item):
+                ctx.checkpoint = position
+                continue
+            if matched >= BATCH_LIMIT:
+                ctx.more = True
+                return
+            matched += 1
         try:
             await get_readable(ctx.session, ctx.principal, item.id)
         except (ItemNotFound, ApiError):
             ctx.skip("no_access")
+            ctx.checkpoint = position
             continue
-        if batch:
-            if not matches(ctx.rule, ctx.definition.conditions, item):
-                continue
-            reason = actions.precondition(ctx.definition, item)
-            if reason is not None:
-                ctx.skip(reason)
-                continue
+        if batch and (reason := actions.precondition(ctx.definition, item)) is not None:
+            ctx.skip(reason)
+            ctx.checkpoint = position
+            continue
         await actions.ITEM_ACTIONS[action](ctx, item)
+        ctx.checkpoint = position
 
 
 async def run_rule(
@@ -451,7 +472,7 @@ async def run_rule(
         if trigger == "memory_item":
             assert item_id is not None
             item = await session.get(MemoryItem, item_id)
-            if item is None or item.trashed_at is not None:
+            if item is None or item.trashed_at is not None or await imported_echo(session, item):
                 return
             dedupe_key = f"item:{item.id}:{item.content_hash}"
             target_type, target_id = "memory_item", item.id
@@ -503,6 +524,8 @@ async def run_rule(
         rule = await session.get(AutomationRule, rule_id, populate_existing=True)
         assert rule is not None
         ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=False)
+        ctx.run_id, ctx.lease = run_id, RUN_LEASE
+        batch, exhausted = False, False
         try:
             if action in MODEL_ACTIONS and ctx.budget_left <= 0:
                 raise BudgetExhausted()
@@ -510,10 +533,11 @@ async def run_rule(
                 batch = item is None
                 items = [item] if item is not None else await _batch(ctx)
             else:
-                batch, items = False, None
+                items = None
             await _act(ctx, items, batch)
         except BudgetExhausted:
             ctx.skip("budget")
+            exhausted = True
         except BlockRemoved:
             await session.rollback()
             await _failed(
@@ -547,6 +571,19 @@ async def run_rule(
         run = await session.get(AutomationRun, run_id, populate_existing=True)
         assert run is not None
         rule.consecutive_failures = 0
+        if batch and ctx.checkpoint is not None:
+            rule.batch_cursor_at, rule.batch_cursor_id = ctx.checkpoint
+        if batch and ctx.more and not exhausted:
+            # The rest of the items, in a batch of its own.
+            follow = f"continue:{uuid.uuid4()}"
+            await jobs.enqueue(
+                session,
+                RUN_TASK,
+                idempotency_key=job_key(rule, "schedule", key=follow),
+                rule_id=rule.id,
+                trigger=trigger,
+                key=follow,
+            )
         await _finish(session, run, ctx, status, None)
         await session.commit()
 
@@ -570,6 +607,56 @@ async def _failed(
         )
         return True
     return False
+
+
+# --- Abandoned runs ---------------------------------------------------------------
+
+ABANDONED = "The run stopped before it finished (its worker ended): it is run again."
+
+
+async def recover_abandoned(session: AsyncSession) -> int:
+    """Fail the runs whose worker died, and queue each of them again; returns how many.
+
+    The new attempt takes the run over (``_claim``). An outward action it had
+    sent without knowing the answer is not sent again (``actions.connection_action``).
+    """
+    runs = list(
+        await session.scalars(
+            select(AutomationRun)
+            .where(
+                AutomationRun.status == RunStatus.RUNNING,
+                func.coalesce(AutomationRun.lease_until, AutomationRun.created_at + RUN_LEASE)
+                < func.now(),
+            )
+            .order_by(AutomationRun.created_at)
+            .limit(ABANDONED_BATCH)
+            .with_for_update(skip_locked=True)
+        )
+    )
+    for run in runs:
+        run.status = RunStatus.FAILED
+        run.error = ABANDONED
+        run.finished_at = datetime.now(UTC)
+        rule = await session.get(AutomationRule, run.rule_id)
+        if rule is None:
+            continue
+        item_id = run.target_id if run.target_type == "memory_item" else None
+        page_id = run.target_id if run.target_type == "page" else None
+        key = None
+        if run.trigger in ("schedule", "manual"):
+            key = run.dedupe_key.split(":", 1)[1]
+        await jobs.enqueue(
+            session,
+            RUN_TASK,
+            idempotency_key=job_key(rule, run.trigger, item_id=item_id, page_id=page_id, key=key),
+            rule_id=rule.id,
+            trigger=run.trigger,
+            item_id=item_id,
+            page_id=page_id,
+            key=key,
+        )
+    await session.flush()
+    return len(runs)
 
 
 # --- Dry run --------------------------------------------------------------------
@@ -597,6 +684,7 @@ async def dry_run(
             "This rule needs a model and none is configured for automations",
         )
     ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=True)
+    ctx.caller = caller
     if action in ITEM_ACTIONS:
         if item_id is None:
             raise ApiError(

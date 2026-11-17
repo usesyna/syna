@@ -708,8 +708,13 @@ async def activate(
     connection_id: uuid.UUID,
     *,
     transport: httpx.AsyncBaseTransport | None = None,
+    schedule: bool = True,
 ) -> Connection:
-    """Check the connection once more and start it: the first sync is a full one."""
+    """Check the connection once more and start it: the first sync is a full one.
+
+    Without ``schedule`` no sync is queued or due: the caller runs the one it
+    wants inline (the sample data, against a fake service).
+    """
     connection = await get_connection(session, principal, connection_id, manage=True)
     if connection.state is not ConnectionState.DRAFT:
         raise _conflict("Only a connection being set up can be activated")
@@ -724,7 +729,11 @@ async def activate(
         raise _conflict("Only a connection being set up can be activated")
     connection.state = ConnectionState.ACTIVE
     connection.cursor = {}
-    await _schedule_now(session, connection, RunTrigger.ACTIVATE)
+    if schedule:
+        await _schedule_now(session, connection, RunTrigger.ACTIVATE)
+    else:
+        connection.next_sync_at = None
+        await session.flush()
     await _emit(session, "activate", connection)
     return connection
 

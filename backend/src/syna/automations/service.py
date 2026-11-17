@@ -22,10 +22,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
-from syna.automations import defaults, engine, living
+from syna.automations import actions, defaults, engine, living
 from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
 from syna.automations.schedule import next_run_at
 from syna.automations.schemas import (
+    ITEM_ACTIONS,
     MODEL_ACTIONS,
     AutomationBlockSource,
     AutomationLivingBlockCreate,
@@ -46,7 +47,7 @@ from syna.memory.access import ReferenceState, resolve_references
 from syna.pages import service as pages
 from syna.pages.models import PageKind
 from syna.permissions import Principal, Role, WorkspaceAccess
-from syna.workspaces.models import Workspace, WorkspaceMember
+from syna.workspaces.models import ConfidentialityLevel, Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
 
 
@@ -253,6 +254,15 @@ async def _check_references(
         await permissions.require_project_access(
             session, principal, connection.project_id, Role.EDITOR
         )
+        sources = {project_id} if project_id else set()
+        sources.update(definition.conditions.project_ids)
+        for source in sources:
+            if not await actions.within_connection_audience(session, connection.project_id, source):
+                raise _invalid(
+                    "connection_audience",
+                    "The connection is read by people who cannot read this project: choose a "
+                    "connection of the same project",
+                )
         names = {
             spec["name"]
             for spec in await connections.list_actions(session, principal, connection.id)
@@ -502,11 +512,41 @@ async def run_now(session: AsyncSession, principal: Principal, rule_id: uuid.UUI
     return job is not None
 
 
+async def _reads_all_of(
+    session: AsyncSession, caller: WorkspaceAccess, rule: AutomationRule
+) -> bool:
+    """Whether the caller is cleared for all a run of the rule may read: its owner's level.
+
+    A rule reads with its owner's access, so its runs as a whole (and their
+    counts) are only for people cleared at least as high as the owner.
+    """
+    owner = None
+    if rule.owner_id is not None:
+        owner = await permissions.get_workspace_access(
+            session,
+            Principal(user_id=rule.owner_id, workspace_id=rule.workspace_id),
+            rule.workspace_id,
+        )
+    needed = owner.clearance_rank if owner is not None else permissions.UNLIMITED_CLEARANCE
+    return caller.clearance_rank >= needed
+
+
+async def _run_visible(session: AsyncSession, principal: Principal, run: AutomationRun) -> bool:
+    """A run of an item action on one target the caller can read: about that target only."""
+    if run.target_id is None:
+        return False
+    if run.target_type == "page":
+        return await pages.find_page(session, principal, run.target_id) is not None
+    references = await resolve_references(session, principal, [run.target_id])
+    return references[run.target_id].state is ReferenceState.AVAILABLE
+
+
 async def list_runs(
     session: AsyncSession, principal: Principal, rule_id: uuid.UUID, *, limit: int
 ) -> list[AutomationRun]:
+    """The runs of a rule the caller may know of: all of them, or those on what they can read."""
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
-    return list(
+    runs = list(
         await session.scalars(
             select(AutomationRun)
             .where(AutomationRun.rule_id == rule.id)
@@ -514,6 +554,12 @@ async def list_runs(
             .limit(limit)
         )
     )
+    caller = await permissions.require_workspace_access(session, principal, rule.workspace_id)
+    if await _reads_all_of(session, caller, rule):
+        return runs
+    if rule.action["type"] not in ITEM_ACTIONS:
+        return []
+    return [run for run in runs if await _run_visible(session, principal, run)]
 
 
 async def overview(
@@ -522,7 +568,9 @@ async def overview(
     visible = await list_rules(session, principal, workspace_id)
     ready = await model_configured(session, workspace_id)
     since = datetime.now(UTC) - timedelta(days=1)
-    ids = [found.rule.id for found in visible]
+    caller = await permissions.require_workspace_access(session, principal, workspace_id)
+    # Activity is counted over everything a rule reads: only for who is cleared for all of it.
+    ids = [found.rule.id for found in visible if await _reads_all_of(session, caller, found.rule)]
     stats: dict[uuid.UUID, Any] = {}
     if ids:
         rows = await session.execute(
@@ -548,19 +596,32 @@ async def overview(
             (newest.c.rule_id == AutomationRun.rule_id) & (newest.c.at == AutomationRun.created_at),
         )
         last = {run.rule_id: run for run in await session.scalars(latest)}
-    totals = (
-        await session.execute(
-            select(
-                func.coalesce(func.sum(AutomationRun.model_calls), 0),
-                func.sum(AutomationRun.cost_usd),
-            ).where(AutomationRun.workspace_id == workspace_id, AutomationRun.created_at >= since)
+    calls: int | None = None
+    cost: Decimal | None = None
+    # The totals mix every rule of the workspace: for admins cleared for every level.
+    top = await session.scalar(
+        select(func.max(ConfidentialityLevel.rank)).where(
+            ConfidentialityLevel.workspace_id == workspace_id
         )
-    ).one()
+    )
+    if caller.role.at_least(Role.ADMIN) and caller.clearance_rank >= (top or 0):
+        totals = (
+            await session.execute(
+                select(
+                    func.coalesce(func.sum(AutomationRun.model_calls), 0),
+                    func.sum(AutomationRun.cost_usd),
+                ).where(
+                    AutomationRun.workspace_id == workspace_id, AutomationRun.created_at >= since
+                )
+            )
+        ).one()
+        calls = int(totals[0])
+        cost = Decimal(totals[1]) if totals[1] is not None else None
     return AutomationOverview(
         model_configured=ready,
-        model_calls_24h=int(totals[0]),
+        model_calls_24h=calls,
         model_call_budget=engine.DAILY_MODEL_CALLS,
-        cost_usd_24h=Decimal(totals[1]) if totals[1] is not None else None,
+        cost_usd_24h=cost,
         rules=[
             AutomationOverviewRule(
                 id=found.rule.id,
@@ -572,8 +633,16 @@ async def overview(
                 is_default=found.rule.default_key is not None,
                 last_run_at=last[found.rule.id].created_at if found.rule.id in last else None,
                 last_status=last[found.rule.id].status.value if found.rule.id in last else None,
-                failures_24h=stats[found.rule.id].failures if found.rule.id in stats else 0,
-                runs_24h=stats[found.rule.id].runs if found.rule.id in stats else 0,
+                failures_24h=(
+                    (stats[found.rule.id].failures if found.rule.id in stats else 0)
+                    if found.rule.id in ids
+                    else None
+                ),
+                runs_24h=(
+                    (stats[found.rule.id].runs if found.rule.id in stats else 0)
+                    if found.rule.id in ids
+                    else None
+                ),
             )
             for found in visible
         ],
@@ -697,6 +766,16 @@ async def detach_living_block(
     if binding is None:
         raise ApiError(
             status.HTTP_404_NOT_FOUND, "living_block.not_found", "This page has no such block"
+        )
+    # From now on the content is the caller's own text: they must read all it came from.
+    inputs = {*binding.input_ids, *binding.source_ids}
+    references = await resolve_references(session, principal, inputs)
+    if any(reference.state is not ReferenceState.AVAILABLE for reference in references.values()):
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "living_block.sources_unreadable",
+            "This block was made from content you cannot read: only someone who can read all "
+            "of it can detach it",
         )
     rule = await session.get(AutomationRule, rule_id)
     assert rule is not None

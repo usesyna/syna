@@ -19,6 +19,7 @@ Modules
 * ``actions``: what each action does, and the model calls through ``syna.llm``.
 * ``living``: the page regions rules own (living blocks and digests).
 * ``origin``: content written by a rule does not trigger rules.
+* ``provenance``: a block's content is blanked when what it came from leaves its page's scope.
 
 Trust
 -----
@@ -53,4 +54,5 @@ recipients for the notifications domain.
 CAPABILITIES = ("automations",)
 
 # The subscribers are registered on import.
+from syna.automations import provenance as _provenance  # noqa: E402, F401
 from syna.automations import triggers as _triggers  # noqa: E402, F401
