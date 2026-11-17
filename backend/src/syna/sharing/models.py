@@ -23,6 +23,10 @@ class SuspendReason(enum.StrEnum):
     TRASHED = "trashed"
     MOVED = "moved"
     SETTING_OFF = "setting_off"
+    # Who confirmed the link may no longer publish it (role, workspace rule, clearance,
+    # membership). Decided when the link is read, never stored: it ends as soon as that
+    # person may publish again or someone else confirms the link.
+    CANNOT_PUBLISH = "cannot_publish"
 
 
 class PublicLink(UpdatedAtMixin, Base):

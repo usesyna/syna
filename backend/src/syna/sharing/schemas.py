@@ -10,10 +10,12 @@ from syna.sharing.models import SuspendReason
 LinkStatus = Literal["active", "suspended", "expired", "unavailable"]
 
 STATUS_DESCRIPTION = (
-    "`active`: anyone with the link reads the page now. `suspended`: stopped by a level raise, "
-    "the trash, a move or the workspace setting; resuming needs a new confirmation. `expired`: "
-    "past its expiry date. `unavailable`: not served for now (public links turned off on the "
-    "instance, or whoever confirmed the link can no longer publish the page)."
+    "`active`: anyone with the link reads the page now. `suspended`: not served, see "
+    "`suspended_reason`: stopped by a level raise, the trash, a move or the workspace setting, "
+    "or (`cannot_publish`) whoever confirmed the link could not create it now (role, workspace "
+    "rule, clearance, membership); someone who may publish resumes it with a new confirmation "
+    "and becomes who confirmed it. `expired`: past its expiry date. `unavailable`: not served "
+    "for now (public links turned off on the instance)."
 )
 
 

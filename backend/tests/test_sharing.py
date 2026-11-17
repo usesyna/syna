@@ -608,7 +608,61 @@ async def test_a_link_stops_when_who_confirmed_it_can_no_longer_publish(
     )
     assert demoted.status_code == 200, demoted.text
     await assert_gone(anonymous, token)
-    assert (await state(world.owner, target["id"]))["link"]["status"] == "unavailable"
+    link = (await state(world.owner, target["id"]))["link"]
+    assert (link["status"], link["suspended_reason"]) == ("suspended", "cannot_publish")
+
+
+async def test_links_follow_the_current_publishing_rule_and_can_be_taken_over(
+    world: World, anonymous: AsyncClient
+) -> None:
+    async def member(actor: Actor, **fields) -> None:
+        response = await world.owner.client.patch(
+            f"/workspaces/{world.acme}/members/{actor.id}", json=fields
+        )
+        assert response.status_code == 200, response.text
+
+    async def suspended(page_id: str, token: str) -> None:
+        await assert_gone(anonymous, token)
+        link = (await state(world.owner, page_id))["link"]
+        assert (link["status"], link["suspended_reason"]) == ("suspended", "cannot_publish")
+        assert (await state(world.admin, page_id))["published"] is False
+
+    # An admin publishes while only admins may, then becomes an editor.
+    await allow(world, "admins")
+    by_admin = await page(world.owner, world.general, "By admin", level_rank=0)
+    admin_token = (await publish(world.admin, by_admin["id"]))["link"]["token"]
+    await member(world.admin, role="editor")
+    await suspended(by_admin["id"], admin_token)
+
+    # An editor publishes while editors may; then only admins may.
+    await allow(world, "editors")
+    assert (await read(anonymous, admin_token)).status_code == 200
+    by_editor = await page(world.owner, world.general, "By editor", level_rank=0)
+    editor_token = (await publish(world.editor, by_editor["id"]))["link"]["token"]
+    await allow(world, "admins")
+    await suspended(by_editor["id"], editor_token)
+    await suspended(by_admin["id"], admin_token)
+
+    # A clearance below the level of the page, or leaving the workspace, stops it too.
+    await allow(world, "editors")
+    assert (await read(anonymous, editor_token)).status_code == 200
+    internal = await page(world.owner, world.general, "Internal", level_rank=10)
+    internal_token = (await publish(world.editor, internal["id"]))["link"]["token"]
+    await member(world.editor, clearance_rank=0)
+    await suspended(internal["id"], internal_token)
+    assert (await read(anonymous, editor_token)).status_code == 200
+    removed = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{world.editor.id}")
+    assert removed.status_code == 204, removed.text
+    await suspended(by_editor["id"], editor_token)
+
+    # Who may publish now takes the link over with a new confirmation; the address stays.
+    owner_view = await state(world.owner, by_editor["id"])
+    assert (owner_view["can_manage"], owner_view["link"]["token"]) == (True, editor_token)
+    await change(world.owner, by_editor["id"], resume=True, confirm=True)
+    assert (await read(anonymous, editor_token)).status_code == 200
+    link = (await state(world.owner, by_editor["id"]))["link"]
+    assert (link["status"], link["suspended_reason"]) == ("active", None)
+    assert link["confirmed_by"]["id"] == str(world.owner.id)
 
 
 async def test_expiry_and_revocation(

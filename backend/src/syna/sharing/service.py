@@ -28,9 +28,12 @@ publish again silently:
   link (with its subtree) until the link is confirmed again;
 * the workspace setting turned ``off``: every link of the workspace is suspended.
 
-A link also stops serving, without being suspended, when it expires, when the
-instance forbids public links and when the person who confirmed it can no
-longer publish the page.
+A link is also suspended, decided at every request, while the person who
+confirmed it could not create it now: their current role in the project
+against the workspace's current rule, their membership and their clearance
+for the confirmed level (reason ``cannot_publish``). Someone else who may
+publish takes it over by confirming it again. A link stops serving, without
+being suspended, when it expires and when the instance forbids public links.
 
 For other domains: :func:`share_state` (is a page public, and through which
 link) and :func:`has_public_link`, for the level-change preview of pages.
@@ -51,7 +54,6 @@ from syna import crypto, events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.errors import ApiError, raise_on_unique
-from syna.memory.access import EDITOR_ROLES
 from syna.pages.models import Page
 from syna.pages.service import PageAccess, visible_pages
 from syna.permissions import Principal, Role
@@ -139,21 +141,25 @@ async def can_manage(session: AsyncSession, found: PageAccess) -> bool:
 
 
 async def _could_publish(
-    session: AsyncSession, link: PublicLink | None, workspace_id: uuid.UUID | None
+    session: AsyncSession, link: PublicLink | None, workspace: Workspace | None
 ) -> bool:
-    """Whether who confirmed the link may still edit its project up to its level.
+    """Whether who confirmed the link could create it now: a member reaching its project
+    with the role the workspace requires today and a clearance covering its level.
 
     Run for unknown tokens too, so that every refusal costs about the same.
     """
+    required = publish_role(workspace) if workspace is not None else None
+    roles = [role for role in Role if required is not None and role.at_least(required)]
     user_id = link.confirmed_by_id if link else None
-    overview = permissions.workspace_access_overview(workspace_id or uuid.UUID(int=0)).subquery()
+    workspace_id = workspace.id if workspace is not None else uuid.UUID(int=0)
+    overview = permissions.workspace_access_overview(workspace_id).subquery()
     return bool(
         await session.scalar(
             select(
                 exists().where(
                     overview.c.user_id == (user_id or uuid.UUID(int=0)),
                     overview.c.project_id == (link.project_id if link else uuid.UUID(int=0)),
-                    overview.c.role.in_(EDITOR_ROLES),
+                    overview.c.role.in_(roles),
                     overview.c.clearance_rank >= (link.level_rank if link else 0),
                 )
             )
@@ -170,30 +176,34 @@ class _PageState:
 
 def _status(
     link: PublicLink, page: _PageState, workspace: Workspace, could_publish: bool
-) -> LinkStatus:
+) -> tuple[LinkStatus, SuspendReason | None]:
     if link.status is PublicLinkStatus.SUSPENDED:
-        return "suspended"
+        return "suspended", link.suspended_reason
     if link.expires_at is not None and link.expires_at <= _now():
-        return "expired"
+        return "expired", None
     if (
         publish_role(workspace) is None
         or page.trashed_at is not None
         or page.project_id != link.project_id
         or page.level_rank > link.level_rank
-        or not could_publish
     ):
-        return "unavailable"
-    return "active"
+        return "unavailable", None
+    if not could_publish:
+        return "suspended", SuspendReason.CANNOT_PUBLISH
+    return "active", None
 
 
-async def link_status(session: AsyncSession, link: PublicLink) -> LinkStatus:
+async def link_status(
+    session: AsyncSession, link: PublicLink
+) -> tuple[LinkStatus, SuspendReason | None]:
+    """The status of a link now, with the reason when it is suspended."""
     page = (
         await session.execute(
             select(Page.project_id, Page.level_rank, Page.trashed_at).where(Page.id == link.page_id)
         )
     ).one()
     workspace = await session.get_one(Workspace, link.workspace_id)
-    could_publish = await _could_publish(session, link, link.workspace_id)
+    could_publish = await _could_publish(session, link, workspace)
     return _status(link, _PageState(*page), workspace, could_publish)
 
 
@@ -248,12 +258,12 @@ async def link_info(session: AsyncSession, link: PublicLink, *, manager: bool) -
             token = crypto.decrypt(link.token_encrypted)
         except crypto.DecryptionError:
             token = None
-    current = await link_status(session, link)
+    current, reason = await link_status(session, link)
     pending = await _pending(session, link) if manager and current == "active" else None
     return PublicLinkInfo(
         id=link.id,
         status=current,
-        suspended_reason=link.suspended_reason,
+        suspended_reason=reason,
         include_subpages=link.include_subpages,
         level_rank=link.level_rank,
         expires_at=link.expires_at,
@@ -335,11 +345,11 @@ async def _publication(session: AsyncSession, link: PublicLink) -> Publication |
         )
     ).one_or_none()
     workspace = await session.get(Workspace, link.workspace_id)
-    could_publish = await _could_publish(session, link, link.workspace_id)
+    could_publish = await _could_publish(session, link, workspace)
     if row is None or workspace is None:
         return None
     page = _PageState(*row)
-    if _status(link, page, workspace, could_publish) != "active":
+    if _status(link, page, workspace, could_publish)[0] != "active":
         return None
     return await content.publication(
         session,
@@ -373,6 +383,7 @@ async def open_link(session: AsyncSession, token: str) -> Opened | None:
     )
     if link is None or link.status is PublicLinkStatus.REVOKED:
         await session.execute(select(Page.level_rank).where(Page.id == uuid.UUID(int=0)))
+        await session.get(Workspace, uuid.UUID(int=0))
         await _could_publish(session, None, None)
         return None
     served = await _publication(session, link)
@@ -691,14 +702,15 @@ async def workspace_links(
     people = await _people(
         session, *(user for link in links for user in (link.created_by_id, link.confirmed_by_id))
     )
+    statuses = {link.id: await link_status(session, link) for link in links}
     return [
         WorkspacePublicLink(
             id=link.id,
             page_id=link.page_id,
             page_title=readable.get(link.page_id),
             project_id=link.project_id,
-            status=await link_status(session, link),
-            suspended_reason=link.suspended_reason,
+            status=statuses[link.id][0],
+            suspended_reason=statuses[link.id][1],
             include_subpages=link.include_subpages,
             level_rank=link.level_rank,
             expires_at=link.expires_at,
