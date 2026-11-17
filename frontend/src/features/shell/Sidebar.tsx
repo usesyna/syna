@@ -41,7 +41,7 @@ import type { SourceKind } from '@/components/ui/sources'
 import { SUPPORTED_LANGUAGES } from '@/i18n'
 import { cn } from '@/lib/cn'
 import { useTheme } from '@/lib/theme'
-import type { ThemePreference } from '@/lib/theme'
+import type { ThemePreference, TransparencyPreference } from '@/lib/theme'
 import { useShell } from './ShellContext'
 
 export interface SidebarNavItem {
@@ -465,7 +465,7 @@ function UserFooter({
   onSignOut?: () => void
 }) {
   const { t, i18n } = useTranslation()
-  const { theme, resolvedTheme, setTheme } = useTheme()
+  const { theme, resolvedTheme, setTheme, transparency, setTransparency } = useTheme()
   const next = resolvedTheme === 'dark' ? 'light' : 'dark'
   return (
     <div className="-mx-2 flex h-13 shrink-0 items-center gap-2 border-t border-border-canvas pr-3 pl-4">
@@ -497,6 +497,18 @@ function UserFooter({
             {(['light', 'dark', 'system'] as const).map((option) => (
               <DropdownMenuRadioItem key={option} value={option}>
                 {t(`theme.${option}`)}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>{t('transparency.label')}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={transparency}
+            onValueChange={(value) => setTransparency(value as TransparencyPreference)}
+          >
+            {(['system', 'reduced'] as const).map((option) => (
+              <DropdownMenuRadioItem key={option} value={option}>
+                {t(`transparency.${option}`)}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>

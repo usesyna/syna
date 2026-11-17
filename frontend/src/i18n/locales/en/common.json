@@ -8,6 +8,11 @@
     "dark": "Dark",
     "system": "System"
   },
+  "transparency": {
+    "label": "Transparency",
+    "system": "Follow system",
+    "reduced": "Reduced"
+  },
   "language": {
     "label": "Language",
     "en": "English",
