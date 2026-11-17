@@ -1,0 +1,391 @@
+"""Messaging on the realtime stream: live delivery to the right people only, ordering,
+resume and revocation."""
+
+import asyncio
+import uuid
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import realtime
+
+from .conftest import Actor, Api, Stream, Streams, World
+from .messaging import add_member, create_channel, join, mention, open_direct, post
+
+SKIPPED = {"presence.changed", "test.end"}
+
+
+@pytest.fixture
+async def peer(api: Api, world: World) -> Actor:
+    return await api.join(world.owner, world.acme, "peer@example.com", clearance_rank=10)
+
+
+async def connect(streams: Streams, *actors: Actor) -> dict[str, Stream]:
+    """A stream per actor, named after the local part of their email."""
+    return {actor.email.split("@")[0]: await streams.connect(actor) for actor in actors}
+
+
+async def received(db: AsyncSession, connected: dict[str, Stream]) -> dict[str, list[dict]]:
+    """What each stream received so far, in order, presence aside.
+
+    A closing event is sent to everyone first: nothing is waited for by guessing a delay.
+    """
+    people = {stream.hello["data"]["user_id"] for stream in connected.values()}
+    await realtime.publish(db, "test.end", {}, realtime.to_users(uuid.UUID(id) for id in people))
+    await db.commit()
+    return {
+        name: [frame for frame in await stream.until("test.end") if frame["type"] not in SKIPPED]
+        for name, stream in connected.items()
+    }
+
+
+def types(frames: list[dict]) -> list[str]:
+    return [frame["type"] for frame in frames]
+
+
+def bodies(frames: list[dict]) -> list[str]:
+    return [
+        frame["data"]["message"]["body"] for frame in frames if frame["type"] == "message.created"
+    ]
+
+
+# --- Who receives what ------------------------------------------------------
+
+
+async def test_messages_reach_exactly_the_people_who_can_read_the_conversation(
+    world: World, peer: Actor, streams: Streams, db: AsyncSession
+) -> None:
+    public = await create_channel(world.editor, world.general, "Launch")
+    restricted = await create_channel(world.admin, world.general, "Board", level_rank=20)
+    private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
+    await add_member(world.editor, private, peer)
+    direct = await open_direct(world.editor, world.acme, peer)
+    people = (world.owner, world.admin, world.editor, peer, world.viewer, world.outsider)
+    connected = await connect(streams, *people)
+
+    sent = await post(world.editor, public, "to the project")
+    await post(world.admin, restricted, "to the cleared")
+    await post(world.editor, private, "to the members")
+    await post(peer, direct, "to you")
+
+    frames = await received(db, connected)
+    assert {name: bodies(got) for name, got in frames.items()} == {
+        # The owner is the instance admin too: private conversations stay closed to them.
+        "owner": ["to the project", "to the cleared"],
+        "admin": ["to the project", "to the cleared"],
+        "editor": ["to the project", "to the members", "to you"],
+        "peer": ["to the project", "to the members", "to you"],
+        "viewer": [],
+        "outsider": [],
+    }
+    for name in ("owner", "admin", "viewer", "outsider"):
+        assert private["id"] not in str(frames[name])
+        assert direct["id"] not in str(frames[name])
+    # The event carries the message as the API returns it.
+    [event] = [f for f in frames["peer"] if f["data"].get("message", {}).get("id") == sent["id"]]
+    assert event["data"]["message"] == sent
+    assert (event["workspace_id"], event["seq"] > 0) == (world.acme, True)
+
+
+async def test_the_messages_of_a_conversation_arrive_in_their_order(
+    world: World, peer: Actor, streams: Streams, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch")
+    for actor in (peer, world.admin):
+        await join(actor, channel)
+    reader = await streams.connect(world.owner)
+
+    async def burst(actor: Actor) -> None:
+        for n in range(10):
+            await post(actor, channel, f"{actor.email} {n}")
+
+    await asyncio.gather(*(burst(actor) for actor in (world.editor, peer, world.admin)))
+
+    frames = (await received(db, {"owner": reader}))["owner"]
+    messages = [frame["data"]["message"] for frame in frames if frame["type"] == "message.created"]
+    assert [message["seq"] for message in messages] == list(range(1, 31))
+    assert [frame["seq"] for frame in frames] == sorted(frame["seq"] for frame in frames)
+    history = await world.owner.client.get(f"/conversations/{channel['id']}/messages")
+    assert [message["id"] for message in messages][-50:] == [
+        item["id"] for item in history.json()["items"]
+    ]
+
+
+async def test_threads_reactions_edits_and_deletions_are_announced(
+    world: World, peer: Actor, streams: Streams, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch")
+    await join(peer, channel)
+    reader = await streams.connect(world.admin)
+
+    root = await post(world.editor, channel, "the plan")
+    reply = await post(peer, channel, "a reply", thread_root_id=root["id"])
+    await peer.client.put(f"/messages/{root['id']}/reactions/🎉")
+    await peer.client.put(f"/messages/{root['id']}/reactions/🎉")  # no change, no event
+    await peer.client.delete(f"/messages/{root['id']}/reactions/🎉")
+    await world.editor.client.patch(f"/messages/{root['id']}", json={"body": "the new plan"})
+    await peer.client.put(f"/messages/{root['id']}/pin")
+    await peer.client.delete(f"/messages/{reply['id']}")
+
+    frames = (await received(db, {"admin": reader}))["admin"]
+    assert types(frames) == [
+        "message.created",
+        "message.created",
+        "thread.updated",
+        "reaction.added",
+        "reaction.removed",
+        "message.updated",
+        "message.updated",
+        "message.deleted",
+        "thread.updated",
+    ]
+    data = [frame["data"] for frame in frames]
+    assert data[2] == {
+        "conversation_id": channel["id"],
+        "root_id": root["id"],
+        "reply_count": 1,
+        "reply_user_ids": [str(peer.id)],
+        "last_reply_at": data[2]["last_reply_at"],
+    }
+    assert data[3] == {
+        "conversation_id": channel["id"],
+        "message_id": root["id"],
+        "emoji": "🎉",
+        "user_id": str(peer.id),
+    }
+    assert (data[5]["message"]["body"], data[5]["message"]["edited_at"] is not None) == (
+        "the new plan",
+        True,
+    )
+    assert data[6]["message"]["pinned_by_id"] == str(peer.id)
+    assert data[7] == {
+        "conversation_id": channel["id"],
+        "message_id": reply["id"],
+        "seq": reply["seq"],
+        "thread_root_id": root["id"],
+    }
+    assert (data[8]["reply_count"], data[8]["reply_user_ids"]) == (0, [])
+
+
+async def test_read_state_notifications_and_preferences_go_only_to_the_person(
+    world: World, peer: Actor, streams: Streams, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch")
+    for actor in (peer, world.admin):
+        await join(actor, channel)
+    connected = await connect(streams, world.editor, world.admin, peer)
+    connected |= {"laptop": await streams.connect(peer), "phone": await streams.connect(peer)}
+
+    message = await post(world.editor, channel, f"{mention(peer)} ready?")
+    await peer.client.post(f"/conversations/{channel['id']}/read", json={})
+    await peer.client.patch(f"/conversations/{channel['id']}/preferences", json={"muted": True})
+
+    frames = await received(db, connected)
+    assert types(frames["laptop"]) == [
+        "message.created",
+        "notification.created",
+        "read.updated",
+        "preferences.updated",
+    ]
+    assert types(frames["laptop"]) == types(frames["phone"]) == types(frames["peer"])
+    assert types(frames["editor"]) == types(frames["admin"]) == ["message.created"]
+    notified, read, preferences = (frame["data"] for frame in frames["phone"][1:])
+    assert notified == {
+        "kind": "mention",
+        "conversation_id": channel["id"],
+        "message_id": message["id"],
+        "actor_id": str(world.editor.id),
+    }
+    assert read == {
+        "conversation_id": channel["id"],
+        "last_read_seq": 1,
+        "unread_count": 0,
+        "mention_count": 0,
+    }
+    assert preferences == {"conversation_id": channel["id"], "notify": "mentions", "muted": True}
+
+
+async def test_typing_reaches_the_readers_of_the_conversation(
+    world: World, peer: Actor, streams: Streams, db: AsyncSession
+) -> None:
+    private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
+    await add_member(world.editor, private, peer)
+    connected = await connect(streams, world.editor, peer, world.admin)
+
+    await connected["peer"].send(type="typing", conversation_id=private["id"])
+    await world.editor.client.post(f"/conversations/{private['id']}/typing", json={})
+    # Someone who cannot read the conversation cannot type in it either.
+    await connected["admin"].send(type="typing", conversation_id=private["id"])
+    await connected["admin"].send(type="typing", conversation_id="not-an-id")
+    refusals = [(await connected["admin"].expect("error"))["data"] for _ in range(2)]
+
+    assert refusals == [
+        {"request": "typing", "detail": "Conversation not found"},
+        {"request": "typing", "detail": "Invalid message"},
+    ]
+    frames = await received(db, connected)
+    for name in ("editor", "peer"):
+        typing = [frame for frame in frames[name] if frame["type"] == "typing"]
+        assert sorted(frame["data"]["user_id"] for frame in typing) == sorted(
+            [str(peer.id), str(world.editor.id)]
+        )
+        assert typing[0]["data"]["conversation_id"] == private["id"]
+        assert typing[0]["seq"] is None
+    assert frames["admin"] == []
+
+
+# --- Conversations and members ----------------------------------------------
+
+
+async def test_conversation_and_membership_changes_are_announced_to_its_readers(
+    world: World, peer: Actor, streams: Streams, db: AsyncSession
+) -> None:
+    people = (world.owner, world.editor, peer, world.viewer)
+    connected = await connect(streams, *people)
+
+    public = await create_channel(world.editor, world.general, "Launch")
+    await join(peer, public)
+    await world.editor.client.patch(f"/conversations/{public['id']}", json={"topic": "Dates"})
+    private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
+    await add_member(world.editor, private, peer)
+    direct = await open_direct(peer, world.acme, world.editor)
+    await world.editor.client.post(f"/conversations/{public['id']}/archive")
+
+    frames = await received(db, connected)
+    assert types(frames["owner"]) == [
+        "conversation.created",
+        "membership.added",
+        "conversation.updated",
+        "conversation.updated",
+    ]
+    assert types(frames["viewer"]) == []
+    assert [(f["type"], f["data"]["conversation"]["id"]) for f in frames["peer"]] == [
+        ("conversation.created", public["id"]),
+        ("membership.added", public["id"]),
+        ("conversation.updated", public["id"]),
+        ("membership.added", private["id"]),  # the first time they see the private channel
+        ("conversation.created", direct["id"]),
+        ("conversation.updated", public["id"]),
+    ]
+    added = frames["peer"][3]["data"]
+    assert (added["user_id"], added["conversation"]["id"]) == (str(peer.id), private["id"])
+    assert added["conversation"]["membership"] is None  # the same event for every reader
+    assert frames["editor"][2]["data"]["conversation"]["topic"] == "Dates"
+    assert frames["owner"][3]["data"]["conversation"]["archived_at"] is not None
+    assert private["id"] not in str(frames["owner"])
+    assert direct["id"] not in str(frames["owner"])
+
+
+async def test_someone_removed_from_a_private_channel_stops_receiving_it_at_once(
+    world: World, peer: Actor, streams: Streams, db: AsyncSession
+) -> None:
+    private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
+    await add_member(world.editor, private, peer)
+    connected = await connect(streams, world.editor, peer)
+    await post(world.editor, private, "while peer is a member")
+
+    await world.editor.client.delete(f"/conversations/{private['id']}/members/{peer.id}")
+    await post(world.editor, private, "after peer was removed")
+    await world.editor.client.post(f"/conversations/{private['id']}/typing", json={})
+
+    frames = await received(db, connected)
+    assert bodies(frames["editor"]) == ["while peer is a member", "after peer was removed"]
+    assert types(frames["peer"]) == ["message.created", "membership.removed"]
+    assert frames["peer"][1]["data"] == {
+        "conversation_id": private["id"],
+        "user_id": str(peer.id),
+    }
+    assert "after peer was removed" not in str(frames["peer"])
+
+
+async def test_raising_the_level_of_a_channel_stops_the_events_for_those_below(
+    world: World, peer: Actor, streams: Streams, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.admin, world.general, "Board")
+    connected = await connect(streams, world.admin, world.editor)
+    await post(world.admin, channel, "internal")
+
+    await world.admin.client.patch(f"/conversations/{channel['id']}", json={"level_rank": 20})
+    await post(world.admin, channel, "restricted")
+
+    frames = await received(db, connected)
+    assert bodies(frames["admin"]) == ["internal", "restricted"]
+    # The editor is only told that what they reach changed.
+    assert types(frames["editor"]) == ["message.created", "access.changed"]
+    assert frames["editor"][1]["data"] == {"workspace_id": world.acme}
+
+
+async def test_a_suspended_member_receives_nothing_more_from_the_workspace(
+    world: World, peer: Actor, streams: Streams, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch")
+    direct = await open_direct(world.editor, world.acme, peer)
+    connected = await connect(streams, world.editor, peer)
+
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{peer.id}", json={"status": "suspended"}
+    )
+    await post(world.editor, channel, "in the channel")
+    await post(world.editor, direct, "in the direct conversation")
+    await world.editor.client.put("/messaging/status", json={"text": "Busy"})
+
+    frames = await received(db, connected)
+    assert types(frames["peer"]) == ["access.changed"]
+    assert "status.changed" in types(frames["editor"])
+
+
+# --- Resume -----------------------------------------------------------------
+
+
+async def test_a_client_that_reconnects_receives_what_it_missed_and_can_still_read(
+    world: World, peer: Actor, streams: Streams, db: AsyncSession
+) -> None:
+    public = await create_channel(world.editor, world.general, "Launch")
+    private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
+    await add_member(world.editor, private, peer)
+    first = await streams.connect(peer)
+    await post(world.editor, public, "seen live")
+    cursor = (await first.expect("message.created"))["seq"]
+    await first.close()
+
+    await post(world.editor, public, "missed in public")
+    await post(world.editor, private, "missed in private")
+    await world.editor.client.delete(f"/conversations/{private['id']}/members/{peer.id}")
+    await post(world.editor, private, "never for peer")
+    resumed = await streams.connect(peer, cursor=cursor)
+    await post(world.editor, public, "live again")
+
+    assert resumed.hello["data"]["resumed"] is True
+    frames = (await received(db, {"peer": resumed}))["peer"]
+    # What was written in the private channel while they were away is not replayed
+    # once they are out of it; that they were removed is.
+    assert [(f["type"], f["data"].get("message", {}).get("body")) for f in frames] == [
+        ("message.created", "missed in public"),
+        ("membership.removed", None),
+        ("message.created", "live again"),
+    ]
+    assert "private" not in str(frames)
+
+
+async def test_status_changes_reach_the_people_of_the_same_workspaces(
+    world: World, streams: Streams, db: AsyncSession
+) -> None:
+    people = (world.admin, world.outsider, world.viewer)
+    connected = await connect(streams, *people)
+    await world.owner.client.delete(f"/workspaces/{world.acme}/members/{world.viewer.id}")
+
+    # The editor belongs to Acme and to the other workspace.
+    await world.editor.client.put("/messaging/status", json={"text": "Lunch", "emoji": "🍜"})
+    await world.editor.client.delete("/messaging/status")
+
+    frames = await received(db, connected)
+    for name in ("admin", "outsider"):
+        statuses = [frame["data"] for frame in frames[name] if frame["type"] == "status.changed"]
+        assert statuses == [
+            {
+                "user_id": str(world.editor.id),
+                "status": {"text": "Lunch", "emoji": "🍜", "expires_at": None},
+            },
+            {"user_id": str(world.editor.id), "status": None},
+        ]
+    assert "status.changed" not in types(frames["viewer"])
