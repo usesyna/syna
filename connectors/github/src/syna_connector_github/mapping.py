@@ -43,11 +43,16 @@ def repository_scope(repository_id: int) -> str:
 
 
 def revoke(repository_id: int) -> list[ItemDelete]:
-    """Delete everything a repository left in Syna, without asking GitHub for anything."""
+    """Delete everything a repository left in Syna, without asking GitHub for anything.
+
+    Every external id of a repository starts with its numeric id and ``#`` (issues,
+    pull requests, comments) or ``:`` (files, releases), and always has: what
+    goes is found by that, not by parents, so a comment stored before its issue
+    and an issue stored before the repository was its parent go too.
+    """
     return [
-        ItemDelete(repository_scope(repository_id)),
-        ItemDelete(files_scope(repository_id)),
-        ItemDelete(releases_scope(repository_id)),
+        ItemDelete(f"{repository_id}#", prefix=True),
+        ItemDelete(f"{repository_id}:", prefix=True),
     ]
 
 

@@ -302,8 +302,9 @@ def repository_with_files(
 class Memory:
     """What Syna keeps of the events, deleting the way the engine does.
 
-    A delete removes the item with that identifier, the items naming it as parent when no
-    such item is stored, and everything below them through stored parents.
+    A delete removes the item with that identifier (or every one starting with it, for a
+    prefix delete), the items naming it as parent when no such item is stored, and
+    everything below them through stored parents.
     """
 
     def __init__(self) -> None:
@@ -314,15 +315,20 @@ class Memory:
             if isinstance(event, ItemUpsert):
                 self.items[event.item.external_id] = event.item
             elif isinstance(event, ItemDelete):
-                self._delete(event.external_id)
+                self._delete(event.external_id, event.prefix)
         return self
 
-    def _delete(self, external_id: str) -> None:
+    def _delete(self, external_id: str, prefix: bool) -> None:
+        def named(value: str | None) -> bool:
+            if value is None:
+                return False
+            return value.startswith(external_id) if prefix else value == external_id
+
         gone = {
             key
             for key, item in self.items.items()
-            if key == external_id
-            or (item.parent_external_id == external_id and external_id not in self.items)
+            if named(key)
+            or (named(item.parent_external_id) and item.parent_external_id not in self.items)
         }
         while below := {
             key
