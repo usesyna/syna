@@ -5,13 +5,16 @@ import uuid
 
 import pytest
 from psycopg.errors import DeadlockDetected
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.db import SessionLocal
+from syna.messaging import unread
+from syna.messaging.models import Conversation
 from syna.sample import service, tasks
 
-from .conftest import Api
+from .conftest import Api, wait_until_blocked
 from .search_support import install_embeddings, run_jobs
 
 
@@ -85,3 +88,33 @@ async def test_a_removal_that_loses_a_deadlock_is_tried_again(
             text("SELECT count(*) FROM projects WHERE workspace_id = :id"), {"id": workspace_id}
         )
         assert projects > 0
+
+
+async def test_unread_counts_of_a_sample_removed_meanwhile_are_not_sent(
+    api: Api, db: AsyncSession
+) -> None:
+    """The job that sends the unread counts runs while the removal is not committed yet: it
+    waits for it and sends nothing, instead of failing on a workspace that is gone."""
+    _, workspace_id = await loaded(api, db)
+    conversation_ids = list(
+        await db.scalars(
+            select(Conversation.id).where(Conversation.workspace_id == uuid.UUID(workspace_id))
+        )
+    )
+    await db.rollback()
+    assert conversation_ids
+
+    async def job() -> int:
+        async with SessionLocal() as session:
+            sent = [await unread.publish(session, each) for each in conversation_ids]
+            await session.commit()
+        return sum(sent)
+
+    async with SessionLocal() as removing:
+        await service.remove_sample_workspace(removing, uuid.UUID(workspace_id))
+        sending = asyncio.create_task(job())
+        await wait_until_blocked(sending)
+        assert not sending.done()
+        await removing.commit()
+
+    assert await sending == 0
