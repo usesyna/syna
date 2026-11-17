@@ -431,13 +431,21 @@ class Room:
             log.exception("Could not store page %s; trying again", self.page_id)
             self._changed()
 
-    async def store(self, *, restored_from_id: uuid.UUID | None = None) -> int:
-        """Store the document if it changed; returns its version. Call with the lock held."""
+    async def store(
+        self,
+        *,
+        restored_from_id: uuid.UUID | None = None,
+        session: AsyncSession | None = None,
+    ) -> int:
+        """Store the document if it changed; returns its version. Call with the lock held.
+
+        With ``session``, the document is stored and committed in its transaction.
+        """
         if not self.dirty and restored_from_id is None:
             return self.version
         self.dirty = False
         try:
-            version = await self.persist(self.doc.get_update(), restored_from_id)
+            version = await self.persist(self.doc.get_update(), restored_from_id, session)
         except BaseException:
             self.dirty = True
             raise
@@ -467,9 +475,16 @@ class Room:
         self.version = row.version
         return True
 
-    async def persist(self, state: bytes, restored_from_id: uuid.UUID | None) -> int | None:
+    async def persist(
+        self,
+        state: bytes,
+        restored_from_id: uuid.UUID | None,
+        session: AsyncSession | None = None,
+    ) -> int | None:
         """Write the document to the database; returns its new version, None when it is gone."""
-        async with SessionLocal() as session:
+        async with contextlib.AsyncExitStack() as stack:
+            if session is None:
+                session = await stack.enter_async_context(SessionLocal())
             if await self.merge_stored(session):
                 state = self.doc.get_update()
             # Other kinds of page lay out their document on their own: nothing to derive yet.
@@ -606,26 +621,28 @@ class RoomManager:
             # Until nothing is pending: an edit can arrive while the previous ones are stored.
             while room.dirty:
                 await room.store()
+            # The row stays locked from the check of the version until the change is
+            # stored: a write of another process waits, then finds the new version.
             async with SessionLocal() as session:
                 await room.merge_stored(session)
-            if base_version is not None and room.version != base_version:
-                raise VersionConflict(room.version)
-            # The change is made on a copy and measured, so that the document of
-            # connected editors stays within the limit their own updates are held to.
-            draft = document.load(room.doc.get_update())
-            if not change(draft):
-                return room.version
-            update = draft.get_update(room.doc.get_state())
-            try:
-                room.check_document_size(update)
-            except UpdateRejected as rejected:
-                raise DocumentTooLarge(rejected.reason) from None
-            room.doc.apply_update(update)
-            if editor_id is not None:
-                room.last_editor_id = editor_id
-            room.dirty = True
-            with store_context():
-                version = await room.store()
+                if base_version is not None and room.version != base_version:
+                    raise VersionConflict(room.version)
+                # The change is made on a copy and measured, so that the document of
+                # connected editors stays within the limit their own updates are held to.
+                draft = document.load(room.doc.get_update())
+                if not change(draft):
+                    return room.version
+                update = draft.get_update(room.doc.get_state())
+                try:
+                    room.check_document_size(update)
+                except UpdateRejected as rejected:
+                    raise DocumentTooLarge(rejected.reason) from None
+                room.doc.apply_update(update)
+                if editor_id is not None:
+                    room.last_editor_id = editor_id
+                room.dirty = True
+                with store_context():
+                    version = await room.store(session=session)
         await announce_stored(page_id)
         return version
 
