@@ -26,7 +26,7 @@
   "original": "About the item",
   "reportedHelp": "Fix the item or its source, then mark the report as fixed. Dismiss it if nothing is wrong.",
   "noEvidence": "No source is attached to this fact.",
-  "restricted": "A source you don't have access to",
+  "restricted": "A source not available to you",
   "removed": "A source that has been deleted",
   "changed": "Changed since the fact was drawn from it",
   "editTitle": "Title of the fact",

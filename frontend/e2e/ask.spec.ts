@@ -320,7 +320,7 @@ test('an answer whose source can no longer be read is withheld, the question sta
   await maryPage.goto(`/w/${WORKSPACE}/ask/${maryConversation}`)
   const reopened = maryPage.getByRole('article', { name: 'Where do visitors park?' })
   await expect(reopened.getByText('This answer is no longer shown')).toBeVisible()
-  await expect(reopened.getByText('A source you no longer have access to')).toBeVisible()
+  await expect(reopened.getByText('A source not available to you')).toBeVisible()
   await expect(maryPage.getByText('Visitors park in the north lot')).toHaveCount(0)
   await expect(maryPage.getByText('Parking rules')).toHaveCount(0)
 })

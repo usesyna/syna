@@ -57,8 +57,8 @@
     "generic": "API di importazione"
   },
   "citation": {
-    "noAccess": "Fuori dal tuo livello di accesso",
-    "removed": "Non più disponibile",
+    "noAccess": "Non disponibile per te",
+    "removed": "Nel cestino",
     "openIn": "Apri in {{source}}",
     "autoExtracted": "Estratto in automatico",
     "preview": "Anteprima del ricordo"

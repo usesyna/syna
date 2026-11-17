@@ -57,8 +57,8 @@
     "generic": "Ingest API"
   },
   "citation": {
-    "noAccess": "Above your clearance",
-    "removed": "No longer available",
+    "noAccess": "Not available to you",
+    "removed": "In the trash",
     "openIn": "Open in {{source}}",
     "autoExtracted": "Auto-extracted",
     "preview": "Memory preview"

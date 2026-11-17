@@ -26,7 +26,7 @@
   "original": "Sull'elemento",
   "reportedHelp": "Correggi l'elemento o la sua fonte, poi segna la segnalazione come sistemata. Se è tutto a posto, ignorala.",
   "noEvidence": "Questo fatto non ha una fonte collegata.",
-  "restricted": "Una fonte a cui non hai accesso",
+  "restricted": "Una fonte non disponibile per te",
   "removed": "Una fonte che è stata eliminata",
   "changed": "Cambiata da quando ne è stato ricavato il fatto",
   "editTitle": "Titolo del fatto",

@@ -49,7 +49,7 @@
     "openOriginal": "Open in {{source}}",
     "more": "Show more",
     "less": "Show less",
-    "restricted": "A source you no longer have access to",
+    "restricted": "A source not available to you",
     "removed": "A source that has been removed",
     "panel": "Source"
   },
