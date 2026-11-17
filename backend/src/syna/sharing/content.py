@@ -21,7 +21,8 @@ what is served.
   dropped with its content, an unknown mark is dropped from its text. A living
   block is left out with everything it holds: it is derived from memory that
   the page's signed-in readers can open, never for anonymous readers. An
-  embedded whiteboard is left out with its block: no id, title or preview. A link or
+  embedded whiteboard or database is left out with its block: no id, title,
+  preview or rows. A link or
   a media address goes through only with an ``http``, ``https`` or ``mailto``
   scheme (a link mark keeps nothing but its ``href``); any other address is
   emptied and a link without a safe address keeps only its text.
@@ -169,6 +170,11 @@ def embedded_whiteboards(snapshot: Any) -> int:
     return sum(1 for node in _nodes(snapshot) if node.get("type") == document.WHITEBOARD_BLOCK)
 
 
+def embedded_databases(snapshot: Any) -> int:
+    """How many databases a page shows: a public link leaves them out."""
+    return sum(1 for node in _nodes(snapshot) if node.get("type") == document.DATABASE_VIEW_BLOCK)
+
+
 def mentioned_users(snapshot: Any) -> set[uuid.UUID]:
     found = set()
     for node in _nodes(snapshot):
@@ -297,12 +303,14 @@ def _node(node: Json, context: _Context) -> Json | None:
 
 
 # Blocks left out of a public link with the block that holds them.
-_LEFT_OUT_BLOCKS = frozenset({LIVING_BLOCK, document.WHITEBOARD_BLOCK})
+_LEFT_OUT_BLOCKS = frozenset(
+    {LIVING_BLOCK, document.WHITEBOARD_BLOCK, document.DATABASE_VIEW_BLOCK}
+)
 
 
 def _holds_left_out_block(node: Json) -> bool:
     """A block whose content is a living block (its nested blocks are the derived content)
-    or an embedded whiteboard: the whole block is left out."""
+    or an embedded whiteboard or database: the whole block is left out."""
     content = node.get("content")
     return isinstance(content, list) and any(
         isinstance(child, dict) and child.get("type") in _LEFT_OUT_BLOCKS for child in content

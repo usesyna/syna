@@ -1,8 +1,10 @@
 """Databases shown inside a document: the ``databaseView`` block and every consumer of page
 content."""
 
+import json
 import uuid
 
+from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -117,3 +119,34 @@ async def test_a_view_of_another_database_or_none_is_refused_alike(world: World)
     )
     assert (unreadable.status_code, unreadable.json()) == (missing.status_code, missing.json())
     assert unreadable.status_code == 404
+
+
+async def test_public_links_serve_nothing_of_a_database_shown_in_a_page(
+    world: World, anonymous: AsyncClient
+) -> None:
+    allowed = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"public_links": "editors"}
+    )
+    assert allowed.status_code == 200, allowed.text
+    host = await page(world.owner, world.general, "Host", level_rank=0)
+    tasks = await create_database(world.owner, world.general, "Tasks board", level_rank=0)
+    await create_row(world.owner, tasks, "Ship the release")
+    await store(host["id"], paragraph("Written by hand"), view_block(tasks["id"]))
+
+    preview = await world.owner.client.post(f"/pages/{host['id']}/public-link/preview", json={})
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["embedded_databases"] == 1
+    scope = {
+        name: preview.json()[name]
+        for name in ("page_ids", "attachment_ids", "level_rank", "project_id")
+    }
+    created = await world.owner.client.post(
+        f"/pages/{host['id']}/public-link", json={"confirm": True, **scope}
+    )
+    assert created.status_code == 201, created.text
+    served = await anonymous.get(f"/public/shares/{created.json()['link']['token']}")
+    body = json.dumps(served.json())
+    assert "Written by hand" in body
+    for hidden in ("databaseView", "Tasks board", "Ship the release", tasks["id"]):
+        assert hidden not in body
+    assert len(served.json()["content"]["content"][0]["content"]) == 1

@@ -545,6 +545,7 @@ async def preview(
         people=counts[content.PERSON_PLACEHOLDER],
         living_blocks=sum(map(content.living_blocks, snapshots)),
         embedded_whiteboards=sum(map(content.embedded_whiteboards, snapshots)),
+        embedded_databases=sum(map(content.embedded_databases, snapshots)),
         workspace_name_shown=workspace_settings.get_settings(workspace).public_links_show_workspace,
         page_ids=[shared.id for shared in served.pages],
         attachment_ids=sorted(served.attachments),

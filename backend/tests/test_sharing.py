@@ -350,6 +350,7 @@ async def test_the_preview_says_exactly_what_the_public_reads(
         "people": 1,
         "living_blocks": 0,
         "embedded_whiteboards": 0,
+        "embedded_databases": 0,
         "workspace_name_shown": False,
         "page_ids": [root["id"], child["id"], grandchild["id"]],
         "attachment_ids": [shown],
