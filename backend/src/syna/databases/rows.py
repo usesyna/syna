@@ -23,7 +23,9 @@ Writing values
 * Values are checked against the schema read under a share lock on the
   database (``load_database(for_share=True)``), taken after that lock and
   before the rows: a type change, which locks the database for update, never
-  runs between the check and the write.
+  runs between the check and the write. The databases a two-way relation
+  writes into are locked with it, in one order (``lock_databases``), so a
+  write and a change of the other side's schema never wait on each other.
 """
 
 import uuid
@@ -45,10 +47,11 @@ from syna.databases.access import (
     conflict,
     get_row,
     load_database,
+    lock_databases,
     not_found,
 )
 from syna.databases.compute import Computer, _uuids, fitting_value, row_from, rows_select
-from syna.databases.models import DatabaseRow, DatabaseTemplate
+from syna.databases.models import Database, DatabaseRow, DatabaseTemplate
 from syna.databases.properties import (
     AUTOMATIC,
     COMPUTED,
@@ -182,15 +185,26 @@ def _ids(value: Any) -> list[str]:
 async def visible_values(
     session: AsyncSession, reader: Reader, schema: Schema, values: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Stored values as a reader may see them: rows and files they cannot read are absent."""
+    """Stored values (of a template) as a reader may see them.
+
+    Only values of the properties of the schema, in the form of their type now
+    (a value kept from before a change of type or a removal is left out), and
+    without the rows and files the reader cannot read or the options that are gone.
+    """
     readable = await readable_references(session, reader, schema, [values])
     shown: dict[str, Any] = {}
     for key, value in values.items():
-        prop = schema.get(key, deleted=True)
-        if prop is not None and prop.type in REFERENCE_TYPES:
+        prop = schema.get(key)
+        if prop is None or not fits(prop, value):
+            continue
+        if prop.type in REFERENCE_TYPES:
             value = [item for item in _ids(value) if item in readable]
-            if not value:
-                continue
+        elif prop.type in (T.SELECT, T.STATUS) and prop.option(value) is None:
+            continue
+        elif prop.type is T.MULTI_SELECT:
+            value = [item for item in value if prop.option(item) is not None]
+        if is_empty(value):
+            continue
         shown[key] = value
     return shown
 
@@ -265,6 +279,40 @@ async def _sync_two_way(
                 ),
                 {**params, "targets": removed},
             )
+
+
+def two_way_targets(schema: Schema) -> set[uuid.UUID]:
+    """The databases the two-way relations of a schema write into."""
+    return {
+        uuid.UUID(str(prop.config["database_id"]))
+        for prop in schema.active
+        if prop.type is T.RELATION
+        and prop.config.get("two_way")
+        and prop.config.get("related_property_id")
+    }
+
+
+async def lock_with_partners(
+    session: AsyncSession, database_id: uuid.UUID, *, exclusive: bool = False
+) -> Database:
+    """Lock a database and the databases its two-way relations write into, by id.
+
+    For writing values (``exclusive`` also locks the database itself for a
+    change, as row creation does to number the row). The relations are read
+    first without a lock; one made two-way meanwhile has its database locked
+    after the others.
+    """
+    unlocked = Schema((await load_database(session, database_id)).properties)
+    locked = await lock_databases(
+        session,
+        {database_id, *two_way_targets(unlocked)},
+        exclusive={database_id} if exclusive else (),
+    )
+    database = locked[database_id]
+    missing = two_way_targets(Schema(database.properties)) - locked.keys()
+    if missing:
+        await lock_databases(session, missing)
+    return database
 
 
 async def _relock(session: AsyncSession, found: PageAccess, what: str) -> PageAccess:
@@ -486,7 +534,7 @@ async def create_row(
         level_rank=level_rank,
     )
     # After the page (the lock of the tree), before the row: see the module notes.
-    database = await load_database(session, found.id, for_update=True)
+    database = await lock_with_partners(session, found.id, exclusive=True)
     schema = Schema(database.properties)
     raw, _ = await new_values(schema)
     await check_references(session, principal, found.page.workspace_id, schema, raw)
@@ -532,7 +580,7 @@ async def update_row(
     if found.page.trashed_at is not None:
         raise conflict("This row is in the trash")
     await _relock(session, found.page_access, "Row")
-    database = await load_database(session, found.database_id, for_share=True)
+    database = await lock_with_partners(session, found.database_id)
     schema = Schema(database.properties)
     row = await _lock_row(session, found.id)
     if base_version is not None and base_version != row.version:
@@ -712,7 +760,7 @@ async def bulk_update(
     permissions.ensure_role(database.access, Role.EDITOR)
     # The rows are in the project of the database: its lock covers them all.
     await _relock(session, database.page_access, "Database")
-    schema = Schema((await load_database(session, database.id, for_share=True)).properties)
+    schema = Schema((await lock_with_partners(session, database.id)).properties)
     rows_ = await _readable_rows(session, principal, database, row_ids)
     cleaned, title = clean_input(schema, values)
     if title is not None:

@@ -267,7 +267,7 @@ class Writer:
                         await self._upsert(session, event.item, source)
                 elif isinstance(event, ItemDelete):
                     external_id = event.external_id
-                    await self._delete(session, event.external_id)
+                    await self._delete(session, event.external_id, prefix=event.prefix)
                 else:
                     raise TypeError(f"not an item event: {type(event).__name__}")
         except Exception as exc:
@@ -314,9 +314,9 @@ class Writer:
         elif await self._any_restriction(session):
             await self._flag_lifted(session, result.item.id)
 
-    async def _delete(self, session: AsyncSession, external_id: str) -> None:
+    async def _delete(self, session: AsyncSession, external_id: str, *, prefix: bool) -> None:
         removed = await memory.delete_source_item(
-            session, connection_id=self.connection_id, external_id=external_id
+            session, connection_id=self.connection_id, external_id=external_id, prefix=prefix
         )
         if removed:
             self.counts.deleted += 1
@@ -847,13 +847,15 @@ class Received:
 def _encode(event: ItemEvent) -> dict[str, Any]:
     if isinstance(event, ItemUpsert):
         return {"upsert": event.item.model_dump(mode="json")}
+    if event.prefix:
+        return {"delete": event.external_id, "prefix": True}
     return {"delete": event.external_id}
 
 
 def _decode(raw: Mapping[str, Any]) -> ItemEvent:
     if "upsert" in raw:
         return ItemUpsert(Item.model_validate(raw["upsert"]))
-    return ItemDelete(raw["delete"])
+    return ItemDelete(raw["delete"], prefix=bool(raw.get("prefix")))
 
 
 # Rejected requests recorded per connection and hour; the others are only answered.

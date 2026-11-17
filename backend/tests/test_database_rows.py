@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
+from syna.databases import compute
 from syna.databases import rows as rows_service
 from syna.events import Event
 
@@ -606,6 +607,77 @@ async def test_rollups_that_multiply_end_as_too_large_cells_quickly(
     assert len(cells[levels[0]["id"]]["value"]) == 20
     for prop in (*levels[3:], size):
         assert cells[prop["id"]] == {"error": "Too large to compute", "code": "too_large"}
+
+
+def _text_length(value: object) -> int:
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, list):
+        return sum(_text_length(item) for item in value)
+    if isinstance(value, dict):
+        return sum(_text_length(item) for item in value.values())
+    return 0
+
+
+async def test_rollups_of_long_texts_are_charged_by_their_size(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Four rows of 100 characters related to each other: a few elements, much text.
+    monkeypatch.setattr(compute, "MAX_OUTPUT", 5_000)
+    mesh = await create_database(world.editor, world.general, "Mesh")
+    links = await add_property(world.editor, mesh, "Links", "relation", database_id=mesh["id"])
+    notes = await add_property(world.editor, mesh, "Notes", "text")
+    ids = [
+        (await create_row(world.editor, mesh, f"N{n}", values={notes["id"]: str(n) * 100}))["id"]
+        for n in range(4)
+    ]
+    linked = await world.editor.client.post(
+        f"/databases/{mesh['id']}/rows/bulk-update",
+        json={"row_ids": ids, "values": {links["id"]: ids}},
+    )
+    assert linked.status_code == 200, linked.text
+    levels, target = [], notes["id"]
+    for depth in range(1, 4):
+        level = await add_property(
+            world.editor,
+            mesh,
+            f"Level {depth}",
+            "rollup",
+            relation_property_id=links["id"],
+            target_property_id=target,
+            function="show_original",
+        )
+        levels.append(level)
+        target = level["id"]
+    joined = await add_property(
+        world.editor, mesh, "Joined", "formula", expression='prop("Level 3") + ""'
+    )
+    computed = [*levels, joined]
+
+    result = await run_query(
+        world.editor, mesh, sorts=[{"property": target, "direction": "ascending"}]
+    )
+    produced = sum(
+        _text_length(row["values"][prop["id"]]) for row in result["rows"] for prop in computed
+    )
+    assert produced <= 5_000
+    # The third level would hold 64 texts of 100 characters in every row.
+    for row in result["rows"]:
+        assert row["values"][levels[2]["id"]] == {
+            "error": "Too large to compute",
+            "code": "too_large",
+        }
+    assert len(result["rows"][0]["values"][levels[0]["id"]]["value"]) == 4
+
+    single = await get_row(world.editor, {"id": ids[0]})
+    assert sum(_text_length(single["values"][prop["id"]]) for prop in computed) <= 5_000
+    export = await world.editor.client.get(f"/databases/{mesh['id']}/export")
+    assert export.status_code == 200
+    assert len(export.text) <= 5_000 + 4 * 200
+    _, values = await rows_service.row_values(
+        db, uuid.UUID(ids[0]), principal=world.editor.principal
+    )
+    assert sum(len(value) for _, value in values) <= 5_000 + 200
 
 
 async def test_cycles_through_relations_end_as_errors(world: World) -> None:

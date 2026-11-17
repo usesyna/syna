@@ -87,7 +87,8 @@ class Scenario:
     """What the fake source holds and how it misbehaves."""
 
     # Pages of a sync; the cursor is the index of the next page.
-    pages: list[list[Item | str]] = field(default_factory=list)
+    # A string is the external id of a delete.
+    pages: list[list[Item | str | ItemDelete]] = field(default_factory=list)
     # Raised when the given page starts, once.
     fail_at: dict[int, BaseException] = field(default_factory=dict)
     # Raised after the first event of the given page, once.
@@ -159,7 +160,10 @@ class FakeConnector(Connector[FakeConfig, FakeSecrets]):
             if index in scenario.fail_at:
                 raise scenario.fail_at.pop(index)
             for position, entry in enumerate(scenario.pages[index]):
-                yield ItemDelete(entry) if isinstance(entry, str) else ItemUpsert(entry)
+                if isinstance(entry, ItemDelete):
+                    yield entry
+                else:
+                    yield ItemDelete(entry) if isinstance(entry, str) else ItemUpsert(entry)
                 if position == 0 and index in scenario.crash_at:
                     raise scenario.crash_at.pop(index)
             yield Checkpoint({"page": index + 1})
