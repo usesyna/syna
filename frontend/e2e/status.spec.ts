@@ -174,13 +174,18 @@ test('the menu reaches profile, settings and administration', async () => {
     await adaPage.getByRole('menuitem', { name: item, exact: true }).click()
     await expect(adaPage).toHaveURL(url)
   }
-  // Kate looks after nothing: neither administration nor workspace settings.
+  // Kate looks after nothing: no administration, and the settings show what concerns every
+  // member, the people of the workspace and connecting an agent.
+  await katePage.goto(`/w/${slug}`)
   await accountMenu(katePage).click()
   await expect(katePage.getByRole('menuitem', { name: 'Profile' })).toBeVisible()
   await expect(katePage.getByRole('menuitem', { name: 'Administration' })).toHaveCount(0)
-  await expect(katePage.getByRole('menuitem', { name: 'Settings', exact: true })).toHaveCount(0)
-  await katePage.keyboard.press('Escape')
-  await expect(katePage.getByRole('menu')).toHaveCount(0)
+  await katePage.getByRole('menuitem', { name: 'Settings', exact: true }).click()
+  await expect(katePage).toHaveURL(new RegExp(`/w/${slug}/people`))
+  const sections = katePage.getByRole('main').getByRole('navigation').getByRole('link')
+  await expect(sections).toHaveText(['People', 'Connect an agent'])
+  await sections.filter({ hasText: 'Connect an agent' }).click()
+  await expect(katePage.getByRole('heading', { name: 'Connect an agent', level: 1 })).toBeVisible()
 })
 
 test('on a phone the menu opens as a sheet, and signs out', async ({ browser }) => {

@@ -350,9 +350,8 @@ export function ShellLayout() {
       role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
     },
     onOpenAccount: () => void navigate(paths.account),
-    onOpenSettings: isAdminRole(workspace.role)
-      ? () => void navigate(paths.settings(ws))
-      : undefined,
+    // Every member: the settings open on the sections they may use (people, connecting an agent).
+    onOpenSettings: guest ? undefined : () => void navigate(paths.settings(ws)),
     onSignOut: doSignOut,
   }
 
