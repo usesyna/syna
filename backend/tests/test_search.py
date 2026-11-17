@@ -4,13 +4,15 @@ import asyncio
 import contextlib
 import itertools
 import uuid
+from collections.abc import Iterator
 
 import pytest
-from sqlalchemy import select, text, update
+from sqlalchemy import event, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.util import await_only
 
 from syna import cli, llm
-from syna.db import SessionLocal
+from syna.db import SessionLocal, engine
 from syna.llm import providers
 from syna.llm.models import LlmUsage
 from syna.memory import service as memory
@@ -579,6 +581,55 @@ async def test_a_provider_failure_never_waits_for_an_entry_a_change_holds(
     finally:
         await holder.rollback()
         await holder.close()
+
+
+@contextlib.contextmanager
+def _paused_after(*fragments: str) -> Iterator[tuple[asyncio.Event, asyncio.Event]]:
+    """Hold the session that ran the first statement made of these fragments, until resumed."""
+    reached, resume = asyncio.Event(), asyncio.Event()
+
+    def hold(conn, cursor, statement, parameters, context, executemany) -> None:
+        if not reached.is_set() and all(fragment in statement for fragment in fragments):
+            reached.set()
+            await_only(resume.wait())
+
+    event.listen(engine.sync_engine, "after_cursor_execute", hold)
+    try:
+        yield reached, resume
+    finally:
+        resume.set()
+        event.remove(engine.sync_engine, "after_cursor_execute", hold)
+
+
+async def test_a_purge_never_ends_in_a_deadlock_with_the_job_writing_the_vectors(
+    db: AsyncSession, world: World, embedder: FakeEmbeddings
+) -> None:
+    """A purge deletes the chunks of an item, then its entry; the job holds the entry while
+    it writes the vectors, and leaves the chunks a purge holds instead of waiting for them."""
+    gone = await note(db, world.owner, world.general, "Merger", "zanzibar talks")
+    kept = await note(db, world.owner, world.general, "Salaries", "the new bands")
+
+    async def purge() -> None:
+        await memory.purge_item(db, gone.id)
+        await db.commit()
+
+    # The provider has answered and the job has locked the entries it is about to write.
+    with _paused_after("FROM search_indexed_items", "SKIP LOCKED") as (locked, resume):
+        job = asyncio.create_task(indexing._embed_batch(uuid.UUID(world.acme)))
+        await asyncio.wait_for(locked.wait(), 5)
+        # The purge deletes the item and its chunks, then waits for the entry.
+        purging = asyncio.create_task(purge())
+        await wait_until_blocked(purging)
+        waited = not purging.done()
+        resume.set()
+        outcome = await asyncio.gather(job, purging, return_exceptions=True)
+
+    assert waited
+    assert outcome == [True, None]
+    assert await chunks_of(db, gone.id) == []
+    assert await entry_of(db, gone.id) is None
+    assert (await entry_of(db, kept.id)).embedding_state is EmbeddingState.EMBEDDED
+    assert all(chunk.embedding is not None for chunk in await chunks_of(db, kept.id))
 
 
 async def test_a_new_model_re_embeds_while_search_keeps_working(

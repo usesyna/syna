@@ -657,6 +657,15 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
                 .with_for_update(skip_locked=True)
             )
         }
+        # The chunks are never waited for either: a purge deletes the chunks of an item
+        # before its entry, and would wait for the entry held here while this waited for them.
+        free_chunks = set(
+            await session.scalars(
+                select(MemoryChunk.id)
+                .where(MemoryChunk.id.in_(list(received)))
+                .with_for_update(skip_locked=True)
+            )
+        )
         written = set()
         for item_id in batch:
             entry = current.get(eligible[item_id].id)
@@ -667,6 +676,9 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
                 or entry.content_hash != eligible[item_id].content_hash
                 or any(chunk.id not in received for chunk in batch[item_id])
             ):
+                continue
+            if any(chunk.id not in free_chunks for chunk in batch[item_id]):
+                busy = True
                 continue
             written.add(item_id)
             entry.embedding_state = EmbeddingState.EMBEDDED
