@@ -1,12 +1,13 @@
 """Setup, login, sessions, invites and personal access tokens."""
 
 import asyncio
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import HTTPException
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
@@ -19,6 +20,7 @@ from syna.config import Settings
 from syna.instance import users as instance_users
 from syna.permissions import UNLIMITED_CLEARANCE, Role
 from syna.security import hash_token
+from syna.workspaces import service as workspaces_service
 from syna.workspaces.models import Invite
 
 from .conftest import PASSWORD, SETUP_TOKEN, Api, World, wait_until_blocked
@@ -456,6 +458,37 @@ async def test_credentials_of_a_deactivated_account_resolve_to_nobody(
 
     assert (await world.editor.client.get("/auth/me")).status_code == 401
     assert (await token_client.get("/auth/me")).status_code == 401
+
+
+async def test_token_created_while_the_account_is_deactivated_does_not_survive(
+    db: AsyncSession, world: World
+) -> None:
+    await instance_users.update_user(db, world.editor.id, is_active=False, is_instance_admin=None)
+
+    created = asyncio.create_task(world.editor.client.post("/auth/tokens", json={"name": "late"}))
+    await wait_until_blocked(created)
+    await db.commit()
+
+    assert (await created).status_code == 401
+    assert (await db.scalar(select(func.count()).select_from(PersonalAccessToken))) == 0
+
+
+async def test_token_created_while_leaving_the_workspace_does_not_survive(
+    db: AsyncSession, world: World
+) -> None:
+    owner = await permissions.require_workspace_access(
+        db, world.owner.principal, uuid.UUID(world.acme)
+    )
+    await workspaces_service.remove_member(db, owner, world.editor.id)
+
+    created = asyncio.create_task(
+        world.editor.client.post("/auth/tokens", json={"name": "late", "workspace_id": world.acme})
+    )
+    await wait_until_blocked(created)
+    await db.commit()
+
+    assert (await created).status_code == 404
+    assert (await db.scalar(select(func.count()).select_from(PersonalAccessToken))) == 0
 
 
 async def test_sign_in_racing_a_password_reset_opens_no_session(

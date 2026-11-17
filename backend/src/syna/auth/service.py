@@ -17,6 +17,7 @@ from syna.auth.models import PersonalAccessToken, User, UserSession
 from syna.config import get_settings
 from syna.permissions import Principal
 from syna.security import PAT_PREFIX, hash_password, hash_token, new_token, verify_password
+from syna.workspaces.models import WorkspaceMember
 
 
 async def get_user_by_email(session: AsyncSession, email: str) -> User | None:
@@ -119,6 +120,22 @@ async def create_access_token(
 
     A token can only be limited to a workspace and to projects its owner reaches.
     """
+    # Lock the account, and the memberships a bound token depends on, before the
+    # checks: a concurrent deactivation, removal or suspension is either seen
+    # below or waits, then revokes this token too.
+    active = await session.scalar(
+        select(User.id)
+        .where(User.id == principal.user_id, User.is_active)
+        .with_for_update(read=True)
+    )
+    if active is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
+    if workspace_id is not None or project_ids is not None:
+        await session.execute(
+            select(WorkspaceMember.id)
+            .where(WorkspaceMember.user_id == principal.user_id)
+            .with_for_update(read=True)
+        )
     if workspace_id is not None:
         await permissions.require_workspace_access(session, principal, workspace_id)
     if project_ids is not None:
