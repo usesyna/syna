@@ -34,6 +34,7 @@ import {
 import { iconSm } from '@/components/ui/icon'
 import { FileBlock, isFileItem } from '@/features/files/FileBlock'
 import { BacklinkList } from '@/features/pages/Backlinks'
+import { ItemResults } from '@/features/automations/ItemResults'
 import { useCurrentWorkspace, useIsPersonal } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatDate, formatDateTime, formatRelative } from '@/lib/format'
@@ -392,6 +393,7 @@ function DetailBody({
 
         {isFile ? <FileBlock itemId={item.id} canManage={canManage && !trashed} /> : null}
 
+        <ItemResults workspace={workspace} item={item} />
         {item.body.trim() ? (
           <>
             {isFile ? (

@@ -1,5 +1,6 @@
 import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs } from '@blocknote/core'
 import { commentAnchors } from '@/features/comments/anchor'
+import { livingBlockSpec } from '@/features/automations/living/LivingBlock'
 import { calloutBlock } from './CalloutBlock'
 import { memoryCitation, pageMention } from './ReferenceChips'
 
@@ -41,7 +42,7 @@ const textBlocks = {
  * inserts them is ReferenceMenu.
  */
 export const pageSchema = BlockNoteSchema.create({
-  blockSpecs: { ...textBlocks, callout: calloutBlock() },
+  blockSpecs: { ...textBlocks, callout: calloutBlock(), livingBlock: livingBlockSpec() },
   inlineContentSpecs: { ...defaultInlineContentSpecs, memoryCitation, pageMention },
 })
 

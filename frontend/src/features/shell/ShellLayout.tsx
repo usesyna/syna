@@ -28,6 +28,7 @@ import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { useAskShortcut } from '@/features/ask/shortcut'
 import { ActivityDock } from '@/features/files/ActivityDock'
 import { useImportCommands } from '@/features/imports/useImportCommands'
+import { useAutomationShell } from '@/features/automations/useAutomationShell'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
@@ -119,6 +120,7 @@ export function ShellLayout() {
   const whiteboards = useWhiteboardCreator(workspace)
   const importCommands = useImportCommands(workspace, pathname)
   useAskShortcut(workspace?.slug)
+  const automationShell = useAutomationShell(workspace, pathname)
 
   if (!workspace || !pageValue) {
     // Every account has a personal workspace; this only happens if it was removed.
@@ -161,6 +163,7 @@ export function ShellLayout() {
             href: paths.people(ws),
           },
         ]),
+    ...(automationShell.navItem ? [automationShell.navItem] : []),
     ...(isAdminRole(workspace.role)
       ? [
           {
@@ -263,6 +266,7 @@ export function ShellLayout() {
           },
         ]),
     ...sourceShell.commands,
+    ...automationShell.commands,
     ...sidebarProjects.map((project) => ({
       id: `project-${project.id}`,
       label: project.name,

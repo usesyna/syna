@@ -1,0 +1,660 @@
+{
+  "title": "Automations",
+  "lead": "Rules that keep the memory tidy on their own: they summarise, extract facts, label and write digests, using only what their owner can read.",
+  "nav": "Automations",
+  "sentence": {
+    "event": "When <t>{{trigger}}</t>, <a>{{action}}</a>.",
+    "eventWithConditions": "When <t>{{trigger}}</t> and it <c>{{conditions}}</c>, <a>{{action}}</a>.",
+    "eventWithConditions_vowel": "When <t>{{trigger}}</t> and it <c>{{conditions}}</c>, <a>{{action}}</a>.",
+    "batch": "<t>{{trigger}}</t>, take {{items}} changed since the last run and <a>{{action}}</a>.",
+    "batch_female": "<t>{{trigger}}</t>, take {{items}} changed since the last run and <a>{{action}}</a>.",
+    "batchWithConditions": "<t>{{trigger}}</t>, take {{items}} changed since the last run (<c>{{conditions}}</c>) and <a>{{action}}</a>.",
+    "batchWithConditions_female": "<t>{{trigger}}</t>, take {{items}} changed since the last run (<c>{{conditions}}</c>) and <a>{{action}}</a>.",
+    "scheduled": "<t>{{trigger}}</t>, <a>{{action}}</a>."
+  },
+  "subject": {
+    "one": {
+      "anything": "anything",
+      "source": "an item",
+      "imported": "an imported item",
+      "fact": "a fact",
+      "page": "a page"
+    },
+    "many": {
+      "anything": "the items",
+      "source": "the items",
+      "imported": "the imported items",
+      "fact": "the facts",
+      "page": "the pages"
+    }
+  },
+  "trigger": {
+    "memory": {
+      "created": "{{subject}} is added",
+      "created_female": "{{subject}} is added",
+      "updated": "{{subject}} changes",
+      "updated_female": "{{subject}} changes",
+      "both": "{{subject}} is added or changes",
+      "both_female": "{{subject}} is added or changes"
+    },
+    "page": {
+      "any": "a page changes",
+      "one": "“{{page}}” changes"
+    },
+    "daily": "Every day at {{time}}",
+    "daily_h1": "Every day at {{time}}",
+    "weekly": "Every {{day}} at {{time}}",
+    "weekly_h1": "Every {{day}} at {{time}}",
+    "everyMinutes_one": "Every minute",
+    "everyMinutes_other": "Every {{count}} minutes",
+    "everyHours_one": "Every hour",
+    "everyHours_other": "Every {{count}} hours",
+    "everyDays_one": "Every 24 hours",
+    "everyDays_other": "Every {{count}} days",
+    "manual": "When someone runs it"
+  },
+  "weekdays": {
+    "monday": "Monday",
+    "tuesday": "Tuesday",
+    "wednesday": "Wednesday",
+    "thursday": "Thursday",
+    "friday": "Friday",
+    "saturday": "Saturday",
+    "sunday": "Sunday"
+  },
+  "conditions": {
+    "event": {
+      "projects": "is in {{list}}",
+      "sources": "comes from {{list}}",
+      "excluded": "doesn't come from {{list}}",
+      "connections": "arrives through {{list}}",
+      "levelAtMost": "is {{level}} or lower",
+      "levelAtLeast": "is {{level}} or higher",
+      "levelBetween": "is between {{min}} and {{max}}",
+      "levelIs": "is {{level}}",
+      "labels": "is labelled {{list}}",
+      "text": "mentions “{{text}}”"
+    },
+    "batch": {
+      "projects": "in {{list}}",
+      "sources": "from {{list}}",
+      "excluded": "not from {{list}}",
+      "connections": "through {{list}}",
+      "levelAtMost": "{{level}} or lower",
+      "levelAtLeast": "{{level}} or higher",
+      "levelBetween": "between {{min}} and {{max}}",
+      "levelIs": "{{level}} only",
+      "labels": "labelled {{list}}",
+      "text": "mentioning “{{text}}”"
+    }
+  },
+  "action": {
+    "summarise": {
+      "event": "summarise it if it is longer than {{chars}} characters",
+      "event_female": "summarise it if it is longer than {{chars}} characters",
+      "eventAlways": "summarise it",
+      "eventAlways_female": "summarise it",
+      "batch": "summarise those longer than {{chars}} characters",
+      "batch_female": "summarise those longer than {{chars}} characters",
+      "batchAlways": "summarise them",
+      "batchAlways_female": "summarise them"
+    },
+    "extract": {
+      "event_one": "extract one fact from it if it is longer than {{chars}} characters",
+      "event_other": "extract up to {{count}} facts from it if it is longer than {{chars}} characters",
+      "event_female_one": "extract one fact from it if it is longer than {{chars}} characters",
+      "event_female_other": "extract up to {{count}} facts from it if it is longer than {{chars}} characters",
+      "eventAlways_one": "extract one fact from it",
+      "eventAlways_other": "extract up to {{count}} facts from it",
+      "eventAlways_female_one": "extract one fact from it",
+      "eventAlways_female_other": "extract up to {{count}} facts from it",
+      "batch_one": "extract one fact from each one longer than {{chars}} characters",
+      "batch_other": "extract up to {{count}} facts from each one longer than {{chars}} characters",
+      "batch_female_one": "extract one fact from each one longer than {{chars}} characters",
+      "batch_female_other": "extract up to {{count}} facts from each one longer than {{chars}} characters",
+      "batchAlways_one": "extract one fact from each one",
+      "batchAlways_other": "extract up to {{count}} facts from each one",
+      "batchAlways_female_one": "extract one fact from each one",
+      "batchAlways_female_other": "extract up to {{count}} facts from each one"
+    },
+    "classify": {
+      "eventOne": "label it as {{labels}}",
+      "eventOne_female": "label it as {{labels}}",
+      "eventMany": "label it with whichever of {{labels}} fit",
+      "eventMany_female": "label it with whichever of {{labels}} fit",
+      "batchOne": "label each one as {{labels}}",
+      "batchOne_female": "label each one as {{labels}}",
+      "batchMany": "label each one with whichever of {{labels}} fit",
+      "batchMany_female": "label each one with whichever of {{labels}} fit"
+    },
+    "notify": "notify {{people}}",
+    "connection": "run “{{action}}” on {{connection}}",
+    "digest": {
+      "perProject": "write what changed into a page “{{title}}” in each project",
+      "page": "write what changed into “{{page}}”",
+      "somePage": "write what changed into a page you can't open",
+      "newPage": "write what changed into a new page “{{title}}”"
+    },
+    "living": {
+      "page": "keep a block of “{{page}}” answering “{{instruction}}”",
+      "thisPage": "keep a block of a page answering “{{instruction}}”"
+    }
+  },
+  "more": {
+    "labels": {
+      "conjunction": "{{list}} and {{count}} more",
+      "disjunction": "{{list}} or {{count}} more"
+    },
+    "people": {
+      "conjunction": "{{list}} and {{count}} others",
+      "disjunction": "{{list}} or {{count}} others"
+    }
+  },
+  "unknown": {
+    "project": "a project you can't open",
+    "connection": "a connection you can't open",
+    "person": "a former member"
+  },
+  "defaults": {
+    "summarise_long_items": "Summarise long items",
+    "extract_facts": "Extract facts from imported items",
+    "classify_by_type": "Classify by type",
+    "weekly_digest": "Weekly digest per project"
+  },
+  "home": {
+    "create": "New rule",
+    "readOnly": "You can see what runs in this workspace. Editors change the rules of their projects; admins change the workspace-wide ones."
+  },
+  "groups": {
+    "default": "Default rules",
+    "defaultHelp": "Shipped with Syna. Edit, turn off or restore them; they can't be deleted.",
+    "custom": "Your rules",
+    "blocks": "Living blocks",
+    "blocksHelp": "Blocks of pages that keep answering a question."
+  },
+  "overview": {
+    "label": "Last 24 hours",
+    "runs": "Runs today",
+    "failures": "Failures",
+    "modelCalls": "Model calls",
+    "ofBudget": "of {{budget}} a day",
+    "cost": "About {{cost}} in the last 24 hours",
+    "noModel": "No model is set up for automations: rules that summarise, extract facts or label are waiting."
+  },
+  "empty": {
+    "title": "No rules of your own yet",
+    "body": "Write one as a sentence: when something happens, what to do with it. Test it on a real item before it runs.",
+    "bodyReadOnly": "Editors and admins write rules here. The default rules above already keep the memory tidy."
+  },
+  "scope": {
+    "workspace": "Whole workspace",
+    "workspaceLong": "The whole workspace",
+    "projectNamed": "Only {{name}}"
+  },
+  "meta": {
+    "lastRun": "Last run",
+    "lastFailed": "Failed",
+    "neverRan": "Hasn't run yet",
+    "nextRun": "Next run",
+    "failures_one": "{{count}} failure today",
+    "failures_other": "{{count}} failures today"
+  },
+  "toggle": {
+    "on": "“{{name}}” is on",
+    "off": "“{{name}}” is off",
+    "undo": "Undo",
+    "failed": "The rule couldn't be changed",
+    "label": "Run “{{name}}”",
+    "isOn": "On",
+    "isOff": "Off"
+  },
+  "restore": {
+    "action": "Restore default",
+    "title": "Restore “{{name}}”?",
+    "confirm": "Restore",
+    "done": "Default restored",
+    "body": "Its trigger, conditions and action go back to how Syna ships them, and it will run as you. You can undo right after."
+  },
+  "menu": {
+    "label": "More for “{{name}}”",
+    "edit": "Edit",
+    "runNow": "Run now",
+    "openPage": "Open the page",
+    "delete": "Delete"
+  },
+  "run": {
+    "queued": "Run queued: it starts in a few seconds",
+    "alreadyQueued": "A run is already waiting to start",
+    "failed": "The rule couldn't run"
+  },
+  "delete": {
+    "done": "“{{name}}” deleted",
+    "title": "Delete “{{name}}”?",
+    "confirm": "Delete rule",
+    "body": "It stops at once. What it already wrote stays where it is.",
+    "bodyBlocks": "It stops at once. The blocks it kept up to date stay in their pages as ordinary text."
+  },
+  "state": {
+    "active": "On",
+    "disabled": "Off",
+    "paused": "Paused",
+    "waiting_for_model": "Waiting for a model",
+    "fixFailed": "That didn't work"
+  },
+  "markers": {
+    "default": "Default",
+    "defaultEdited": "Default, edited"
+  },
+  "reasons": {
+    "waiting_for_model": "It needs a model and none is set up for automations.",
+    "owner_lost_access": "It runs as someone who can no longer reach what it needs.",
+    "repeated_failures": "It stopped after failing several times in a row.",
+    "block_removed": "The block it kept up to date was removed from its page.",
+    "unknown": "It is paused."
+  },
+  "fix": {
+    "setUpModel": "Set up a model",
+    "askAdminModel": "An admin can set one up.",
+    "takeOwnership": "Take ownership",
+    "tookOwnership": "The rule now runs as you",
+    "askAdminOwner": "An admin can take it over.",
+    "resume": "Resume",
+    "resumed": "Rule resumed",
+    "blockRemoved": "Add a new living block to the page, then delete this rule."
+  },
+  "detail": {
+    "goneTitle": "This rule isn't here",
+    "goneBody": "It was deleted, or you can't see the content it works on.",
+    "back": "Back to automations",
+    "you": "You",
+    "state": "State",
+    "runsAs": "Runs as",
+    "runsAsHelp": "it reads only what this person can read, checked again on every run.",
+    "noOwner": "Nobody: an admin can take it over.",
+    "scope": "Applies to",
+    "nextRun": "Next run",
+    "page": "Page",
+    "openPage": "Open the page",
+    "runsAsYou": "it reads only what you can read, checked again on every run."
+  },
+  "history": {
+    "title": "Run history",
+    "editorsOnly": "The run history is shown to the people who can change this rule.",
+    "filter": "Show runs",
+    "outcomes": {
+      "all": "All",
+      "succeeded": "Done",
+      "skipped": "Skipped",
+      "failed": "Failed"
+    },
+    "none": "No runs yet. They appear here as soon as the rule runs.",
+    "noneMatching": "No runs with this outcome among the latest.",
+    "more": "Show older runs",
+    "status": {
+      "running": "Running",
+      "succeeded": "Done",
+      "skipped": "Nothing to do",
+      "failed": "Failed"
+    },
+    "trigger": {
+      "memory_item": "after a change in memory",
+      "page": "after a page changed",
+      "schedule": "on schedule",
+      "manual": "run by hand"
+    },
+    "counts": "Read {{read}} · wrote {{written}}",
+    "modelCalls_one": "{{count}} model call",
+    "modelCalls_other": "{{count}} model calls"
+  },
+  "skipped": {
+    "confidentiality_one": "{{count}} item is above what may be sent to a model provider",
+    "confidentiality_other": "{{count}} items are above what may be sent to a model provider",
+    "no_access_one": "{{count}} item is out of the owner's reach",
+    "no_access_other": "{{count}} items are out of the owner's reach",
+    "conditions_one": "It doesn't match the conditions",
+    "conditions_other": "{{count}} items don't match the conditions",
+    "unchanged_one": "Nothing new to write: the result is the same as before",
+    "unchanged_other": "{{count}} results are the same as before",
+    "duplicate_one": "{{count}} fact was already known",
+    "duplicate_other": "{{count}} facts were already known",
+    "rejected_output_one": "{{count}} answer of the model didn't fit and was left out",
+    "rejected_output_other": "{{count}} answers of the model didn't fit and were left out",
+    "too_short_one": "It is shorter than the minimum length",
+    "too_short_other": "{{count}} items are shorter than the minimum length",
+    "not_applicable_one": "It is a fact already",
+    "not_applicable_other": "{{count}} items are facts already",
+    "budget_one": "The daily budget of model calls is used up",
+    "budget_other": "The daily budget of model calls is used up ({{count}})",
+    "waiting_for_model_one": "No model is set up",
+    "waiting_for_model_other": "No model is set up ({{count}})",
+    "page_unavailable_one": "The page is gone or out of reach",
+    "page_unavailable_other": "{{count}} pages are gone or out of reach",
+    "outside_page_scope_one": "{{count}} source left out: not every reader of the page can open it",
+    "outside_page_scope_other": "{{count}} sources left out: not every reader of the page can open them",
+    "other_one": "{{count}} skipped ({{reason}})",
+    "other_other": "{{count}} skipped ({{reason}})"
+  },
+  "editor": {
+    "newTitle": "New rule",
+    "editTitle": "Edit rule",
+    "lead": "Click the underlined words to change them. Nothing runs until you save.",
+    "noAccessTitle": "You can't change this rule",
+    "noAccessProject": "Only editors of its project change it.",
+    "noAccessWorkspace": "Only admins change workspace-wide rules.",
+    "noAccessCreate": "Rules are written by the editors of a project and by admins.",
+    "viewRule": "See the rule",
+    "name": "Name",
+    "nameHelp": "Leave it empty to use the suggested name.",
+    "scope": "Applies to",
+    "whatItDoes": "What it does",
+    "parts": {
+      "trigger": "When",
+      "conditions": "Only if",
+      "action": "Then"
+    },
+    "editPart": "{{part}}: {{text}}. Change",
+    "addCondition": "only if…",
+    "addConditionBatch": "only some of them…",
+    "owner": {
+      "new": "It will run as you: it reads only what you can read, checked again on every run.",
+      "you": "It runs as you: it reads only what you can read, checked again on every run.",
+      "takeOver": "Saving makes it run as you instead of {{name}}: it will read only what you can read.",
+      "other": "It runs as {{name}}: it reads only what {{name}} can read. Changing what it does makes it run as you."
+    },
+    "enabled": "On after saving",
+    "cancel": "Cancel",
+    "save": "Save changes",
+    "create": "Create rule",
+    "created": "“{{name}}” created",
+    "saved": "Changes saved",
+    "problems": {
+      "server": "The server refused this part.",
+      "eventOnly": "Notifications and connection actions react to a change: pick “When something changes in memory” or “When a page changes”.",
+      "interval": "Choose an interval of at least 15 minutes.",
+      "levelOrder": "The lowest level is above the highest one.",
+      "labelsRequired": "Add at least one label to choose from.",
+      "labelsDistinct": "Each label must be different.",
+      "labelNone": "“none” is how the model says no label fits: pick another word.",
+      "peopleRequired": "Choose who gets notified.",
+      "connectionRequired": "Choose a connection and one of its actions."
+    },
+    "trigger": {
+      "label": "What starts the rule",
+      "types": {
+        "memory_item": "When something changes in memory",
+        "page": "When a page changes",
+        "schedule": "On a schedule",
+        "manual": "Only when run by hand"
+      },
+      "typesHelp": {
+        "memory_item": "An item is imported, written or edited.",
+        "page": "Someone edits a page; the rule's own writing doesn't count.",
+        "schedule": "Every day, every week or every few minutes.",
+        "manual": "From “Run now”."
+      },
+      "notWithAction": "Not available with this action.",
+      "whichPage": "Which page",
+      "anyPage": "Any page of the rule's scope.",
+      "manualItems": "Each run goes through the items changed since the last run.",
+      "manualPage": "Each run writes again.",
+      "when": "When an item is",
+      "created": "Added",
+      "updated": "Changed",
+      "what": "Which items",
+      "whatHelp": "Pick none for anything in memory.",
+      "onlyImported": "Only imported ones (leave out notes written here)",
+      "debounce": "Wait for things to settle",
+      "debounceHelp": "Many changes in a row make one run.",
+      "debounceNone": "Don't wait"
+    },
+    "duration": {
+      "seconds_one": "{{count}} second",
+      "seconds_other": "{{count}} seconds",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
+      "hours_one": "{{count}} hour",
+      "hours_other": "{{count}} hours"
+    },
+    "kinds": {
+      "source": "Items and notes",
+      "fact": "Facts",
+      "page": "Pages"
+    },
+    "schedule": {
+      "every": "How often",
+      "daily": "Daily",
+      "weekly": "Weekly",
+      "interval": "Every…",
+      "day": "Day",
+      "time": "Time",
+      "next": "Next runs",
+      "zone": "In {{zone}}, the time zone of the workspace.",
+      "zoneUnknown": "Shown in {{zone}}, your time zone: the rule runs in the workspace's time zone, which only admins can see."
+    },
+    "conditions": {
+      "none": "It acts on every item that starts it. Add a condition to narrow it down.",
+      "kinds": {
+        "projects": "In these projects",
+        "sources": "From these sources",
+        "excluded": "Not from these sources",
+        "connections": "Through these connections",
+        "level": "Confidentiality level",
+        "labels": "With one of these labels",
+        "text": "Mentioning"
+      },
+      "remove": "Remove “{{name}}”",
+      "add": "Add a condition",
+      "noConnections": "No connections you can see in this workspace.",
+      "levelFrom": "From",
+      "levelTo": "Up to",
+      "anyLevel": "Any",
+      "textPlaceholder": "A word or a phrase"
+    },
+    "labels": {
+      "remove": "Remove {{label}}",
+      "placeholder": "Type a label and press Enter",
+      "suggestions": "Suggestions"
+    },
+    "action": {
+      "label": "What the rule does",
+      "types": {
+        "summarise": "Summarise",
+        "extract_facts": "Extract facts",
+        "classify": "Label",
+        "digest": "Write a digest",
+        "notify": "Notify people",
+        "connection_action": "Act in a connected tool",
+        "living_block": "Keep a living block"
+      },
+      "typesHelp": {
+        "summarise": "A short summary next to the item.",
+        "extract_facts": "Short statements with the item as evidence.",
+        "classify": "Labels from a list you choose.",
+        "digest": "What changed, written into a page with sources.",
+        "notify": "A notification to the people you choose.",
+        "connection_action": "Create an issue, add a comment…",
+        "living_block": "A block that keeps answering a question."
+      },
+      "needsEvent": "Reacts to a change: not with a schedule.",
+      "minChars": "Only if longer than (characters)",
+      "minCharsHelp": "0 for every item.",
+      "maxWords": "At most (words)",
+      "maxFacts": "At most (facts)",
+      "factsReview": "Facts follow each project's review setting: they wait in the review inbox, or are saved marked as extracted automatically.",
+      "labels": "Labels to choose from",
+      "labelsHelp": "The model picks only from this list, or none when nothing fits.",
+      "multiple": "Allow more than one label per item"
+    },
+    "digest": {
+      "where": "Where to write",
+      "new": "A new page",
+      "newHelp": "Created on the first run, in the rule's project.",
+      "page": "A page that exists",
+      "perProject": "One page per project",
+      "perProjectHelp": "Each project gets its own page.",
+      "title": "Page title",
+      "maxItems": "At most (changes per digest)",
+      "noModel": "Without a model, the digest lists what changed."
+    },
+    "notify": {
+      "who": "Who to notify",
+      "help": "Only people who can read the item get the notification.",
+      "filter": "Find a person"
+    },
+    "connection": {
+      "none": "No connection in this workspace can act on another tool yet.",
+      "connection": "Connection",
+      "choose": "Choose…",
+      "action": "Action",
+      "insert": "Insert",
+      "allowModel": "Allow text written by a model in this field",
+      "modelWarning": "Summaries and labels are written by a model: they can be wrong, and the text of a source can steer them. Use them only where a mistake is harmless.",
+      "fields": {
+        "title": "title",
+        "url": "link",
+        "source_type": "source",
+        "item_type": "type",
+        "author_name": "author",
+        "occurred_at": "date",
+        "id": "item id",
+        "project_id": "project id",
+        "summary": "summary",
+        "labels": "labels"
+      }
+    },
+    "narrow": "Only if: narrow down the items it acts on"
+  },
+  "names": {
+    "summarise": "Summarise items",
+    "extract_facts": "Extract facts",
+    "classify": "Label items",
+    "digest": "Digest",
+    "notify": "Notify people",
+    "connection_action": "Act in a connected tool",
+    "living_block": "Living block"
+  },
+  "living": {
+    "instruction": "What it answers",
+    "instructionHelp": "A question or an instruction, in plain words.",
+    "scope": "Where it looks",
+    "scopeHelp": "Only sources every reader of the page can open are used.",
+    "scopeAll": "Everywhere the page allows",
+    "scopeSome": "Some projects",
+    "editorsOnly": "Only people who can edit this page can add a living block.",
+    "slashTitle": "Living block",
+    "slashHelp": "Answers a question from memory and keeps the answer up to date",
+    "dialogTitle": "Add a living block",
+    "dialogLead": "It answers a question from the memory, cites each statement and keeps the answer up to date. Nobody types in it: it rewrites itself.",
+    "question": "What should it answer?",
+    "tryOne": "Try",
+    "examples": {
+      "risks": "Open risks in this project",
+      "decisions": "Decisions taken this month",
+      "customers": "What customers asked for lately"
+    },
+    "refresh": "When it writes again",
+    "refreshOptions": {
+      "daily": "Every morning",
+      "changes": "When sources change",
+      "manual": "Only when asked"
+    },
+    "refreshHelp": {
+      "daily": "At 07:00 in the workspace's time zone, and whenever you refresh it.",
+      "changes": "A few minutes after something changes in memory, and whenever you refresh it.",
+      "manual": "Only when someone refreshes it."
+    },
+    "honest": "It uses only sources every reader of this page can open: at or below this page's level, in this project or in projects open to the whole workspace, never private conversations.",
+    "add": "Add block",
+    "addedWaiting": "Living block added",
+    "addedWaitingHelp": "It will fill once a model is set up for automations."
+  },
+  "pickers": {
+    "results": "Results",
+    "searching": "Searching…",
+    "nothing": "Nothing found with this title",
+    "unavailable": "A page you can't open",
+    "findPage": "Find a page by title",
+    "findItem": "Find an item by title",
+    "clear": "Clear"
+  },
+  "test": {
+    "copyName": "Test of {{name}}",
+    "title": "Test this rule",
+    "leadItem": "See what it would write on a real item. Nothing is saved.",
+    "leadPage": "See what it would write now. Nothing is saved.",
+    "chosen": "Item to test on",
+    "mostRecent": "Most recent item it would act on",
+    "noMatch": "No recent item matches. Pick one by title.",
+    "pickAnother": "Pick another item",
+    "running": "Testing…",
+    "run": "Run the test",
+    "nothingSaved": "The model is called once and counts toward the daily budget.",
+    "waiting": "This rule needs a model and none is set up for automations.",
+    "wouldWrite": "It would write",
+    "skipped": "It would skip this",
+    "nothing": "Nothing would change",
+    "labels": "Labels it would add",
+    "noLabel": "No label of the list fits: it would add none.",
+    "recipients": "It would notify {{names}}.",
+    "noStatements": "Nothing found to write.",
+    "modelCalls_one": "This test called the model once.",
+    "modelCalls_other": "This test called the model {{count}} times.",
+    "source": "Source",
+    "would": {
+      "summarise": "It would write this summary",
+      "extract_facts": "It would propose these facts",
+      "classify": "It would add these labels",
+      "digest": "It would write",
+      "notify": "It would send a notification",
+      "connection_action": "It would send this to the connected tool",
+      "living_block": "It would write"
+    }
+  },
+  "palette": {
+    "group": "Automations",
+    "newRule": "New automation rule",
+    "livingBlock": "Add a living block to this page"
+  },
+  "block": {
+    "label": "Living block",
+    "digest": "Digest",
+    "preparing": "Writing the first answer…",
+    "updating": "Updating…",
+    "updated": "Updated {{time}}",
+    "fromSources_one": "from {{count}} source",
+    "fromSources_other": "from {{count}} sources",
+    "honest": "only sources every reader of this page can open",
+    "refresh": "Refresh now",
+    "refreshFailed": "The block couldn't be refreshed",
+    "more": "More for this block",
+    "editInstruction": "Edit what it answers",
+    "saveInstruction": "Save and refresh",
+    "openRule": "Open the rule",
+    "detach": "Turn into ordinary text",
+    "detachTitle": "Turn this block into ordinary text?",
+    "detachConfirm": "Turn into text",
+    "detachBody": "The list stays in the page as text you can edit, with its citations. The rule stops and is removed.",
+    "detachBodyDigest": "The list stays in the page as text you can edit, with its citations. The digest rule is turned off.",
+    "detached": "The block is now ordinary text",
+    "waiting": "It will fill once a model is set up for automations.",
+    "paused": "Its rule is paused.",
+    "empty": "Nothing found for this yet. It will look again on its next run.",
+    "readOnlyHint": "This list is written by its rule. To change it by hand, turn it into ordinary text from the block's menu.",
+    "readOnlyViewer": "This list is written by its rule.",
+    "sources": "Sources",
+    "untitledSource": "Untitled source",
+    "restricted": "A source you can't open",
+    "removed": "A source that was removed",
+    "checked": "Checked {{time}}"
+  },
+  "results": {
+    "summary": "Summary",
+    "labels": "Labels",
+    "byRule": "Added by the rule “{{name}}”"
+  },
+  "placeholder": {
+    "labels": "the labels you choose",
+    "people": "the people you choose",
+    "connection": "run an action in a connected tool"
+  }
+}

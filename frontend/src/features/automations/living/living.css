@@ -1,0 +1,90 @@
+/*
+ * A living block in the page editor: one bounded region holding the header
+ * this module draws and the list its rule wrote, which the editor draws as
+ * nested blocks. Tokens only.
+ */
+
+.syna-editor
+  .bn-block:has(
+    > .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock']
+  ) {
+  margin-block: var(--space-4);
+  padding: var(--space-3) var(--space-4) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-subtle);
+  transition: border-color var(--duration-base) var(--ease-out);
+}
+
+.syna-editor
+  .bn-block:has(
+    > .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock']
+  ):hover {
+  border-color: var(--color-border-strong);
+}
+
+.syna-editor .bn-block-content[data-content-type='livingBlock'] {
+  padding-top: 0;
+}
+
+/* The generated list sits flush with the header, without the nesting indent and line. */
+.syna-editor
+  .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
+  > .bn-block-group {
+  margin-left: 0;
+  margin-top: var(--space-1);
+  cursor: default;
+}
+
+.syna-editor
+  .bn-block:has(> .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock'])
+  > .bn-block-group
+  > .bn-block-outer::before {
+  display: none;
+}
+
+/* Until the first answer, and when nothing was found, the header says so in place of the text. */
+.syna-editor
+  .bn-block:has(
+    > .bn-react-node-view-renderer .syna-living:is([data-status='pending'], [data-status='empty'])
+  )
+  > .bn-block-group {
+  display: none;
+}
+
+.syna-living-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-secondary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .syna-living-dot-busy {
+    animation: syna-living-breathe 1.6s var(--ease-out) infinite;
+  }
+
+  /* What the rule writes fades in as it arrives, for everyone on the page. */
+  .syna-editor
+    .bn-block:has(
+      > .bn-react-node-view-renderer > .bn-block-content[data-content-type='livingBlock']
+    )
+    > .bn-block-group
+    > .bn-block-outer {
+    animation: syna-living-arrive var(--duration-base) var(--ease-out);
+  }
+}
+
+@keyframes syna-living-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes syna-living-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}

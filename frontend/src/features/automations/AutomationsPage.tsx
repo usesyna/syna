@@ -1,0 +1,623 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { Ellipsis, FileText, Pencil, Play, Plus, RotateCcw, Trash2, Workflow } from 'lucide-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router'
+import { errorMessage } from '@/api/errors'
+import { isAdminRole, useProjects } from '@/api/hooks'
+import type { Project } from '@/api/hooks'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { LoadError } from '@/components/LoadError'
+import { Page } from '@/components/Page'
+import { Button, IconButton } from '@/components/ui/Button'
+import { Switch } from '@/components/ui/Checkbox'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { Tooltip } from '@/components/ui/Tooltip'
+import { useShortcuts } from '@/features/memories/keys'
+import { pagePaths } from '@/features/pages/paths'
+import { When, useNow } from '@/features/sources/parts'
+import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
+import { formatCost, formatNumber } from '@/lib/format'
+import { paths } from '@/lib/paths'
+import { useToast } from '@/lib/toast'
+import type { Overview, OverviewRule, Rule } from './api'
+import {
+  automationKeys,
+  useDeleteRule,
+  useOverview,
+  useRuleCommand,
+  useRules,
+  useRunNow,
+  useUpdateRule,
+} from './api'
+import { RuleMarkers, SentenceView, StateLabel, StateNote, ruleScopes } from './parts'
+import { automationPaths } from './paths'
+import { describeRule, ruleName } from './sentence'
+import type { SentenceContext } from './sentence'
+import { useSentenceContext } from './useSentence'
+
+/** /w/:workspace/automations: every rule the reader can see, grouped, with its state. */
+export function AutomationsPage() {
+  const { t } = useTranslation('automations')
+  const workspace = useCurrentWorkspace()
+  const navigate = useNavigate()
+  const rules = useRules(workspace.id)
+  const projects = useProjects(workspace.id).data ?? []
+  const admin = isAdminRole(workspace.role)
+  const overview = useOverview(workspace.id)
+  const canCreate = ruleScopes(workspace, projects).length > 0
+  const ctx = useSentenceContext(workspace, rules.data ?? [])
+  usePageTitle(t('title'))
+  useShortcuts({ c: () => void navigate(automationPaths.create(workspace.slug)) }, canCreate)
+
+  const list = rules.data ?? []
+  const stats = new Map((overview.data?.rules ?? []).map((rule) => [rule.id, rule]))
+  const defaults = list.filter((rule) => rule.is_default)
+  const blocks = list.filter((rule) => !rule.is_default && rule.action.type === 'living_block')
+  const custom = list.filter((rule) => !rule.is_default && rule.action.type !== 'living_block')
+
+  return (
+    <Page
+      title={t('title')}
+      lead={t('lead')}
+      actions={
+        canCreate ? (
+          <Tooltip content={t('home.create')} shortcut="c">
+            <Button asChild variant="primary">
+              <Link to={automationPaths.create(workspace.slug)}>
+                <Plus aria-hidden />
+                {t('home.create')}
+              </Link>
+            </Button>
+          </Tooltip>
+        ) : undefined
+      }
+    >
+      {rules.isPending ? (
+        <RowsLoading />
+      ) : rules.isError ? (
+        <LoadError error={rules.error} onRetry={rules.refetch} className="p-0 sm:p-0" />
+      ) : (
+        <div className="grid gap-10">
+          {admin && overview.data ? <OverviewStrip overview={overview.data} /> : null}
+          {!canCreate ? <p className="text-sm text-fg-subtle">{t('home.readOnly')}</p> : null}
+          <RuleGroup
+            id="rules-default"
+            title={t('groups.default')}
+            help={t('groups.defaultHelp')}
+            rules={defaults}
+            stats={stats}
+            ctx={ctx}
+          />
+          <CustomRules rules={custom} projects={projects} stats={stats} ctx={ctx} />
+          {blocks.length ? (
+            <RuleGroup
+              id="rules-blocks"
+              title={t('groups.blocks')}
+              help={t('groups.blocksHelp')}
+              rules={blocks}
+              stats={stats}
+              ctx={ctx}
+            />
+          ) : null}
+        </div>
+      )}
+    </Page>
+  )
+}
+
+function RowsLoading() {
+  const { t } = useTranslation()
+  return (
+    <div aria-busy className="border-t border-border">
+      <span className="sr-only">{t('ui.loading')}</span>
+      {[0, 1, 2, 3].map((index) => (
+        <div key={index} className="flex gap-4 border-b border-border py-4">
+          <div className="grid flex-1 gap-2.5 pt-1">
+            <Skeleton className="w-1/3" />
+            <Skeleton className="w-5/6" />
+            <Skeleton className="w-1/4" />
+          </div>
+          <Skeleton className="mt-1 h-4.5 w-7.5 rounded-full" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** For admins: what the rules did in the last 24 hours, and the model budget. */
+function OverviewStrip({ overview }: { overview: Overview }) {
+  const { t, i18n } = useTranslation('automations')
+  const workspace = useCurrentWorkspace()
+  const runs = overview.rules.reduce((sum, rule) => sum + rule.runs_24h, 0)
+  const failures = overview.rules.reduce((sum, rule) => sum + rule.failures_24h, 0)
+  const used = overview.model_calls_24h
+  const budget = overview.model_call_budget
+  const share = budget > 0 ? Math.min(1, used / budget) : 0
+  const cost = overview.cost_usd_24h === null ? null : Number(overview.cost_usd_24h)
+  return (
+    <section aria-label={t('overview.label')} className="grid gap-3">
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-3">
+        <div className="bg-surface px-4 py-3">
+          <dt className="text-xs font-semibold text-fg-subtle">{t('overview.runs')}</dt>
+          <dd className="mt-0.5 font-display text-2xl font-semibold tabular-nums">
+            {formatNumber(runs, i18n.language)}
+          </dd>
+        </div>
+        <div className="bg-surface px-4 py-3">
+          <dt className="text-xs font-semibold text-fg-subtle">{t('overview.failures')}</dt>
+          <dd
+            className={cn(
+              'mt-0.5 font-display text-2xl font-semibold tabular-nums',
+              failures > 0 && 'text-danger-text',
+            )}
+          >
+            {formatNumber(failures, i18n.language)}
+          </dd>
+        </div>
+        <div className="col-span-2 bg-surface px-4 py-3 sm:col-span-1">
+          <dt className="text-xs font-semibold text-fg-subtle">{t('overview.modelCalls')}</dt>
+          <dd className="mt-0.5">
+            <span className="font-display text-2xl font-semibold tabular-nums">
+              {formatNumber(used, i18n.language)}
+            </span>
+            <span className="ml-1 text-sm text-fg-subtle tabular-nums">
+              {t('overview.ofBudget', { budget: formatNumber(budget, i18n.language) })}
+            </span>
+            <span aria-hidden className="mt-2 block h-1 overflow-hidden rounded-full bg-muted">
+              <span
+                className={cn(
+                  'block h-full rounded-full transition-[width] duration-(--duration-base) ease-out',
+                  share > 0.9 ? 'bg-danger' : 'bg-secondary',
+                )}
+                style={{ width: `${Math.max(share * 100, used > 0 ? 2 : 0)}%` }}
+              />
+            </span>
+            {cost !== null ? (
+              <span className="mt-1.5 block text-xs text-fg-subtle tabular-nums">
+                {t('overview.cost', { cost: formatCost(cost, i18n.language) })}
+              </span>
+            ) : null}
+          </dd>
+        </div>
+      </dl>
+      {!overview.model_configured ? (
+        <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-fg-muted">
+          {t('overview.noModel')}
+          <Link
+            to={paths.settings(workspace.slug, 'models')}
+            className="font-semibold text-secondary-text hover:underline"
+          >
+            {t('fix.setUpModel')}
+          </Link>
+        </p>
+      ) : null}
+    </section>
+  )
+}
+
+function GroupHead({ id, title, help }: { id: string; title: string; help?: string }) {
+  return (
+    <div className="mb-2 flex flex-wrap items-baseline gap-x-3">
+      <h2 id={id} className="font-display text-lg font-semibold tracking-heading">
+        {title}
+      </h2>
+      {help ? <p className="text-sm text-fg-subtle">{help}</p> : null}
+    </div>
+  )
+}
+
+interface GroupProps {
+  id: string
+  title: string
+  help?: string
+  rules: Rule[]
+  stats: Map<string, OverviewRule>
+  ctx: SentenceContext
+}
+
+function RuleGroup({ id, title, help, rules, stats, ctx }: GroupProps) {
+  if (!rules.length) return null
+  return (
+    <section aria-labelledby={id}>
+      <GroupHead id={id} title={title} help={help} />
+      <ul className="border-t border-border">
+        {rules.map((rule) => (
+          <RuleRow key={rule.id} rule={rule} stat={stats.get(rule.id)} ctx={ctx} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** The rules people wrote: by project once there is more than one place. */
+function CustomRules({
+  rules,
+  projects,
+  stats,
+  ctx,
+}: {
+  rules: Rule[]
+  projects: Project[]
+  stats: Map<string, OverviewRule>
+  ctx: SentenceContext
+}) {
+  const { t } = useTranslation('automations')
+  const workspace = useCurrentWorkspace()
+  const canCreate = ruleScopes(workspace, projects).length > 0
+  if (!rules.length) {
+    return (
+      <section aria-labelledby="rules-custom">
+        <GroupHead id="rules-custom" title={t('groups.custom')} />
+        <div className="rounded-md border border-dashed border-border-strong px-5 py-6">
+          <EmptyState
+            icon={Workflow}
+            title={t('empty.title')}
+            description={canCreate ? t('empty.body') : t('empty.bodyReadOnly')}
+            actions={
+              canCreate ? (
+                <Button asChild variant="secondary">
+                  <Link to={automationPaths.create(workspace.slug)}>
+                    <Plus aria-hidden />
+                    {t('home.create')}
+                  </Link>
+                </Button>
+              ) : undefined
+            }
+          />
+        </div>
+      </section>
+    )
+  }
+  const scopes = [null, ...projects.map((project) => project.id)]
+    .map((scope) => ({ scope, rules: rules.filter((rule) => rule.project_id === scope) }))
+    .filter((entry) => entry.rules.length > 0)
+  if (scopes.length === 1 && scopes[0]!.scope === null) {
+    return (
+      <RuleGroup
+        id="rules-custom"
+        title={t('groups.custom')}
+        rules={rules}
+        stats={stats}
+        ctx={ctx}
+      />
+    )
+  }
+  return (
+    <section aria-labelledby="rules-custom" className="grid gap-6">
+      <GroupHead id="rules-custom" title={t('groups.custom')} />
+      {scopes.map(({ scope, rules: scoped }) => (
+        <section key={scope ?? 'workspace'} aria-label={projectLabel(scope, projects, t)}>
+          <h3 className="mb-1 text-xs font-semibold text-fg-subtle">
+            {projectLabel(scope, projects, t)}
+          </h3>
+          <ul className="border-t border-border">
+            {scoped.map((rule) => (
+              <RuleRow key={rule.id} rule={rule} stat={stats.get(rule.id)} ctx={ctx} />
+            ))}
+          </ul>
+        </section>
+      ))}
+    </section>
+  )
+}
+
+function projectLabel(
+  scope: string | null,
+  projects: Project[],
+  t: ReturnType<typeof useTranslation<'automations'>>['t'],
+): string {
+  if (scope === null) return t('scope.workspace')
+  return projects.find((project) => project.id === scope)?.name ?? t('unknown.project')
+}
+
+function RuleRow({
+  rule,
+  stat,
+  ctx,
+}: {
+  rule: Rule
+  stat: OverviewRule | undefined
+  ctx: SentenceContext
+}) {
+  const { t } = useTranslation('automations')
+  const workspace = useCurrentWorkspace()
+  const queryClient = useQueryClient()
+  const notify = useToast()
+  const now = useNow()
+  const update = useUpdateRule()
+  const segments = describeRule(rule, ctx)
+  const name = ruleName(rule, t)
+
+  /** Turns the rule on or off at once; the server confirms behind the scenes. */
+  const setEnabled = (enabled: boolean, undoable = true) => {
+    const key = automationKeys.rules(workspace.id)
+    const previous = queryClient.getQueryData<Rule[]>(key)
+    queryClient.setQueryData<Rule[]>(key, (rules) =>
+      rules?.map((item) =>
+        item.id === rule.id
+          ? {
+              ...item,
+              enabled,
+              state: enabled ? (item.paused_at ? 'paused' : 'active') : 'disabled',
+            }
+          : item,
+      ),
+    )
+    update.mutate(
+      { ruleId: rule.id, enabled },
+      {
+        onSuccess: () => {
+          if (!undoable) return
+          notify({
+            title: enabled ? t('toggle.on', { name }) : t('toggle.off', { name }),
+            action: { label: t('toggle.undo'), onClick: () => setEnabled(!enabled, false) },
+          })
+        },
+        onError: (error) => {
+          queryClient.setQueryData(key, previous)
+          notify({ tone: 'error', title: t('toggle.failed'), description: errorMessage(error) })
+        },
+      },
+    )
+  }
+
+  const pageId = rule.action.type === 'living_block' ? rule.action.page_id : null
+  return (
+    <li className="group/row relative flex items-start gap-4 border-b border-border py-4 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle/60 sm:px-2">
+      <div className="grid min-w-0 flex-1 gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <Link
+            to={automationPaths.rule(workspace.slug, rule.id)}
+            className="truncate font-semibold text-fg outline-none after:absolute after:inset-0 after:content-[''] focus-visible:underline"
+          >
+            {name}
+          </Link>
+          <RuleMarkers rule={rule} />
+        </div>
+        <p className="text-sm leading-snug text-fg-muted">
+          <SentenceView segments={segments} />
+        </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-subtle tabular-nums">
+          <StateLabel state={rule.state} />
+          {stat?.last_run_at ? (
+            <span className={cn(stat.last_status === 'failed' && 'text-danger-text')}>
+              {stat.last_status === 'failed' ? t('meta.lastFailed') : t('meta.lastRun')}{' '}
+              <When value={stat.last_run_at} now={now} />
+            </span>
+          ) : rule.enabled ? (
+            <span>{t('meta.neverRan')}</span>
+          ) : null}
+          {rule.next_run_at && rule.state === 'active' ? (
+            <span>
+              {t('meta.nextRun')} <When value={rule.next_run_at} now={now} />
+            </span>
+          ) : null}
+          {stat && stat.failures_24h > 0 ? (
+            <span className="text-danger-text">
+              {t('meta.failures', { count: stat.failures_24h })}
+            </span>
+          ) : null}
+        </div>
+        {rule.state === 'paused' || rule.state === 'waiting_for_model' ? (
+          <StateNote rule={rule} compact className="relative mt-1.5" />
+        ) : null}
+        {rule.is_default && rule.edited && rule.can_edit ? (
+          <RestoreLink rule={rule} name={name} />
+        ) : null}
+      </div>
+      <div className="relative flex shrink-0 items-center gap-1 pt-0.5">
+        {rule.can_edit ? (
+          <Switch
+            checked={rule.enabled}
+            onCheckedChange={(checked) => setEnabled(checked)}
+            aria-label={t('toggle.label', { name })}
+          />
+        ) : (
+          <span className="text-xs text-fg-subtle">
+            {rule.enabled ? t('toggle.isOn') : t('toggle.isOff')}
+          </span>
+        )}
+        {rule.can_edit ? <RuleMenu rule={rule} name={name} pageId={pageId} /> : null}
+      </div>
+    </li>
+  )
+}
+
+function RestoreLink({ rule, name }: { rule: Rule; name: string }) {
+  const { t } = useTranslation('automations')
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="relative mt-0.5 inline-flex w-fit cursor-pointer items-center gap-1 text-xs font-semibold text-secondary-text hover:underline"
+      >
+        <RotateCcw aria-hidden className="size-3" />
+        {t('restore.action')}
+      </button>
+      <RestoreDialog rule={rule} name={name} open={open} onOpenChange={setOpen} />
+    </>
+  )
+}
+
+export function RestoreDialog({
+  rule,
+  name,
+  open,
+  onOpenChange,
+}: {
+  rule: Rule
+  name: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const { t } = useTranslation('automations')
+  const notify = useToast()
+  const restore = useRuleCommand('restore-default')
+  const update = useUpdateRule()
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('restore.title', { name })}
+      confirmLabel={t('restore.confirm')}
+      pending={restore.isPending}
+      error={restore.error}
+      onConfirm={() =>
+        restore.mutate(rule.id, {
+          onSuccess: () => {
+            onOpenChange(false)
+            notify({
+              title: t('restore.done'),
+              action: {
+                label: t('toggle.undo'),
+                onClick: () =>
+                  update.mutate({
+                    ruleId: rule.id,
+                    name: rule.name,
+                    enabled: rule.enabled,
+                    trigger: rule.trigger,
+                    conditions: rule.conditions,
+                    action: rule.action,
+                  }),
+              },
+            })
+          },
+        })
+      }
+    >
+      <p>{t('restore.body')}</p>
+    </ConfirmDialog>
+  )
+}
+
+function RuleMenu({ rule, name, pageId }: { rule: Rule; name: string; pageId: string | null }) {
+  const { t } = useTranslation('automations')
+  const workspace = useCurrentWorkspace()
+  const navigate = useNavigate()
+  const notify = useToast()
+  const projects = useProjects(workspace.id).data ?? []
+  const run = useRunNow()
+  const remove = useDeleteRule()
+  const [restoring, setRestoring] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const project = projects.find((item) => item.id === rule.project_id)
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <IconButton label={t('menu.label', { name })} icon={<Ellipsis aria-hidden />} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            icon={<Pencil aria-hidden />}
+            onSelect={() => void navigate(automationPaths.edit(workspace.slug, rule.id))}
+          >
+            {t('menu.edit')}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            icon={<Play aria-hidden />}
+            disabled={rule.state === 'disabled' || rule.state === 'paused'}
+            onSelect={() =>
+              run.mutate(rule.id, {
+                onSuccess: (queued) =>
+                  notify({ title: queued.queued ? t('run.queued') : t('run.alreadyQueued') }),
+                onError: (error) =>
+                  notify({
+                    tone: 'error',
+                    title: t('run.failed'),
+                    description: errorMessage(error),
+                  }),
+              })
+            }
+          >
+            {t('menu.runNow')}
+          </DropdownMenuItem>
+          {pageId && project ? (
+            <DropdownMenuItem
+              icon={<FileText aria-hidden />}
+              onSelect={() => void navigate(pagePaths.page(workspace.slug, project.slug, pageId))}
+            >
+              {t('menu.openPage')}
+            </DropdownMenuItem>
+          ) : null}
+          {rule.is_default && rule.edited ? (
+            <DropdownMenuItem icon={<RotateCcw aria-hidden />} onSelect={() => setRestoring(true)}>
+              {t('restore.action')}
+            </DropdownMenuItem>
+          ) : null}
+          {!rule.is_default ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                danger
+                icon={<Trash2 aria-hidden />}
+                onSelect={() => setDeleting(true)}
+              >
+                {t('menu.delete')}
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <RestoreDialog rule={rule} name={name} open={restoring} onOpenChange={setRestoring} />
+      <DeleteDialog
+        rule={rule}
+        name={name}
+        open={deleting}
+        onOpenChange={setDeleting}
+        pending={remove.isPending}
+        error={remove.error}
+        onConfirm={() =>
+          remove.mutate(rule.id, {
+            onSuccess: () => {
+              setDeleting(false)
+              notify({ title: t('delete.done', { name }) })
+            },
+          })
+        }
+      />
+    </>
+  )
+}
+
+export function DeleteDialog({
+  rule,
+  name,
+  ...props
+}: {
+  rule: Rule
+  name: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  pending: boolean
+  error: unknown
+  onConfirm: () => void
+}) {
+  const { t } = useTranslation('automations')
+  return (
+    <ConfirmDialog
+      {...props}
+      destructive
+      title={t('delete.title', { name })}
+      confirmLabel={t('delete.confirm')}
+    >
+      <p>
+        {rule.action.type === 'living_block' || rule.action.type === 'digest'
+          ? t('delete.bodyBlocks')
+          : t('delete.body')}
+      </p>
+    </ConfirmDialog>
+  )
+}

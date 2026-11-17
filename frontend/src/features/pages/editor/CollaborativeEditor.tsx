@@ -12,6 +12,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { identityFor } from '@/components/ui/Avatar'
 import { CommentsInEditor } from '@/features/comments/CommentsInEditor'
+import { LivingBlockHost } from '@/features/automations/living/LivingBlockHost'
 import { watchSync } from '../page/watchSync'
 import './editor.css'
 import { BlockSideMenu } from './BlockMenu'
@@ -152,6 +153,7 @@ function BoundEditor({
           getItems={async (query) => filterSuggestionItems(slashMenuItems(editor, t), query)}
         />
         <ReferenceMenu />
+        <LivingBlockHost />
         {suggestionMenus.map((menu) => (
           <SuggestionMenuController
             key={menu.triggerCharacter}
