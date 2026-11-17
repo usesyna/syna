@@ -658,6 +658,7 @@ events.subscribe(_on_event, actions=_SESSION_ENDED | _SESSION_CHANGED | _ACCESS_
 # Changes after which frames already queued for a slow client may no longer be its own.
 _REVOKING = _ACCESS_CHANGED | {
     "conversation_member.remove",
+    "conversation_bot.remove",
     "conversation.change_visibility",
     "conversation.change_level",
 }
@@ -670,6 +671,8 @@ async def _on_revoking_event(session: AsyncSession, event: events.Event) -> None
         user_id = event.target_id
     elif "user_id" in event.metadata:
         user_id = str(event.metadata["user_id"])
+    elif "bot_user_id" in event.metadata:
+        user_id = str(event.metadata["bot_user_id"])
     await notify(session, {"k": "revoke", "user_id": user_id})
 
 

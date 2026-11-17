@@ -360,3 +360,38 @@ async def test_a_bot_token_is_never_limited_to_projects_or_a_level(
     direct = await open_direct(world.editor, world.acme, world.viewer)
     assert (await add_bot(world.editor, direct, bot)).status_code == 200
     assert (await client.get(f"/conversations/{direct['id']}/messages")).status_code == 200
+
+
+async def test_frames_waiting_for_a_removed_bot_are_not_sent(
+    world: World, bot: dict, db: AsyncSession
+) -> None:
+    import json
+
+    from syna import realtime
+    from syna.auth.principal import Principal
+    from syna.realtime.hub import Connection, _write
+
+    from .test_messaging_realtime import _Recorder, _waiting
+
+    channel = await create_channel(world.editor, world.general, "deploys")
+    assert (await add_bot(world.editor, channel, bot)).status_code == 200
+    user_id = uuid.UUID(bot["user_id"])
+    slow = Connection(Principal(user_id=user_id, is_bot=True), "hash")
+    await realtime.hub.attach(slow)
+    try:
+        await post(world.editor, channel, "the deploy key is 1234")
+        await _waiting(slow, "message.created")
+        removed = await world.editor.client.delete(
+            f"/conversations/{channel['id']}/bots/{bot['id']}"
+        )
+        assert removed.status_code == 204, removed.text
+        await realtime.publish(db, "test.end", {}, realtime.to_users([user_id]))
+        await db.commit()
+        await _waiting(slow, "test.end")
+        slow.queue.put_nowait(None)
+        recorder = _Recorder()
+        await _write(recorder, slow)
+        assert "1234" not in str(recorder.sent)
+        assert "test.end" in [json.loads(text)["type"] for text in recorder.sent]
+    finally:
+        await realtime.hub.detach(slow)
