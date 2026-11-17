@@ -770,3 +770,47 @@ async def test_update_page_writes_nothing_for_a_token_revoked_while_it_waited(
         )
     ).one()
     assert (text, version) == ("One", page["version"])
+
+
+async def test_a_read_answers_nothing_to_a_token_revoked_while_it_ran(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever a tool read, the token is read again before the answer leaves: the same
+    for pages, memory, databases and whiteboards as for conversations."""
+    import dataclasses
+
+    from syna.mcp import tools
+
+    board = await world.editor.client.post(
+        f"/projects/{world.general}/whiteboards", json={"title": "Pumps"}
+    )
+    database = await create_database(world.editor, world.general, "Pumps", level_rank=0)
+    async with connect(await token(api, world.editor)) as client:
+        page = await ok(client, "create_page", project_id=world.general, title="Pumps")
+    reads = {
+        "search": {"query": "pumps"},
+        "list_pages": {"project_id": world.general},
+        "get_page": {"id": page.data["page"]["id"]},
+        "list_databases": {},
+        "get_database": {"database_id": database["id"]},
+        "query_database": {"database_id": database["id"]},
+        "list_whiteboards": {"project_id": world.general},
+        "get_whiteboard": {"whiteboard_id": board.json()["id"]},
+    }
+    for name, arguments in reads.items():
+        _, created = await api.token(world.editor)
+        spec = tools.TOOLS[name]
+
+        async def then_revoked(call, args, spec=spec, token_id=created["id"]):
+            outcome = await spec.handler(call, args)
+            await revoke(token_id)
+            return outcome
+
+        monkeypatch.setitem(tools.TOOLS, name, dataclasses.replace(spec, handler=then_revoked))
+        async with connect(created["token"]) as client:
+            # The client knows the tools before the token goes.
+            await client.list_tools()
+            late = await call(client, name, **arguments)
+        monkeypatch.setitem(tools.TOOLS, name, spec)
+        assert late.error["code"] == "auth.token_revoked", name
+        assert "Pumps" not in late.dump(), name
