@@ -1,0 +1,76 @@
+---
+title: Audit log
+description: Read the append-only record of who changed what in a workspace, filter it, and know what it does and does not contain.
+---
+
+The audit log is the record of changes that matter: who joined, who got which role or clearance, which project became visible to whom, which connection was retargeted, which page was published. It is append-only. The database refuses updates and deletes of its rows, and the rows hold no references that would delete them with a user, a token or a workspace, so an event outlives all three.
+
+Owners and admins read the log of their workspace. The route is under `/api/v1`.
+
+## Read the log
+
+`GET /workspaces/{workspace_id}/audit` returns the events of the workspace, newest first.
+
+| Parameter | Meaning |
+| --- | --- |
+| `action` | An exact action, such as `member.change_role`. |
+| `actor` | The id of the user who did it. |
+| `since` | Events at or after this time. A date and time with its time zone. |
+| `until` | Events before this time. |
+| `limit` | 1 to 200. The default is 50. |
+| `cursor` | The `next_cursor` of the previous page, to get the older events. |
+
+The answer has `items` and `next_cursor`. When `next_cursor` is null you reached the oldest event. For example, to see who changed roles in November:
+
+```
+GET /api/v1/workspaces/{workspace_id}/audit?action=member.change_role&since=2026-11-01T00:00:00Z&until=2026-12-01T00:00:00Z&limit=100
+```
+
+## What an event holds
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `occurred_at` | The identifier and the time. |
+| `action` | What happened, written as `<thing>.<verb>`. |
+| `outcome` | `success` or `failure`. A refused or failed attempt is recorded too. |
+| `actor` | Who did it: user id, name, email, and the `token_id` when an access token was used. Null for system events. |
+| `target_type`, `target_id` | What it happened to. |
+| `metadata` | Small values that explain the change, such as `from` and `to`. |
+| `ip` | The address the request came from. |
+
+An event is written in the same transaction as the change, so it exists if and only if the change was committed.
+
+The log never holds content or secrets. A page title, a message, a token, a key or a connection setting is not in it. A change of role says who and from what to what, but not what the person has written.
+
+## What is recorded
+
+Actions are grouped by what they concern. The list is not exhaustive: new features add their own events. Filter by an exact `action` to find them.
+
+| Area | Actions |
+| --- | --- |
+| Workspace | `workspace.create`, `workspace.update`, `workspace.change_settings`, `workspace.change_models` |
+| Members | `member.change_role`, `member.change_clearance`, `member.change_status`, `member.remove` |
+| Invitations | `invite.create`, `invite.accept`, `invite.regenerate`, `invite.revoke` |
+| Projects | `project.create`, `project.rename`, `project.change_visibility`, `project.change_default_level`, `project.change_fact_review_mode`, `project_member.add`, `project_member.change_role`, `project_member.remove` |
+| Levels | `level.create`, `level.update` |
+| Access tokens | `token.create`, `token.revoke` of tokens tied to a workspace |
+| Connections | `connection.create`, `connection.update`, `connection.retarget`, `connection.activate`, `connection.pause`, `connection.resume`, `connection.retry`, `connection.request_sync`, `connection.sync`, `connection.run_action`, `connection.accept_unrestricted`, `connection.keep_restricted`, `connection.delete`, `connection.purge` |
+| Public links | `public_link.create`, `public_link.update`, `public_link.resume`, `public_link.suspend`, `public_link.revoke` |
+| Pages and whiteboards | `page.create`, `page.rename`, `page.move`, `page.trash`, `page.restore`, `page.purge`, `page.change_level`, and the same verbs for `whiteboard` |
+| Memory | `memory_item.raise_level`, `memory_item.lower_level`, `memory_item.change_audience`, `memory_item.trash`, `memory_item.restore`, `memory_item.purge`, `memory_item.verify`, `memory_report.create`, `memory_report.resolve` |
+| Databases and files | `database.export`, `database.import`, `attachment.create`, `attachment.trash`, `attachment.purge` |
+| Rules | `automation_rule.*` events such as run and pause |
+
+Changes that widen an audience carry the numbers that matter. A visibility change records how many people gained access, and a retarget records the audience before and after.
+
+### Sign-ins and accounts are not in the workspace log
+
+Events about a person's own account have no workspace, so they are not in the log you read. This covers sign-in and sign-out, password changes, two-step verification, sessions and identity providers. Instance admins read them in a separate log, `GET /instance/audit`, which holds only events without a workspace. Instance admins do not see what happens inside workspaces they do not belong to.
+
+## Limits
+
+- There is no export. Read the log through the route above and copy what you need.
+- It records changes and the attempts to make them, not ordinary reading such as opening a page or searching.
+- It does not record the edits made to the content of a page, which happen every few seconds while someone types.
+
+For who can reach what right now, use the access overview in [people](people.md). The log tells you how it came to be that way.
