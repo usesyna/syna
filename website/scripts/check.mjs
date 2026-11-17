@@ -34,6 +34,11 @@ function target(path) {
   return file;
 }
 
+if (!existsSync(DIST) || !files(DIST, '.html').length) {
+  console.error('dist/ has no pages: run the build first.');
+  process.exit(1);
+}
+
 const ids = new Map();
 const idsOf = (file) => {
   if (!ids.has(file)) ids.set(file, new Set([...readFileSync(file, 'utf8').matchAll(/\sid="([^"]+)"/g)].map((m) => m[1])));

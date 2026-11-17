@@ -31,7 +31,14 @@ export function parseEnv(text) {
         section.note = [section.note, split.slice(0, -1).join(' ')].filter(Boolean).join(' ');
         text = split.at(-1);
       }
-      if (comment.length) shared = text.replace(/\n/g, ' ').trim();
+      // A wrapped comment is one paragraph; a line ending with a number ends a sentence.
+      if (comment.length) {
+        shared = text
+          .replace(/(\d)\n(?=[A-Z])/g, '$1. ')
+          .replace(/\n/g, ' ')
+          .replace(/openssl rand -hex \d+/g, '`$&`')
+          .trim();
+      }
       section.variables.push({
         name: variable[2],
         value: variable[3],
