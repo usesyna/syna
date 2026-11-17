@@ -45,7 +45,7 @@ def embedder(monkeypatch: pytest.MonkeyPatch) -> FakeEmbeddings:
 async def corpus(db: AsyncSession, world: World, embedder: FakeEmbeddings) -> dict[str, uuid.UUID]:
     owner = world.owner
     dm = await audiences.create_audience(
-        db, uuid.UUID(world.acme), [world.editor.id, world.admin.id]
+        db, uuid.UUID(world.acme), [world.editor.id, world.admin.id], direct=True
     )
     await db.commit()
 
@@ -439,13 +439,16 @@ async def test_shared_passages_of_a_private_audience(
     assert await shared(db, world, readers, elsewhere.id) == {"public", "internal"}
     # The right conversation, but one reader is not part of it.
     assert await shared(db, world, [*readers, world.owner], dm) == {"public", "internal"}
-    # A token reader without the conversations option, then one with a level cap.
+    # A token reader without the conversations option, then one with it.
     token = Principal(user_id=world.admin.id, token_id=uuid.uuid4())
     assert await shared(db, world, [world.editor, token], dm) == {"public", "internal"}
+    opted = Principal(user_id=world.admin.id, token_id=uuid.uuid4(), include_conversations=True)
+    assert await shared(db, world, [world.editor, opted], dm) == {"public", "internal", "dm"}
+    # A direct conversation has no level: a token capped at one never reaches it.
     capped = Principal(
         user_id=world.admin.id, token_id=uuid.uuid4(), include_conversations=True, max_level_rank=0
     )
-    assert await shared(db, world, [world.editor, capped], dm) == {"public", "dm"}
+    assert await shared(db, world, [world.editor, capped], dm) == {"public"}
 
 
 async def test_shared_passages_stay_within_the_ceiling(

@@ -82,10 +82,18 @@ async def _change_members(
 
 
 async def create_audience(
-    session: AsyncSession, workspace_id: uuid.UUID, user_ids: Iterable[uuid.UUID] = ()
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_ids: Iterable[uuid.UUID] = (),
+    *,
+    direct: bool = False,
 ) -> Audience:
-    """Create an audience of the workspace with these members. Without members, nobody reads."""
-    audience = Audience(workspace_id=workspace_id)
+    """Create an audience of the workspace with these members. Without members, nobody reads.
+
+    ``direct`` marks the audience of a direct conversation: a token limited to
+    some projects or capped at a level never reaches its content.
+    """
+    audience = Audience(workspace_id=workspace_id, direct=direct)
     session.add(audience)
     await session.flush()
     await events.emit(

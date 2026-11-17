@@ -38,7 +38,10 @@ A content row can also carry an *audience* (``syna.audiences``): the
 participants of a private channel or of a direct conversation. Such a row is
 visible, on top of the checks above, only to the members of its audience. No
 role gives access to it: not workspace owner or admin, not instance admin. A
-token reaches it only when it was created with ``include_conversations``.
+token reaches it only when it was created with ``include_conversations``, and
+the audience of a direct conversation only when the token is also limited
+neither to some projects nor by a level: :func:`audiences_reached` is the one
+place where this is decided.
 
 Public API
 ----------
@@ -129,10 +132,10 @@ from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 
 from fastapi import status
-from sqlalchemy import CTE, ColumnElement, Select, and_, case, func, literal, or_, select
+from sqlalchemy import CTE, ColumnElement, Select, and_, case, false, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.audiences.models import AudienceMember
+from syna.audiences.models import Audience, AudienceMember
 from syna.auth.models import User
 from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
@@ -160,6 +163,7 @@ __all__ = [
     "access_scope",
     "access_scope_cte",
     "audience_visible",
+    "audiences_reached",
     "content_visible",
     "ensure_can_assign_level",
     "ensure_can_create_workspace",
@@ -342,22 +346,40 @@ def access_scope_cte(
     )
 
 
+def audiences_reached(principal: Principal) -> Select[tuple[uuid.UUID]]:
+    """``SELECT audience_id`` of the audiences whose content the credential reaches.
+
+    A browser session reaches every audience its user is in. A token only with
+    ``include_conversations``, and then not the audiences of direct
+    conversations when it is limited to some projects or capped at a level:
+    what people write to each other belongs to no project and has no level of
+    its own, so no such limit can be said to include it.
+    """
+    reached = select(AudienceMember.audience_id).where(AudienceMember.user_id == principal.user_id)
+    if principal.token_id is None:
+        return reached
+    if not principal.include_conversations:
+        return reached.where(false())
+    if principal.project_ids is not None or principal.max_level_rank is not None:
+        reached = reached.join(Audience, Audience.id == AudienceMember.audience_id).where(
+            ~Audience.direct
+        )
+    return reached
+
+
 def audience_visible(
     principal: Principal, audience_id: ColumnElement[uuid.UUID | None]
 ) -> ColumnElement[bool]:
-    """Whether a content row is outside any audience, or the principal is in its audience.
+    """Whether a content row is outside any audience, or the principal reaches its audience.
 
     A row without an audience is unaffected. A row with one is visible only to
     the members of that audience, whatever their role, and through a token only
-    when the token has ``include_conversations``. It never replaces the project
-    and level check: AND it with :func:`content_visible`.
+    within :func:`audiences_reached`. It never replaces the project and level
+    check: AND it with :func:`content_visible`.
     """
     if principal.token_id is not None and not principal.include_conversations:
         return audience_id.is_(None)
-    memberships = select(AudienceMember.audience_id).where(
-        AudienceMember.user_id == principal.user_id
-    )
-    return or_(audience_id.is_(None), audience_id.in_(memberships))
+    return or_(audience_id.is_(None), audience_id.in_(audiences_reached(principal)))
 
 
 def content_visible(

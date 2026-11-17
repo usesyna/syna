@@ -380,7 +380,10 @@ async def _ensure_audience(session: AsyncSession, conversation: Conversation) ->
     """
     if conversation.audience_id is None:
         audience = await audiences.create_audience(
-            session, conversation.workspace_id, await member_ids(session, conversation.id)
+            session,
+            conversation.workspace_id,
+            await member_ids(session, conversation.id),
+            direct=not _is_channel(conversation),
         )
         conversation.audience_id = audience.id
         await session.flush()

@@ -27,7 +27,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import Capability, Connector, Estimate, Resource, Target
 
 from syna import events, jobs, permissions
-from syna.audiences.models import AudienceMember
 from syna.audiences.service import create_audience
 from syna.config import get_settings
 from syna.connections import engine, registry, tasks
@@ -170,13 +169,8 @@ def _can_see(
 
 
 async def _audiences(session: AsyncSession, principal: Principal) -> set[uuid.UUID]:
-    """The audiences whose content the credential reaches (see ``permissions.audience_visible``)."""
-    if principal.token_id is not None and not principal.include_conversations:
-        return set()
-    rows = await session.scalars(
-        select(AudienceMember.audience_id).where(AudienceMember.user_id == principal.user_id)
-    )
-    return set(rows)
+    """The audiences whose content the credential reaches."""
+    return set(await session.scalars(permissions.audiences_reached(principal)))
 
 
 async def get_connection(

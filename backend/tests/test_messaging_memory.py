@@ -130,6 +130,14 @@ async def test_tokens_find_private_conversations_only_with_their_option(
 
     assert await found(plain) == ["#Launch"]
     assert await found(allowed) == ["#Launch", "#Reorg", "Direct conversation"]
+    # As in the messaging API: a token limited by project or by level keeps the private
+    # channels within its limits and never reaches direct conversations.
+    for limits in ({"project_ids": [world.general]}, {"max_level_rank": 10}):
+        limited, _ = await api.token(world.editor, include_conversations=True, **limits)
+        assert await found(limited) == ["#Launch", "#Reorg"], limits
+        conversations = await limited.get(f"/workspaces/{world.acme}/conversations")
+        assert conversations.status_code == 200, conversations.text
+        assert {item["kind"] for item in conversations.json()} == {"channel"}, limits
 
 
 # --- What is written --------------------------------------------------------
