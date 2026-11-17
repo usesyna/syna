@@ -74,6 +74,7 @@ body { background: var(--color-canvas); }
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
     <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
     <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></symbol>
+    <symbol id="i-updown" viewBox="0 0 24 24"><path d="m8 9.5 4-4 4 4"/><path d="m8 14.5 4 4 4-4"/></symbol>
     <symbol id="i-page" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="M13.5 3.5V8H18M8.5 12.5h7M8.5 16h5"/></symbol>
     <symbol id="i-db" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></symbol>
     <symbol id="i-wb" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="13" rx="2.5"/><path d="M8 21l2-4M16 21l-2-4"/><path d="M7.5 12.5c1.5-3 3-3 4 0s2.5 3 4.5-2"/></symbol>
@@ -171,8 +172,8 @@ body { background: var(--color-canvas); }
         <p style="margin-top:10px">Sessions last 12 hours for local accounts and follow the identity provider for single sign-on. <span class="level level--confidential"><svg class="icon"><use href="#i-lvl-3"/></svg>Confidential</span> <span class="avatar avatar--sm id-4">LB</span> <span class="avatar avatar--sm id-2">MR</span> <span class="avatar avatar--sm id-3">PN</span></p>
       </div>
       <div class="mat glass glass--chrome"><b>Chrome</b><span>Sidebar, docked panels. Sits on the canvas.</span><code>blur 28 · tint 56%</code></div>
-      <div class="mat glass"><b>Float</b><span>Top bar, menus, popovers, toolbars, toasts.</span><code>blur 20 · tint 82%</code></div>
-      <div class="mat glass glass--modal"><b>Modal</b><span>Palette, dialogs, sheets. Always over the veil.</span><code>blur 22 · tint 62%</code></div>
+      <div class="mat glass"><b>Float</b><span>Top bar, menus, popovers, toolbars, toasts.</span><code>blur 20 · tint 86%</code></div>
+      <div class="mat glass glass--modal"><b>Modal</b><span>Palette, dialogs, sheets. Always over the veil.</span><code>blur 22 · tint 70%</code></div>
     </div>
   </div>
 
@@ -276,14 +277,14 @@ body { background: var(--color-canvas); }
     <div class="row row--wide">
       <span class="avatar avatar--xs id-1">AO</span><span class="avatar avatar--sm id-2">MR</span><span class="avatar id-3">PN</span><span class="avatar avatar--lg id-4">LB</span>
       <span class="avatar-stack"><span class="avatar id-2">MR</span><span class="avatar id-4">LB</span><span class="avatar id-5">SC</span><span class="avatar avatar--more">+6</span></span>
-      <span class="avatar-stack" style="gap:0"><span class="avatar id-4 is-live">LB</span><span class="avatar id-5 is-live" style="margin-left:7px">SC</span><span class="avatar id-6">JW</span></span>
+      <span class="avatar-stack"><span class="avatar id-4">LB</span><span class="avatar id-5">SC</span><span class="avatar id-6 is-idle">JW</span></span>
       <span style="font-size:1rem">sessions last<span class="remote-caret id-4"><i class="remote-caret__flag">Luca Bianchi</i></span></span>
     </div>
-    <p class="spec__note">People who are editing wear their colour as a ring; viewers do not. The same colour draws their caret in the page.</p>
+    <p class="spec__note">People who are editing keep their colour; people who only watch are dimmed. The same colour draws an editor’s caret in the page.</p>
   </div>
 
   <div class="spec spec--bare">
-    <h3>Menu, popover, tooltip</h3>
+    <h3>Menu, popover, selection toolbar, tooltip</h3>
     <div class="scene">
       <div class="scene__content paper">
         <p>The Atlas Platform login has grown three separate code paths over two years, and enterprise customers keep falling into the gaps between them. This redesign replaces them with a single authentication service.</p>
@@ -309,7 +310,14 @@ body { background: var(--color-canvas); }
           <div class="cite-pop__foot"><span class="level level--internal"><svg class="icon"><use href="#i-lvl-1"/></svg>Internal</span><span class="verified"><svg class="icon icon--sm"><use href="#i-check-circle"/></svg>Verified</span></div>
         </div>
       </div>
-      <div class="scene__float" style="right:16px;bottom:16px"><span class="tooltip">Search or jump to<span class="kbds"><kbd class="kbd">⌘</kbd><kbd class="kbd">K</kbd></span></span></div>
+      <div class="scene__float" style="left:16px;bottom:36px">
+        <div class="toolbar-float glass" role="toolbar" aria-label="Format selection">
+          <button class="icon-btn" aria-label="Bold"><b>B</b></button><button class="icon-btn" aria-label="Italic"><i>I</i></button><button class="icon-btn" aria-label="Strikethrough"><s>S</s></button><button class="icon-btn" aria-label="Code"><svg class="icon"><use href="#i-code"/></svg></button><button class="icon-btn" aria-label="Link"><svg class="icon"><use href="#i-link"/></svg></button>
+          <span class="sep"></span>
+          <button class="btn btn--quiet btn--sm"><svg class="icon icon--sm"><use href="#i-memory"/></svg>Cite</button><button class="btn btn--quiet btn--sm"><svg class="icon icon--sm"><use href="#i-comment"/></svg>Comment</button>
+        </div>
+      </div>
+      <div class="scene__float" style="right:16px;bottom:9px"><span class="tooltip">Search or jump to<span class="kbds"><kbd class="kbd">⌘</kbd><kbd class="kbd">K</kbd></span></span></div>
     </div>
   </div>
 
@@ -384,7 +392,6 @@ body { background: var(--color-canvas); }
         <span class="skeleton" style="width:30%;height:20px;margin-top:16px"></span>
       </div>
       <div class="empty" style="padding:8px 0 4px">
-        <span class="empty__glyph"><svg class="icon icon--lg"><use href="#i-memory"/></svg></span>
         <h4 class="empty__title">No memories yet</h4>
         <p class="empty__text">Memories are what Larkfield knows: items from your tools, notes and facts. Connect a source or write the first note.</p>
         <div class="empty__actions"><button class="btn btn--primary btn--sm"><svg class="icon icon--sm"><use href="#i-plug"/></svg>Connect a source</button><button class="btn btn--secondary btn--sm">Write a note</button></div>
@@ -422,8 +429,8 @@ body { background: var(--color-canvas); }
         <p style="margin-top:10px">Sessions last 12 hours for local accounts and follow the identity provider for single sign-on. <span class="level level--confidential"><svg class="icon"><use href="#i-lvl-3"/></svg>Confidential</span> <span class="avatar avatar--sm id-4">LB</span> <span class="avatar avatar--sm id-2">MR</span> <span class="avatar avatar--sm id-3">PN</span></p>
       </div>
       <div class="mat glass glass--chrome"><b>Chrome</b><span>Sidebar, docked panels. Sits on the canvas.</span><code>blur 28 · tint 56%</code></div>
-      <div class="mat glass"><b>Float</b><span>Top bar, menus, popovers, toolbars, toasts.</span><code>blur 20 · tint 88%</code></div>
-      <div class="mat glass glass--modal"><b>Modal</b><span>Palette, dialogs, sheets. Always over the veil.</span><code>blur 22 · tint 62%</code></div>
+      <div class="mat glass"><b>Float</b><span>Top bar, menus, popovers, toolbars, toasts.</span><code>blur 20 · tint 87%</code></div>
+      <div class="mat glass glass--modal"><b>Modal</b><span>Palette, dialogs, sheets. Always over the veil.</span><code>blur 22 · tint 60%</code></div>
     </div>
   </div>
 
@@ -527,14 +534,14 @@ body { background: var(--color-canvas); }
     <div class="row row--wide">
       <span class="avatar avatar--xs id-1">AO</span><span class="avatar avatar--sm id-2">MR</span><span class="avatar id-3">PN</span><span class="avatar avatar--lg id-4">LB</span>
       <span class="avatar-stack"><span class="avatar id-2">MR</span><span class="avatar id-4">LB</span><span class="avatar id-5">SC</span><span class="avatar avatar--more">+6</span></span>
-      <span class="avatar-stack" style="gap:0"><span class="avatar id-4 is-live">LB</span><span class="avatar id-5 is-live" style="margin-left:7px">SC</span><span class="avatar id-6">JW</span></span>
+      <span class="avatar-stack"><span class="avatar id-4">LB</span><span class="avatar id-5">SC</span><span class="avatar id-6 is-idle">JW</span></span>
       <span style="font-size:1rem">sessions last<span class="remote-caret id-4"><i class="remote-caret__flag">Luca Bianchi</i></span></span>
     </div>
-    <p class="spec__note">People who are editing wear their colour as a ring; viewers do not. The same colour draws their caret in the page.</p>
+    <p class="spec__note">People who are editing keep their colour; people who only watch are dimmed. The same colour draws an editor’s caret in the page.</p>
   </div>
 
   <div class="spec spec--bare">
-    <h3>Menu, popover, tooltip</h3>
+    <h3>Menu, popover, selection toolbar, tooltip</h3>
     <div class="scene">
       <div class="scene__content paper">
         <p>The Atlas Platform login has grown three separate code paths over two years, and enterprise customers keep falling into the gaps between them. This redesign replaces them with a single authentication service.</p>
@@ -560,7 +567,14 @@ body { background: var(--color-canvas); }
           <div class="cite-pop__foot"><span class="level level--internal"><svg class="icon"><use href="#i-lvl-1"/></svg>Internal</span><span class="verified"><svg class="icon icon--sm"><use href="#i-check-circle"/></svg>Verified</span></div>
         </div>
       </div>
-      <div class="scene__float" style="right:16px;bottom:16px"><span class="tooltip">Search or jump to<span class="kbds"><kbd class="kbd">⌘</kbd><kbd class="kbd">K</kbd></span></span></div>
+      <div class="scene__float" style="left:16px;bottom:36px">
+        <div class="toolbar-float glass" role="toolbar" aria-label="Format selection">
+          <button class="icon-btn" aria-label="Bold"><b>B</b></button><button class="icon-btn" aria-label="Italic"><i>I</i></button><button class="icon-btn" aria-label="Strikethrough"><s>S</s></button><button class="icon-btn" aria-label="Code"><svg class="icon"><use href="#i-code"/></svg></button><button class="icon-btn" aria-label="Link"><svg class="icon"><use href="#i-link"/></svg></button>
+          <span class="sep"></span>
+          <button class="btn btn--quiet btn--sm"><svg class="icon icon--sm"><use href="#i-memory"/></svg>Cite</button><button class="btn btn--quiet btn--sm"><svg class="icon icon--sm"><use href="#i-comment"/></svg>Comment</button>
+        </div>
+      </div>
+      <div class="scene__float" style="right:16px;bottom:9px"><span class="tooltip">Search or jump to<span class="kbds"><kbd class="kbd">⌘</kbd><kbd class="kbd">K</kbd></span></span></div>
     </div>
   </div>
 
@@ -635,7 +649,6 @@ body { background: var(--color-canvas); }
         <span class="skeleton" style="width:30%;height:20px;margin-top:16px"></span>
       </div>
       <div class="empty" style="padding:8px 0 4px">
-        <span class="empty__glyph"><svg class="icon icon--lg"><use href="#i-memory"/></svg></span>
         <h4 class="empty__title">No memories yet</h4>
         <p class="empty__text">Memories are what Larkfield knows: items from your tools, notes and facts. Connect a source or write the first note.</p>
         <div class="empty__actions"><button class="btn btn--primary btn--sm"><svg class="icon icon--sm"><use href="#i-plug"/></svg>Connect a source</button><button class="btn btn--secondary btn--sm">Write a note</button></div>
