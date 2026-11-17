@@ -122,6 +122,35 @@ class WorkspaceSettings(BaseModel):
         ),
     )
 
+    calls: Literal["off", "rooms", "personal", "both"] = Field(
+        default="off",
+        description=(
+            "Calls in conversations, held by the service the company already uses "
+            "(``syna.messaging.calls``): off; `rooms`, a fresh random room on the server of "
+            "`call_link_template`; `personal`, the meeting link each person saved; `both`, the "
+            "person's own link when they saved one, a fresh room otherwise."
+        ),
+    )
+    call_link_template: str | None = Field(
+        default=None,
+        max_length=300,
+        description="An https address with `{room}` once in its path or query, such as "
+        "`https://meet.jit.si/{room}`: the room name and the participants' traffic go there.",
+    )
+    call_link_hosts: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Hosts people's own meeting links may use (`zoom.us` also allows its "
+        "subdomains). Empty: any https host.",
+    )
+
+    @field_validator("call_link_hosts")
+    @classmethod
+    def _lowercase_hosts(cls, value: list[str]) -> list[str]:
+        return list(
+            dict.fromkeys(host.strip().lower().rstrip(".") for host in value if host.strip())
+        )
+
     @field_validator("time_zone")
     @classmethod
     def _known_time_zone(cls, value: str) -> str:
@@ -152,6 +181,11 @@ def widens(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:
         before, after = current.external_processing_max_rank, patch.external_processing_max_rank
         if before is not None and (after is None or after > before):
             return True
+    # Calls send room names and people's traffic to the service the admin chose.
+    if "calls" in fields and current.calls == "off" and patch.calls != "off":
+        return True
+    if "call_link_template" in fields and patch.call_link_template != current.call_link_template:
+        return True
     if "public_links_show_workspace" in fields:
         return patch.public_links_show_workspace and not current.public_links_show_workspace
     return False
@@ -182,6 +216,9 @@ async def update_settings(
         # Raising the ceiling exposes content up to it: the usual limit applies.
         permissions.ensure_can_assign_level(actor, UNLIMITED_CLEARANCE if rank is None else rank)
     updated = current.model_copy(update={name: change["to"] for name, change in changes.items()})
+    from syna.messaging import calls
+
+    calls.check_settings(updated)
     workspace.settings = updated.model_dump()
     await session.flush()
     await events.emit(
