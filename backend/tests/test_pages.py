@@ -798,6 +798,44 @@ async def test_revisions_belong_to_their_page_and_follow_its_access(world: World
     assert (await world.admin.client.get(f"/pages/{page['id']}/revisions")).status_code == 404
 
 
+async def test_revisions_keep_the_level_the_page_had_when_they_were_kept(
+    api: Api, world: World
+) -> None:
+    page = await create(world.owner, world.general, "Merger", level_rank=30)
+    revisions = f"/pages/{page['id']}/revisions"
+    await write(world.owner, page, "Target: Initech at 40M")
+    secret = (await world.owner.client.post(revisions, json={})).json()
+    await world.owner.client.patch(f"/pages/{page['id']}", json={"title": "Plans"})
+    await write(world.owner, page, "Nothing to see")
+    lowered = await world.owner.client.put(
+        f"/pages/{page['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200
+    public = (await world.owner.client.post(revisions, json={})).json()
+    capped, _ = await api.token(world.owner, max_level_rank=0)
+
+    for reader in (world.viewer.client, capped):
+        listed = await reader.get(revisions)
+        assert [revision["id"] for revision in listed.json()] == [public["id"]]
+        assert "Merger" not in listed.text
+        assert (await reader.get(f"{revisions}/{secret['id']}")).status_code == 404
+    assert len((await world.owner.client.get(revisions)).json()) == 2
+    # Who cannot read a revision cannot restore it either.
+    refused = await world.admin.client.post(f"{revisions}/{secret['id']}/restore")
+    assert refused.status_code == 404
+
+    restored = await world.owner.client.post(f"{revisions}/{secret['id']}/restore")
+
+    # The page goes back to the level of the revision: the old text never reaches more people.
+    assert restored.status_code == 201, restored.text
+    assert await level_of(world.owner, page) == 30
+    assert (await world.viewer.client.get(f"/pages/{page['id']}")).status_code == 404
+    change = (await api.audit(world.owner, world.acme, action="page.change_level"))[0]
+    assert (change["metadata"]["from"], change["metadata"]["to"]) == (0, 30)
+    content = (await world.owner.client.get(f"/pages/{page['id']}/content")).json()
+    assert content["text"] == "Target: Initech at 40M"
+
+
 async def test_automatic_revisions_keep_what_an_edit_replaces_at_most_every_ten_minutes(
     world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

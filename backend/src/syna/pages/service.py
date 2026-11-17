@@ -767,6 +767,7 @@ async def _add_revision(
     title: str,
     state: bytes,
     page_version: int,
+    level_rank: int,
     user_id: uuid.UUID | None,
     label: str | None = None,
     restored_from_id: uuid.UUID | None = None,
@@ -778,6 +779,7 @@ async def _add_revision(
         title=title,
         state=state,
         page_version=page_version,
+        level_rank=level_rank,
         created_by_id=user_id,
         restored_from_id=restored_from_id,
         # Not the transaction time: two revisions kept by one change stay in order.
@@ -822,6 +824,7 @@ async def store_content(
                 Page.title,
                 Page.state,
                 Page.version,
+                Page.level_rank,
                 Page.content_text,
                 Page.created_at,
                 Page.updated_by_id,
@@ -852,6 +855,7 @@ async def store_content(
             title=page.title,
             state=page.state,
             page_version=page.version,
+            level_rank=page.level_rank,
             user_id=page.updated_by_id,
         )
 
@@ -878,6 +882,7 @@ async def store_content(
             title=page.title,
             state=state,
             page_version=version,
+            level_rank=page.level_rank,
             user_id=editor_id,
             restored_from_id=restored_from_id,
         )
@@ -910,20 +915,40 @@ async def save_version(session: AsyncSession, found: PageAccess, label: str | No
         title=page.title,
         state=state or b"",
         page_version=version,
+        level_rank=page.level_rank,
         user_id=found.access.user_id,
         label=label,
     )
 
 
-def _revisions(page_id: uuid.UUID) -> Select:
+def _revisions(principal: Principal, page_id: uuid.UUID) -> Select:
+    """``SELECT PageRevision, name, restored_from_shown``: the revisions the caller may read.
+
+    A revision is read at the level it was kept at, on top of the access to
+    the page: one kept while the page was more confidential stays out of
+    reach, without a trace, for who cannot read that level.
+    """
+    scope = permissions.access_scope_cte(principal)
+    earlier = aliased(PageRevision)
+    restored_from_shown = exists().where(
+        earlier.id == PageRevision.restored_from_id,
+        permissions.content_visible(principal, scope, Page.project_id, earlier.level_rank),
+    )
     return (
-        select(PageRevision, User.name)
+        select(PageRevision, User.name, restored_from_shown.label("restored_from_shown"))
+        .join(Page, Page.id == PageRevision.page_id)
+        .join(
+            scope,
+            permissions.content_visible(principal, scope, Page.project_id, PageRevision.level_rank),
+        )
         .outerjoin(User, User.id == PageRevision.created_by_id)
         .where(PageRevision.page_id == page_id)
     )
 
 
-def revision_out(revision: PageRevision, created_by_name: str | None) -> PageRevisionOut:
+def revision_out(
+    revision: PageRevision, created_by_name: str | None, restored_from_shown: bool = False
+) -> PageRevisionOut:
     return PageRevisionOut(
         id=revision.id,
         kind=revision.kind,
@@ -932,29 +957,32 @@ def revision_out(revision: PageRevision, created_by_name: str | None) -> PageRev
         created_at=revision.created_at,
         created_by_id=revision.created_by_id,
         created_by_name=created_by_name,
-        restored_from_id=revision.restored_from_id,
+        restored_from_id=revision.restored_from_id if restored_from_shown else None,
     )
 
 
-async def list_revisions(session: AsyncSession, page_id: uuid.UUID) -> list[PageRevisionOut]:
-    """Revisions of a page, newest first."""
+async def list_revisions(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID
+) -> list[PageRevisionOut]:
+    """Revisions of a page the caller may read, newest first."""
     rows = await session.execute(
-        _revisions(page_id).order_by(PageRevision.created_at.desc(), PageRevision.id)
+        _revisions(principal, page_id).order_by(PageRevision.created_at.desc(), PageRevision.id)
     )
-    return [revision_out(revision, name) for revision, name in rows]
+    return [revision_out(*row) for row in rows]
 
 
 async def get_revision(
-    session: AsyncSession, page_id: uuid.UUID, revision_id: uuid.UUID
-) -> tuple[PageRevision, str | None]:
-    """A revision of the page with its state loaded, and the name of who kept it."""
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID, revision_id: uuid.UUID
+) -> tuple[PageRevision, str | None, bool]:
+    """A revision the caller may read, with its state loaded, the name of who kept it
+    and whether the revision it restored may be named; 404 otherwise."""
     row = (
         await session.execute(
-            _revisions(page_id)
+            _revisions(principal, page_id)
             .where(PageRevision.id == revision_id)
             .options(undefer(PageRevision.state))
         )
     ).one_or_none()
     if row is None:
         raise _not_found("Revision not found")
-    return row.PageRevision, row.name
+    return row.PageRevision, row.name, row.restored_from_shown

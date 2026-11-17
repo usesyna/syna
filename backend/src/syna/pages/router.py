@@ -251,8 +251,12 @@ async def update_page_content(
 
 @router.get("/pages/{page_id}/revisions")
 async def list_page_revisions(found: Readable, session: SessionDep) -> list[PageRevisionOut]:
-    """Past states of the page, newest first."""
-    return await service.list_revisions(session, found.page.id)
+    """Past states of the page, newest first.
+
+    A revision kept while the page was more confidential than the caller's
+    clearance is left out without a trace.
+    """
+    return await service.list_revisions(session, found.principal, found.page.id)
 
 
 @router.post("/pages/{page_id}/revisions", status_code=status.HTTP_201_CREATED)
@@ -263,19 +267,25 @@ async def save_page_version(
     await rooms.flush(found.page.id)
     revision = await service.save_version(session, found, payload.label)
     await session.commit()
-    return service.revision_out(*await service.get_revision(session, found.page.id, revision.id))
+    return service.revision_out(
+        *await service.get_revision(session, found.principal, found.page.id, revision.id)
+    )
 
 
 @router.get("/pages/{page_id}/revisions/{revision_id}")
 async def get_page_revision(
     revision_id: uuid.UUID, found: Readable, session: SessionDep
 ) -> PageRevisionDetail:
-    revision, created_by_name = await service.get_revision(session, found.page.id, revision_id)
+    revision, created_by_name, restored_from_shown = await service.get_revision(
+        session, found.principal, found.page.id, revision_id
+    )
     text, content = "", None
     if found.page.kind is PageKind.DOC:
         text, content = document.derive(document.load(revision.state))
     return PageRevisionDetail(
-        **service.revision_out(revision, created_by_name).model_dump(), text=text, content=content
+        **service.revision_out(revision, created_by_name, restored_from_shown).model_dump(),
+        text=text,
+        content=content,
     )
 
 
@@ -287,16 +297,33 @@ async def restore_page_revision(
 ) -> PageRevisionOut:
     """Make the page equal to a revision. Returns the new revision that records it.
 
-    Nothing is lost: what the page held is kept as a revision first.
+    Nothing is lost: what the page held is kept as a revision first. A
+    revision kept while the page was more confidential brings the page back
+    to that level first (an ordinary, audited raise): restoring never shows
+    old content to more people than could read it.
     """
     _require_doc(found)
+    revision, _, _ = await service.get_revision(
+        session, found.principal, found.page.id, revision_id
+    )
+    state, level_rank = revision.state, revision.level_rank
+    if level_rank > found.page.level_rank:
+        _, changed = await service.change_level(
+            session, found.principal, found, level_rank, confirm_lowering=False, dry_run=False
+        )
+        await session.commit()
+        rooms.recheck(changed)
     found = await service.lock_for_content(session, found)
-    revision, _ = await service.get_revision(session, found.page.id, revision_id)
+    if level_rank > found.page.level_rank:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The page was made less confidential in the meantime: try again",
+        )
     try:
         await rooms.restore(
             found.page.id,
-            revision.state,
-            revision_id=revision.id,
+            state,
+            revision_id=revision_id,
             editor_id=found.access.user_id,
         )
     except realtime.PageGone as gone:
@@ -311,7 +338,9 @@ async def restore_page_revision(
         .order_by(PageRevision.created_at.desc())
         .limit(1)
     )
-    return service.revision_out(*await service.get_revision(session, found.page.id, restored))
+    return service.revision_out(
+        *await service.get_revision(session, found.principal, found.page.id, restored)
+    )
 
 
 # --- Realtime ---------------------------------------------------------------
