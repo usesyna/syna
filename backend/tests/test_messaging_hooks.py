@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.memory.models import MemoryItem
 from syna.messaging import hooks, tasks
 from syna.messaging.models import Conversation
-from syna.sharing.limits import RateLimiter
+from syna.ratelimit import RateLimiter
 
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, history, open_direct
@@ -226,7 +226,7 @@ async def test_paused_archived_invalid_too_large_and_too_fast(
     assert (await send(anonymous, webhook, {"text": "first"})).status_code == 200
     limited = await send(anonymous, webhook, {"text": "second"})
     assert limited.json()["code"] == "webhook.rate_limited"
-    monkeypatch.setattr(hooks, "limiter", RateLimiter())
+    monkeypatch.setattr(hooks, "limiter", RateLimiter(limit=hooks.REQUESTS_PER_MINUTE, window=60.0))
 
     await world.editor.client.post(f"/conversations/{channel['id']}/archive")
     archived = await send(anonymous, webhook, {"text": "into the archive"})

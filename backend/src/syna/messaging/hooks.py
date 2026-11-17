@@ -71,8 +71,8 @@ from syna.messaging.integration_schemas import (
 )
 from syna.messaging.models import AuthorKind, Conversation, ConversationKind, Message
 from syna.permissions import Principal
+from syna.ratelimit import RateLimiter
 from syna.security import new_token
-from syna.sharing.limits import RateLimiter
 
 REQUESTS_PER_MINUTE = 30
 SIGNATURE_TOLERANCE = 300

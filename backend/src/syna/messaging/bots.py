@@ -60,9 +60,9 @@ from syna.messaging.integration_schemas import (
 )
 from syna.messaging.models import Conversation, ConversationKind
 from syna.permissions import Principal, Role, WorkspaceAccess
+from syna.ratelimit import RateLimiter
 from syna.realtime.publishing import notify
 from syna.security import PAT_PREFIX, hash_token, new_token
-from syna.sharing.limits import RateLimiter
 
 # Requests a bot makes to its conversations, per minute.
 REQUESTS_PER_MINUTE = 600

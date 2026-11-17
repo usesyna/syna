@@ -81,7 +81,7 @@ from syna.messaging.integration_models import AssistantRequest
 from syna.messaging.models import AuthorKind, Conversation, ConversationKind, Message
 from syna.messaging.references import mentioned_users, parse_mentions, with_names
 from syna.permissions import Principal
-from syna.sharing.limits import RateLimiter
+from syna.ratelimit import RateLimiter
 from syna.workspaces.models import WorkspaceMember
 
 logger = logging.getLogger("syna.messaging.assistant")
