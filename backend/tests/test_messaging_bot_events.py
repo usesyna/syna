@@ -545,3 +545,30 @@ async def test_a_bot_never_reads_what_comes_from_the_memory(
     sent = [body["data"]["message"] for body in receiver.bodies() if "message" in body["data"]]
     assert {message["author_kind"] for message in sent} == {"person"}
     assert "Friday" not in json.dumps(receiver.bodies())
+
+
+async def test_a_bot_is_never_told_what_happened_to_the_conversation(
+    api: Api, world: World, bot: dict, db: AsyncSession, streams
+) -> None:
+    from .bot_support import bot_stream
+    from .messaging import join
+
+    client, token = await bot_token(api, world.admin, bot)
+    channel = await create_channel(world.editor, world.general, "deploys", level_rank=0)
+    await add_bot(world.editor, channel, bot)
+    stream = await bot_stream(streams, token)
+    await join(world.viewer, channel)
+    await post(world.editor, channel, "after the join")
+
+    assert await authors_until(stream, "after the join") == {"person"}
+    replayed = await bot_stream(streams, token, cursor=stream.hello["seq"])
+    assert await authors_until(replayed, "after the join") == {"person"}
+    listed = (await client.get(f"/conversations/{channel['id']}/messages")).json()["items"]
+    assert {message["author_kind"] for message in listed} == {"person"}
+    system = await db.scalar(
+        select(Message.id).where(
+            Message.conversation_id == uuid.UUID(channel["id"]), Message.author_kind == "system"
+        )
+    )
+    await db.commit()
+    assert (await client.get(f"/messages/{system}")).status_code == 404

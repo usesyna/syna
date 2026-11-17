@@ -22,8 +22,9 @@ Bots are the exception to all of the above: a bot reads exactly the
 conversations it was added to (``syna.messaging.bots``), whatever their
 project, level or audience, and nothing else. Even there it never reads what
 comes from the memory, which its readers may read and it may not: answers of
-the assistant and posts of rules (:func:`deliverable_to_bots`), in its
-history, its reads, its stream (replay included) and its outgoing events.
+the assistant and posts of rules, nor what happened to the conversation
+(system messages): :func:`deliverable_to_bots`, in its history, its reads, its
+stream (replay included) and its outgoing events.
 
 Forward checks (what a caller reaches): :func:`readable_conversations`,
 :func:`get_access`, :func:`require_access`. Reverse lookup (who reaches a
@@ -82,12 +83,13 @@ class ConversationAccess:
 
 
 # Authors whose messages bots never receive.
-_NOT_FOR_BOTS = (AuthorKind.ASSISTANT,)
+_NOT_FOR_BOTS = (AuthorKind.ASSISTANT, AuthorKind.SYSTEM)
 
 
 def deliverable_to_bots(message: Message) -> bool:
     """Whether a bot of the conversation may read this message: not what comes from the
-    memory (answers of the assistant, posts of rules)."""
+    memory (answers of the assistant, posts of rules), nor what happened to the
+    conversation (system messages)."""
     source = (message.integration or {}).get("source") or ""
     return message.author_kind not in _NOT_FOR_BOTS and not source.startswith(RULE_SOURCE_PREFIX)
 

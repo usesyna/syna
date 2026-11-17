@@ -23,6 +23,7 @@ from syna.messaging.access import (
     ConversationAccess,
     access_from_row,
     member_ids,
+    message_recipients,
     reaches_direct,
     readable_conversations,
     readers,
@@ -302,7 +303,7 @@ async def publish_system(session: AsyncSession, conversation: Conversation) -> N
             session,
             "message.created",
             {"message": await serialize_one(session, message, EVERY_READER)},
-            recipients(conversation),
+            message_recipients(conversation, message),
             subject=f"message:{message.id}",
         )
 
