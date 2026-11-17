@@ -305,6 +305,7 @@ function AccountDropdown({ menu }: { menu: AccountMenu }) {
       <DropdownMenuSub>
         <DropdownMenuSubTrigger
           icon={state.pausedUntil ? <BellOff aria-hidden /> : <Bell aria-hidden />}
+          end={state.pausedUntil ? menu.pausedText : undefined}
         >
           {state.pausedUntil ? t('menu.paused') : t('menu.pause')}
         </DropdownMenuSubTrigger>
