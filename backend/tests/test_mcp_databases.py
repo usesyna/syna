@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases import access as database_access
-from syna.databases import compute, rows
+from syna.databases import calculations, compute, rows
 from syna.mcp import content
 from syna.mcp.server import rate_limit
 
@@ -193,3 +193,231 @@ async def test_answers_cite_rows_with_their_title_and_link(
     assert (cited["title"], cited["page_id"]) == ("Acme Farms", suppliers["row_id"])
     assert cited["link"] == content.page_link(uuid.UUID(suppliers["row_id"]))
     assert fake.calls()
+
+
+# --- The database tools -----------------------------------------------------
+
+LONG_NOTE = "watercress " * 150
+
+
+@pytest.fixture
+async def tasks(world: World) -> dict:
+    """Tasks (Public, General): two rows the editor reads, one above the editor's clearance,
+    and a database in the private project the editor is no member of."""
+    database = await create_database(world.editor, world.general, "Tasks", level_rank=0)
+    status = await add_property(
+        world.editor, database, "Status", "select", options=[{"name": "Todo"}, {"name": "Done"}]
+    )
+    points = await add_property(world.editor, database, "Points", "number")
+    owner = await add_property(world.editor, database, "Owner", "person")
+    notes = await add_property(world.editor, database, "Notes", "text")
+    spec = await create_row(
+        world.editor,
+        database,
+        "Write spec",
+        values={"Status": "Todo", "Points": 3, "Owner": [str(world.editor.id)], "Notes": LONG_NOTE},
+    )
+    ship = await create_row(world.editor, database, "Ship", values={"Status": "Done", "Points": 5})
+    secret = await create_row(
+        world.owner,
+        database,
+        "Acquisition plan",
+        values={"Status": "Done", "Points": 100},
+        level_rank=20,
+    )
+    hidden = await create_database(world.owner, world.secret, "Board minutes", level_rank=0)
+    return {
+        "database": database,
+        "status": status,
+        "points": points,
+        "owner": owner,
+        "notes": notes,
+        "spec": spec,
+        "ship": ship,
+        "secret": secret,
+        "hidden": hidden,
+    }
+
+
+def same_refusal(refused, missing) -> None:
+    assert refused.error == missing.error, (refused.text, missing.text)
+    assert refused.text == missing.text
+
+
+async def test_list_databases_lists_what_the_token_opens(
+    api: Api, world: World, tasks: dict
+) -> None:
+    internal = await create_database(world.editor, world.general, "Roadmap", level_rank=10)
+    async with connect(await token(api, world.editor)) as client:
+        everywhere = await ok(client, "list_databases")
+        in_general = await ok(client, "list_databases", project_id=world.general)
+        missing = await call(client, "list_databases", project_id=str(uuid.uuid4()))
+        hidden = await call(client, "list_databases", project_id=world.secret)
+    async with connect(await token(api, world.editor, max_level_rank=0)) as client:
+        capped = await ok(client, "list_databases", workspace_id=world.acme)
+    async with connect(await token(api, world.owner, project_ids=[world.general])) as client:
+        restricted = await ok(client, "list_databases")
+
+    titles = {entry["title"] for entry in everywhere.data["databases"]}
+    assert titles == {"Tasks", "Roadmap"}
+    assert {entry["title"] for entry in in_general.data["databases"]} == titles
+    tasks_entry = next(e for e in everywhere.data["databases"] if e["title"] == "Tasks")
+    assert tasks_entry["level"] == {"rank": 0, "name": "Public"}
+    assert tasks_entry["untrusted"] is True
+    assert everywhere.data["untrusted_content"] is True
+    assert everywhere.text.startswith(content.UNTRUSTED_PREFACE)
+    assert "Board minutes" not in everywhere.dump()
+    same_refusal(hidden, missing)
+    assert [entry["id"] for entry in capped.data["databases"]] == [tasks["database"]["id"]]
+    assert internal["id"] not in capped.dump()
+    # The owner reaches the private project, but not with a token limited to General.
+    assert {entry["title"] for entry in restricted.data["databases"]} == {"Tasks", "Roadmap"}
+
+
+async def test_get_database_reads_its_properties_and_views(
+    api: Api, world: World, tasks: dict
+) -> None:
+    async with connect(await token(api, world.viewer, read_only=True)) as client:
+        found = await ok(client, "get_database", database_id=tasks["database"]["id"])
+        missing = await call(client, "get_database", database_id=str(uuid.uuid4()))
+        hidden = await call(client, "get_database", database_id=tasks["hidden"]["id"])
+        row = await call(client, "get_database", database_id=tasks["spec"]["id"])
+
+    properties = {prop["name"]: prop for prop in found.data["properties"]}
+    assert set(properties) == {"Name", "Status", "Points", "Owner", "Notes"}
+    assert properties["Status"]["id"] == tasks["status"]["id"]
+    assert [o["name"] for o in properties["Status"]["config"]["options"]] == ["Todo", "Done"]
+    assert [view["layout"] for view in found.data["views"]] == ["table"]
+    assert found.data["database"]["can_edit"] is False
+    assert found.data["database"]["untrusted"] is True
+    assert f"- Status (select: Todo, Done) id={tasks['status']['id']}" in found.text
+    assert "Write spec" not in found.dump()
+    assert missing.error["code"] == "database.not_found"
+    same_refusal(hidden, missing)
+    same_refusal(row, missing)
+
+
+async def test_query_database_takes_names_and_returns_values_by_id(
+    api: Api, world: World, tasks: dict
+) -> None:
+    database_id = tasks["database"]["id"]
+    async with connect(await token(api, world.editor, read_only=True)) as client:
+        done = await ok(
+            client,
+            "query_database",
+            database_id=database_id,
+            filter={"property": "status", "operator": "equals", "value": "done"},
+        )
+        by_points = await ok(
+            client,
+            "query_database",
+            database_id=database_id,
+            sorts=[{"property": "Points", "direction": "descending"}],
+            limit=1,
+        )
+        following = await ok(
+            client,
+            "query_database",
+            database_id=database_id,
+            sorts=[{"property": "Points", "direction": "descending"}],
+            limit=1,
+            cursor=by_points.data["next_cursor"],
+        )
+        grouped = await ok(client, "query_database", database_id=database_id, group_by="Status")
+        todo_key = next(g["key"] for g in grouped.data["groups"] if g["name"] == "Todo")
+        one_group = await ok(
+            client,
+            "query_database",
+            database_id=database_id,
+            group_by="Status",
+            group={"key": todo_key},
+        )
+        searched = await ok(client, "query_database", database_id=database_id, search="spec")
+        unknown = await call(
+            client,
+            "query_database",
+            database_id=database_id,
+            filter={"property": "Colour", "operator": "equals", "value": "red"},
+        )
+        too_many = await call(client, "query_database", database_id=database_id, limit=101)
+    async with connect(await token(api, world.owner)) as client:
+        everything = await ok(client, "query_database", database_id=database_id)
+
+    assert [row["title"] for row in done.data["rows"]] == ["Ship"]
+    assert done.data["total"] == 1
+    assert [row["title"] for row in by_points.data["rows"]] == ["Ship"]
+    assert by_points.data["total"] == 2
+    assert [row["title"] for row in following.data["rows"]] == ["Write spec"]
+    assert following.data["next_cursor"] is None
+    assert {(g["name"], g["count"]) for g in grouped.data["groups"]} == {
+        (None, 0),
+        ("Todo", 1),
+        ("Done", 1),
+    }
+    assert [row["title"] for row in one_group.data["rows"]] == ["Write spec"]
+    assert [row["title"] for row in searched.data["rows"]] == ["Write spec"]
+    assert unknown.error["code"] == "database.invalid"
+    assert too_many.error["code"] == "request.invalid"
+    assert everything.data["total"] == 3
+
+    spec = following.data["rows"][0]
+    values = spec["values"]
+    assert values[tasks["status"]["id"]] == {"name": "Status", "type": "select", "value": "Todo"}
+    assert values[tasks["points"]["id"]]["value"] == 3
+    assert values[tasks["owner"]["id"]]["value"] == [{"id": str(world.editor.id), "name": "Editor"}]
+    # A long value is shortened in a list of rows: get_row reads it whole.
+    assert spec["shortened"] is True
+    assert len(values[tasks["notes"]["id"]]["value"]) == 1001
+    assert spec["untrusted"] is True
+    assert "Acquisition plan" not in by_points.dump() + grouped.dump() + done.dump()
+    assert "Status: Todo; Points: 3" in following.text
+
+
+async def test_get_row_reads_every_value_and_the_version(
+    api: Api, world: World, tasks: dict
+) -> None:
+    async with connect(await token(api, world.editor, max_level_rank=0)) as client:
+        found = await ok(client, "get_row", row_id=tasks["spec"]["id"])
+        missing = await call(client, "get_row", row_id=str(uuid.uuid4()))
+        hidden = await call(client, "get_row", row_id=tasks["secret"]["id"])
+        database = await call(client, "get_row", row_id=tasks["database"]["id"])
+
+    row = found.data["row"]
+    assert row["title"] == "Write spec"
+    assert row["version"] == 0
+    assert row["database_id"] == tasks["database"]["id"]
+    assert row["values"][tasks["notes"]["id"]]["value"] == LONG_NOTE
+    assert "shortened" not in row
+    assert f"Status (select) id={tasks['status']['id']}: Todo" in found.text
+    assert missing.error["code"] == "database_row.not_found"
+    same_refusal(hidden, missing)
+    same_refusal(database, missing)
+
+
+async def test_calculate_database_counts_only_readable_rows(
+    api: Api, world: World, tasks: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database_id = tasks["database"]["id"]
+    async with connect(await token(api, world.editor, read_only=True)) as client:
+        summed = await ok(
+            client,
+            "calculate_database",
+            database_id=database_id,
+            calculations={"points": "sum", "Status": "count_values"},
+            group_by="Status",
+        )
+        monkeypatch.setattr(calculations, "CALCULATION_ROW_LIMIT", 1)
+        too_large = await ok(
+            client, "calculate_database", database_id=database_id, calculations={"Points": "sum"}
+        )
+
+    assert summed.data["total"] == 2
+    results = {entry["name"]: entry for entry in summed.data["results"]}
+    assert results["Points"]["value"] == 8
+    assert results["Status"]["value"] == 2
+    done = next(group for group in summed.data["groups"] if group["name"] == "Done")
+    assert done["count"] == 1
+    assert next(r for r in done["results"] if r["name"] == "Points")["value"] == 5
+    assert "Points sum: 8" in summed.text
+    [large] = too_large.data["results"]
+    assert (large["value"], large["code"]) == (None, "too_large")
