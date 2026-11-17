@@ -437,7 +437,8 @@ test('instance status says what needs attention', async () => {
     })
     .click()
   await expect(page.getByRole('heading', { name: 'Status', level: 1 })).toBeVisible()
-  // The end-to-end stack runs no worker.
-  await expect(page.getByText(/No worker is running/)).toBeVisible()
+  // The end-to-end stack runs one worker, for uploads and imports.
+  await expect(page.getByText(/1 worker running, last heard from/)).toBeVisible()
+  await expect(page.getByText(/No worker is running/)).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Database' })).toBeVisible()
 })
