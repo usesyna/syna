@@ -1,6 +1,7 @@
 import { useBlockNoteEditor } from '@blocknote/react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { findBlock } from '@/features/pages/editor/blocks'
 import { useReferences } from '@/features/pages/editor/references'
 import type { PageEditor } from '@/features/pages/editor/schema'
 import { useToast } from '@/lib/toast'
@@ -73,7 +74,9 @@ export function LivingBlockHost() {
     const place = () => {
       const target = placing.current
       if (!target) return
-      const found = editor.document.find(
+      // Anywhere in the page: the place may be inside a column.
+      const found = findBlock(
+        editor.document,
         (block) =>
           block.type === 'livingBlock' &&
           (block.props as { ruleId?: string }).ruleId === target.ruleId,
