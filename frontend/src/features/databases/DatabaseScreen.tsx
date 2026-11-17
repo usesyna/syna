@@ -169,9 +169,12 @@ function DatabaseView({
   const adhoc = useMemo(() => normalizeAdhoc(saved, decodeAdhoc(params.get('a'))), [saved, params])
   const config = useMemo(() => effectiveConfig(saved, adhoc), [saved, adhoc])
   const search = params.get('q') ?? ''
+  // Rows are read for the view, so that a filter being tried gives what saving it would. Ungrouping
+  // a grouped view is the one thing the view cannot be told, so then the rows are read without it.
+  const viewScope = adhoc.group_by === null && saved.group_by ? undefined : view.id
   const spec = useMemo(
-    () => querySpec(config, database.properties, search),
-    [config, database.properties, search],
+    () => querySpec(config, database.properties, search, viewScope),
+    [config, database.properties, search, viewScope],
   )
   const visible = useMemo(
     () => visibleProperties(database.properties, config),

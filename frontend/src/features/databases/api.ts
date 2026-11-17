@@ -59,9 +59,17 @@ export function queryRows(
   )
 }
 
-function queryBody(spec: QuerySpec, group: GroupKey | undefined): Schemas['DatabaseQuery'] {
+/** What a spec filters by: with a view, its filter replaces the view's own, so a trial equals a save. */
+function scopeOf(spec: QuerySpec) {
   return {
     filter: (spec.filter as Record<string, unknown> | null) ?? null,
+    ...(spec.view_id ? { view_id: spec.view_id, filter_mode: 'replace' as const } : {}),
+  }
+}
+
+function queryBody(spec: QuerySpec, group: GroupKey | undefined): Schemas['DatabaseQuery'] {
+  return {
+    ...scopeOf(spec),
     sorts: spec.sorts,
     group_by: spec.group_by,
     group: group === undefined || !spec.group_by ? null : { key: group },
