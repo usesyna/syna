@@ -70,6 +70,13 @@ nothing to the plain text and so never reaches the memory mirror; public share
 links strip it. When it disappears from the document the thread stays, shown
 as detached with the passage quoted when it was created.
 
+Attachments
+-----------
+A media block (``image``, ``file``, ``video``, ``audio``) that shows an
+attachment of ``syna.storage`` has the attachment's download path in its
+``url`` attribute: ``/api/v1/attachments/<attachment id>/content``, relative or
+prefixed with the public base URL.
+
 Other kinds of page (whiteboards, databases) lay out their document on their
 own; the server stores and synchronizes it without interpreting it.
 """

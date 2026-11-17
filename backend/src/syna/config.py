@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     # Blob store of the local storage backend (attachments and files).
     storage_dir: Path = ROOT_DIR / "data" / "storage"
     upload_max_mb: int = Field(default=25, gt=0)
+    # Lets workspaces publish pages with public links; false forbids them on the instance.
+    public_links_enabled: bool = True
 
     @field_validator("cors_origins", mode="before")
     @classmethod

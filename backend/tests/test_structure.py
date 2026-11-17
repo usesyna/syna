@@ -23,11 +23,12 @@ def test_every_domain_is_discovered() -> None:
         "llm",
         "memory",
         "pages",
+        "sharing",
         "status",
         "storage",
         "workspaces",
     ]
-    assert len(domains.routers()) == 10
+    assert len(domains.routers()) == 11
     assert {
         "audit_events",
         "users",
