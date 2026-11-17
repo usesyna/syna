@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { MessageSquareOff, PanelRight, Shield, SquarePen } from 'lucide-react'
+import { MessageSquareOff, PanelRight, SquarePen } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMatch, useNavigate, useSearchParams } from 'react-router'
@@ -12,7 +12,6 @@ import { modKeyLabel } from '@/components/ui/Kbd'
 import { Mark } from '@/components/ui/Mark'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
-import { iconSm } from '@/components/ui/icon'
 import { MemoryDetail } from '@/features/memories/MemoryDetail'
 import { ServiceNotice } from '@/features/notices/ServiceNotice'
 import { canEdit } from '@/features/pages/roles'
@@ -23,7 +22,7 @@ import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { paths } from '@/lib/paths'
 import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
-import { askKeys, useConversation, usePreferences, useSuggestions } from './api'
+import { askKeys, useConversation, useConversations, usePreferences, useSuggestions } from './api'
 import type { AskRequest, AskSource, AskTurn, ConversationDetail } from './api'
 import { Composer, ScopeMenu } from './Composer'
 import { Conversations } from './Conversations'
@@ -287,7 +286,10 @@ export function AskPage() {
     />
   )
 
-  const listOpen = (listChoice ?? panelMode === 'docked') && !panelItem
+  // A person with no saved questions has nothing to see there yet.
+  const saved = useConversations()
+  const nothingSaved = saved.isSuccess && saved.data.items.length === 0
+  const listOpen = (listChoice ?? (panelMode === 'docked' && !nothingSaved)) && !panelItem
 
   return (
     <ToolPage mode="scroll" className="[overflow-anchor:none]">
@@ -335,8 +337,8 @@ export function AskPage() {
       </div>
 
       {/* Pinned to the bottom of the sheet: the thread scrolls under the glass. */}
-      <div className="sticky bottom-0 z-(--z-bar) px-2 pb-2 sm:px-6 sm:pb-4">
-        <div className="mx-auto w-full max-w-[calc(var(--measure)+2rem)]">
+      <div className="sticky bottom-0 z-(--z-bar) px-4 pb-2 sm:px-8 sm:pb-4">
+        <div className="mx-auto w-full max-w-(--measure)">
           <Composer
             inputRef={inputRef}
             value={draft}
@@ -423,7 +425,7 @@ function ThreadSkeleton() {
   )
 }
 
-/** A new question: what Ask Syna does, what it can read, and a few places to start. */
+/** A new question: what Ask Syna does, and a few places to start. */
 function Welcome({
   projectId,
   onAsk,
@@ -441,10 +443,6 @@ function Welcome({
       </h1>
       <p className="mt-3 max-w-(--measure) text-lg leading-relaxed text-fg-muted">
         {t('welcome.what')}
-      </p>
-      <p className="mt-4 flex max-w-(--measure) items-start gap-2 text-sm text-fg-subtle">
-        <Shield aria-hidden className={`${iconSm} mt-0.5 shrink-0`} />
-        {t('welcome.honest')}
       </p>
       {suggestions.length ? (
         <section aria-labelledby="ask-suggestions" className="mt-10">
@@ -472,9 +470,6 @@ function Welcome({
           </ul>
         </section>
       ) : null}
-      <p className="mt-10 text-xs text-fg-subtle">
-        {t('welcome.shortcut', { keys: `${modKeyLabel()}J` })}
-      </p>
     </div>
   )
 }

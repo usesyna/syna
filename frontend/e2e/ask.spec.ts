@@ -163,7 +163,8 @@ test.afterAll(async () => {
 test('the screen opens ready to type, says what it does and that it only uses what you can read', async () => {
   await page.goto(`/w/${WORKSPACE}/ask`)
   await expect(page.getByRole('heading', { name: 'Ask Syna', level: 1 })).toBeVisible()
-  await expect(page.getByText(/Answers come only from what you're allowed to read/)).toBeVisible()
+  // Said once, under the composer.
+  await expect(page.getByText('Answers use only what you can access.')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Your question' })).toBeFocused()
 })
 
