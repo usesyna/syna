@@ -14,7 +14,10 @@ Modules
   ``require_access`` the check of every endpoint, ``readers`` the reverse
   lookup used to deliver events and notifications.
 * :mod:`~syna.messaging.conversations`: channels, direct conversations,
-  settings, members.
+  settings, members. A private channel always has a manager while it has
+  members: when the last one leaves or is removed from the workspace, the
+  longest-standing member takes over (``conversation_member.change_role`` with
+  ``via: "succession"``); left without members, it is archived.
 * :mod:`~syna.messaging.messages`: posting, threads, references, reactions,
   attachments, edits, deletion, pins, saved messages, history.
 * :mod:`~syna.messaging.notifications` and :mod:`~syna.messaging.reads`: who is

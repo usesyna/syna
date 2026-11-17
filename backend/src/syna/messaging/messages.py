@@ -35,7 +35,7 @@ from syna.messaging.access import (
     readable_conversations,
     recipients,
 )
-from syna.messaging.conversations import IN_TIMELINE
+from syna.messaging.conversations import IN_TIMELINE, ROW_LOCK
 from syna.messaging.models import (
     Conversation,
     Message,
@@ -64,11 +64,6 @@ from syna.storage.models import Attachment
 # Different emoji on one message, and pinned messages in one conversation.
 MAX_REACTIONS = 50
 MAX_PINS = 100
-
-# Row locks that let other transactions keep inserting rows that refer to the locked
-# one (FOR NO KEY UPDATE): a reply, a reaction or a new member never waits for them,
-# so they cannot deadlock with a transaction that locks after inserting.
-_ROW_LOCK = {"key_share": True}
 
 # A deleted message stays visible only as the placeholder a thread hangs from.
 _VISIBLE = or_(Message.deleted_at.is_(None), Message.reply_count > 0)
@@ -395,7 +390,7 @@ async def _thread_root(
         root = await session.get(Message, root.thread_root_id)
     if root is None or (root.deleted_at is not None and root.reply_count == 0):
         raise ApiError(status.HTTP_404_NOT_FOUND, "message.thread_not_found", "Thread not found")
-    await session.refresh(root, with_for_update=_ROW_LOCK)
+    await session.refresh(root, with_for_update=ROW_LOCK)
     return root
 
 
@@ -465,7 +460,7 @@ async def create_message(
     if not body and not attachment_ids:
         raise _empty()
     # Posting locks the conversation: sequences follow the commit order.
-    await session.refresh(conversation, with_for_update=_ROW_LOCK)
+    await session.refresh(conversation, with_for_update=ROW_LOCK)
     root = None
     if thread_root_id is not None:
         root = await _thread_root(session, conversation, thread_root_id)
@@ -606,7 +601,7 @@ async def delete_message(
         )
     root = None
     if message.thread_root_id is not None:
-        root = await session.get_one(Message, message.thread_root_id, with_for_update=_ROW_LOCK)
+        root = await session.get_one(Message, message.thread_root_id, with_for_update=ROW_LOCK)
     message.deleted_at = datetime.now(UTC)
     message.body = ""
     message.mentions = []

@@ -53,6 +53,11 @@ MAX_DIRECT_PARTICIPANTS = 9
 # Unread messages are counted up to this many per conversation.
 UNREAD_CAP = 1000
 
+# Row locks that let other transactions keep inserting rows that refer to the locked
+# one (FOR NO KEY UPDATE): a reply, a reaction or a new member never waits for them,
+# so they cannot deadlock with a transaction that locks after inserting.
+ROW_LOCK = {"key_share": True}
+
 # The main timeline of a conversation: everything but the replies kept in their thread.
 IN_TIMELINE = or_(Message.thread_root_id.is_(None), Message.broadcast)
 
@@ -812,6 +817,7 @@ async def set_member(
     elif member.is_manager != is_manager:
         _require_manager(access)
         if not is_manager:
+            await session.refresh(conversation, with_for_update=ROW_LOCK)
             await _ensure_not_last_manager(session, conversation, member)
         member.is_manager = is_manager
         await session.flush()
@@ -834,7 +840,7 @@ async def set_member(
 async def _ensure_not_last_manager(
     session: AsyncSession, conversation: Conversation, member: ConversationMember
 ) -> None:
-    """A private channel keeps a manager while it has members: nobody outside can step in."""
+    """A manager of a private channel steps down only once someone else manages it."""
     if not (conversation.is_private and member.is_manager):
         return
     others = await session.execute(
@@ -863,21 +869,16 @@ async def remove_member(
     leaving = user_id == access.user_id
     if not leaving:
         _require_manager(access)
+    # One departure at a time, so that two managers cannot both leave as "not the last".
+    await session.refresh(conversation, with_for_update=ROW_LOCK)
     member = await _get_member(session, conversation, user_id, lock=True)
     if member is None:
         raise ApiError(
             status.HTTP_404_NOT_FOUND, "conversation.member_not_found", "Member not found"
         )
-    await _ensure_not_last_manager(session, conversation, member)
     await session.delete(member)
     await session.flush()
-    remaining = await member_ids(session, conversation.id)
-    if conversation.is_private and not remaining and conversation.archived_at is None:
-        # Nobody can read it any more.
-        conversation.archived_at = func.now()
-        await session.flush()
-        await session.refresh(conversation)
-        await _emit(session, conversation, "conversation.archive", reason="no_members")
+    successor = await _after_departure(session, conversation)
     await _emit(
         session,
         conversation,
@@ -890,6 +891,106 @@ async def remove_member(
     if conversation.is_private:
         # No longer among the readers: tell the person directly.
         await realtime.publish(session, "membership.removed", removed, realtime.to_users([user_id]))
+    if successor is not None:
+        await _publish_manager(session, conversation, successor)
+
+
+async def _after_departure(
+    session: AsyncSession, conversation: Conversation
+) -> ConversationMember | None:
+    """Keep a private channel someone left in order; the conversation must be locked.
+
+    Nobody outside can step in: without members it is archived (nobody can read
+    it any more), and without a manager its longest-standing member becomes
+    one. Returns the new manager, to be announced with :func:`_publish_manager`.
+    """
+    if not (conversation.is_private and _is_channel(conversation)):
+        return None
+    first = await session.scalar(
+        select(ConversationMember)
+        .where(ConversationMember.conversation_id == conversation.id)
+        .order_by(
+            ConversationMember.is_manager.desc(),
+            ConversationMember.created_at,
+            ConversationMember.id,
+        )
+        .limit(1)
+    )
+    if first is None:
+        if conversation.archived_at is None:
+            conversation.archived_at = func.now()
+            await session.flush()
+            await session.refresh(conversation)
+            await _emit(session, conversation, "conversation.archive", reason="no_members")
+        return None
+    if first.is_manager:
+        return None
+    first.is_manager = True
+    await session.flush()
+    await _emit(
+        session,
+        conversation,
+        "conversation_member.change_role",
+        user_id=first.user_id,
+        is_manager=True,
+        via="succession",
+    )
+    return first
+
+
+async def _publish_manager(
+    session: AsyncSession, conversation: Conversation, member: ConversationMember
+) -> None:
+    await realtime.publish(
+        session,
+        "membership.updated",
+        {
+            "conversation_id": conversation.id,
+            "user_id": member.user_id,
+            "is_manager": member.is_manager,
+        },
+        recipients(conversation),
+    )
+
+
+async def _on_workspace_member_removed(session: AsyncSession, event: events.Event) -> None:
+    """The memberships of a person end with their workspace membership (foreign key):
+    the private channels they were in may have lost their last manager or member."""
+    private = (
+        Conversation.workspace_id == event.workspace_id,
+        Conversation.kind == ConversationKind.CHANNEL,
+        Conversation.is_private,
+        Conversation.archived_at.is_(None),
+    )
+    # Every private channel is locked before looking at any: someone leaving one at
+    # this moment either is seen here or sees this removal (``remove_member``).
+    await session.execute(
+        select(Conversation.id)
+        .where(*private)
+        .order_by(Conversation.id)
+        .with_for_update(**ROW_LOCK)
+    )
+    unmanaged = await session.scalars(
+        select(Conversation).where(
+            *private,
+            ~select(ConversationMember.id)
+            .where(
+                ConversationMember.conversation_id == Conversation.id,
+                ConversationMember.is_manager,
+            )
+            .exists(),
+        )
+    )
+    promoted = [
+        (conversation, successor)
+        for conversation in unmanaged.all()
+        if (successor := await _after_departure(session, conversation)) is not None
+    ]
+    for conversation, successor in promoted:
+        await _publish_manager(session, conversation, successor)
+
+
+events.subscribe(_on_workspace_member_removed, actions=("member.remove",))
 
 
 async def set_preferences(

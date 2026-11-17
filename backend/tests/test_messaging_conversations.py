@@ -5,6 +5,9 @@ import uuid
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.messaging.models import Conversation
 
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, join, my_conversations, open_direct
@@ -228,21 +231,47 @@ async def test_private_channels_grow_only_through_their_managers(
 
 
 async def test_a_private_channel_keeps_a_manager_while_it_has_members(
-    world: World, peer: Actor
+    api: Api, world: World, peer: Actor
 ) -> None:
     private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
     await add_member(world.editor, private, peer)
+    await add_member(world.editor, private, world.admin)
     cid = private["id"]
 
-    assert (await world.editor.client.post(f"/conversations/{cid}/leave")).status_code == 409
-    assert (await add_member(world.editor, private, world.editor)).status_code == 409  # demotion
-    await add_member(world.editor, private, peer, is_manager=True)
+    async def managers() -> set[str]:
+        members = await world.admin.client.get(f"/conversations/{cid}/members")
+        return {member["user_id"] for member in members.json() if member["is_manager"]}
+
+    # The last manager cannot step down, but can leave: the longest-standing member takes over.
+    demoted = await add_member(world.editor, private, world.editor)
+    assert (demoted.status_code, demoted.json()["code"]) == (409, "conversation.last_manager")
     assert (await world.editor.client.post(f"/conversations/{cid}/leave")).status_code == 204
     await assert_hidden(world.editor, world.acme, private)
+    assert await managers() == {str(peer.id)}
+    [event] = await api.audit(world.owner, world.acme, action="conversation_member.change_role")
+    assert event["metadata"]["user_id"] == str(peer.id)
+    assert event["metadata"]["via"] == "succession"
+
+    # The same when the last manager is removed from the workspace.
+    removed = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{peer.id}")
+    assert removed.status_code == 204, removed.text
+    assert await managers() == {str(world.admin.id)}
 
     # The last person to leave archives it: nobody could open it any more.
-    assert (await peer.client.post(f"/conversations/{cid}/leave")).status_code == 204
-    await assert_hidden(peer, world.acme, private)
+    assert (await world.admin.client.post(f"/conversations/{cid}/leave")).status_code == 204
+    await assert_hidden(world.admin, world.acme, private)
+
+
+async def test_a_private_channel_left_empty_by_a_workspace_removal_is_archived(
+    world: World, peer: Actor, db: AsyncSession
+) -> None:
+    private = await create_channel(peer, world.general, "Reorg", is_private=True)
+
+    removed = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{peer.id}")
+
+    assert removed.status_code == 204, removed.text
+    conversation = await db.get_one(Conversation, uuid.UUID(private["id"]))
+    assert conversation.archived_at is not None
 
 
 # --- Settings ---------------------------------------------------------------
