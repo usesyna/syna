@@ -5,7 +5,7 @@ description: Connect a source, choose who can read what it imports, keep it heal
 
 A connection is a connector configured for one source. This page is the administrator's view: who can create and manage connections, how to connect a source safely, how to keep connections healthy, and how to change or remove them. How connections and connectors work in general, with the full setup sequence, is in [connectors and connections](../connectors/index.md). Each source has its own page there, with its credentials and limits.
 
-All routes are under `/api/v1`.
+In the app, connections are the **Sources** section of the sidebar: its page lists the shared sources with their health, and **Connect a source** opens a guided setup in steps (**Basics**, **Connect**, **Choose**, **Review and start**) that runs the same checks as the routes below, including the audience preview, before the first import. All routes are under `/api/v1`.
 
 ## Who can do what
 
@@ -64,7 +64,7 @@ Each connection carries a health block:
 | See the history of syncs | `GET /connections/{id}/runs` |
 | See recent webhook requests | `GET /connections/{id}/deliveries` |
 
-A run records how many items it saw, created, updated, removed, skipped and failed to store, with the first few items that failed. A delivery shows its status only, never its content, and the last 50 are kept per connection.
+A run records how many items it saw, created, updated, removed, skipped and failed to store, with the first few items that failed. A delivery shows its status only, never its content. Deliveries are kept for 14 days (which is also how long a replayed delivery is recognised) and the list shows the latest 50; at most 20 rejected deliveries an hour are recorded per connection, so a flood of bad requests is only partly listed. Runs are kept for 90 days.
 
 Syna retries on its own when a failure is passing, and stops the connection in `error` when someone must act: invalid credentials, a lost permission, a wrong setting, a missing connector, or after five failures in a row. The message says what to fix. Read [health and errors](../connectors/index.md#health-and-errors) for the details, including how long Syna waits between attempts.
 
