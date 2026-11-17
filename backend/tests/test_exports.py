@@ -24,7 +24,7 @@ from syna.messaging import tasks as messaging_tasks
 
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row
-from .messaging import create_channel, post
+from .messaging import add_member, create_channel, post
 from .test_page_memory import create, mirror_of, note, settle
 from .test_two_step_domains import require_two_step
 from .test_whiteboards import create as create_board
@@ -269,12 +269,70 @@ async def test_only_the_requester_downloads_with_a_session(
     assert [item["id"] for item in listed.json()] == [export["id"]]
     assert (await world.owner.client.get(f"/workspaces/{world.acme}/exports")).json() == []
 
-    # Losing the admin role stops the download.
+    # Losing the admin role stops the download, as if the export did not exist.
     response = await world.owner.client.patch(
         f"/workspaces/{world.acme}/members/{world.admin.id}", json={"role": "editor"}
     )
     assert response.status_code == 200, response.text
-    await download(world.admin, export, 403)
+    assert (await download(world.admin, export, 404))["code"] == "export.not_found"
+    assert (await world.admin.client.get(f"/exports/{export['id']}")).status_code == 404
+
+
+async def test_an_export_is_gone_once_the_requester_no_longer_reads_all_of_it(
+    db: AsyncSession, world: World
+) -> None:
+    await create(world.owner, world.general, "Restricted plan", level_rank=20)
+    export = await build(await request(world.admin, world.acme))
+    member = f"/workspaces/{world.acme}/members/{world.admin.id}"
+
+    # The admin's clearance (Restricted, 20) is lowered below a page in the export.
+    lowered = await world.owner.client.patch(member, json={"clearance_rank": 10})
+    assert lowered.status_code == 200, lowered.text
+
+    assert (await world.admin.client.get(f"/exports/{export['id']}")).status_code == 404
+    assert (await download(world.admin, export, 404))["code"] == "export.not_found"
+    listed = (await world.admin.client.get(f"/workspaces/{world.acme}/exports")).json()
+    assert [item["download_path"] for item in listed] == [None]
+
+    restored = await world.owner.client.patch(member, json={"clearance_rank": 20})
+    assert restored.status_code == 200
+    await download(world.admin, export)
+
+    # Removed from the workspace: nothing about the export answers any more.
+    removed = await world.owner.client.delete(member)
+    assert removed.status_code == 204, removed.text
+    assert (await world.admin.client.get(f"/exports/{export['id']}")).status_code == 404
+
+
+async def test_an_export_is_gone_once_the_requester_leaves_a_private_channel_in_it(
+    world: World,
+) -> None:
+    board = await create_channel(world.editor, world.general, "Board", is_private=True)
+    assert (await add_member(world.editor, board, world.admin)).status_code == 200
+    await post(world.editor, board, "the osprey supplier is late")
+    await messaging_tasks.sync_memory.func(conversation_id=board["id"])
+    export = await build(await request(world.admin, world.acme))
+    assert "osprey" in (await download(world.admin, export)).read("memory/items.jsonl").decode()
+
+    removed = await world.editor.client.delete(
+        f"/conversations/{board['id']}/members/{world.admin.id}"
+    )
+    assert removed.status_code == 204, removed.text
+
+    assert (await download(world.admin, export, 404))["code"] == "export.not_found"
+    assert (await world.admin.client.get(f"/exports/{export['id']}")).status_code == 404
+
+
+async def test_an_export_ready_before_its_contents_were_recorded_is_not_downloadable(
+    db: AsyncSession, world: World
+) -> None:
+    export = await build(await request(world.admin, world.acme))
+    await db.execute(
+        update(Export).where(Export.id == uuid.UUID(export["id"])).values(contents=None)
+    )
+    await db.commit()
+
+    assert (await download(world.admin, export, 404))["code"] == "export.not_found"
 
 
 async def test_one_export_at_a_time_and_progress(db: AsyncSession, world: World) -> None:
@@ -370,7 +428,10 @@ async def test_failures_are_explained(
     )
     assert response.status_code == 200
     await build(stopped)
-    state = await status_of(world.admin, stopped)
+    # No longer an admin: the export itself answers 404, the list still says why.
+    assert (await world.admin.client.get(f"/exports/{stopped['id']}")).status_code == 404
+    listed = (await world.admin.client.get(f"/workspaces/{world.acme}/exports")).json()
+    state = next(item for item in listed if item["id"] == stopped["id"])
     assert (state["status"], state["error"]["code"]) == ("failed", "no_access")
 
 

@@ -71,3 +71,7 @@ class Export(UpdatedAtMixin, Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     downloaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Recorded when the file is built: the highest level in it (``level_rank``), the
+    # projects it lists (``project_ids``) and the private audiences whose content it holds
+    # (``audience_ids``). The requester must still reach all of it to see or download it.
+    contents: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

@@ -50,8 +50,8 @@ class ExportOut(BaseModel):
     )
 
     @classmethod
-    def of(cls, export: Export) -> Self:
-        ready = export.status is ExportStatus.READY
+    def of(cls, export: Export, *, downloadable: bool = True) -> Self:
+        ready = export.status is ExportStatus.READY and downloadable
         return cls(
             id=export.id,
             workspace_id=export.workspace_id,
@@ -100,11 +100,16 @@ async def request_export(
 async def list_exports(
     workspace_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
 ) -> list[ExportOut]:
-    """Your exports of this workspace, newest first."""
+    """Your exports of this workspace, newest first.
+
+    `download_path` is null for an export that holds something you no longer
+    reach (a lower clearance, a private channel you left): it cannot be
+    downloaded, and `GET /exports/{id}` answers 404 for it.
+    """
     await require_workspace_access(session, principal, workspace_id)
     return [
-        ExportOut.of(export)
-        for export in await service.list_exports(session, principal, workspace_id)
+        ExportOut.of(export, downloadable=downloadable)
+        for export, downloadable in await service.list_exports(session, principal, workspace_id)
     ]
 
 
@@ -112,6 +117,8 @@ async def list_exports(
 async def get_export(
     export_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
 ) -> ExportOut:
+    """One of your exports, while you may still export its workspace or project and,
+    once ready, still reach everything in it; otherwise 404 `export.not_found`."""
     return ExportOut.of(await service.get_own(session, principal, export_id))
 
 
@@ -126,7 +133,8 @@ async def get_export(
 async def download_export(
     export_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
 ) -> StreamingResponse:
-    """Download a ready export: only the person who requested it, with a browser session."""
+    """Download a ready export: only the person who requested it, with a browser session,
+    while they may still export and still reach everything in it (404 otherwise)."""
     export = await service.get_own(session, principal, export_id)
     stream = await service.open_download(session, principal, export)
     name = await service.file_name(session, export)
