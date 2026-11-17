@@ -4,6 +4,7 @@ import json
 import uuid
 
 import pytest
+from httpx import AsyncClient
 from pycrdt import Doc, XmlElement
 from sqlalchemy import select
 from sqlalchemy import update as sa_update
@@ -571,3 +572,36 @@ async def test_only_who_reads_every_source_detaches_a_block(
     assert refused.status_code == 403
     assert refused.json()["code"] == "living_block.sources_unreadable"
     assert (await world.admin.client.post(url)).status_code == 204
+
+
+async def test_a_public_link_serves_nothing_a_rule_generated(
+    world: World, model: FakeModel, db: AsyncSession, anonymous: AsyncClient
+) -> None:
+    from .test_sharing import allow, paragraph, person, placeholders, publish, read, store, t
+
+    await only_defaults(world.acme)
+    await allow(world)
+    page = await create(world.owner, world.general, "Status")
+    await store(page["id"], paragraph(t("Written by hand, ask "), person(world.editor)))
+    source = await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    model.replies.append(
+        lambda body: {
+            "statements": [
+                {"text": "Editor owns the vendor risk.", "source_ids": FakeModel.source_ids(body)}
+            ]
+        }
+    )
+    rule = await add_block(world.owner, page)
+    await run_due()
+    assert "Editor owns the vendor risk." in (await content(world.owner, page))["text"]
+
+    token = (await publish(world.owner, page["id"]))["link"]["token"]
+    served = await read(anonymous, token)
+    assert served.status_code == 200, served.text
+    body = json.dumps(served.json())
+    assert "Written by hand" in body
+    for hidden in ("livingBlock", "vendor risk", str(source.id), rule["id"], "sources"):
+        assert hidden not in body
+    # The name written only by the rule does not make a mention readable either.
+    assert "Editor" not in body
+    assert placeholders(served.json()["content"])["personPlaceholder"] == 1

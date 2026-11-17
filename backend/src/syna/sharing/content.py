@@ -13,7 +13,8 @@ what is served.
 * The content (:func:`sanitize`), from the stored JSON snapshot: memory
   citations become placeholders without an id; mentions of pages outside the
   link become placeholders; a mention of a person becomes the person's name
-  as plain text only when that name is already written in the page, otherwise
+  as plain text only when that name is already written in the page outside
+  its living blocks, otherwise
   a placeholder, and never carries the person's id; comment anchors are
   removed; attachments keep a link (through the token) only when they qualify,
   otherwise their address is emptied. Only the node types and marks of the
@@ -192,13 +193,23 @@ def sanitize(
     pages: set[uuid.UUID],
     attachments: set[uuid.UUID],
     names: dict[uuid.UUID, str],
-    text: str,
 ) -> Json | None:
     """The snapshot of a page as the public may read it (see the module docstring)."""
     if not isinstance(snapshot, dict):
         return None
-    context = _Context(token, pages, attachments, names, text.casefold())
+    context = _Context(token, pages, attachments, names, _written_text(snapshot).casefold())
     return _node(snapshot, context)
+
+
+def _written_text(node: Any) -> str:
+    """The text of a snapshot without what living blocks hold: what people wrote."""
+    if not isinstance(node, dict) or _holds_living_block(node):
+        return ""
+    if isinstance(node.get("text"), str):
+        return node["text"]
+    children = [child for child in node.get("content") or [] if isinstance(child, dict)]
+    joiner = "" if any(child.get("type") == "text" for child in children) else "\n"
+    return joiner.join(_written_text(child) for child in children)
 
 
 def _attr(value: Any, context: _Context) -> Any:
@@ -377,11 +388,9 @@ async def publication(
 
 async def snapshots(
     session: AsyncSession, page_ids: set[uuid.UUID]
-) -> dict[uuid.UUID, tuple[Json | None, str]]:
-    rows = await session.execute(
-        select(Page.id, Page.content_json, Page.content_text).where(Page.id.in_(page_ids))
-    )
-    return {row.id: (row.content_json, row.content_text) for row in rows}
+) -> dict[uuid.UUID, Json | None]:
+    rows = await session.execute(select(Page.id, Page.content_json).where(Page.id.in_(page_ids)))
+    return {row.id: row.content_json for row in rows}
 
 
 async def qualifying_attachments(
@@ -428,7 +437,7 @@ async def render(
     Also fills ``publication.attachments`` with the attachments these pages may show.
     """
     stored = await snapshots(session, page_ids)
-    referenced = {i for snapshot, _ in stored.values() for i in attachment_ids(snapshot)}
+    referenced = {i for snapshot in stored.values() for i in attachment_ids(snapshot)}
     allowed = await qualifying_attachments(
         session, referenced, workspace_id=workspace_id, project_id=project_id, ceiling=ceiling
     )
@@ -436,12 +445,10 @@ async def render(
         allowed &= publication.confirmed_attachments
     publication.attachments |= allowed
     names = await user_names(
-        session, {i for snapshot, _ in stored.values() for i in mentioned_users(snapshot)}
+        session, {i for snapshot in stored.values() for i in mentioned_users(snapshot)}
     )
     shared = publication.page_ids
     return {
-        page_id: sanitize(
-            snapshot, token=token, pages=shared, attachments=allowed, names=names, text=text
-        )
-        for page_id, (snapshot, text) in stored.items()
+        page_id: sanitize(snapshot, token=token, pages=shared, attachments=allowed, names=names)
+        for page_id, snapshot in stored.items()
     }
