@@ -475,7 +475,9 @@
     "botHelp": "Pubblicato da un bot di questo spazio di lavoro. Il testo non è di una persona.",
     "integrationHelp": "Pubblicato da un webhook in ingresso o da una connessione. Il testo non è di una persona.",
     "assistantHelp": "Scritto dall'assistente di questo spazio di lavoro.",
-    "unnamedBot": "Un bot"
+    "unnamedBot": "Un bot",
+    "system": "Syna",
+    "systemHelp": "Una nota di Syna su questa conversazione."
   },
   "previews": {
     "remove": "Rimuovi anteprima",

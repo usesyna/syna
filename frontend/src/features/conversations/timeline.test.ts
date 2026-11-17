@@ -36,6 +36,7 @@ function message(seq: number, overrides: Partial<Message> = {}): Message {
     deleted_at: null,
     pinned_at: null,
     pinned_by_id: null,
+    system: null,
     ...overrides,
   }
 }
