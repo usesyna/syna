@@ -22,10 +22,12 @@ router = APIRouter()
     responses=responses(404, 409, 422),
 )
 async def schedule_message(
-    payload: ScheduledCreate, access: ConversationDep, session: SessionDep
+    payload: ScheduledCreate, access: ConversationDep, principal: PrincipalDep, session: SessionDep
 ) -> ScheduledOut:
-    """Write a message to be posted later, as the caller, at `send_at`."""
-    row = await scheduled.create(session, access, payload)
+    """Write a message to be posted later, as the caller, at `send_at`. Scheduled with an
+    access token, it is posted only while that token still works (else it fails with
+    `no_access`)."""
+    row = await scheduled.create(session, principal, access, payload)
     await session.commit()
     return scheduled.out(row)
 
@@ -85,8 +87,6 @@ async def send_scheduled_message_now(
 ) -> ScheduledOut:
     """Post it now. When it cannot be posted, it is marked failed with the reason."""
     row = await scheduled.get_mine(session, principal, scheduled_id, lock=True)
-    if row.state is scheduled.ScheduledState.FAILED:
-        row.state = scheduled.ScheduledState.PENDING
-    await scheduled.send(session, row)
+    await scheduled.send_now(session, principal, row)
     await session.commit()
     return scheduled.out(row)

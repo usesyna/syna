@@ -7,6 +7,9 @@
   :data:`~syna.limits.EMOJI_MAX_BYTES` and :data:`~syna.limits.EMOJI_MAX_PIXELS`
   on each side. They are stored through ``syna.storage`` as files of the
   workspace that no project owns, and served only to its members and guests.
+* A workspace has at most ``SYNA_CUSTOM_EMOJI_MAX_PER_WORKSPACE`` (409
+  ``emoji.too_many``), and a person adds at most
+  :data:`~syna.limits.EMOJI_UPLOADS_PER_MINUTE` a minute (429 ``emoji.rate_limited``).
 * Who adds them follows the workspace setting ``custom_emoji`` (``everyone``,
   the default, or ``admins``); guests use them but never add any. The person
   who added one, or an admin, removes it: messages then show the name as text,
@@ -25,19 +28,24 @@ from functools import lru_cache
 from fastapi import UploadFile, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
+from syna.config import get_settings
 from syna.errors import ApiError, raise_on_unique
-from syna.limits import EMOJI_MAX_BYTES, EMOJI_MAX_PIXELS
+from syna.limits import EMOJI_MAX_BYTES, EMOJI_MAX_PIXELS, EMOJI_UPLOADS_PER_MINUTE
 from syna.messaging.models import CustomEmoji
 from syna.permissions import Role, WorkspaceAccess
+from syna.ratelimit import RateLimiter
 from syna.storage import service as storage
 from syna.storage.backend import BlobNotFound, get_storage
 from syna.storage.models import Attachment
 from syna.workspaces import settings as workspace_settings
 from syna.workspaces.models import Workspace
+
+# Additions per person, in the memory of the API process like the other limits.
+uploads = RateLimiter(limit=EMOJI_UPLOADS_PER_MINUTE, window=60.0)
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_+-]{0,47}$")
 SHORT_CODE = re.compile(r"^:([a-z0-9][a-z0-9_+-]{0,47}):$")
@@ -261,6 +269,26 @@ async def add_emoji(
             "Only admins add custom emoji in this workspace"
             if who == "admins"
             else "Guests use custom emoji but do not add them",
+        )
+    wait = uploads.hit(str(access.user_id))
+    if wait is not None:
+        raise ApiError(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "emoji.rate_limited",
+            "Too many emoji added in a short time: try again in a moment",
+            params={"retry_after": wait},
+            headers={"Retry-After": str(wait)},
+        )
+    ceiling = get_settings().custom_emoji_max_per_workspace
+    count = await session.scalar(
+        select(func.count()).where(CustomEmoji.workspace_id == access.workspace_id)
+    )
+    if (count or 0) >= ceiling:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "emoji.too_many",
+            f"A workspace has at most {ceiling} custom emoji: remove some first",
+            params={"max": ceiling},
         )
     name = name.strip().strip(":").lower()
     if not NAME.fullmatch(name):

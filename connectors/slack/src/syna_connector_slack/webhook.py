@@ -39,7 +39,7 @@ def verify(request: WebhookRequest, signing_secret: str, now: float | None = Non
             "This connection has no signing secret, so incoming events cannot be trusted.",
             fix="Save the Signing Secret of the Slack app (Basic Information) in the connection.",
         )
-    if not timestamp.isdigit():
+    if not (timestamp.isascii() and timestamp.isdigit()):
         raise WebhookRejectedError("The request has no valid Slack timestamp.", status_code=400)
     if abs((time.time() if now is None else now) - int(timestamp)) > MAX_AGE_SECONDS:
         raise WebhookRejectedError(

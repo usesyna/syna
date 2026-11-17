@@ -39,7 +39,9 @@ attempts, last answer code and a plain-language error, never the content or
 the conversation. The content waits in the row only until the delivery is
 settled, and a delivery whose message was edited or deleted meanwhile is
 dropped with its content, as the stored realtime events are (the bot receives
-``message.updated`` or ``message.deleted`` instead).
+``message.updated`` or ``message.deleted`` instead). What waits for a bot is
+dropped when it is removed from the conversation the event comes from, when it
+is deactivated and when its address changes, and checked again when it is sent.
 """
 
 import json
@@ -54,7 +56,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import hmac_sha256
 
-from syna import crypto, events, jobs, net
+from syna import crypto, events, jobs, net, permissions
+from syna.auth import two_step
+from syna.auth.principal import Principal
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -173,8 +177,19 @@ async def _drop_pending(session: AsyncSession, bot: Bot, reason: str) -> None:
     )
 
 
-async def configure(session: AsyncSession, bot: Bot, url: str) -> str | None:
-    """Send the bot's events to ``url``. Returns the secret when one was just created."""
+async def _ensure_confirmed(session: AsyncSession, principal: Principal) -> None:
+    """Where the events go decides who reads the bot's conversations: a person at a browser
+    with, when they use two-step verification, a recent second step (as for a bot token)."""
+    permissions.ensure_browser_session(principal)
+    await two_step.ensure_recently_confirmed(session, principal)
+
+
+async def configure(session: AsyncSession, principal: Principal, bot: Bot, url: str) -> str | None:
+    """Send the bot's events to ``url``. Returns the secret when one was just created.
+
+    A new address drops the deliveries waiting for the previous one.
+    """
+    await _ensure_confirmed(session, principal)
     try:
         await net.check_destination(url, allow=allowlist())
     except net.BlockedDestination as exc:
@@ -187,14 +202,26 @@ async def configure(session: AsyncSession, bot: Bot, url: str) -> str | None:
     if bot.events_secret is None:
         secret = _new_secret()
         bot.events_secret = crypto.encrypt(secret)
+    previous = bot.events_url
+    changed = {}
+    if previous is not None and previous != url:
+        await _drop_pending(session, bot, "Not sent: the address of the events changed")
+        changed["previous_host"] = net.check_url(previous, allow=allowlist())
     bot.events_url = url
     await session.flush()
-    await _emit(session, "bot.events_configure", bot, host=net.check_url(url, allow=allowlist()))
+    await _emit(
+        session,
+        "bot.events_configure",
+        bot,
+        host=net.check_url(url, allow=allowlist()),
+        **changed,
+    )
     return secret
 
 
-async def rotate_secret(session: AsyncSession, bot: Bot) -> str:
+async def rotate_secret(session: AsyncSession, principal: Principal, bot: Bot) -> str:
     """A new events secret: requests are signed with it from now on."""
+    await _ensure_confirmed(session, principal)
     if bot.events_url is None:
         raise _not_configured()
     secret = _new_secret()
@@ -216,8 +243,9 @@ async def turn_off(session: AsyncSession, bot: Bot) -> None:
     await _emit(session, "bot.events_disable", bot)
 
 
-async def resume(session: AsyncSession, bot: Bot) -> None:
+async def resume(session: AsyncSession, principal: Principal, bot: Bot) -> None:
     """Send events again after a pause; what happened meanwhile is not sent."""
+    permissions.ensure_browser_session(principal)
     if bot.events_url is None:
         raise _not_configured()
     if bot.events_paused_at is None:
@@ -267,10 +295,12 @@ async def _record(
     *,
     workspace_id: uuid.UUID | None,
     subject: str | None = None,
+    conversation_id: uuid.UUID | None = None,
 ) -> BotDelivery:
     delivery = BotDelivery(
         bot_id=bot.id,
         event_type=type,
+        conversation_id=conversation_id,
         subject=subject,
         payload={
             "type": type,
@@ -316,7 +346,9 @@ async def _forward(
     """Record a delivery for every bot with an address that receives this event."""
     if type not in FORWARDED:
         return
+    conversation_id = None
     if recipients.kind == "conversation":
+        conversation_id = recipients.id
         stmt = (
             select(Bot)
             .join(ConversationBot, ConversationBot.bot_id == Bot.id)
@@ -330,9 +362,40 @@ async def _forward(
         if _own(bot, type, data):
             continue
         delivery = await _record(
-            session, bot, type, data, workspace_id=recipients.workspace_id, subject=subject
+            session,
+            bot,
+            type,
+            data,
+            workspace_id=recipients.workspace_id,
+            subject=subject,
+            conversation_id=conversation_id,
         )
         await _enqueue(session, delivery)
+
+
+async def _drop_on_leave(session: AsyncSession, event: events.Event) -> None:
+    """A bot removed from a conversation, or deactivated, gets nothing of what waits."""
+    if event.action == "bot.deactivate":
+        bot_id = uuid.UUID(str(event.target_id))
+        where = []
+        reason = "Not sent: the bot is deactivated"
+    else:
+        bot_id = uuid.UUID(str(event.metadata["bot_id"]))
+        where = [BotDelivery.conversation_id == uuid.UUID(str(event.target_id))]
+        reason = "Not sent: the bot was removed from the conversation"
+    await session.execute(
+        update(BotDelivery)
+        .where(
+            BotDelivery.bot_id == bot_id,
+            BotDelivery.status == BotDeliveryStatus.PENDING,
+            *where,
+        )
+        .values(status=BotDeliveryStatus.DROPPED, payload=None, next_attempt_at=None, error=reason)
+        .execution_options(synchronize_session=False)
+    )
+
+
+events.subscribe(_drop_on_leave, actions=("conversation_bot.remove", "bot.deactivate"))
 
 
 @on_forget
@@ -408,6 +471,19 @@ def _undeliverable(bot: Bot | None) -> str | None:
     return None
 
 
+async def _still_in(session: AsyncSession, delivery: BotDelivery) -> bool:
+    """Whether the bot is still in the conversation the event comes from."""
+    if delivery.conversation_id is None:
+        return True
+    link = await session.scalar(
+        select(ConversationBot.bot_id).where(
+            ConversationBot.bot_id == delivery.bot_id,
+            ConversationBot.conversation_id == delivery.conversation_id,
+        )
+    )
+    return link is not None
+
+
 async def _deleted(session: AsyncSession, subject: str | None) -> bool:
     """Whether the message an event carries was deleted since."""
     if subject is None or not subject.startswith("message:"):
@@ -479,6 +555,8 @@ async def attempt(delivery_id: uuid.UUID) -> None:
             return
         bot = await session.get(Bot, delivery.bot_id)
         reason = _undeliverable(bot)
+        if reason is None and not await _still_in(session, delivery):
+            reason = "Not sent: the bot was removed from the conversation"
         if reason is None and await _deleted(session, delivery.subject):
             reason = "Not sent: the message was deleted meanwhile"
         if reason is not None or bot is None:
@@ -495,11 +573,12 @@ async def attempt(delivery_id: uuid.UUID) -> None:
         await session.commit()
 
 
-async def send_test(session: AsyncSession, bot: Bot) -> BotDelivery:
+async def send_test(session: AsyncSession, principal: Principal, bot: Bot) -> BotDelivery:
     """Send a ``ping`` event now, also while the events are paused, and record the outcome.
 
     It does not count towards pausing the events.
     """
+    permissions.ensure_browser_session(principal)
     if bot.events_url is None:
         raise _not_configured()
     delivery = await _record(

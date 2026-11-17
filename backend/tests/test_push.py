@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -9,16 +10,17 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import cli
+from syna.auth.models import UserSession
 from syna.config import get_settings
 from syna.notifications import push, webpush
 from syna.notifications.models import Notification, PushSubscription
 from syna.realtime.models import RealtimeConnection
 
-from .conftest import Actor, World
+from .conftest import PASSWORD, Actor, Api, World
 from .messaging import add_member, create_channel, join, mention, post
 
 # RFC 8291, Appendix A.
@@ -261,3 +263,113 @@ async def test_a_test_notification_reaches_one_device(world: World, service: Pus
     assert data["kind"] == "test"
     other = await world.admin.client.post(f"/notifications/push/subscriptions/{created['id']}/test")
     assert other.status_code == 404
+
+
+# --- Credentials ----------------------------------------------------------------------
+
+
+async def test_a_token_never_registers_a_device_nor_turns_text_on(
+    api: Api, world: World, service: PushService
+) -> None:
+    # Without the conversations option or with it: a device receives what a person is told.
+    client, _ = await api.token(world.editor, include_conversations=True)
+    subscription, _ = device()
+    response = await client.post("/notifications/push/subscriptions", json=subscription)
+    assert (response.status_code, response.json()["code"]) == (403, "auth.session_required")
+    for change in ({"push_enabled": True}, {"message_text": "full"}):
+        refused = await client.patch("/notifications/settings", json=change)
+        assert (refused.status_code, refused.json()["code"]) == (403, "auth.session_required")
+    # The other settings stay open to a read-write token.
+    allowed = await client.patch("/notifications/settings", json={"email_delay_minutes": 30})
+    assert allowed.status_code == 200, allowed.text
+    assert (await world.editor.client.get("/notifications/push/subscriptions")).json() == []
+
+
+async def signed_in(api: Api, actor: Actor) -> Actor:
+    """Another browser session of the same person."""
+    client = api.client()
+    response = await client.post("/auth/login", json={"email": actor.email, "password": PASSWORD})
+    assert response.status_code == 200, response.text
+    return Actor(client, actor.id, actor.email)
+
+
+async def devices_of(db: AsyncSession, actor: Actor) -> set[str]:
+    rows = await db.scalars(
+        select(PushSubscription.endpoint).where(PushSubscription.user_id == actor.id)
+    )
+    endpoints = set(rows)
+    await db.rollback()
+    return endpoints
+
+
+async def test_a_device_goes_when_the_session_that_registered_it_ends(
+    api: Api, db: AsyncSession, world: World, service: PushService
+) -> None:
+    from .test_two_step import enrol
+
+    async def registered(actor: Actor) -> str:
+        subscription, _ = device()
+        await subscribe(actor, subscription)
+        return subscription["endpoint"]
+
+    kept = await registered(world.editor)
+    # Signing out.
+    browser = await signed_in(api, world.editor)
+    gone = await registered(browser)
+    assert (await browser.client.post("/auth/logout")).status_code == 204
+    assert await devices_of(db, world.editor) == {kept}
+    # Ending one session, then all the others.
+    browser = await signed_in(api, world.editor)
+    gone = await registered(browser)
+    sessions = (await world.editor.client.get("/auth/sessions")).json()
+    [other] = [row["id"] for row in sessions if not row["current"]]
+    assert (await world.editor.client.delete(f"/auth/sessions/{other}")).status_code == 204
+    browser = await signed_in(api, world.editor)
+    gone = await registered(browser)
+    assert (await world.editor.client.delete("/auth/sessions")).status_code == 204
+    assert await devices_of(db, world.editor) == {kept}
+    # Changing the password ends the other sessions.
+    browser = await signed_in(api, world.editor)
+    gone = await registered(browser)
+    changed = await world.editor.client.post(
+        "/auth/me/password",
+        json={"current_password": PASSWORD, "new_password": "another-long-password"},
+    )
+    assert changed.status_code == 204, changed.text
+    assert await devices_of(db, world.editor) == {kept}
+    assert gone not in await devices_of(db, world.editor)
+
+    # An instance admin turning off a person's two-step verification ends their sessions.
+    await enrol(world.viewer)
+    await registered(world.viewer)
+    reset = await world.owner.client.post(
+        f"/instance/users/{world.viewer.id}/two-step/reset", json={"password": PASSWORD}
+    )
+    assert reset.status_code == 204, reset.text
+    assert await devices_of(db, world.viewer) == set()
+    # Deactivating an account.
+    await registered(world.admin)
+    deactivated = await world.owner.client.patch(
+        f"/instance/users/{world.admin.id}", json={"is_active": False}
+    )
+    assert deactivated.status_code == 200, deactivated.text
+    assert await devices_of(db, world.admin) == set()
+
+
+async def test_a_device_of_an_expired_session_receives_nothing_and_goes(
+    db: AsyncSession, world: World, service: PushService
+) -> None:
+    subscription, _ = device()
+    await subscribe(world.admin, subscription)
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(world.admin, channel)
+    await post(world.editor, channel, f"{mention(world.admin)} hello")
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == world.admin.id)
+        .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    )
+    await db.commit()
+    assert await run_push(db, world.admin) == 0
+    assert service.requests == []
+    assert await devices_of(db, world.admin) == set()

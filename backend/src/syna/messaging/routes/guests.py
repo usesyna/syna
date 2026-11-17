@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 
 from syna.auth import router as auth_routes
-from syna.auth.principal import PrincipalDep, allow_guests, endpoints_of
+from syna.auth.principal import SessionPrincipalDep, allow_guests, endpoints_of
 from syna.db import SessionDep
 from syna.errors import responses
 from syna.instance import router as instance_routes
@@ -48,10 +48,11 @@ AsGuest = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.GUEST))
     responses=responses(403, 404, 409, 422),
 )
 async def invite_guests(
-    payload: GuestInvite, access: AsMember, principal: PrincipalDep, session: SessionDep
+    payload: GuestInvite, access: AsMember, principal: SessionPrincipalDep, session: SessionDep
 ) -> InviteBulkResult:
     """Invite people as guests of some channels: admins, or channel managers when the workspace
-    setting `guests` is `managers`. Each invitation link is shown once."""
+    setting `guests` is `managers`, from a browser session. Each invitation link is shown
+    once."""
     result = await guests.invite_guests(session, principal, access, payload)
     await session.commit()
     return result
@@ -82,10 +83,15 @@ async def preview_guest_conversion(
     "/workspaces/{workspace_id}/guests/{user_id}/conversion", responses=responses(404, 409)
 )
 async def convert_guest(
-    user_id: uuid.UUID, payload: GuestConversion, access: AsAdmin, session: SessionDep
+    user_id: uuid.UUID,
+    payload: GuestConversion,
+    access: AsAdmin,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
 ) -> GuestConversionPreview:
-    """Make a guest a member of the workspace. Requires `confirm`, after the preview."""
-    gain = await guests.convert(session, access, user_id, payload)
+    """Make a guest a member of the workspace. Requires `confirm`, after the preview, and a
+    browser session."""
+    gain = await guests.convert(session, principal, access, user_id, payload)
     await session.commit()
     return gain
 

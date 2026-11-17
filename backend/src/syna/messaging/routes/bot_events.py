@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
+from syna.auth.principal import SessionPrincipalDep
 from syna.db import SessionDep
 from syna.errors import responses
 from syna.messaging import outgoing
@@ -21,7 +22,10 @@ async def get_bot_events(bot: AdministeredBot) -> BotEventsOut:
 
 @router.put("/bots/{bot_id}/events", responses=responses(422))
 async def configure_bot_events(
-    payload: BotEventsUpdate, bot: AdministeredBot, session: SessionDep
+    payload: BotEventsUpdate,
+    bot: AdministeredBot,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
 ) -> BotEventsOut:
     """Send the events of the bot's conversations to this address, signed with a secret.
 
@@ -29,8 +33,11 @@ async def configure_bot_events(
     `X-Syna-Delivery`, `X-Syna-Event`, `X-Syna-Timestamp` and `X-Syna-Signature`
     (`sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>` keyed with the
     secret); receivers refuse timestamps more than 300 seconds away from their clock.
+
+    Needs a browser session and, with two-step verification on, a recent second step
+    (`POST /auth/two-step/confirm`). A new address drops the events still waiting.
     """
-    secret = await outgoing.configure(session, bot, payload.url)
+    secret = await outgoing.configure(session, principal, bot, payload.url)
     await session.commit()
     return outgoing.events_out(bot, secret)
 
@@ -44,25 +51,34 @@ async def turn_off_bot_events(bot: AdministeredBot, session: SessionDep) -> BotE
 
 
 @router.post("/bots/{bot_id}/events/secret", responses=responses(409))
-async def rotate_bot_events_secret(bot: AdministeredBot, session: SessionDep) -> BotEventsOut:
-    """A new signing secret, shown once: requests are signed with it from now on."""
-    secret = await outgoing.rotate_secret(session, bot)
+async def rotate_bot_events_secret(
+    bot: AdministeredBot, principal: SessionPrincipalDep, session: SessionDep
+) -> BotEventsOut:
+    """A new signing secret, shown once: requests are signed with it from now on. Needs a
+    browser session and a recent second step, as setting the address does."""
+    secret = await outgoing.rotate_secret(session, principal, bot)
     await session.commit()
     return outgoing.events_out(bot, secret)
 
 
 @router.post("/bots/{bot_id}/events/resume", responses=responses(409))
-async def resume_bot_events(bot: AdministeredBot, session: SessionDep) -> BotEventsOut:
-    """Send events again after an automatic pause. What happened meanwhile is not sent."""
-    await outgoing.resume(session, bot)
+async def resume_bot_events(
+    bot: AdministeredBot, principal: SessionPrincipalDep, session: SessionDep
+) -> BotEventsOut:
+    """Send events again after an automatic pause. What happened meanwhile is not sent.
+    Needs a browser session."""
+    await outgoing.resume(session, principal, bot)
     await session.commit()
     return outgoing.events_out(bot)
 
 
 @router.post("/bots/{bot_id}/events/test", responses=responses(409))
-async def send_bot_test_event(bot: AdministeredBot, session: SessionDep) -> BotDeliveryOut:
-    """Send a `ping` event now (`data`: `{"bot_id"}`), also while paused, and tell how it went."""
-    delivery = await outgoing.send_test(session, bot)
+async def send_bot_test_event(
+    bot: AdministeredBot, principal: SessionPrincipalDep, session: SessionDep
+) -> BotDeliveryOut:
+    """Send a `ping` event now (`data`: `{"bot_id"}`), also while paused, and tell how it went.
+    Needs a browser session."""
+    delivery = await outgoing.send_test(session, principal, bot)
     await session.commit()
     return outgoing.delivery_out(delivery)
 

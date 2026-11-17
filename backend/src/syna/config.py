@@ -78,6 +78,8 @@ class Settings(BaseSettings):
     public_links_enabled: bool = True
     # Requests one access token may send to the MCP server per minute.
     mcp_rate_limit_per_minute: int = Field(default=120, gt=0)
+    # Custom emoji one workspace may have at most (every client loads the whole list).
+    custom_emoji_max_per_workspace: int = Field(default=500, gt=0)
     # Outgoing e-mail. Without a host, e-mail is off and nothing is ever sent.
     smtp_host: str | None = None
     smtp_port: int = Field(default=587, gt=0, lt=65536)

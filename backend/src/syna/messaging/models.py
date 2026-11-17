@@ -391,6 +391,9 @@ class ScheduledMessage(UpdatedAtMixin, Base):
         ForeignKey("conversations.id", ondelete="CASCADE"), index=True
     )
     author_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # The access token that scheduled it, None from a browser session. Not a foreign key: a
+    # revoked token leaves its id here, and the message is then not sent.
+    token_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)
     thread_root_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("messages.id", ondelete="CASCADE")
     )

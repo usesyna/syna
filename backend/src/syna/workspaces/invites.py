@@ -10,7 +10,7 @@ the endpoints that manage the invites of a workspace.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -47,6 +47,23 @@ from syna.workspaces.schemas import (
 )
 
 _PENDING = (Invite.accepted_at.is_(None), Invite.expires_at > func.now())
+
+# Whether an invitation still grants something at acceptance, registered by the domains that
+# add to what it grants (``syna.messaging.guests`` for the channels of a guest).
+AcceptanceCheck = Callable[[AsyncSession, Invite], Awaitable[bool]]
+_acceptance_checks: list[AcceptanceCheck] = []
+
+
+def check_on_acceptance(check: AcceptanceCheck) -> None:
+    _acceptance_checks.append(check)
+
+
+async def still_grants(session: AsyncSession, invite: Invite) -> bool:
+    """False when what the invitation was for has gone since: it is no longer valid."""
+    for check in _acceptance_checks:
+        if not await check(session, invite):
+            return False
+    return True
 
 
 def invite_link(token: str) -> str:
@@ -109,6 +126,7 @@ async def create_invites(
     clearance_rank: int,
     projects: list[InviteProject],
     conversation_ids: list[uuid.UUID] | None = None,
+    private_conversation_ids: Sequence[uuid.UUID] = (),
 ) -> InviteBulkResult:
     """Invite each email with the same role, clearance and projects.
 
@@ -184,6 +202,7 @@ async def create_invites(
             clearance_rank=clearance_rank,
             project_memberships=[entry.model_dump(mode="json") for entry in projects],
             conversation_ids=[str(value) for value in conversation_ids or ()],
+            private_conversation_ids=[str(value) for value in private_conversation_ids],
             token_hash=hash_token(token),
             invited_by_id=actor.user_id,
             expires_at=expires_at,
@@ -296,7 +315,8 @@ async def regenerate_invite(
 
 
 async def get_pending_invite(session: AsyncSession, token: str, *, lock: bool = False) -> Invite:
-    """The invite for this token if it can still be accepted, otherwise 404."""
+    """The invite for this token if it can still be accepted, otherwise 404: also when what
+    it was for has gone since (:func:`still_grants`), before any account is created."""
     stmt = select(Invite).where(Invite.token_hash == hash_token(token), *_PENDING)
     if lock:
         stmt = stmt.with_for_update()
@@ -304,6 +324,10 @@ async def get_pending_invite(session: AsyncSession, token: str, *, lock: bool = 
     if invite is None:
         raise ApiError(
             status.HTTP_404_NOT_FOUND, "invite.not_found", "Invite not found or no longer valid"
+        )
+    if not await still_grants(session, invite):
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND, "invite.not_found", "This invitation is no longer valid"
         )
     return invite
 

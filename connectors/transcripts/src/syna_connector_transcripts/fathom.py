@@ -89,7 +89,7 @@ def verify(request: WebhookRequest, secret: str, now: float | None = None) -> st
             "This connection has no webhook secret, so incoming meetings cannot be trusted.",
             fix="Save in the connection the secret shown when the webhook was created in Fathom.",
         )
-    if not delivery or not timestamp.isdigit():
+    if not delivery or not (timestamp.isascii() and timestamp.isdigit()):
         raise WebhookRejectedError("The request has no valid Fathom headers.", status_code=400)
     if abs((time.time() if now is None else now) - int(timestamp)) > MAX_AGE_SECONDS:
         raise WebhookRejectedError(

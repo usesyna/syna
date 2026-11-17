@@ -30,6 +30,9 @@ answer is 200 ``{"message_id"}``.
 Posts are messages with ``author_kind`` ``integration``, the webhook's name
 and icon, and no author. Their text is untrusted input. The log of a webhook
 keeps the last :data:`LOG_SIZE` requests: time, outcome, size, never content.
+Requests that fail authentication are counted first (:data:`REJECTED_PER_MINUTE`
+per webhook; beyond, they answer the same 404 and nothing is written) and kept
+apart (the last :data:`REJECTED_LOG_SIZE`), so they never push the others out.
 
 For other domains
 -----------------
@@ -75,11 +78,16 @@ from syna.ratelimit import RateLimiter
 from syna.security import new_token
 
 REQUESTS_PER_MINUTE = 30
+# Requests failing authentication that are logged per webhook and minute.
+REJECTED_PER_MINUTE = 10
 SIGNATURE_TOLERANCE = 300
 LOG_SIZE = 50
+# Rejected requests kept in the log, apart from the others.
+REJECTED_LOG_SIZE = 10
 SECRET_PREFIX = "syna_hook_"
 
 limiter = RateLimiter(limit=REQUESTS_PER_MINUTE, window=60.0)
+rejections = RateLimiter(limit=REJECTED_PER_MINUTE, window=60.0)
 
 # Signatures accepted in the last tolerance window, per process like the rate limiter.
 _seen_signatures: dict[str, float] = {}
@@ -341,7 +349,7 @@ async def list_deliveries(
         select(IncomingWebhookDelivery)
         .where(IncomingWebhookDelivery.webhook_id == webhook.id)
         .order_by(IncomingWebhookDelivery.created_at.desc(), IncomingWebhookDelivery.id)
-        .limit(LOG_SIZE)
+        .limit(LOG_SIZE + REJECTED_LOG_SIZE)
     )
     return [
         IncomingWebhookDeliveryOut(
@@ -367,7 +375,10 @@ def _authentic(webhook: IncomingWebhook, body: bytes, headers: dict[str, str]) -
         return scheme.lower() == "bearer" and secrets_equal(secret, value.strip())
     timestamp = headers.get("x-syna-timestamp", "")
     signature = headers.get("x-syna-signature", "").strip().removeprefix("sha256=")
-    if not timestamp.isdigit() or abs(time.time() - int(timestamp)) > SIGNATURE_TOLERANCE:
+    # ASCII digits only: "²" is a digit for str.isdigit, not for int().
+    if not (timestamp.isascii() and timestamp.isdigit()):
+        return False
+    if abs(time.time() - int(timestamp)) > SIGNATURE_TOLERANCE:
         return False
     if not verify_hmac_sha256(secret, timestamp.encode() + b"." + body, signature):
         return False
@@ -394,15 +405,19 @@ async def _log(
         IncomingWebhookDelivery(webhook_id=webhook.id, outcome=outcome, status_code=code, size=size)
     )
     await session.flush()
+    # Rejected requests and the others each keep their own number of rows.
+    rejected = IncomingWebhookDelivery.outcome == "rejected"
+    same = rejected if outcome == "rejected" else ~rejected
     keep = (
         select(IncomingWebhookDelivery.id)
-        .where(IncomingWebhookDelivery.webhook_id == webhook.id)
+        .where(IncomingWebhookDelivery.webhook_id == webhook.id, same)
         .order_by(IncomingWebhookDelivery.created_at.desc(), IncomingWebhookDelivery.id)
-        .limit(LOG_SIZE)
+        .limit(REJECTED_LOG_SIZE if outcome == "rejected" else LOG_SIZE)
     )
     await session.execute(
         delete(IncomingWebhookDelivery).where(
             IncomingWebhookDelivery.webhook_id == webhook.id,
+            same,
             IncomingWebhookDelivery.id.not_in(keep),
         )
     )
@@ -432,6 +447,9 @@ async def receive(
         return Refused(error)
 
     if not _authentic(webhook, body, headers):
+        if rejections.hit(str(webhook.id)) is not None:
+            # Counted before anything is written: beyond the limit, nothing is.
+            raise _not_found()
         raise await refuse("rejected", _not_found())
     if webhook.paused_at is not None:
         raise await refuse(

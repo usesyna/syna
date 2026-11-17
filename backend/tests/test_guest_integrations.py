@@ -231,7 +231,8 @@ async def test_tokens_add_no_bot_or_guest_to_a_private_audience(api: Api, world:
         f"/workspaces/{world.acme}/guests", json={**body, "conversation_ids": [private["id"]]}
     )
     assert refused.json()["code"] == "auth.session_required"
-    allowed = await admin.post(
+    # A public channel too: a guest invitation is always a grant to someone outside.
+    public_invite = await admin.post(
         f"/workspaces/{world.acme}/guests", json={**body, "conversation_ids": [public["id"]]}
     )
-    assert allowed.status_code == 201, allowed.text
+    assert public_invite.json()["code"] == "auth.session_required"

@@ -458,7 +458,7 @@ async def keep_restricted_item(
 async def _read_body(request: Request) -> bytes | None:
     """The body, or None when it is larger than the limit."""
     declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > MAX_WEBHOOK_BYTES:
+    if declared and declared.isascii() and declared.isdigit() and int(declared) > MAX_WEBHOOK_BYTES:
         return None
     body = bytearray()
     async for chunk in request.stream():

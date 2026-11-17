@@ -185,7 +185,8 @@ async def set_conversation_member(
 ) -> ConversationMemberOut:
     """Add a person to a channel, or change whether they manage it.
 
-    Adding someone to a private channel and making someone a manager need a browser session.
+    Adding someone to a private channel, adding a guest anywhere and making someone a
+    manager need a browser session.
     """
     member = await conversations.set_member(
         session, principal, access, user_id, is_manager=payload.is_manager

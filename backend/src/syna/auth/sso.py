@@ -305,7 +305,7 @@ async def _pending_invites(session: AsyncSession, email: str) -> list[Invite]:
         .order_by(Invite.created_at)
         .with_for_update()
     )
-    return list(rows)
+    return [invite for invite in rows.all() if await invites.still_grants(session, invite)]
 
 
 async def resolve_account(

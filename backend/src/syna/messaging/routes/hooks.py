@@ -95,7 +95,12 @@ async def list_channel_webhook_deliveries(
 
 async def _read_body(request: Request) -> bytes:
     declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > INCOMING_WEBHOOK_MAX_BYTES:
+    if (
+        declared
+        and declared.isascii()
+        and declared.isdigit()
+        and int(declared) > INCOMING_WEBHOOK_MAX_BYTES
+    ):
         raise _too_large()
     body = bytearray()
     async for chunk in request.stream():

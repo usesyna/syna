@@ -349,3 +349,106 @@ async def test_the_audience_preview_counts_the_guests_of_the_channel(
     lowered_for = raised["current_readers"] - raised["new_readers"]
     assert raised["lost_readers"] == lowered_for
     assert raised["lost_readers"] >= 1
+
+
+async def test_a_token_never_converts_a_guest(
+    api: Api, world: World, channel: dict, guest: Actor
+) -> None:
+    # A token is not a person at a browser: converting a guest gives them projects.
+    client, _ = await api.token(world.owner, include_conversations=True)
+    url = f"/workspaces/{world.acme}/guests/{guest.id}/conversion"
+    response = await client.post(url, json={"role": "admin", "clearance_rank": 20, "confirm": True})
+    assert response.status_code == 403
+    assert response.json()["code"] == "auth.session_required"
+    workspaces = (await guest.client.get("/workspaces")).json()
+    assert [(w["id"], w["role"]) for w in workspaces] == [(world.acme, "guest")]
+
+
+async def test_a_token_never_brings_a_guest_into_a_conversation(
+    api: Api, world: World, channel: dict, guest: Actor
+) -> None:
+    # Public channel, lowest level: still a grant to someone outside the company.
+    client, _ = await api.token(world.owner, include_conversations=True)
+    public = await create_channel(world.owner, world.general, "open", level_rank=0)
+    invited = await client.post(
+        f"/workspaces/{world.acme}/guests",
+        json={"emails": ["new@partner.example.com"], "conversation_ids": [public["id"]]},
+    )
+    assert (invited.status_code, invited.json()["code"]) == (403, "auth.session_required")
+    added = await client.put(
+        f"/conversations/{public['id']}/members/{guest.id}", json={"is_manager": False}
+    )
+    assert (added.status_code, added.json()["code"]) == (403, "auth.session_required")
+    assert set(await my_conversations(guest, world.acme)) == {channel["id"]}
+    # A member is still added by a token to a public channel they could join.
+    member = await client.put(
+        f"/conversations/{public['id']}/members/{world.viewer.id}", json={"is_manager": False}
+    )
+    assert member.status_code == 200, member.text
+
+
+async def _invitation(inviter: Actor, workspace_id: str, email: str, *conversations: dict) -> str:
+    response = await inviter.client.post(
+        f"/workspaces/{workspace_id}/guests",
+        json={"emails": [email], "conversation_ids": [c["id"] for c in conversations]},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["invites"][0]["token"]
+
+
+async def _no_longer_valid(api: Api, token: str, email: str) -> None:
+    client = api.client()
+    shown = await client.get(f"/auth/invites/{token}")
+    accepted = await client.post(
+        f"/auth/invites/{token}/accept", json={"name": "Gina Guest", "password": PASSWORD}
+    )
+    for response in (shown, accepted):
+        assert response.status_code == 404, response.text
+        assert response.json()["code"] == "invite.not_found"
+        assert response.json()["detail"] == "This invitation is no longer valid"
+    # No account was created.
+    signed_in = await client.post("/auth/login", json={"email": email, "password": PASSWORD})
+    assert signed_in.status_code == 401
+
+
+async def test_acceptance_skips_channels_made_private_since_the_invitation(
+    api: Api, world: World
+) -> None:
+    public = await create_channel(world.admin, world.general, "was-public")
+    private = await create_channel(world.admin, world.general, "inner", is_private=True)
+    token = await _invitation(world.admin, world.acme, "gina@partner.example.com", public, private)
+    closed = await world.admin.client.patch(
+        f"/conversations/{public['id']}", json={"is_private": True}
+    )
+    assert closed.status_code == 200, closed.text
+    client = api.client()
+    accepted = await client.post(
+        f"/auth/invites/{token}/accept", json={"name": "Gina Guest", "password": PASSWORD}
+    )
+    assert accepted.status_code == 200, accepted.text
+    guest = Actor(client, uuid.UUID(accepted.json()["user"]["id"]), "gina@partner.example.com")
+    # The channel that was private when invited, not the one closed since.
+    assert set(await my_conversations(guest, world.acme)) == {private["id"]}
+
+    # An invitation left with nothing to grant creates no account.
+    lonely = await create_channel(world.admin, world.general, "lonely")
+    token = await _invitation(world.admin, world.acme, "paul@partner.example.com", lonely)
+    await world.admin.client.patch(f"/conversations/{lonely['id']}", json={"is_private": True})
+    await _no_longer_valid(api, token, "paul@partner.example.com")
+
+
+async def test_acceptance_grants_nothing_once_guests_are_off_or_the_inviter_cannot(
+    api: Api, world: World, channel: dict
+) -> None:
+    settings = f"/workspaces/{world.acme}/settings"
+    token = await _invitation(world.admin, world.acme, "a@partner.example.com", channel)
+    assert (await world.owner.client.patch(settings, json={"guests": "off"})).status_code == 200
+    await _no_longer_valid(api, token, "a@partner.example.com")
+    await world.owner.client.patch(settings, json={"guests": "admins"})
+    # Invited by an admin who is an editor now: only admins bring guests in.
+    token = await _invitation(world.admin, world.acme, "b@partner.example.com", channel)
+    demoted = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.admin.id}", json={"role": "editor"}
+    )
+    assert demoted.status_code == 200, demoted.text
+    await _no_longer_valid(api, token, "b@partner.example.com")

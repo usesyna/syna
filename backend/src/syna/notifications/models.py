@@ -82,12 +82,19 @@ class Notification(Base):
 
 
 class PushSubscription(Base):
-    """A device of a person that receives push notifications (Web Push)."""
+    """A device of a person that receives push notifications (Web Push).
+
+    It lives as long as the browser session that registered it: signing out, ending the
+    session, changing the password or deactivating the account removes it.
+    """
 
     __tablename__ = "push_subscriptions"
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("sessions.id", ondelete="CASCADE"), index=True
     )
     # The address of the push service for this device: a capability URL.
     endpoint: Mapped[str] = mapped_column(Text, unique=True)

@@ -863,7 +863,7 @@ async def set_member(
     Members of a public channel add anyone who could join it themselves. A
     private channel grows only through its managers, and only with people who
     reach its project at its level. Both, and making someone a manager, need a
-    browser session.
+    browser session, as adding a guest anywhere does.
     """
     conversation = access.conversation
     _require_channel(conversation)
@@ -879,7 +879,9 @@ async def set_member(
         from syna.messaging import guests
 
         if await guests.is_guest(session, conversation.workspace_id, user_id):
-            allowed = await guests.ensure_can_add(session, access, user_id, is_manager=is_manager)
+            allowed = await guests.ensure_can_add(
+                session, principal, access, user_id, is_manager=is_manager
+            )
         else:
             allowed = await permissions.readers_of(
                 session,
