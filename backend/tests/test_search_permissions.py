@@ -10,11 +10,13 @@ import uuid
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
 from syna.memory import service as memory
-from syna.memory.models import FactOrigin
+from syna.memory.models import FactOrigin, MemoryItem
+from syna.permissions import Principal
 from syna.search import service as search_service
 
 from .conftest import Actor, Api, World
@@ -231,3 +233,123 @@ async def test_passages_for_grounding_follow_the_same_rules(
         db, world.editor.principal, "falcon", workspace_ids=[uuid.UUID(world.acme)]
     )
     assert {_code(passage.title) for passage in only_acme} == {"public", "internal", "dm"}
+
+
+# --- Answers several people read --------------------------------------------
+
+
+async def shared(
+    db: AsyncSession, world: World, readers: list, audience_id: uuid.UUID | None = None, **kw
+) -> set:
+    principals = [reader.principal if isinstance(reader, Actor) else reader for reader in readers]
+    found = []
+    for q in ("falcon", "raptor"):
+        passages = await search_service.retrieve_shared(
+            db,
+            principals,
+            q,
+            workspace_id=uuid.UUID(world.acme),
+            audience_id=audience_id,
+            k=20,
+            **kw,
+        )
+        found.append({_code(passage.title) for passage in passages})
+    by_words, by_meaning = found
+    assert by_words == by_meaning
+    return by_words
+
+
+async def dm_of(db: AsyncSession, corpus: dict[str, uuid.UUID]) -> uuid.UUID:
+    return await db.scalar(select(MemoryItem.audience_id).where(MemoryItem.id == corpus["dm"]))
+
+
+async def test_shared_passages_are_what_every_reader_can_read(
+    db: AsyncSession, world: World, corpus: dict[str, uuid.UUID]
+) -> None:
+    assert await shared(db, world, []) == set()
+    assert await shared(db, world, [world.owner, world.admin]) == {
+        "public",
+        "internal",
+        "restricted",
+        "secret",
+    }
+    # One reader with a low clearance removes the higher levels for everybody.
+    assert await shared(db, world, [world.owner, world.admin, world.viewer]) == {"public"}
+    # One reader outside the private project removes that project.
+    assert await shared(db, world, [world.owner, world.editor]) == {"public", "internal"}
+    # Somebody outside the workspace: nothing in common.
+    assert await shared(db, world, [world.owner, world.outsider]) == set()
+
+
+async def test_shared_passages_of_a_private_audience(
+    db: AsyncSession, world: World, corpus: dict[str, uuid.UUID]
+) -> None:
+    dm = await dm_of(db, corpus)
+    readers = [world.editor, world.admin]
+
+    assert await shared(db, world, readers, dm) == {"public", "internal", "dm"}
+    # Not the conversation the answer is posted in: its content stays out.
+    assert await shared(db, world, readers) == {"public", "internal"}
+    elsewhere = await audiences.create_audience(
+        db, uuid.UUID(world.acme), [world.editor.id, world.admin.id]
+    )
+    await db.commit()
+    assert await shared(db, world, readers, elsewhere.id) == {"public", "internal"}
+    # The right conversation, but one reader is not part of it.
+    assert await shared(db, world, [*readers, world.owner], dm) == {"public", "internal"}
+    # A token reader without the conversations option, then one with a level cap.
+    token = Principal(user_id=world.admin.id, token_id=uuid.uuid4())
+    assert await shared(db, world, [world.editor, token], dm) == {"public", "internal"}
+    capped = Principal(
+        user_id=world.admin.id, token_id=uuid.uuid4(), include_conversations=True, max_level_rank=0
+    )
+    assert await shared(db, world, [world.editor, capped], dm) == {"public", "dm"}
+
+
+async def test_shared_passages_stay_within_the_ceiling(
+    db: AsyncSession, world: World, corpus: dict[str, uuid.UUID]
+) -> None:
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert response.status_code == 200
+
+    readers = [world.owner, world.admin]
+    assert await shared(db, world, readers) == {"public", "internal", "secret"}
+    assert "restricted" in await shared(db, world, readers, within_ceiling=False)
+
+
+# --- While typing -----------------------------------------------------------
+
+
+async def suggested(client: AsyncClient, q: str, **params) -> list[str]:
+    response = await client.get("/search/suggest", params={"q": q, **params})
+    assert response.status_code == 200, response.text
+    return [item["title"] for item in response.json()["items"]]
+
+
+async def test_suggestions_follow_the_access_scope(
+    api: Api, db: AsyncSession, world: World, corpus: dict[str, uuid.UUID]
+) -> None:
+    assert await suggested(world.viewer.client, "falc") == ["Falcon public"]
+    assert set(await suggested(world.editor.client, "fal", limit=20)) == {
+        "Falcon public",
+        "Falcon internal",
+        "Falcon dm",
+        "Falcon other",
+    }
+    assert await suggested(world.outsider.client, "falcon") == ["Falcon other"]
+    assert await suggested(world.editor.client, "falcon", workspace_id=world.other) == [
+        "Falcon other"
+    ]
+    plain, _ = await api.token(world.editor)
+    assert "Falcon dm" not in await suggested(plain, "falcon", limit=20)
+
+    await memory.raise_level(db, world.owner.principal, corpus["internal"], 20)
+    await memory.trash_item(db, world.owner.principal, corpus["public"])
+    await db.commit()
+    assert set(await suggested(world.editor.client, "falcon", limit=20)) == {
+        "Falcon dm",
+        "Falcon other",
+    }
+    assert await suggested(world.viewer.client, "falcon") == []

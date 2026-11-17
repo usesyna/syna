@@ -33,6 +33,8 @@ SNIPPET_LENGTH = 280
 _BREAKS = ("\n\n", "\n", ". ", " ")
 _WORD = re.compile(r"\w+")
 _QUERY_WORD = re.compile(r"(-?)(\w+)")
+_PREFIX_WORD = re.compile(r"[^\W_]+")
+MAX_PREFIX_WORDS = 8
 
 
 # --- Chunks -----------------------------------------------------------------
@@ -68,8 +70,8 @@ def chunk_text(body: str) -> list[str]:
     return chunks or [""]
 
 
-def chunk_hash(title: str, body: str) -> str:
-    return hashlib.sha256(f"{title}\x00{body}".encode()).hexdigest()
+def chunk_hash(title: str, body: str, labels: str = "") -> str:
+    return hashlib.sha256(f"{title}\x00{body}\x00{labels}".encode()).hexdigest()
 
 
 def embedding_input(title: str, body: str) -> str:
@@ -88,18 +90,28 @@ def _concat(parts: list[ColumnElement]) -> ColumnElement:
     return reduce(lambda left, right: left.op("||")(right), parts)
 
 
-def document_vector(title: object, body: object) -> ColumnElement:
-    """``tsvector`` of a chunk: the title with weight A, the body with weight B."""
+def document_vector(title: object, body: object, labels: object = "") -> ColumnElement:
+    """``tsvector`` of a chunk: the title with weight A, the body B, the labels C."""
     return _concat(
         [
             func.setweight(
                 func.to_tsvector(_config(config), func.unaccent(value)),
                 literal_column(f"'{weight}'::\"char\""),
             )
-            for weight, value in (("A", title), ("B", body))
+            for weight, value in (("A", title), ("B", body), ("C", labels))
             for config in CONFIGS
         ]
     )
+
+
+def prefix_query(text: str) -> str | None:
+    """A ``to_tsquery('simple', ...)`` string: every typed word as a prefix of a title word.
+
+    Only letters and digits reach it, so what a person types cannot change the
+    query syntax. None when nothing is left.
+    """
+    words = _PREFIX_WORD.findall(fold(text))[:MAX_PREFIX_WORDS]
+    return " & ".join(f"{word}:*A" for word in words) or None
 
 
 def text_query(query: object) -> ColumnElement:

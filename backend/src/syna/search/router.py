@@ -27,6 +27,9 @@ from syna.search.schemas import (
     SearchIndexStatus,
     SearchPage,
     SearchParams,
+    SuggestionOut,
+    Suggestions,
+    SuggestParams,
 )
 from syna.workspaces.models import Workspace
 
@@ -58,6 +61,27 @@ async def search_memory(
         cursor=params.cursor,
     )
     return SearchPage.of(results)
+
+
+@router.get("/search/suggest")
+async def suggest_memory(
+    params: Annotated[SuggestParams, Query()], principal: PrincipalDep, session: SessionDep
+) -> Suggestions:
+    """Items whose title matches what is being typed, for pickers and the command palette.
+
+    Fast and without a model: every typed word is matched as the beginning of a
+    title word. Results depend on the caller's access.
+    """
+    suggestions = await service.suggest(
+        session,
+        principal,
+        params.q,
+        workspace_ids=params.workspace_id,
+        project_ids=params.project_id,
+        kinds=params.kind,
+        limit=params.limit,
+    )
+    return Suggestions(items=[SuggestionOut.of(suggestion) for suggestion in suggestions])
 
 
 @router.get("/workspaces/{workspace_id}/search")

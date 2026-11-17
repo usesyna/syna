@@ -14,6 +14,15 @@ For other domains (grounded answers, MCP tools), with the caller's principal:
   the passages to ground an answer on, each with its text, item, title, kind,
   link, level and score. ``within_ceiling`` keeps only what each workspace
   allows to send to an external model provider.
+* ``retrieve_shared(session, principals, query, *, workspace_id,
+  audience_id=None, k=8, within_ceiling=True) -> list[RetrievedChunk]``: the
+  passages every one of several readers can read (an answer posted in a
+  conversation). Their access scopes are reduced to what they have in common:
+  the projects all of them reach at the lowest clearance among them; content
+  of a private audience only when it is ``audience_id`` and all are in it.
+* ``suggest(session, principal, text, *, workspace_ids=None, project_ids=None,
+  kinds=None, limit=8) -> list[Suggestion]``: readable items whose title
+  matches what is being typed, every word as a prefix; no model, no snippet.
 
 Both build every query on ``syna.memory.access.readable``: role, project
 membership, clearance, token limits, audiences, trash and review status apply
