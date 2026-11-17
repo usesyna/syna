@@ -611,13 +611,23 @@ async def test_presence_changes_of_a_stream_are_coalesced(
             await asyncio.sleep(0.01)
 
     # A burst of changes is stored once, as its last one.
+    async def presence_now(state: str) -> str:
+        """The stored presence, once the change being stored is committed."""
+        for _ in range(500):
+            found = (await realtime.presence_of(db, [world.editor.id]))[world.editor.id]
+            await db.rollback()
+            if found == state:
+                return found
+            await asyncio.sleep(0.01)
+        return found
+
     await burst("away")
     await stored_count(1)
     assert stored == [False]
-    assert (await realtime.presence_of(db, [world.editor.id]))[world.editor.id] == "away"
+    assert await presence_now("away") == "away"
     # Another burst right after waits for the interval, then stores its last change.
     await burst("active")
     await stored_count(2)
     await asyncio.sleep(limits.STREAM_PRESENCE_INTERVAL + 0.2)
     assert stored == [False, True]
-    assert (await realtime.presence_of(db, [world.editor.id]))[world.editor.id] == "online"
+    assert await presence_now("online") == "online"
