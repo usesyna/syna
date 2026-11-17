@@ -164,7 +164,11 @@ export function GraphPage() {
   const selectedBubble =
     mode === 'clusters' && selectedId ? (bubbleById.get(selectedId) ?? null) : null
 
-  const goTo = (url: string) => void navigate(url, { state: { graph: true } })
+  // A move to another scene is shown at once, not as a transition: a key pressed right
+  // after it must act on the scene it lands on, not on the one being left. The canvas is
+  // replaced while that scene loads, and the new one takes the keyboard back.
+  const [keyboardMoved, setKeyboardMoved] = useState(false)
+  const goTo = (url: string) => void navigate(url, { state: { graph: true }, flushSync: true })
   const exploreNode = (id: string) => goTo(graphPaths.node(workspace.slug, id))
   const openProject = (id: string) => goTo(graphPaths.project(workspace.slug, id))
   const targetFor = (node: GraphNode) => targetOf(workspace.slug, node, projects)
@@ -206,6 +210,7 @@ export function GraphPage() {
   }
 
   function onKeyDown(event: KeyboardEvent) {
+    if (event.key === ' ' || event.key === 'Enter' || event.key === 'Escape') setKeyboardMoved(true)
     if (event.key.startsWith('Arrow')) {
       event.preventDefault()
       move(event.key as 'ArrowUp')
@@ -406,6 +411,7 @@ export function GraphPage() {
         label={label}
         bounds={bounds}
         fitKey={sceneKey}
+        autoFocus={keyboardMoved}
         onKeyDown={onKeyDown}
         onBackgroundClick={() => select(defaultSelection)}
         className="bg-surface bg-[radial-gradient(var(--color-border-strong)_1px,transparent_1px)] bg-size-[26px_26px]"

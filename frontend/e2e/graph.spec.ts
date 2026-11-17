@@ -92,7 +92,8 @@ test('from a page to its neighbour, with the keyboard, and back with Escape', as
   await expect(page).toHaveURL(new RegExp(`node=page%3A${policyId}`))
   await expect(panel().getByRole('heading', { name: 'Travel policy' })).toBeVisible()
   await expect(panel().getByText('Linked from')).toBeVisible()
-  await canvas().focus()
+  // The keyboard stays on the canvas while the next scene loads.
+  await expect(canvas()).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(new RegExp(`node=page%3A${handbookId}`))
 })

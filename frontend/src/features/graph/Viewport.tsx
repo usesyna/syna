@@ -38,6 +38,8 @@ interface ViewportProps {
   className?: string
   /** Something floating over the corner of the canvas, such as a legend. */
   overlay?: (view: ViewApi) => ReactNode
+  /** Takes the keyboard when it appears, as after moving to another scene with a key. */
+  autoFocus?: boolean
 }
 
 /**
@@ -54,12 +56,18 @@ export function Viewport({
   onBackgroundClick,
   className,
   overlay,
+  autoFocus = false,
 }: ViewportProps) {
   const { t } = useTranslation('graph')
   const host = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 800, height: 600 })
   const [view, setView] = useState<Transform>({ x: 0, y: 0, k: 1 })
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const focusOnMount = useRef(autoFocus)
+
+  useEffect(() => {
+    if (focusOnMount.current) host.current?.focus({ preventScroll: true })
+  }, [])
 
   useLayoutEffect(() => {
     const element = host.current
