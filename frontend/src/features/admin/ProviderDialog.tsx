@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/Dialog'
 import { FormField } from '@/components/ui/FormField'
 import { Input } from '@/components/ui/Input'
+import { isCancelled, useConfirmed } from '@/features/account/confirmation'
 import { useToast } from '@/lib/toast'
 import { adminKeys } from './api'
 import type { IdentityProvider } from './api'
@@ -63,6 +64,7 @@ function ProviderForm({
   const queryClient = useQueryClient()
   const notify = useToast()
   const editing = provider !== null
+  const confirmed = useConfirmed()
   const [name, setName] = useState(provider?.name ?? '')
   const [issuer, setIssuer] = useState(provider?.issuer ?? '')
   const [clientId, setClientId] = useState(provider?.client_id ?? '')
@@ -99,26 +101,29 @@ function ProviderForm({
   }
   const valid = Object.values(errors).every((error) => !error)
 
+  function send() {
+    const body: Schemas['IdentityProviderCreate'] = {
+      name: name.trim(),
+      issuer: issuer.trim(),
+      client_id: clientId.trim(),
+      client_secret: secret,
+      scopes: parsedScopes,
+      allowed_domains: parsedDomains,
+      enabled,
+    }
+    if (!provider) return unwrap(api.POST('/api/v1/instance/identity-providers', { body }))
+    return unwrap(
+      api.PATCH('/api/v1/instance/identity-providers/{provider_id}', {
+        params: { path: { provider_id: provider.id } },
+        // The stored secret is never sent back: it changes only when a new one is typed.
+        body: { ...body, client_secret: replacingSecret ? secret : undefined },
+      }),
+    )
+  }
+
   const save = useMutation({
-    mutationFn: () => {
-      const body: Schemas['IdentityProviderCreate'] = {
-        name: name.trim(),
-        issuer: issuer.trim(),
-        client_id: clientId.trim(),
-        client_secret: secret,
-        scopes: parsedScopes,
-        allowed_domains: parsedDomains,
-        enabled,
-      }
-      if (!provider) return unwrap(api.POST('/api/v1/instance/identity-providers', { body }))
-      return unwrap(
-        api.PATCH('/api/v1/instance/identity-providers/{provider_id}', {
-          params: { path: { provider_id: provider.id } },
-          // The stored secret is never sent back: it changes only when a new one is typed.
-          body: { ...body, client_secret: replacingSecret ? secret : undefined },
-        }),
-      )
-    },
+    // A provider can sign people in, so saving one may ask for a fresh code and then goes on.
+    mutationFn: () => confirmed(send),
     onSuccess: async (saved) => {
       await queryClient.invalidateQueries({ queryKey: adminKeys.providers })
       await queryClient.invalidateQueries({ queryKey: ['auth', 'status'] })
@@ -142,7 +147,9 @@ function ProviderForm({
       />
       <DialogBody className="min-h-0 space-y-5 overflow-y-auto">
         <DialogDescription className="sr-only">{t('providers.lead')}</DialogDescription>
-        {save.isError ? <FormAlert>{errorMessage(save.error)}</FormAlert> : null}
+        {save.isError && !isCancelled(save.error) ? (
+          <FormAlert>{errorMessage(save.error)}</FormAlert>
+        ) : null}
         <FormField
           label={t('providers.form.name')}
           help={t('providers.form.nameHelp')}

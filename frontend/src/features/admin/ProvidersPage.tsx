@@ -26,6 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/Table'
+import { TwoStepConfirmProvider } from '@/features/account/confirmation'
 import { ssoStartUrl } from '@/features/auth/sso'
 import { useToast } from '@/lib/toast'
 import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
@@ -139,11 +140,14 @@ export function ProvidersPage() {
           </div>
         )}
       </div>
-      <ProviderDialog
-        provider={editing === 'new' ? null : editing}
-        open={editing !== null}
-        onOpenChange={(open) => !open && setEditing(null)}
-      />
+      {/* Saving a provider may ask for a fresh code: the shared dialog serves the form. */}
+      <TwoStepConfirmProvider>
+        <ProviderDialog
+          provider={editing === 'new' ? null : editing}
+          open={editing !== null}
+          onOpenChange={(open) => !open && setEditing(null)}
+        />
+      </TwoStepConfirmProvider>
       <RemoveDialog provider={removing} onClose={() => setRemoving(null)} />
     </AdminPage>
   )
