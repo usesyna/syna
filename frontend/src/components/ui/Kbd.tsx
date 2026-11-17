@@ -10,8 +10,10 @@ export function Kbd({ className, tone = 'default', ...props }: KbdProps) {
   return (
     <kbd
       className={cn(
-        'inline-flex h-4.5 items-center rounded-xs px-1.25 font-text text-2xs leading-none font-semibold',
-        tone === 'inverse' ? 'bg-fg-inverse/16 text-fg-inverse' : 'bg-muted text-fg-subtle',
+        'inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-xs px-1 font-text text-2xs leading-none font-semibold',
+        tone === 'inverse'
+          ? 'bg-fg-inverse/16 text-fg-inverse'
+          : 'bg-glass-hover text-fg-subtle shadow-[inset_0_0_0_1px_var(--glass-divider)]',
         className,
       )}
       {...props}
