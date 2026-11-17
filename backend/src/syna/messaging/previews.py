@@ -361,7 +361,15 @@ async def refresh(message_id: uuid.UUID) -> None:
 
 
 async def remove(session: AsyncSession, message: Message, author_id: uuid.UUID, url: str) -> None:
-    """The author removes the preview of a link; an edit does not bring it back."""
+    """The author removes the preview of a link; an edit does not bring it back.
+
+    The message is locked and read again first, as an edit does (``messages``): a
+    deletion committed meanwhile is seen."""
+    from syna.messaging.conversations import ROW_LOCK
+
+    await session.refresh(message, with_for_update=ROW_LOCK)
+    if message.deleted_at is not None:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "message.not_found", "Message not found")
     if message.author_id != author_id:
         raise ApiError(
             status.HTTP_403_FORBIDDEN,
