@@ -823,8 +823,9 @@ class GetPage(Arguments):
         "(syna://database/<id>) (with /views/<view id> for a saved view); one you cannot read "
         "shows 'restricted'. "
         "Keep those links when you write the page back with update_page. 'version' is what "
-        "update_page takes as base_version. A database row starts with its values; a "
-        "database shows its description and properties."
+        "update_page takes as base_version. A database row starts with its values, then its "
+        "body ('body': what update_page writes; values change with update_row); a database "
+        "shows its description and properties."
     ),
 )
 async def get_page(call: Call, args: GetPage) -> Outcome:
@@ -845,9 +846,10 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
             **_page_summary(page, names),
             "version": version,
             "path": [{"id": crumb.id, "title": crumb.title} for crumb in crumbs],
-            "can_edit": found.access.role.at_least(Role.EDITOR) and page.kind is PageKind.DOC,
+            "can_edit": found.access.role.at_least(Role.EDITOR) and page.kind in DOCUMENT_KINDS,
         },
         **structure,
+        **({"body": rendered.markdown.strip()} if page.kind is PageKind.ROW else {}),
         "markdown": "\n\n".join(part for part in (heading, rendered.markdown.strip()) if part),
         "citations": rendered.citations,
         "mentions": rendered.mentions,
@@ -1397,21 +1399,17 @@ class UpdatePage(Arguments):
         "Change a page you can edit, from Markdown. 'replace' needs the base_version you read "
         "with get_page and fails with page.version_conflict when someone changed the page "
         "since: read it again and retry. 'append' adds to the end. People editing the page "
-        "at the same time receive the change; its history records that an agent wrote it."
+        "at the same time receive the change; its history records that an agent wrote it. "
+        "On a database row it writes the row's body, never its values (see update_row)."
     ),
 )
 async def update_page(call: Call, args: UpdatePage) -> Outcome:
     if args.mode == "replace" and args.base_version is None:
         raise ToolError("request.invalid", "base_version is required to replace a page")
     found = await pages.get_page(call.session, call.principal, args.id, Role.EDITOR, in_trash=False)
-    if found.page.kind is PageKind.ROW:
+    if found.page.kind not in DOCUMENT_KINDS:
         raise ToolError(
-            "page.not_text",
-            "This is a row of a database: its values and content are changed in Syna, not here",
-        )
-    if found.page.kind is not PageKind.DOC:
-        raise ToolError(
-            "page.not_text", f"This is a {found.page.kind} page: only doc pages hold text"
+            "page.not_text", f"This is a {found.page.kind} page: only doc pages and rows hold text"
         )
     found = await pages.lock_for_content(call.session, found)
     page_content = content.from_markdown(args.markdown)

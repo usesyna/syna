@@ -23,6 +23,7 @@ from syna.pages.realtime import RoomManager, rooms
 
 from .bot_support import bot_token, install_bot
 from .conftest import Api, World
+from .database_support import create_database, create_row
 from .mcp_support import MCP_URL, call, connect, http_client, ok
 from .messaging import create_channel
 from .search_support import imported, note
@@ -33,6 +34,21 @@ WRITE_TOOLS = {
     "add_fact",
     "create_page",
     "update_page",
+    "create_rows",
+    "update_row",
+    "trash_rows",
+    "restore_rows",
+    "duplicate_row",
+    "create_database",
+    "update_database",
+    "add_property",
+    "update_property",
+    "delete_property",
+    "restore_property",
+    "create_view",
+    "update_view",
+    "delete_view",
+    "import_csv",
 }
 READ_TOOLS = {
     "ask",
@@ -44,6 +60,11 @@ READ_TOOLS = {
     "get_page",
     "find_related",
     "recent_changes",
+    "list_databases",
+    "get_database",
+    "query_database",
+    "get_row",
+    "calculate_database",
 }
 INITIALIZE = {
     "jsonrpc": "2.0",
@@ -253,6 +274,10 @@ async def test_no_tool_reaches_a_privilege_path(
         listed = {tool.name for tool in (await client.list_tools()).tools}
         page = await ok(client, "create_page", project_id=world.general, title="Pumps")
         page_id = page.data["page"]["id"]
+        database = await create_database(world.owner, world.general, "Pumps", level_rank=0)
+        row = await create_row(world.owner, database, "Pump A")
+        database_id, row_id = database["id"], row["id"]
+        view_id = database["views"][0]["id"]
         calls = {
             "list_workspaces": {},
             "list_projects": {"workspace_id": world.acme},
@@ -266,6 +291,26 @@ async def test_no_tool_reaches_a_privilege_path(
             "create_note": {"project_id": world.general, "text": "Check the seals"},
             "add_fact": {"project_id": world.general, "text": "Seals last a year."},
             "update_page": {"id": page_id, "markdown": "More.", "mode": "append"},
+            "list_databases": {},
+            "get_database": {"database_id": database_id},
+            "query_database": {"database_id": database_id},
+            "get_row": {"row_id": row_id},
+            "calculate_database": {"database_id": database_id},
+            "create_rows": {"database_id": database_id, "rows": [{"title": "Pump B"}]},
+            "update_row": {"row_id": row_id, "base_version": 0, "values": {"Name": "Pump 1"}},
+            "duplicate_row": {"row_id": row_id},
+            "trash_rows": {"database_id": database_id, "row_ids": [row_id]},
+            "restore_rows": {"database_id": database_id, "row_ids": [row_id]},
+            "create_database": {"project_id": world.general, "title": "Valves"},
+            "update_database": {"database_id": database_id, "description": "Our pumps"},
+            "add_property": {"database_id": database_id, "name": "Flow", "type": "text"},
+            "update_property": {"database_id": database_id, "property": "Flow", "type": "number"},
+            "delete_property": {"database_id": database_id, "property": "Flow"},
+            "restore_property": {"database_id": database_id, "property": "Flow"},
+            "create_view": {"database_id": database_id, "name": "Board", "layout": "board"},
+            "update_view": {"database_id": database_id, "view_id": view_id, "name": "All"},
+            "delete_view": {"database_id": database_id, "view_id": view_id},
+            "import_csv": {"database_id": database_id, "csv": "Name\nPump C\n", "dry_run": False},
         }
         assert listed == set(calls) | {"create_page"}
         for name, arguments in calls.items():
