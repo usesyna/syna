@@ -232,3 +232,34 @@ test('when the arrangement cannot load, the menus say so and Retry brings it bac
   await expect(other.getByRole('menuitem', { name: 'Move down' })).toBeVisible()
   await other.close()
 })
+
+test('the list scrolls only up and down, with long Italian labels too', async () => {
+  const created = await adaContext.request.post(`/api/v1/workspaces/${workspace.id}/projects`, {
+    data: {
+      name: 'Pianificazione trimestrale del lancio internazionale',
+      visibility: 'workspace',
+      default_level_rank: 10,
+      fact_review_mode: 'auto',
+    },
+  })
+  expect(created.ok()).toBe(true)
+  await adaContext.request.patch('/api/v1/auth/me', { data: { language: 'it' } })
+  try {
+    await page.goto(`/w/${workspace.slug}`)
+    const aside = page.locator('aside').first()
+    const list = aside.locator('div.overflow-y-auto').first()
+    const widths = () => list.evaluate((element) => [element.scrollWidth, element.clientWidth])
+    await expect(aside.getByRole('link', { name: 'Salute della conoscenza' })).toBeVisible()
+    const long = aside.getByRole('link', { name: /^Pianificazione trimestrale/ })
+    await expect(long).toBeVisible()
+    let [scroll, client] = await widths()
+    expect(scroll).toBe(client)
+    for (const row of [long, aside.getByRole('link', { name: 'Grafo della conoscenza' })]) {
+      await row.hover()
+      ;[scroll, client] = await widths()
+      expect(scroll).toBe(client)
+    }
+  } finally {
+    await adaContext.request.patch('/api/v1/auth/me', { data: { language: 'en' } })
+  }
+})

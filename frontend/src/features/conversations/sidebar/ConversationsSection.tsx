@@ -389,7 +389,7 @@ function Group({
       arranging?.place('conversationGroup', list!, key, placement, label),
   })
   return (
-    <div className={cn('relative grid gap-px', sortable.indicator)} {...sortable.target}>
+    <div className={cn('relative grid min-w-0 gap-px', sortable.indicator)} {...sortable.target}>
       <div className="group/row relative" {...(arranging ? menu.rowProps : {})}>
         <button
           type="button"
@@ -457,7 +457,7 @@ function ArrangedRow({
   if (!arranging || !list) return children({}, '')
   return (
     <div
-      className={cn('group/row relative', sortable.indicator)}
+      className={cn('group/row relative min-w-0', sortable.indicator)}
       {...sortable.target}
       {...menu.rowProps}
     >

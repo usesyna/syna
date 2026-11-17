@@ -257,7 +257,11 @@ export function Sidebar({
         </button>
       </div>
 
-      <div onDragOver={scrollNearEdges} className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-3">
+      {/* Vertical only: a row never widens the list, its label truncates instead. */}
+      <div
+        onDragOver={scrollNearEdges}
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pt-1 pb-3"
+      >
         {/* The person's own order arrives first: never the default order, then a jump. */}
         {arranging?.status === 'pending' ? (
           <div aria-busy className="grid gap-3 px-2 py-2">
@@ -455,7 +459,10 @@ function SectionBlock({
       />
     ) : null
   return (
-    <div className={cn('relative', !first && 'mt-4', sortable.indicator)} {...sortable.target}>
+    <div
+      className={cn('relative min-w-0', !first && 'mt-4', sortable.indicator)}
+      {...sortable.target}
+    >
       {custom ? (
         <ArrangeSlot
           value={{
@@ -516,7 +523,7 @@ function NavRow({ item }: { item: SidebarNavItem }) {
   )
   return (
     <div
-      className={cn('group/row relative', sortable.indicator)}
+      className={cn('group/row relative min-w-0', sortable.indicator)}
       {...sortable.target}
       {...(arranging ? menu.rowProps : {})}
     >
@@ -573,7 +580,7 @@ function ProjectSlot({ project }: { project: SidebarProject }) {
   const body = project.node ?? <ProjectTree project={project} />
   if (!arranging || !list) return body
   return (
-    <div className={cn('relative', sortable.indicator)} {...sortable.target}>
+    <div className={cn('relative min-w-0', sortable.indicator)} {...sortable.target}>
       <ArrangeSlot
         value={{
           handle: sortable.handle,

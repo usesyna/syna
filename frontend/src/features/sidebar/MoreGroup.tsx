@@ -260,7 +260,7 @@ function HiddenRow({
   const body =
     'flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-sm px-2 outline-offset-[-2px]'
   return (
-    <div className="group/row flex h-(--row-height) items-center gap-1 rounded-sm text-sm font-medium text-fg-muted transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover hover:text-fg">
+    <div className="group/row flex h-(--row-height) min-w-0 items-center gap-1 rounded-sm text-sm font-medium text-fg-muted transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover hover:text-fg">
       {href ? (
         <Link to={href} className={body}>
           {label}
