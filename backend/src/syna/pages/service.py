@@ -620,6 +620,8 @@ async def change_level(
             raise _conflict(
                 "Lowering the level lets more people open the page: confirm it explicitly"
             )
+        if lowering:
+            permissions.ensure_browser_session(principal)
         page.level_rank = level_rank
         await session.flush()
         changed = [page.id, *await _raise_descendants(session, page)]

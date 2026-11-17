@@ -490,6 +490,13 @@ async def _retarget(
         was_private,
     ):
         return
+    if (
+        (was_private and not private)
+        or level_rank < connection.level_rank
+        or project_id != connection.project_id
+    ):
+        # What it imports from now on may reach other people.
+        permissions.ensure_browser_session(principal)
     before = await preview_audience(session, connection)
     after = await preview_audience(
         session, connection, project_id=project_id, level_rank=level_rank, private=private
@@ -1017,6 +1024,7 @@ async def accept_unrestricted(
     session: AsyncSession, principal: Principal, connection_id: uuid.UUID, item_id: uuid.UUID
 ) -> MemoryItem:
     """Lower the item to the level of the connection, through the audited lowering."""
+    permissions.ensure_browser_session(principal)
     connection, restriction = await _lifted(session, principal, connection_id, item_id)
     item, _ = await memory_access.get_manageable(session, principal, item_id)
     if item.level_rank > connection.level_rank:

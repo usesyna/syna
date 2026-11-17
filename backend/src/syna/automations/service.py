@@ -308,6 +308,10 @@ async def create_rule(
     workspace_id: uuid.UUID,
     payload: AutomationRuleCreate,
 ) -> AutomationRule:
+    """A rule runs with its owner's access as a person, beyond the limits of any token:
+    making someone its owner (creating it, changing what it does, restoring a default,
+    taking it over) needs a browser session."""
+    permissions.ensure_browser_session(principal)
     if payload.project_id is None:
         await permissions.require_workspace_access(session, principal, workspace_id, Role.ADMIN)
     else:
@@ -351,6 +355,7 @@ async def update_rule(
     )
     behaviour = _dump(definition) != _dump(current)
     if behaviour:
+        permissions.ensure_browser_session(principal)
         if current.action.type == "living_block":
             if (
                 definition.action.type != "living_block"
@@ -408,6 +413,7 @@ async def delete_rule(
 async def restore_default(
     session: AsyncSession, principal: Principal, rule_id: uuid.UUID
 ) -> AutomationRule:
+    permissions.ensure_browser_session(principal)
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     if rule.default_key is None or rule.default_key not in defaults.DEFAULT_RULES:
         raise _conflict("not_default", "This rule is not a default rule")
@@ -422,6 +428,7 @@ async def take_ownership(
     session: AsyncSession, principal: Principal, rule_id: uuid.UUID
 ) -> AutomationRule:
     """An admin makes the rule run with their access, for instance when its owner left."""
+    permissions.ensure_browser_session(principal)
     rule = (await get_rule(session, principal, rule_id)).rule
     await permissions.require_workspace_access(session, principal, rule.workspace_id, Role.ADMIN)
     await _require_could_create(session, principal, rule)
@@ -583,6 +590,7 @@ async def create_living_block(
     payload: AutomationLivingBlockCreate,
 ) -> AutomationRule:
     """A rule bound to a block of the page; the caller inserts the block after the commit."""
+    permissions.ensure_browser_session(principal)
     found = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
     page = found.page
     if page.kind is not PageKind.DOC:

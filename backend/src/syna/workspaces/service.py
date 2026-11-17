@@ -479,13 +479,14 @@ async def update_member(
     principal: Principal | None = None,
 ) -> MemberOut:
     """``principal``: the caller, who needs a browser session to make someone an admin or
-    owner or to raise their clearance (None from the command line)."""
+    owner, to raise their clearance or to reactivate them (None from the command line)."""
     member, is_last_owner = await _lock_member(session, actor.workspace_id, user_id)
     permissions.ensure_can_modify_member(actor, member.role)
     permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
     promoting = role in (Role.ADMIN, Role.OWNER) and role is not member.role
     raising = clearance_rank is not None and clearance_rank > member.clearance_rank
-    if principal is not None and (promoting or raising):
+    reactivating = status is MembershipStatus.ACTIVE and member.status is not status
+    if principal is not None and (promoting or raising or reactivating):
         permissions.ensure_browser_session(principal)
     user = await session.get_one(User, user_id)
 
@@ -852,10 +853,26 @@ async def add_project_member(
 
 
 async def update_project_member(
-    session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID, role: Role | None
+    session: AsyncSession,
+    actor: ProjectAccess,
+    user_id: uuid.UUID,
+    role: Role | None,
+    principal: Principal | None = None,
 ) -> ProjectMemberOut:
+    """``principal``: the caller, who needs a browser session to give a higher role inside
+    the project than the member has there now (None replaces it with the workspace role)."""
     member = await _get_project_member(session, actor.project_id, user_id)
     user = await session.get_one(User, user_id)
+    if principal is not None and role is not member.role:
+        workspace_role = await session.scalar(
+            select(WorkspaceMember.role).where(
+                WorkspaceMember.workspace_id == actor.workspace_id,
+                WorkspaceMember.user_id == user_id,
+            )
+        )
+        before, after = member.role or workspace_role, role or workspace_role
+        if after is not None and before is not None and not before.at_least(after):
+            permissions.ensure_browser_session(principal)
     if role is not member.role:
         await _record_project_member(
             session, "project_member.change_role", actor, user, **{"from": member.role, "to": role}

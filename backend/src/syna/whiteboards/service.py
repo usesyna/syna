@@ -447,6 +447,8 @@ async def change_level(
             raise _conflict(
                 "Lowering the level lets more people open the whiteboard: confirm it explicitly"
             )
+        if lowering:
+            permissions.ensure_browser_session(principal)
         board.level_rank = level_rank
         await session.flush()
         await storage.set_attachment_level(session, images, level_rank=level_rank)
