@@ -170,6 +170,13 @@ class SearchFilters:
     until: datetime | None = None
     # Facts a person confirmed.
     verified_only: bool = False
+    # Facts nobody confirmed.
+    unverified_only: bool = False
+    item_types: tuple[str, ...] = ()
+    # The items replying to this one.
+    parent_id: uuid.UUID | None = None
+    # Exactly this confidentiality level.
+    level_rank: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,6 +320,14 @@ def _filtered(stmt: Select, filters: SearchFilters) -> Select:
         stmt = stmt.where(MemoryItem.occurred_at < filters.until)
     if filters.verified_only:
         stmt = stmt.where(MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(True))
+    if filters.unverified_only:
+        stmt = stmt.where(MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(False))
+    if filters.item_types:
+        stmt = stmt.where(MemoryItem.item_type.in_(filters.item_types))
+    if filters.parent_id is not None:
+        stmt = stmt.where(MemoryItem.parent_id == filters.parent_id)
+    if filters.level_rank is not None:
+        stmt = stmt.where(MemoryItem.level_rank == filters.level_rank)
     return stmt
 
 
@@ -1221,7 +1236,9 @@ class Suggestion:
     kind: MemoryKind
     title: str
     workspace_id: uuid.UUID
+    workspace_name: str
     project_id: uuid.UUID
+    project_name: str
     page_id: uuid.UUID | None
     whiteboard_id: uuid.UUID | None
     url: str | None
@@ -1247,7 +1264,8 @@ async def suggest(
 
     For pickers and the command palette: titles starting with the text come
     first, then shorter titles, then recent ones. Items without a title are
-    not suggested. No model call, no snippet, no count.
+    not suggested. No model call, no snippet, no count. Each names its workspace
+    and project: the caller reads the item, so reaches both.
     """
     prefixes = prefix_query(text[:MAX_QUERY_LENGTH])
     workspaces = await _workspaces(session, principal, workspace_ids)
@@ -1273,13 +1291,26 @@ async def suggest(
         )
         .limit(min(limit, MAX_SUGGESTIONS))
     )
+    items = list(rows)
+    workspace_names = {workspace.id: workspace.name for workspace in workspaces}
+    project_names = dict(
+        (
+            await session.execute(
+                select(Project.id, Project.name).where(
+                    Project.id.in_({item.project_id for item in items})
+                )
+            )
+        ).all()
+    )
     return [
         Suggestion(
             item_id=item.id,
             kind=item.kind,
             title=item.title,
             workspace_id=item.workspace_id,
+            workspace_name=workspace_names[item.workspace_id],
             project_id=item.project_id,
+            project_name=project_names[item.project_id],
             page_id=mirrored(item).page_id,
             whiteboard_id=mirrored(item).whiteboard_id,
             url=item.url,
@@ -1290,5 +1321,5 @@ async def suggest(
             origin=item.origin,
             verified=item.verified,
         )
-        for item in rows
+        for item in items
     ]

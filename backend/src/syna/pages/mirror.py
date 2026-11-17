@@ -11,6 +11,10 @@ follows, in two ways:
   changing the level (also the descendants raised with it), trashing, restoring
   and purging. There is never a moment in which the mirror is more readable
   than its page.
+* A caller that creates many pages at once (the import of a database) may ask
+  for the mirror to be deferred (``defer_mirror`` in the payload of
+  ``page.create``): it marks the pages, and the sweeper mirrors them within
+  minutes. Until then they have no mirror, which nobody can read.
 * The content arrives continuously while a page is edited. ``page.change_content``
   only marks the page (``memory_sync_requested_at``, in the same transaction as
   the stored content) and enqueues a job a few seconds later with an idempotency
@@ -155,7 +159,7 @@ async def backfill(session: AsyncSession, *, limit: int = 100) -> int:
 
 
 async def _on_structure_change(session: AsyncSession, event: events.Event) -> None:
-    if event.target_type != "page":
+    if event.target_type != "page" or event.payload.get("defer_mirror"):
         return
     page_ids = event.payload.get("page_ids")
     if page_ids is None:

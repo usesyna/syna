@@ -164,7 +164,9 @@ class SuggestionOut(BaseModel):
     kind: MemoryKind
     title: str
     workspace_id: uuid.UUID
+    workspace_name: str
     project_id: uuid.UUID
+    project_name: str
     page_id: uuid.UUID | None = Field(description="Set when the item mirrors a page: open it.")
     whiteboard_id: uuid.UUID | None = Field(
         description="Set when the item mirrors a whiteboard: open it. `page_id` is then null."

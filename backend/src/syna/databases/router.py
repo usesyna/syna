@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError
 
 from syna.auth.principal import PrincipalDep
-from syna.databases import csvio, formula, rows, service, views
+from syna.databases import calculations, csvio, formula, rows, service, views
 from syna.databases.access import (
     DatabaseAccess,
     Reader,
@@ -24,8 +24,11 @@ from syna.databases.properties import Property, Schema
 from syna.databases.query import QuerySpec, query
 from syna.databases.schemas import (
     DatabaseBulkOutcome,
+    DatabaseBulkRestore,
     DatabaseBulkTrash,
     DatabaseBulkUpdate,
+    DatabaseCalculationQuery,
+    DatabaseCalculations,
     DatabaseCreate,
     DatabaseFormulaCheck,
     DatabaseFormulaCheckResult,
@@ -419,6 +422,7 @@ async def _run_query(
         QuerySpec(
             view_id=payload.view_id,
             filter=payload.filter,
+            filter_mode=payload.filter_mode,
             sorts=[sort.model_dump() for sort in payload.sorts]
             if payload.sorts is not None
             else None,
@@ -474,6 +478,69 @@ async def query_database_by_get(
             "q is not a valid query",
         ) from error
     return await _run_query(payload, found, principal, session)
+
+
+async def _run_calculations(
+    payload: DatabaseCalculationQuery,
+    found: DatabaseAccess,
+    principal: Principal,
+    session: SessionDep,
+) -> DatabaseCalculations:
+    result = await calculations.calculate(
+        session,
+        principal,
+        found,
+        QuerySpec(
+            view_id=payload.view_id,
+            filter=payload.filter,
+            filter_mode=payload.filter_mode,
+            search=payload.search,
+            group_by=payload.group_by,
+        ),
+        payload.calculations,
+    )
+    return DatabaseCalculations(total=result.total, results=result.results, groups=result.groups)
+
+
+@router.post("/databases/{database_id}/calculations")
+async def calculate_database(
+    payload: DatabaseCalculationQuery,
+    found: LiveDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabaseCalculations:
+    """The calculations shown under the columns of a view, for the rows it matches.
+
+    Only rows and values the caller can read are used. A calculation that would
+    take too much has no value and the code `too_large`: never a partial number.
+    """
+    return await _run_calculations(payload, found, principal, session)
+
+
+@router.get("/databases/{database_id}/calculations")
+async def calculate_database_by_get(
+    found: LiveDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+    query_json: Annotated[
+        str | None,
+        Query(
+            alias="q",
+            max_length=20_000,
+            description="The body of the POST variant as JSON, for read-only tokens.",
+        ),
+    ] = None,
+) -> DatabaseCalculations:
+    """The same as the POST variant, for clients limited to reading (read-only tokens)."""
+    try:
+        payload = DatabaseCalculationQuery.model_validate_json(query_json or "{}")
+    except ValidationError as error:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "database.invalid_query",
+            "q is not a valid query",
+        ) from error
+    return await _run_calculations(payload, found, principal, session)
 
 
 # --- Rows -------------------------------------------------------------------
@@ -628,6 +695,19 @@ async def bulk_trash_database_rows(
     await session.commit()
     rooms.recheck(trashed)
     return DatabaseBulkOutcome(row_ids=trashed)
+
+
+@router.post("/databases/{database_id}/rows/bulk-restore")
+async def bulk_restore_database_rows(
+    payload: DatabaseBulkRestore,
+    found: EditableDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabaseBulkOutcome:
+    """Take up to 500 rows out of the trash. Answers 404 unless the caller can read all."""
+    restored = await rows.bulk_restore(session, principal, found, payload.row_ids)
+    await session.commit()
+    return DatabaseBulkOutcome(row_ids=restored)
 
 
 # --- Templates --------------------------------------------------------------

@@ -40,7 +40,17 @@ MAX_PATH_LENGTH = 1024
 
 
 class ArchiveRejected(Exception):
-    """The archive cannot be imported at all; the message says why in plain language."""
+    """The archive cannot be imported at all.
+
+    ``detail`` says why in plain language; ``code`` is the stable code of the
+    error the API answers with, and ``params`` the values the sentence is about.
+    """
+
+    def __init__(self, code: str, detail: str, **params: object) -> None:
+        super().__init__(detail)
+        self.code = code
+        self.detail = detail
+        self.params = params
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +102,7 @@ def _is_junk(name: str) -> bool:
 
 class _NotZip(ArchiveRejected):
     def __init__(self) -> None:
-        super().__init__("This file is not a ZIP archive")
+        super().__init__("import.archive_not_zip", "This file is not a ZIP archive")
 
 
 def _open(source: IO[bytes] | bytes, budget: "_Budget") -> zipfile.ZipFile:
@@ -126,7 +136,10 @@ class _Budget:
 
     def _too_many(self) -> ArchiveRejected:
         return ArchiveRejected(
-            f"The archive holds more than {self.limits.max_files} files: import it in smaller parts"
+            "import.archive_too_many_files",
+            f"The archive holds more than {self.limits.max_files} files: "
+            "import it in smaller parts",
+            max_files=self.limits.max_files,
         )
 
     def check_directory(self, records: int, size: int) -> None:
@@ -136,8 +149,9 @@ class _Budget:
             raise self._too_many()
         if size > max(left, 1) * _RECORD_MAX_BYTES:
             raise ArchiveRejected(
+                "import.archive_index_too_large",
                 "The list of files is too large for the number of files: "
-                "import the archive in smaller parts"
+                "import the archive in smaller parts",
             )
 
     def take(self, infos: list[zipfile.ZipInfo]) -> None:
@@ -147,16 +161,19 @@ class _Budget:
             raise self._too_many()
         if self.bytes > self.limits.max_unpacked_bytes:
             raise ArchiveRejected(
+                "import.archive_too_large",
                 f"The archive unpacks to more than {self.limits.max_unpacked_bytes // 2**20} MB: "
-                "import it in smaller parts"
+                "import it in smaller parts",
+                limit_mb=self.limits.max_unpacked_bytes // 2**20,
             )
         for info in infos:
             if info.file_size > _RATIO_THRESHOLD and info.file_size > _MAX_RATIO * max(
                 info.compress_size, 1
             ):
                 raise ArchiveRejected(
+                    "import.archive_suspicious",
                     "The archive is compressed suspiciously (it may be a ZIP bomb): "
-                    "it was not opened"
+                    "it was not opened",
                 )
 
 

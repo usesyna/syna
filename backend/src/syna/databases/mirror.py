@@ -45,6 +45,8 @@ async def _rows_of(session: AsyncSession, database_id: uuid.UUID) -> list[uuid.U
 
 
 async def _on_row_change(session: AsyncSession, event: events.Event) -> None:
+    if event.payload.get("defer_mirror"):
+        return
     await mirror.request_sync(session, _uuid(event.target_id))
 
 

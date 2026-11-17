@@ -701,12 +701,22 @@ def _bomb() -> bytes:
 
 
 @pytest.mark.parametrize(
-    ("archive", "message"),
+    ("archive", "message", "code", "params"),
     [
-        (b"not a zip at all", "This file is not a ZIP archive"),
-        (_bomb(), "compressed suspiciously"),
-        (make_zip({f"n{i}.md": "x" for i in range(6)}), "more than 5 files"),
-        (make_zip({**{f"d{i}/": "" for i in range(2000)}, "Note.md": "x"}), "more than 5 files"),
+        (b"not a zip at all", "This file is not a ZIP archive", "import.archive_not_zip", {}),
+        (_bomb(), "compressed suspiciously", "import.archive_suspicious", {}),
+        (
+            make_zip({f"n{i}.md": "x" for i in range(6)}),
+            "more than 5 files",
+            "import.archive_too_many_files",
+            {"max_files": 5},
+        ),
+        (
+            make_zip({**{f"d{i}/": "" for i in range(2000)}, "Note.md": "x"}),
+            "more than 5 files",
+            "import.archive_too_many_files",
+            {"max_files": 5},
+        ),
         (
             make_zip(
                 {
@@ -715,19 +725,103 @@ def _bomb() -> bytes:
                 }
             ),
             "more than 5 files",
+            "import.archive_too_many_files",
+            {"max_files": 5},
         ),
     ],
 )
 async def test_dangerous_archives_are_refused(
-    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, archive: bytes, message: str
+    world: World,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    archive: bytes,
+    message: str,
+    code: str,
+    params: dict,
 ) -> None:
     monkeypatch.setattr(get_settings(), "import_max_files", 5)
     response = await analyze(world.editor, world.general, archive)
 
     assert response.status_code == 422
     assert message in response.json()["detail"]
+    assert response.json()["code"] == code
+    assert response.json()["params"] == params
     assert await db.scalar(select(Import.id)) is None
     assert await db.scalar(select(Attachment.id)) is None
+
+
+async def test_an_archive_that_unpacks_too_large_is_refused_with_its_limit(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "import_max_unpacked_mb", 1)
+    archive = make_zip({"Note.md": "x" * 100, "big.bin": os.urandom(2 * 2**20)})
+
+    response = await analyze(world.editor, world.general, archive)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "import.archive_too_large"
+    assert response.json()["params"] == {"limit_mb": 1}
+
+
+async def test_the_errors_of_an_import_have_stable_codes(
+    world: World, api: Api, db: AsyncSession, storage_dir: Path
+) -> None:
+    async def code(response: Any, status: int) -> str:
+        assert response.status_code == status, response.text
+        return response.json()["code"]
+
+    # The target.
+    nowhere = await analyze(
+        world.editor, world.general, notion_export(), parent_page_id=uuid.uuid4()
+    )
+    assert await code(nowhere, 404) == "import.parent_not_found"
+    database = await create_database(world.editor, world.general, "Tasks")
+    in_database = await analyze(
+        world.editor, world.general, notion_export(), parent_page_id=database["id"]
+    )
+    assert await code(in_database, 409) == "import.parent_not_doc"
+    parent = (
+        await world.admin.client.post(
+            f"/projects/{world.general}/pages", json={"title": "Board", "level_rank": 20}
+        )
+    ).json()
+    below = await analyze(
+        world.admin, world.general, notion_export(), parent_page_id=parent["id"], level_rank=10
+    )
+    assert await code(below, 409) == "import.level_below_parent"
+
+    # The life of an import.
+    analysis = await analyze(world.editor, world.general, notion_export())
+    import_id = analysis.json()["id"]
+    unknown = await world.editor.client.get(f"/imports/{uuid.uuid4()}")
+    assert await code(unknown, 404) == "import.not_found"
+    undo_early = await world.editor.client.post(f"/imports/{import_id}/undo")
+    assert await code(undo_early, 409) == "import.cannot_undo"
+    assert undo_early.json()["params"] == {"days": 7}
+    confirmed = await world.editor.client.post(f"/imports/{import_id}/confirm")
+    assert confirmed.status_code == 200
+    again = await world.editor.client.post(f"/imports/{import_id}/confirm")
+    assert await code(again, 409) == "import.already_started"
+    retarget = await world.editor.client.patch(f"/imports/{import_id}", json={"level_rank": 10})
+    assert await code(retarget, 409) == "import.target_locked"
+    cancel = await world.editor.client.post(f"/imports/{import_id}/cancel")
+    assert await code(cancel, 409) == "import.cannot_cancel"
+
+    # An archive that is gone.
+    other = (await analyze(world.editor, world.general, notion_export())).json()["id"]
+    await db.execute(update(Import).where(Import.id == uuid.UUID(other)).values(archive_id=None))
+    await db.commit()
+    gone = await world.editor.client.post(f"/imports/{other}/confirm")
+    assert await code(gone, 409) == "import.archive_gone"
+
+    # Pages that were removed after the import ran.
+    result = await run_import(world.editor, world.general, notion_export())
+    assert (await world.admin.client.delete(f"/pages/{result['root_page_id']}")).status_code == 204
+    assert (
+        await world.admin.client.post(f"/pages/{result['root_page_id']}/purge")
+    ).status_code == 204
+    lost = await world.editor.client.post(f"/imports/{result['id']}/undo")
+    assert await code(lost, 409) == "import.pages_unreachable"
 
 
 def test_the_table_of_contents_is_bounded_before_the_archive_is_opened(

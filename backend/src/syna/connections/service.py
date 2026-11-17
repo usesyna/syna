@@ -16,7 +16,7 @@ import secrets as random_tokens
 import uuid
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -25,17 +25,19 @@ from fastapi import HTTPException, status
 from pydantic import ValidationError
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from syna_connector_sdk import Capability, Connector, Estimate, Resource, Target, TransientError
+from syna_connector_sdk import Capability, Connector, Estimate, Resource, Target
 
 from syna import events, jobs, permissions
 from syna.audiences.service import create_audience
 from syna.config import get_settings
 from syna.connections import engine, registry, tasks
 from syna.connections.errors import (
+    FROM_CONNECTOR,
     ConnectionFailure,
     EngineError,
     Problem,
     ProblemCode,
+    Sentence,
     describe_validation,
     problem_of,
 )
@@ -639,10 +641,22 @@ class StepOutcome:
     fix: str | None = None
     resources: list[Resource] | None = None
     estimate: Estimate | None = None
+    # The code of the sentences (FROM_CONNECTOR when a connector wrote them) and their values.
+    message_code: str = FROM_CONNECTOR
+    fix_code: str | None = None
+    params: Mapping[str, Any] = field(default_factory=dict)
 
     @classmethod
     def failed(cls, problem: Problem) -> "StepOutcome":
-        return cls(ok=False, message=problem.message, code=problem.code, fix=problem.fix)
+        return cls(
+            ok=False,
+            message=problem.message,
+            code=problem.code,
+            fix=problem.fix,
+            message_code=problem.message_code,
+            fix_code=problem.fix_code,
+            params=problem.params,
+        )
 
 
 async def check(
@@ -656,7 +670,11 @@ async def check(
         return StepOutcome.failed(problem_of(exc))
     if not result.ok:
         return StepOutcome(
-            ok=False, message=result.message, code=ProblemCode.CHECK_FAILED, fix=result.fix
+            ok=False,
+            message=result.message,
+            code=ProblemCode.CHECK_FAILED,
+            fix=result.fix,
+            fix_code=FROM_CONNECTOR if result.fix else None,
         )
     return StepOutcome(ok=True, message=result.message)
 
@@ -676,7 +694,13 @@ async def discover(
         if count
         else "The credentials work but give access to nothing to import."
     )
-    return StepOutcome(ok=True, message=message, resources=resources)
+    return StepOutcome(
+        ok=True,
+        message=message,
+        resources=resources,
+        message_code="connection.check.discovered" if count else "connection.check.nothing_found",
+        params={"count": count},
+    )
 
 
 async def estimate(
@@ -690,7 +714,9 @@ async def estimate(
         return StepOutcome.failed(problem_of(exc))
     if result is None:
         return StepOutcome(
-            ok=True, message="The size of the first import cannot be estimated in advance."
+            ok=True,
+            message="The size of the first import cannot be estimated in advance.",
+            message_code="connection.check.estimate_unknown",
         )
     minutes = max(1, -(-result.items // ITEMS_PER_MINUTE))
     message = (
@@ -699,7 +725,13 @@ async def estimate(
     )
     if result.note:
         message += f" {result.note}"
-    return StepOutcome(ok=True, message=message, estimate=result)
+    return StepOutcome(
+        ok=True,
+        message=message,
+        estimate=result,
+        message_code="connection.check.estimate",
+        params={"items": result.items, "minutes": minutes, "note": result.note or None},
+    )
 
 
 async def activate(
@@ -785,7 +817,10 @@ async def pause_connection(
     await engine.pause(
         session,
         connection,
-        "Paused: nothing is imported until someone resumes it.",
+        Sentence(
+            "connection.state.paused_manually",
+            "Paused: nothing is imported until someone resumes it.",
+        ),
         reason="manual",
     )
     return connection
@@ -799,9 +834,9 @@ async def resume_connection(
         raise _conflict("Only a paused connection can be resumed")
     problem = await engine.owner_problem(session, connection)
     if problem is not None:
-        raise _conflict(problem)
+        raise _conflict(problem.text)
     connection.state = ConnectionState.ACTIVE
-    connection.state_message = None
+    connection.state_message = connection.state_message_code = None
     await _schedule_now(session, connection, RunTrigger.MANUAL)
     await _emit(session, "resume", connection)
     return connection
@@ -818,7 +853,7 @@ async def retry_connection(
         raise _conflict("An import of this connection is already running")
     connection.state = ConnectionState.ACTIVE
     connection.consecutive_failures = 0
-    connection.error_code = connection.error_message = connection.error_fix = None
+    engine.clear_error(connection)
     await _schedule_now(session, connection, RunTrigger.RETRY)
     await _emit(session, "retry", connection)
     return connection
@@ -849,6 +884,7 @@ async def delete_connection(
         return
     connection.state = ConnectionState.DISABLED
     connection.state_message = "Being removed with everything it imported."
+    connection.state_message_code = "connection.state.being_removed"
     connection.next_sync_at = None
     connection.remove_requested_at = _now()
     await session.flush()
@@ -918,7 +954,7 @@ async def run_action(
             ):
                 output = await connector.run_action(ctx, name, payload)
     except Exception as exc:
-        problem = problem_of(_late() if isinstance(exc, TimeoutError) else exc)
+        problem = _late() if isinstance(exc, TimeoutError) else problem_of(exc)
         await _emit(
             session,
             "run_action",
@@ -932,10 +968,13 @@ async def run_action(
     return output.model_dump(mode="json")
 
 
-def _late() -> TransientError:
-    return TransientError(
+def _late() -> Problem:
+    return Problem.of(
+        ProblemCode.SOURCE_UNAVAILABLE,
         "The source did not answer in time.",
-        fix="Check in the source whether the change was made before trying again.",
+        "Check in the source whether the change was made before trying again.",
+        message_code="connection.source_timeout",
+        fix_code="connection.fix.check_the_change",
     )
 
 
@@ -1078,23 +1117,56 @@ async def keep_restricted(
 
 def health_sentence(connection: Connection) -> str:
     """The state of a connection, for an admin who never reads logs."""
+    return health(connection).text
+
+
+def health(connection: Connection) -> Sentence:
+    """:func:`health_sentence` with its code and the values it states."""
     match connection.state:
         case ConnectionState.DRAFT:
-            return "Setup is not finished: check the connection, then activate it."
+            return Sentence(
+                "connection.health.draft",
+                "Setup is not finished: check the connection, then activate it.",
+            )
         case ConnectionState.DISABLED | ConnectionState.PAUSED:
-            return connection.state_message or "Paused: nothing is imported."
+            if connection.state_message:
+                return Sentence(
+                    connection.state_message_code or FROM_CONNECTOR, connection.state_message
+                )
+            return Sentence("connection.health.paused", "Paused: nothing is imported.")
         case ConnectionState.ERROR:
             fix = f" {connection.error_fix}" if connection.error_fix else ""
-            return f"Stopped: {connection.error_message}{fix}"
+            return Sentence(
+                "connection.health.stopped",
+                f"Stopped: {connection.error_message}{fix}",
+                _problem_values(connection),
+            )
     if _running(connection):
-        return "Importing now."
+        return Sentence("connection.health.importing", "Importing now.")
     if connection.consecutive_failures:
-        return f"The last import failed: {connection.error_message} It is retried automatically."
+        return Sentence(
+            "connection.health.last_failed",
+            f"The last import failed: {connection.error_message} It is retried automatically.",
+            _problem_values(connection),
+        )
     if not engine.has_capability(connection, Capability.PULL):
-        return "Ready: changes arrive as the source sends them."
+        return Sentence(
+            "connection.health.ready", "Ready: changes arrive as the source sends them."
+        )
     if connection.last_success_at is None:
-        return "Waiting for the first import."
-    return "Up to date."
+        return Sentence("connection.health.waiting", "Waiting for the first import.")
+    return Sentence("connection.health.up_to_date", "Up to date.")
+
+
+def _problem_values(connection: Connection) -> dict[str, Any]:
+    """The sentences of the last error by code, as the health sentence states them."""
+    return {
+        "message": connection.error_message,
+        "message_code": connection.error_message_code or FROM_CONNECTOR,
+        "fix": connection.error_fix,
+        "fix_code": connection.error_fix_code,
+        "problem_params": dict(connection.error_params or {}),
+    }
 
 
 async def reads_everything(
@@ -1207,7 +1279,10 @@ async def _pause_for_owner(session: AsyncSession, event: events.Event) -> None:
         await engine.pause(
             session,
             connection,
-            "Paused because its owner no longer has access.",
+            Sentence(
+                "connection.state.owner_lost_access",
+                "Paused because its owner no longer has access.",
+            ),
             reason=event.action,
         )
 

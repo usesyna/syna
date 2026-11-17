@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
+from syna.errors import responses
 from syna.imports import service
 from syna.imports.models import Import, ImportState
 from syna.imports.plan import ImportFormat
@@ -156,6 +157,7 @@ ImportDep = Annotated[Import, Depends(_import)]
     "/projects/{project_id}/imports",
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(_reject_oversized_body)],
+    responses=responses(404, 409, 413, 422),
 )
 async def create_import(
     file: UploadFile,
@@ -204,13 +206,13 @@ async def list_imports(
     ]
 
 
-@router.get("/imports/{import_id}")
+@router.get("/imports/{import_id}", responses=responses(404))
 async def get_import(row: ImportDep, principal: PrincipalDep, session: SessionDep) -> ImportOut:
     """The analysis, the progress while it runs, and the report once done."""
     return await _out(session, principal, row)
 
 
-@router.patch("/imports/{import_id}")
+@router.patch("/imports/{import_id}", responses=responses(404, 409))
 async def update_import_target(
     payload: ImportTargetUpdate, row: ImportDep, principal: PrincipalDep, session: SessionDep
 ) -> ImportOut:
@@ -221,7 +223,7 @@ async def update_import_target(
     return await _out(session, principal, row)
 
 
-@router.post("/imports/{import_id}/confirm")
+@router.post("/imports/{import_id}/confirm", responses=responses(404, 409))
 async def confirm_import(row: ImportDep, principal: PrincipalDep, session: SessionDep) -> ImportOut:
     """Run the import in the background. A failed import can be confirmed again."""
     await service.confirm(session, principal, row)
@@ -229,7 +231,7 @@ async def confirm_import(row: ImportDep, principal: PrincipalDep, session: Sessi
     return await _out(session, principal, row)
 
 
-@router.post("/imports/{import_id}/cancel")
+@router.post("/imports/{import_id}/cancel", responses=responses(404, 409))
 async def cancel_import(row: ImportDep, principal: PrincipalDep, session: SessionDep) -> ImportOut:
     """Drop an import that was not run, with its uploaded archive."""
     await service.cancel(session, row)
@@ -237,7 +239,7 @@ async def cancel_import(row: ImportDep, principal: PrincipalDep, session: Sessio
     return await _out(session, principal, row)
 
 
-@router.post("/imports/{import_id}/undo")
+@router.post("/imports/{import_id}/undo", responses=responses(404, 409))
 async def undo_import(row: ImportDep, principal: PrincipalDep, session: SessionDep) -> ImportOut:
     """Move everything the import created to the trash (restorable from there for 30 days).
 

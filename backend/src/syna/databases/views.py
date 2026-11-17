@@ -15,6 +15,9 @@ an update replaces only the keys it names:
 * ``date_property``: the date shown by calendars and timelines.
 * ``cover``: what a gallery card shows: ``"body"``, a files property, or null.
 * ``card_size``: ``small``, ``medium`` or ``large``; ``wrap_cells``: a boolean.
+* ``calculations``: ``{property id: function}``, shown under the columns (see
+  ``syna.databases.calculations``); an update replaces the whole map, and
+  ``"none"`` leaves a property out.
 
 A view that refers to a property deleted since keeps the reference: the query
 ignores it, and it works again if the property is restored.
@@ -28,7 +31,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.databases import query
+from syna.databases import calculations, query
 from syna.databases.access import DatabaseAccess, conflict, not_found
 from syna.databases.models import DatabaseView, DatabaseViewLayout
 from syna.databases.properties import PropertyType, Schema, invalid
@@ -48,6 +51,7 @@ _DEFAULTS: dict[str, Any] = {
     "cover": None,
     "card_size": "medium",
     "wrap_cells": False,
+    "calculations": {},
 }
 _DATE_TYPES = frozenset({T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME})
 
@@ -113,6 +117,8 @@ def clean_config(
         elif key == "cover":
             if value != "body":
                 value = _property(schema, value, frozenset({T.FILES}), "cover")
+        elif key == "calculations":
+            value = calculations.clean_calculations(value, schema)
         elif key == "card_size":
             if value not in ("small", "medium", "large"):
                 raise invalid("card_size is small, medium or large")
