@@ -1,0 +1,33 @@
+{
+  "documentTitle": "Invito",
+  "title": "Entra in {{workspace}}",
+  "invitedBy": "{{name}} ti invita a entrare con il ruolo {{role}}.",
+  "invited": "Hai ricevuto un invito con il ruolo {{role}}.",
+  "expires": "L'invito è valido fino al {{date}}.",
+  "email": "Email",
+  "emailHelp": "L'invito è per questo indirizzo.",
+  "name": "Il tuo nome",
+  "nameRequired": "Inserisci il tuo nome, come lo vedranno gli altri.",
+  "password": "Scegli una password",
+  "passwordHelp": "Almeno 8 caratteri. La userai con questa email per accedere.",
+  "passwordRequired": "Scegli una password.",
+  "passwordShort": "Usa almeno 8 caratteri.",
+  "createAndJoin": "Crea l'account ed entra",
+  "join": "Entra in {{workspace}}",
+  "signedInAs": "Hai fatto l'accesso come {{email}}.",
+  "existing": "Hai già un account con {{email}}. Accedi per accettare l'invito.",
+  "signIn": "Accedi per accettare",
+  "wrongAccount": {
+    "title": "Questo invito è per un'altra persona",
+    "body": "È stato inviato a {{invited}}, ma hai fatto l'accesso come {{current}}. Esci e apri di nuovo il link per entrare con l'account giusto.",
+    "signOut": "Esci e continua",
+    "stay": "Non uscire"
+  },
+  "invalid": {
+    "title": "Questo invito non si può usare",
+    "body": "È scaduto, è già stato usato oppure è stato ritirato. Chiedi a chi ti ha invitato di mandarti un nuovo link.",
+    "home": "Vai a Syna"
+  },
+  "alreadyMember": "Fai già parte di questo spazio di lavoro.",
+  "open": "Apri {{workspace}}"
+}

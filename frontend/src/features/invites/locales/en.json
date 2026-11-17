@@ -1,0 +1,33 @@
+{
+  "documentTitle": "Invitation",
+  "title": "Join {{workspace}}",
+  "invitedBy": "{{name}} invited you to join as {{role}}.",
+  "invited": "You've been invited to join as {{role}}.",
+  "expires": "The invitation is valid until {{date}}.",
+  "email": "Email",
+  "emailHelp": "The invitation is for this address.",
+  "name": "Your name",
+  "nameRequired": "Enter your name, as others will see it.",
+  "password": "Choose a password",
+  "passwordHelp": "At least 8 characters. You'll use it with this email to sign in.",
+  "passwordRequired": "Choose a password.",
+  "passwordShort": "Use at least 8 characters.",
+  "createAndJoin": "Create account and join",
+  "join": "Join {{workspace}}",
+  "signedInAs": "You're signed in as {{email}}.",
+  "existing": "You already have an account with {{email}}. Sign in to accept the invitation.",
+  "signIn": "Sign in to accept",
+  "wrongAccount": {
+    "title": "This invitation is for someone else",
+    "body": "It was sent to {{invited}}, but you're signed in as {{current}}. Sign out, then open the link again to join with the right account.",
+    "signOut": "Sign out and continue",
+    "stay": "Stay signed in"
+  },
+  "invalid": {
+    "title": "This invitation can't be used",
+    "body": "It has expired, was already used or was withdrawn. Ask the person who invited you to send a new link.",
+    "home": "Go to Syna"
+  },
+  "alreadyMember": "You're already a member of this workspace.",
+  "open": "Open {{workspace}}"
+}
