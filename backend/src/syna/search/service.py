@@ -10,7 +10,10 @@ How a query runs
    embedded once through ``syna.llm.embed`` and compared, by cosine distance,
    with the chunks of those workspaces embedded by that same model and
    dimensions, best 200. Without a model, or when the provider fails, this step
-   is skipped and the response says ``mode="text"``.
+   is skipped and the response says ``mode="text"``. The provider may take
+   seconds: afterwards every candidate is read again through the caller's
+   current access (and the current ceiling), and only what is still readable
+   goes on.
 4. Reciprocal rank fusion: a chunk scores ``sum(1 / (60 + rank))`` over the
    lists it appears in, plus a boost when the item's title is the query or
    contains all its words. Items are ranked by their best chunk, which also
@@ -22,7 +25,8 @@ and review status apply inside the query, read from the items at that moment.
 Nothing a caller cannot read reaches ranking, counts, facets or snippets.
 
 Pages of results are positions in the fused list (at most a few hundred
-items); the cursor is tied to the query and its filters.
+items); the cursor is tied to the query and its filters, and the next page is
+computed again with the caller's access at that time.
 """
 
 import asyncio
@@ -409,6 +413,41 @@ async def _vector_candidates(
     return [_candidate(row) for row in rows]
 
 
+async def _still_readable(
+    session: AsyncSession,
+    visibility: _Visibility,
+    workspaces: list[Workspace],
+    project_ids: Sequence[uuid.UUID] | None,
+    filters: SearchFilters,
+    within_ceiling: bool,
+    chunk_ids: set[uuid.UUID],
+) -> dict[uuid.UUID, _Candidate]:
+    """The candidates read again, as they are now, keeping only what the caller still reads.
+
+    The text candidates were read before the query was embedded: a level, the
+    trash, a membership or the ceiling may have changed while the provider
+    answered. Ranks, counts, facets and the cursor come only from what is left.
+    """
+    if not chunk_ids:
+        return {}
+    if within_ceiling:
+        workspaces = list(
+            await session.scalars(
+                select(Workspace)
+                .where(Workspace.id.in_([workspace.id for workspace in workspaces]))
+                .execution_options(populate_existing=True)
+            )
+        )
+        if not workspaces:
+            return {}
+    rows = await session.execute(
+        _readable_chunks(
+            visibility, _CANDIDATE_COLUMNS, workspaces, project_ids, filters, within_ceiling
+        ).where(MemoryChunk.id.in_(list(chunk_ids)))
+    )
+    return {row.chunk_id: _candidate(row) for row in rows}
+
+
 @dataclass(frozen=True, slots=True)
 class _Scored:
     candidate: _Candidate
@@ -433,6 +472,19 @@ async def _ranked_chunks(
     query_vectors, notice = await _query_vectors(session, user_id, query, workspaces)
     for query_vector in query_vectors:
         lists.append(await _vector_candidates(session, base, query_vector))
+    current = await _still_readable(
+        session,
+        visibility,
+        workspaces,
+        project_ids,
+        filters,
+        within_ceiling,
+        {candidate.chunk_id for ranked in lists for candidate in ranked},
+    )
+    lists = [
+        [current[candidate.chunk_id] for candidate in ranked if candidate.chunk_id in current]
+        for ranked in lists
+    ]
     scores: dict[uuid.UUID, float] = {}
     candidates: dict[uuid.UUID, _Candidate] = {}
     for ranked in lists:
