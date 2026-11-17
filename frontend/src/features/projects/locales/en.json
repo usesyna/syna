@@ -12,12 +12,6 @@
     "privateHelp": "Workspace owners and admins can always see it. You can add people after creating it.",
     "level": "Default confidentiality level",
     "levelHelp": "New pages and imported items start at this level. People only see content up to their own clearance, so a higher level means fewer readers.",
-    "review": "Facts Syna extracts from your sources",
-    "reviewHelp": "Syna can pull short facts out of tickets, messages and documents. Choose what happens to them.",
-    "auto": "Use them right away",
-    "autoHelp": "They show up in answers straight away, labelled as auto-extracted until someone checks them.",
-    "queue": "Review them first",
-    "queueHelp": "They wait in the review inbox and are used only after someone approves them.",
     "submit": "Create project",
     "cancel": "Cancel",
     "created": "Project “{{name}}” created"

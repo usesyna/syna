@@ -107,14 +107,16 @@ test('create a company workspace and a project in it', async () => {
   await projectDialog
     .getByLabel('Default confidentiality level')
     .selectOption({ label: 'Restricted' })
-  await projectDialog.getByRole('radio', { name: /Review them first/ }).check()
+  // How extracted facts are used waits for the project's settings: there are no sources yet.
+  await expect(projectDialog.getByRole('radio', { name: /Review them first/ })).toHaveCount(0)
   await projectDialog.getByRole('button', { name: 'Create project' }).click()
 
   await expect(page).toHaveURL(/\/w\/acme-corp\/p\/atlas$/)
   await expect(page.getByRole('heading', { name: 'Atlas', level: 1 })).toBeVisible()
   await expect(page.getByText('Private', { exact: true })).toBeVisible()
   await expect(page.getByText('Restricted', { exact: true })).toBeVisible()
-  await expect(page.getByText('Facts reviewed first')).toBeVisible()
+  // Only what differs from the defaults: facts are used right away, so nothing says it.
+  await expect(page.getByText('Facts reviewed first')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Atlas' })).toHaveAttribute('aria-current', 'page')
 })
 

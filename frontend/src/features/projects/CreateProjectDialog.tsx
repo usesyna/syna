@@ -28,7 +28,6 @@ import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 
 type Visibility = Schemas['ProjectVisibility']
-type ReviewMode = Schemas['FactReviewMode']
 
 interface CreateProjectDialogProps {
   workspace: Workspace
@@ -80,7 +79,6 @@ function CreateProjectForm({
   const [name, setName] = useState('')
   const [visibility, setVisibility] = useState<Visibility>('workspace')
   const [level, setLevel] = useState<number | null>(null)
-  const [reviewMode, setReviewMode] = useState<ReviewMode>('auto')
   const [showErrors, setShowErrors] = useState(false)
 
   // Levels the creator may assign: up to their own clearance.
@@ -116,7 +114,8 @@ function CreateProjectForm({
       name: name.trim(),
       visibility: isPersonal ? 'workspace' : visibility,
       default_level_rank: chosenLevel,
-      fact_review_mode: reviewMode,
+      // Facts are used right away until someone asks for review in the project's settings.
+      fact_review_mode: 'auto',
     })
   }
 
@@ -173,17 +172,6 @@ function CreateProjectForm({
             </FormField>
           </>
         )}
-
-        <ChoiceList<ReviewMode>
-          legend={t('create.review')}
-          help={t('create.reviewHelp')}
-          value={reviewMode}
-          onValueChange={setReviewMode}
-          choices={[
-            { value: 'auto', label: t('create.auto'), description: t('create.autoHelp') },
-            { value: 'queue', label: t('create.queue'), description: t('create.queueHelp') },
-          ]}
-        />
       </DialogBody>
       <DialogFooter>
         <DialogClose asChild>
