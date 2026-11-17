@@ -223,7 +223,7 @@ Workspace owners and admins get:
 - **Access overview:** members by projects with effective role and clearance, "what can this person see" and "who can see this project, up to which level".
 - **Sources:** a guided connection setup that scopes what is imported and estimates the volume before the first sync; health per connection (last success, next run, counts, last error in plain language with a fix); run history, pause and retry; a webhook helper with URL, secret and last event received.
 - **Models and usage:** provider settings with a test button, the external processing ceiling, and usage per feature and member.
-- **Audit log:** an append-only record of sign-ins, membership, role, clearance, level and visibility changes, connection and token changes, MCP writes and exports.
+- **Audit log:** an append-only record of sign-ins, membership, role, clearance, level and visibility changes, connection and token changes, MCP writes and exports. An entry about a page, a database, a row or a whiteboard, or naming one in its details, is listed only to an admin who can read every one of them now; what was deleted since is listed only to an admin who reads every level of every project.
 - **Data:** trash and export.
 - **Knowledge health:** the questions Ask Syna could not answer and the pages nobody has updated for a long time, so that writers know what is missing.
 
