@@ -287,8 +287,8 @@
       "skipped": "Saltate",
       "failed": "Non riuscite"
     },
-    "none": "Ancora nessuna esecuzione. Compaiono qui appena la regola parte.",
-    "noneMatching": "Nessuna esecuzione recente con questo esito.",
+    "none": "Ancora nessuna esecuzione che tu possa vedere. Compaiono qui appena la regola gira.",
+    "noneMatching": "Nessuna esecuzione con questo esito.",
     "more": "Mostra esecuzioni precedenti",
     "status": {
       "running": "In corso",
@@ -304,7 +304,8 @@
     },
     "counts": "Letti {{read}} · scritti {{written}}",
     "modelCalls_one": "{{count}} chiamata al modello",
-    "modelCalls_other": "{{count}} chiamate al modello"
+    "modelCalls_other": "{{count}} chiamate al modello",
+    "unchanged": "Invariata"
   },
   "skipped": {
     "confidentiality_one": "{{count}} elemento è sopra il livello che si può inviare a un fornitore di modelli",
@@ -332,7 +333,13 @@
     "outside_page_scope_one": "{{count}} fonte esclusa: non tutti i lettori della pagina possono aprirla",
     "outside_page_scope_other": "{{count}} fonti escluse: non tutti i lettori della pagina possono aprirle",
     "other_one": "{{count}} saltato ({{reason}})",
-    "other_other": "{{count}} saltati ({{reason}})"
+    "other_other": "{{count}} saltati ({{reason}})",
+    "duplicateDelivered_one": "{{count}} elemento era già stato consegnato",
+    "duplicateDelivered_other": "{{count}} elementi erano già stati consegnati",
+    "connection_paused_one": "La connessione è in pausa",
+    "connection_paused_other": "La connessione è in pausa ({{count}})",
+    "channel_unavailable_one": "Il canale è archiviato, non esiste più o è fuori dalla tua portata",
+    "channel_unavailable_other": "Il canale è archiviato, non esiste più o è fuori dalla tua portata ({{count}})"
   },
   "editor": {
     "newTitle": "Nuova regola",

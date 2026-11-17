@@ -93,16 +93,27 @@ export function useRule(ruleId: string | undefined) {
 }
 
 /** The runs of a rule, newest first, a page at a time. */
-export function useRuns(ruleId: string, pageSize: number, enabled = true) {
+export type RunOutcome = 'done' | 'skipped' | 'failed'
+
+export function useRuns(
+  ruleId: string,
+  pageSize: number,
+  enabled = true,
+  outcome: RunOutcome | null = null,
+) {
   return useInfiniteQuery({
-    queryKey: automationKeys.runs(ruleId, pageSize),
+    queryKey: [...automationKeys.runs(ruleId, pageSize), outcome ?? 'all'] as const,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }) =>
       unwrap(
         api.GET('/api/v1/automation-rules/{rule_id}/runs', {
           params: {
             path: { rule_id: ruleId },
-            query: { limit: pageSize, ...(pageParam ? { cursor: pageParam } : {}) },
+            query: {
+              limit: pageSize,
+              ...(outcome ? { outcome } : {}),
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
           },
         }),
       ),

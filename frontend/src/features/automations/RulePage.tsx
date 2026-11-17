@@ -38,6 +38,7 @@ import { useSentenceContext } from './useSentence'
 
 const PAGE = 25
 type Outcome = 'all' | 'succeeded' | 'skipped' | 'failed'
+const OUTCOME = { succeeded: 'done', skipped: 'skipped', failed: 'failed' } as const
 
 /** /w/:workspace/automations/:ruleId: what a rule does, who it runs as, and what it did. */
 export function RulePage() {
@@ -254,7 +255,8 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
 function RunHistory({ rule }: { rule: Rule }) {
   const { t } = useTranslation('automations')
   const [outcome, setOutcome] = useState<Outcome>('all')
-  const runs = useRuns(rule.id, PAGE, rule.can_edit)
+  // The server filters by how a run ended, so every page of the history is of that kind.
+  const runs = useRuns(rule.id, PAGE, rule.can_edit, outcome === 'all' ? null : OUTCOME[outcome])
   const now = useNow()
   if (!rule.can_edit) {
     return (
@@ -264,8 +266,7 @@ function RunHistory({ rule }: { rule: Rule }) {
       </section>
     )
   }
-  const all = runs.data?.pages.flatMap((page) => page.items) ?? []
-  const shown = outcome === 'all' ? all : all.filter((run) => run.status === outcome)
+  const shown = runs.data?.pages.flatMap((page) => page.items) ?? []
   return (
     <section aria-labelledby="rule-runs" className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -289,12 +290,17 @@ function RunHistory({ rule }: { rule: Rule }) {
         <LoadError error={runs.error} onRetry={runs.refetch} className="p-0 sm:p-0" />
       ) : shown.length === 0 ? (
         <p className="border-t border-border pt-4 text-sm text-fg-subtle">
-          {all.length === 0 ? t('history.none') : t('history.noneMatching')}
+          {outcome === 'all' ? t('history.none') : t('history.noneMatching')}
         </p>
       ) : (
         <ol aria-label={t('history.title')} className="border-t border-border">
           {shown.map((run) => (
-            <RunRow key={run.id} run={run} now={now} />
+            <RunRow
+              key={run.id}
+              run={run}
+              now={now}
+              delivers={rule.action.type === 'connection_action'}
+            />
           ))}
         </ol>
       )}
@@ -329,13 +335,22 @@ const STATUS_ICON = {
   failed: CircleX,
 } as const
 
-function RunRow({ run, now }: { run: Run; now: number }) {
+function RunRow({ run, now, delivers }: { run: Run; now: number; delivers: boolean }) {
   const { t, i18n } = useTranslation('automations')
   const Icon = STATUS_ICON[run.status]
-  const skipped = Object.entries(run.skipped).filter(([, count]) => count > 0)
+  // A run that produced what was already there wrote nothing: shown, but without the weight of an outcome.
+  const quiet = run.unchanged
+  const skipped = Object.entries(run.skipped).filter(
+    ([reason, count]) => count > 0 && !(quiet && reason === 'unchanged'),
+  )
   const cost = run.cost_usd === null ? null : Number(run.cost_usd)
   return (
-    <li className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-b border-border py-3 text-sm">
+    <li
+      className={cn(
+        'grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-b border-border py-3 text-sm',
+        quiet && 'text-fg-subtle',
+      )}
+    >
       <Icon
         aria-hidden
         className={cn(
@@ -351,7 +366,9 @@ function RunRow({ run, now }: { run: Run; now: number }) {
       />
       <div className="grid min-w-0 gap-1">
         <p className="flex flex-wrap items-baseline gap-x-2">
-          <span className="font-semibold">{t(`history.status.${run.status}`)}</span>
+          <span className={quiet ? 'font-medium' : 'font-semibold'}>
+            {quiet ? t('history.unchanged') : t(`history.status.${run.status}`)}
+          </span>
           <span className="text-fg-muted">
             {t(`history.trigger.${run.trigger}` as 'history.trigger.manual', {
               defaultValue: run.trigger,
@@ -361,7 +378,7 @@ function RunRow({ run, now }: { run: Run; now: number }) {
             <When value={run.created_at} now={now} />
           </span>
         </p>
-        <p className="text-fg-muted tabular-nums">
+        <p className={cn('tabular-nums', quiet ? 'text-fg-subtle' : 'text-fg-muted')}>
           {t('history.counts', {
             read: formatNumber(run.read_count, i18n.language),
             written: formatNumber(run.written_count, i18n.language),
@@ -378,10 +395,11 @@ function RunRow({ run, now }: { run: Run; now: number }) {
           <ul className="grid gap-0.5 text-xs text-fg-subtle">
             {skipped.map(([reason, count]) => (
               <li key={reason}>
-                {t(`skipped.${reason}` as 'skipped.other', {
-                  count,
-                  defaultValue: t('skipped.other', { count, reason }),
-                })}
+                {t(
+                  // A connection action that already did its work says "delivered", not "known".
+                  `skipped.${delivers && reason === 'duplicate' ? 'duplicateDelivered' : reason}` as 'skipped.other',
+                  { count, defaultValue: t('skipped.other', { count, reason }) },
+                )}
               </li>
             ))}
           </ul>

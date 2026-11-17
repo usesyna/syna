@@ -287,8 +287,8 @@
       "skipped": "Skipped",
       "failed": "Failed"
     },
-    "none": "No runs yet. They appear here as soon as the rule runs.",
-    "noneMatching": "No runs with this outcome among the latest.",
+    "none": "No runs you can see yet. They appear here as soon as the rule runs.",
+    "noneMatching": "No runs with this outcome.",
     "more": "Show older runs",
     "status": {
       "running": "Running",
@@ -304,7 +304,8 @@
     },
     "counts": "Read {{read}} · wrote {{written}}",
     "modelCalls_one": "{{count}} model call",
-    "modelCalls_other": "{{count}} model calls"
+    "modelCalls_other": "{{count}} model calls",
+    "unchanged": "Unchanged"
   },
   "skipped": {
     "confidentiality_one": "{{count}} item is above what may be sent to a model provider",
@@ -332,7 +333,13 @@
     "outside_page_scope_one": "{{count}} source left out: not every reader of the page can open it",
     "outside_page_scope_other": "{{count}} sources left out: not every reader of the page can open them",
     "other_one": "{{count}} skipped ({{reason}})",
-    "other_other": "{{count}} skipped ({{reason}})"
+    "other_other": "{{count}} skipped ({{reason}})",
+    "duplicateDelivered_one": "{{count}} item was already delivered",
+    "duplicateDelivered_other": "{{count}} items were already delivered",
+    "connection_paused_one": "The connection is paused",
+    "connection_paused_other": "The connection is paused ({{count}})",
+    "channel_unavailable_one": "The channel is archived, gone or out of reach",
+    "channel_unavailable_other": "The channel is archived, gone or out of reach ({{count}})"
   },
   "editor": {
     "newTitle": "New rule",
