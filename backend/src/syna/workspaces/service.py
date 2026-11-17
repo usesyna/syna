@@ -353,6 +353,31 @@ async def _lock_member(
     return member, is_last_owner
 
 
+async def _revoke_workspace_tokens(
+    session: AsyncSession, workspace_id: uuid.UUID, user_id: uuid.UUID
+) -> int:
+    """Revoke the tokens of a user bound to a workspace: scoped to it or limited to its projects.
+
+    They stay dead if the member comes back. Other credentials of the user lose
+    the workspace anyway, since access is computed on every request.
+    """
+    in_workspace = (
+        select(Project.id)
+        .where(
+            Project.workspace_id == workspace_id,
+            Project.id == PersonalAccessToken.project_ids.any_(),
+        )
+        .exists()
+    )
+    revoked = await session.execute(
+        delete(PersonalAccessToken).where(
+            PersonalAccessToken.user_id == user_id,
+            or_(PersonalAccessToken.workspace_id == workspace_id, in_workspace),
+        )
+    )
+    return revoked.rowcount
+
+
 async def update_member(
     session: AsyncSession,
     actor: WorkspaceAccess,
@@ -367,14 +392,14 @@ async def update_member(
     permissions.ensure_can_grant(actor, role=role, clearance_rank=clearance_rank)
     user = await session.get_one(User, user_id)
 
-    async def record(action: str, old: object, new: object) -> None:
+    async def record(action: str, old: object, new: object, **extra: object) -> None:
         await events.emit(
             session,
             action,
             workspace_id=actor.workspace_id,
             target_type="user",
             target_id=user_id,
-            metadata={"email": user.email, "from": old, "to": new},
+            metadata={"email": user.email, "from": old, "to": new, **extra},
         )
 
     if clearance_rank is not None and clearance_rank != member.clearance_rank:
@@ -389,7 +414,12 @@ async def update_member(
     if status is not None and status is not member.status:
         if is_last_owner:
             raise _conflict("The last owner of a workspace cannot be suspended")
-        await record("member.change_status", member.status, status)
+        extra = {}
+        if status is MembershipStatus.SUSPENDED:
+            extra["revoked_tokens"] = await _revoke_workspace_tokens(
+                session, actor.workspace_id, user_id
+            )
+        await record("member.change_status", member.status, status, **extra)
         member.status = status
     await session.flush()
     return _member_out(member, user)
@@ -407,13 +437,7 @@ async def remove_member(session: AsyncSession, actor: WorkspaceAccess, user_id: 
     role = member.role
     # Project memberships go with it (composite foreign key, ON DELETE CASCADE).
     await session.delete(member)
-    # Tokens scoped to this workspace are revoked, so they stay dead if the user joins again.
-    revoked = await session.execute(
-        delete(PersonalAccessToken).where(
-            PersonalAccessToken.user_id == user_id,
-            PersonalAccessToken.workspace_id == actor.workspace_id,
-        )
-    )
+    revoked = await _revoke_workspace_tokens(session, actor.workspace_id, user_id)
     await session.flush()
     await events.emit(
         session,
@@ -421,7 +445,7 @@ async def remove_member(session: AsyncSession, actor: WorkspaceAccess, user_id: 
         workspace_id=actor.workspace_id,
         target_type="user",
         target_id=user_id,
-        metadata={"email": user.email, "role": role, "revoked_tokens": revoked.rowcount},
+        metadata={"email": user.email, "role": role, "revoked_tokens": revoked},
     )
 
 

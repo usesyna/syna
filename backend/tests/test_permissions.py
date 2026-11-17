@@ -442,19 +442,42 @@ async def test_token_cannot_be_scoped_to_a_workspace_of_someone_else(world: Worl
 
 async def test_leaving_a_workspace_revokes_access_through_tokens(api: Api, world: World) -> None:
     scoped, _ = await api.token(world.editor, workspace_id=world.acme)
+    limited, _ = await api.token(world.editor, project_ids=[world.general])
     unscoped, _ = await api.token(world.editor)
     left = await world.editor.client.delete(f"/workspaces/{world.acme}/members/{world.editor.id}")
     assert left.status_code == 204
 
-    # The token scoped to the workspace is revoked, the other one no longer reaches it.
+    # The tokens bound to the workspace are revoked, the other one no longer reaches it.
     assert (await scoped.get("/workspaces")).status_code == 401
+    assert (await limited.get("/workspaces")).status_code == 401
     assert (await unscoped.get(f"/workspaces/{world.acme}")).status_code == 404
     assert (await unscoped.get(f"/workspaces/{world.other}")).status_code == 200
 
-    # Joining again does not revive the revoked token.
+    # Joining again does not revive the revoked tokens.
     await api.add(world.owner, world.acme, world.editor)
     assert (await scoped.get("/workspaces")).status_code == 401
+    assert (await limited.get("/workspaces")).status_code == 401
     assert (await unscoped.get(f"/workspaces/{world.acme}")).status_code == 200
+
+
+async def test_suspending_a_member_revokes_their_tokens_bound_to_the_workspace(
+    api: Api, world: World
+) -> None:
+    scoped, _ = await api.token(world.editor, workspace_id=world.acme)
+    limited, _ = await api.token(world.editor, project_ids=[world.general])
+    elsewhere, _ = await api.token(world.editor, workspace_id=world.other)
+    unscoped, _ = await api.token(world.editor)
+    url = f"/workspaces/{world.acme}/members/{world.editor.id}"
+
+    assert (await world.owner.client.patch(url, json={"status": "suspended"})).status_code == 200
+    assert (await unscoped.get(f"/workspaces/{world.acme}")).status_code == 404
+    assert (await world.owner.client.patch(url, json={"status": "active"})).status_code == 200
+
+    # Reactivation does not revive the tokens bound to the workspace.
+    assert (await scoped.get("/workspaces")).status_code == 401
+    assert (await limited.get("/workspaces")).status_code == 401
+    assert (await unscoped.get(f"/workspaces/{world.acme}")).status_code == 200
+    assert (await elsewhere.get(f"/workspaces/{world.other}")).status_code == 200
 
 
 async def test_read_only_token_reads_but_never_writes(api: Api, world: World) -> None:
@@ -738,7 +761,8 @@ async def test_suspended_member_has_no_scope_until_reactivated(
     assert await visible_items(db, world, world.editor.principal) == up_to(world.other_general, 30)
     assert (await world.editor.client.get(f"/workspaces/{world.acme}")).status_code == 404
     assert (await world.editor.client.get(f"/projects/{world.general}")).status_code == 404
-    assert (await token_client.get(f"/projects/{world.general}")).status_code == 404
+    # The token bound to the workspace is revoked.
+    assert (await token_client.get(f"/projects/{world.general}")).status_code == 401
     me = (await world.editor.client.get("/auth/me")).json()
     assert world.acme not in {workspace["id"] for workspace in me["workspaces"]}
     # Their other workspaces are untouched.
@@ -748,7 +772,8 @@ async def test_suspended_member_has_no_scope_until_reactivated(
     assert await scope(db, world.editor.principal, workspace_id=acme) == {
         world.general: (Role.EDITOR, 10)
     }
-    assert (await token_client.get(f"/projects/{world.general}")).status_code == 200
+    assert (await world.editor.client.get(f"/projects/{world.general}")).status_code == 200
+    assert (await token_client.get(f"/projects/{world.general}")).status_code == 401
 
 
 async def test_suspended_member_of_a_private_project_loses_it_too(
