@@ -52,6 +52,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
             "pages",
             "personal_access_tokens",
             "search",
+            "whiteboards",
             "workspace_settings",
         ],
         "version": None,

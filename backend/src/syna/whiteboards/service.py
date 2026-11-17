@@ -1,0 +1,670 @@
+"""Whiteboards: levels, trash, stored content, the memory mirror and the preview.
+
+Functions add and flush; the caller commits. Who may read or change a
+whiteboard is decided by ``syna.permissions``: every query that returns
+whiteboards joins the access scope of the caller through
+:func:`visible_whiteboards`.
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy import Select, delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, jobs, permissions
+from syna.auth.models import User
+from syna.memory import service as memory
+from syna.pages.service import TRASH_RETENTION
+from syna.permissions import Principal, ProjectAccess
+from syna.storage import service as storage
+from syna.storage.models import Attachment
+from syna.whiteboards.models import MirrorState, Whiteboard, WhiteboardImage
+from syna.whiteboards.schemas import (
+    WhiteboardAudienceMember,
+    WhiteboardLevelChange,
+    WhiteboardOut,
+    WhiteboardTrashed,
+)
+from syna.workspaces.models import Project, Role
+from syna.workspaces.service import ensure_level_exists
+
+# How long after a change of the text the memory mirror is refreshed: edits keep arriving
+# while people draw, and the mirror follows once they pause.
+MIRROR_DELAY = timedelta(seconds=30)
+# A mirror still pending after this long is enqueued again by the sweeper.
+MIRROR_STALE_AFTER = timedelta(minutes=10)
+MIRROR_SOURCE_TYPE = "whiteboard"
+
+# The largest preview a client may store.
+PREVIEW_MAX_BYTES = 512 * 1024
+PREVIEW_TYPES = {"image/png", "image/svg+xml"}
+
+
+@dataclass(frozen=True, slots=True)
+class WhiteboardAccess:
+    """A whiteboard the caller can open, with the caller's role and clearance in its project."""
+
+    whiteboard: Whiteboard
+    access: ProjectAccess
+
+
+def _conflict(detail: str) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, detail)
+
+
+def _not_found(detail: str) -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, detail)
+
+
+# --- Reading ----------------------------------------------------------------
+
+
+def visible_whiteboards(principal: Principal, *, project_id: uuid.UUID | None = None) -> Select:
+    """``SELECT Whiteboard, role, clearance_rank`` for the whiteboards the caller can open.
+
+    Trashed whiteboards are included: filter on ``Whiteboard.trashed_at``.
+    """
+    scope = permissions.access_scope_cte(principal, project_id=project_id)
+    return select(Whiteboard, scope.c.role, scope.c.clearance_rank).join(
+        scope,
+        permissions.content_visible(principal, scope, Whiteboard.project_id, Whiteboard.level_rank),
+    )
+
+
+async def find_whiteboard(
+    session: AsyncSession, principal: Principal, whiteboard_id: uuid.UUID
+) -> WhiteboardAccess | None:
+    row = (
+        await session.execute(
+            visible_whiteboards(principal)
+            .where(Whiteboard.id == whiteboard_id)
+            .execution_options(populate_existing=True)
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    board: Whiteboard = row.Whiteboard
+    access = ProjectAccess(
+        principal.user_id, board.workspace_id, board.project_id, row.role, row.clearance_rank
+    )
+    return WhiteboardAccess(board, access)
+
+
+async def get_whiteboard(
+    session: AsyncSession,
+    principal: Principal,
+    whiteboard_id: uuid.UUID,
+    minimum: Role = Role.VIEWER,
+    *,
+    in_trash: bool | None = None,
+) -> WhiteboardAccess:
+    """The whiteboard, or 404 when the caller cannot open it (its existence is not revealed).
+
+    ``in_trash`` requires the whiteboard to be in the trash, or not to be.
+    """
+    found = await find_whiteboard(session, principal, whiteboard_id)
+    if found is None:
+        raise _not_found("Whiteboard not found")
+    permissions.ensure_role(found.access, minimum)
+    if in_trash is False and found.whiteboard.trashed_at is not None:
+        raise _conflict("This whiteboard is in the trash")
+    if in_trash is True and found.whiteboard.trashed_at is None:
+        raise _conflict("This whiteboard is not in the trash")
+    return found
+
+
+def whiteboard_out(found: WhiteboardAccess) -> WhiteboardOut:
+    board = found.whiteboard
+    return WhiteboardOut(
+        id=board.id,
+        workspace_id=board.workspace_id,
+        project_id=board.project_id,
+        title=board.title,
+        level_rank=board.level_rank,
+        version=board.version,
+        has_preview=board.preview_type is not None,
+        created_by_id=board.created_by_id,
+        updated_by_id=board.updated_by_id,
+        created_at=board.created_at,
+        updated_at=board.updated_at,
+        trashed_at=board.trashed_at,
+        role=found.access.role,
+    )
+
+
+async def list_whiteboards(
+    session: AsyncSession, principal: Principal, project_id: uuid.UUID
+) -> list[WhiteboardOut]:
+    """The whiteboards of a project the caller can open, most recently changed first."""
+    rows = await session.execute(
+        visible_whiteboards(principal, project_id=project_id)
+        .where(Whiteboard.trashed_at.is_(None))
+        .order_by(Whiteboard.updated_at.desc(), Whiteboard.id)
+    )
+    return [
+        whiteboard_out(
+            WhiteboardAccess(
+                row.Whiteboard,
+                ProjectAccess(
+                    principal.user_id,
+                    row.Whiteboard.workspace_id,
+                    project_id,
+                    row.role,
+                    row.clearance_rank,
+                ),
+            )
+        )
+        for row in rows
+    ]
+
+
+async def _fresh(session: AsyncSession, found: WhiteboardAccess) -> WhiteboardAccess:
+    """The whiteboard read again, after a change, locked until the transaction ends."""
+    board = (
+        await session.execute(
+            select(Whiteboard)
+            .where(Whiteboard.id == found.whiteboard.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if board is None:
+        raise _not_found("Whiteboard not found")
+    return WhiteboardAccess(board, found.access)
+
+
+# --- The memory mirror ------------------------------------------------------
+
+
+async def _text(session: AsyncSession, board: Whiteboard) -> str:
+    return (
+        await session.scalar(select(Whiteboard.content_text).where(Whiteboard.id == board.id)) or ""
+    )
+
+
+async def _mirror(session: AsyncSession, board: Whiteboard, text: str) -> None:
+    """Make the memory item of the whiteboard equal to its current project, level and text.
+
+    It follows every change of those in the transaction of the change, so the
+    mirror is never visible to more people than the whiteboard.
+    """
+    await memory.mirror_page(
+        session,
+        page_id=board.id,
+        project_id=board.project_id,
+        level_rank=board.level_rank,
+        title=board.title or None,
+        body=text,
+        author_user_id=board.created_by_id,
+        updated_at=board.updated_at,
+        source_type=MIRROR_SOURCE_TYPE,
+        item_type=MIRROR_SOURCE_TYPE,
+    )
+    board.mirror_state = MirrorState.DONE
+    board.mirror_requested_at = None
+    await session.flush()
+
+
+async def refresh_mirror(session: AsyncSession, whiteboard_id: uuid.UUID) -> bool:
+    """Copy the stored text into the memory when it changed since: what the job does.
+
+    Returns whether it did. Running it twice is harmless.
+    """
+    board = (
+        await session.execute(
+            select(Whiteboard).where(Whiteboard.id == whiteboard_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if board is None or board.mirror_state is not MirrorState.PENDING:
+        return False
+    if board.trashed_at is None:
+        await _mirror(session, board, await _text(session, board))
+    else:
+        # In the trash the mirror is hidden; restoring the whiteboard brings it back current.
+        board.mirror_state = MirrorState.DONE
+        board.mirror_requested_at = None
+        await session.flush()
+    return True
+
+
+async def stale_mirrors(session: AsyncSession, *, limit: int = 500) -> list[uuid.UUID]:
+    rows = await session.scalars(
+        select(Whiteboard.id)
+        .where(
+            Whiteboard.mirror_state == MirrorState.PENDING,
+            Whiteboard.mirror_requested_at < func.now() - MIRROR_STALE_AFTER,
+        )
+        .limit(limit)
+    )
+    return list(rows)
+
+
+async def enqueue_mirror(
+    session: AsyncSession, whiteboard_id: uuid.UUID, *, delay: timedelta | None = None
+) -> None:
+    await jobs.enqueue(
+        session,
+        "whiteboards.mirror",
+        whiteboard_id=whiteboard_id,
+        idempotency_key=f"whiteboard-mirror:{whiteboard_id}",
+        delay=delay,
+    )
+
+
+# --- Creating and changing --------------------------------------------------
+
+
+async def create_whiteboard(
+    session: AsyncSession, access: ProjectAccess, *, title: str, level_rank: int | None
+) -> Whiteboard:
+    """Create a whiteboard. It takes the default level of the project unless told otherwise."""
+    if level_rank is None:
+        level_rank = await session.scalar(
+            select(Project.default_level_rank).where(Project.id == access.project_id)
+        )
+    else:
+        await ensure_level_exists(session, access.workspace_id, level_rank)
+    permissions.ensure_can_assign_level(access, level_rank)
+    board = Whiteboard(
+        workspace_id=access.workspace_id,
+        project_id=access.project_id,
+        title=title,
+        level_rank=level_rank,
+        created_by_id=access.user_id,
+        updated_by_id=access.user_id,
+    )
+    session.add(board)
+    await session.flush()
+    await _mirror(session, board, "")
+    await events.emit(
+        session,
+        "whiteboard.create",
+        workspace_id=board.workspace_id,
+        target_type="whiteboard",
+        target_id=board.id,
+        metadata={"project_id": board.project_id, "level_rank": level_rank},
+        payload={"title": title},
+    )
+    return board
+
+
+async def rename_whiteboard(session: AsyncSession, found: WhiteboardAccess, title: str) -> None:
+    found = await _fresh(session, found)
+    board = found.whiteboard
+    if title == board.title:
+        return
+    board.title = title
+    board.updated_at = datetime.now(UTC)
+    board.updated_by_id = found.access.user_id
+    await session.flush()
+    await _mirror(session, board, await _text(session, board))
+    await events.emit(
+        session,
+        "whiteboard.rename",
+        workspace_id=board.workspace_id,
+        target_type="whiteboard",
+        target_id=board.id,
+        payload={"title": title},
+    )
+
+
+async def _image_ids(session: AsyncSession, whiteboard_id: uuid.UUID) -> list[uuid.UUID]:
+    return list(
+        await session.scalars(
+            select(WhiteboardImage.attachment_id).where(
+                WhiteboardImage.whiteboard_id == whiteboard_id
+            )
+        )
+    )
+
+
+async def _images_changing(
+    session: AsyncSession, whiteboard_id: uuid.UUID, level_rank: int
+) -> list[uuid.UUID]:
+    """The images of a whiteboard that are not at ``level_rank``."""
+    rows = await session.scalars(
+        select(WhiteboardImage.attachment_id)
+        .join(Attachment, Attachment.id == WhiteboardImage.attachment_id)
+        .where(
+            WhiteboardImage.whiteboard_id == whiteboard_id,
+            Attachment.level_rank != level_rank,
+        )
+    )
+    return list(rows)
+
+
+async def move_whiteboard(
+    session: AsyncSession, principal: Principal, found: WhiteboardAccess, project_id: uuid.UUID
+) -> bool:
+    """Move a whiteboard to another project of the same workspace; returns whether it moved.
+
+    The caller needs the editor role in both projects. The images uploaded for the
+    whiteboard go with it.
+    """
+    board = found.whiteboard
+    if project_id == board.project_id:
+        return False
+    target = await permissions.require_project_access(session, principal, project_id, Role.EDITOR)
+    if target.workspace_id != board.workspace_id:
+        raise _conflict("A whiteboard cannot be moved to another workspace")
+    permissions.ensure_can_assign_level(target, board.level_rank)
+    found = await _fresh(session, found)
+    board = found.whiteboard
+    origin = board.project_id
+    board.project_id = project_id
+    await session.flush()
+    await storage.align_attachments(
+        session,
+        await _image_ids(session, board.id),
+        project_id=project_id,
+        level_rank=board.level_rank,
+    )
+    await _mirror(session, board, await _text(session, board))
+    await events.emit(
+        session,
+        "whiteboard.move",
+        workspace_id=board.workspace_id,
+        target_type="whiteboard",
+        target_id=board.id,
+        metadata={"from": {"project_id": origin}, "to": {"project_id": project_id}},
+    )
+    return True
+
+
+# --- Confidentiality level --------------------------------------------------
+
+
+async def _audience(
+    session: AsyncSession, board: Whiteboard, low: int, high: int
+) -> list[WhiteboardAudienceMember]:
+    """Members who reach the project of the whiteboard with a clearance in ``[low, high)``."""
+    overview = permissions.workspace_access_overview(board.workspace_id).subquery()
+    rows = await session.execute(
+        select(User.id, User.name)
+        .join(overview, overview.c.user_id == User.id)
+        .where(
+            overview.c.project_id == board.project_id,
+            overview.c.clearance_rank >= low,
+            overview.c.clearance_rank < high,
+        )
+        .order_by(User.name, User.id)
+    )
+    return [WhiteboardAudienceMember(user_id=row.id, name=row.name) for row in rows]
+
+
+async def change_level(
+    session: AsyncSession,
+    principal: Principal,
+    found: WhiteboardAccess,
+    level_rank: int,
+    *,
+    confirm_lowering: bool,
+    dry_run: bool,
+) -> tuple[WhiteboardLevelChange, bool]:
+    """Change the level of a whiteboard; returns the outcome and whether it changed.
+
+    The memory mirror and the images uploaded for the whiteboard change level
+    with it, in the same transaction, so that whoever can open the whiteboard sees
+    its images. Lowering widens the audience and must be confirmed: ``dry_run``
+    returns who would gain access, and how many images come along, without
+    changing anything.
+    """
+    found = await _fresh(session, found)
+    board = found.whiteboard
+    old = board.level_rank
+    await ensure_level_exists(session, board.workspace_id, level_rank)
+    permissions.ensure_can_assign_level(found.access, level_rank)
+    lowering = level_rank < old
+    audience = await _audience(session, board, min(old, level_rank), max(old, level_rank))
+    images = await _images_changing(session, board.id, level_rank)
+    applied = not dry_run and level_rank != old
+    if applied:
+        if lowering and not confirm_lowering:
+            raise _conflict(
+                "Lowering the level lets more people open the whiteboard: confirm it explicitly"
+            )
+        board.level_rank = level_rank
+        await session.flush()
+        await storage.set_attachment_level(session, images, level_rank=level_rank)
+        await _mirror(session, board, await _text(session, board))
+        await events.emit(
+            session,
+            "whiteboard.change_level",
+            workspace_id=board.workspace_id,
+            target_type="whiteboard",
+            target_id=board.id,
+            metadata={
+                "from": old,
+                "to": level_rank,
+                "gained_access": len(audience) if lowering else 0,
+                "lost_access": 0 if lowering else len(audience),
+                "images": len(images),
+            },
+        )
+    outcome = WhiteboardLevelChange(
+        applied=applied,
+        from_rank=old,
+        to_rank=level_rank,
+        gained_access=audience if lowering else [],
+        lost_access=[] if lowering else audience,
+        images=len(images),
+        whiteboard=whiteboard_out(found),
+    )
+    return outcome, applied
+
+
+# --- Trash ------------------------------------------------------------------
+
+
+async def trash_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> None:
+    """Move a whiteboard to the trash, where it stays for `TRASH_RETENTION`."""
+    found = await _fresh(session, found)
+    board = found.whiteboard
+    board.trashed_at = datetime.now(UTC)
+    await session.flush()
+    await memory.remove_page_mirror(session, board.id)
+    await events.emit(
+        session,
+        "whiteboard.trash",
+        workspace_id=board.workspace_id,
+        target_type="whiteboard",
+        target_id=board.id,
+    )
+
+
+async def restore_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> None:
+    """Take a whiteboard out of the trash; its memory mirror comes back with the current text."""
+    found = await _fresh(session, found)
+    board = found.whiteboard
+    board.trashed_at = None
+    await session.flush()
+    await _mirror(session, board, await _text(session, board))
+    await events.emit(
+        session,
+        "whiteboard.restore",
+        workspace_id=board.workspace_id,
+        target_type="whiteboard",
+        target_id=board.id,
+    )
+
+
+async def list_trash(
+    session: AsyncSession, principal: Principal, project_id: uuid.UUID
+) -> list[WhiteboardTrashed]:
+    """Trashed whiteboards the caller can open, newest first."""
+    rows = await session.execute(
+        visible_whiteboards(principal, project_id=project_id)
+        .where(Whiteboard.trashed_at.is_not(None))
+        .order_by(Whiteboard.trashed_at.desc(), Whiteboard.id)
+    )
+    return [
+        WhiteboardTrashed(
+            id=board.id,
+            project_id=board.project_id,
+            title=board.title,
+            level_rank=board.level_rank,
+            trashed_at=board.trashed_at,
+            purge_at=board.trashed_at + TRASH_RETENTION,
+        )
+        for board in (row.Whiteboard for row in rows)
+    ]
+
+
+async def _record_purge(
+    session: AsyncSession, workspace_id: uuid.UUID, whiteboard_id: uuid.UUID, reason: str
+) -> None:
+    await memory.remove_page_mirror(session, whiteboard_id, purge=True)
+    await events.emit(
+        session,
+        "whiteboard.purge",
+        workspace_id=workspace_id,
+        target_type="whiteboard",
+        target_id=whiteboard_id,
+        metadata={"reason": reason},
+    )
+
+
+async def purge_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> list[str]:
+    """Delete a trashed whiteboard, its memory mirror and its images for good.
+
+    Returns the storage keys of the images: delete the blobs once the transaction is
+    committed, with ``syna.storage.service.delete_blobs``.
+    """
+    board = found.whiteboard
+    images = await _image_ids(session, board.id)
+    await session.execute(delete(Whiteboard).where(Whiteboard.id == board.id))
+    await _record_purge(session, board.workspace_id, board.id, "manual")
+    return await storage.delete_attachments(session, images)
+
+
+async def purge_expired_trash(
+    session: AsyncSession, *, now: datetime | None = None
+) -> tuple[int, list[str]]:
+    """Delete for good the whiteboards trashed more than `TRASH_RETENTION` ago, with their images.
+
+    For a scheduler: the caller commits, then deletes the blobs of the returned storage
+    keys. Returns the number of whiteboards deleted and those keys.
+    """
+    cutoff = (now or datetime.now(UTC)) - TRASH_RETENTION
+    expired = select(Whiteboard.id).where(Whiteboard.trashed_at < cutoff)
+    images = list(
+        await session.scalars(
+            select(WhiteboardImage.attachment_id).where(WhiteboardImage.whiteboard_id.in_(expired))
+        )
+    )
+    rows = (
+        await session.execute(
+            delete(Whiteboard)
+            .where(Whiteboard.trashed_at < cutoff)
+            .returning(Whiteboard.id, Whiteboard.workspace_id)
+        )
+    ).all()
+    for row in rows:
+        await _record_purge(session, row.workspace_id, row.id, "expired")
+    return len(rows), await storage.delete_attachments(session, images)
+
+
+# --- Stored content ---------------------------------------------------------
+
+
+async def store_content(
+    session: AsyncSession,
+    whiteboard_id: uuid.UUID,
+    *,
+    state: bytes,
+    text: str,
+    snapshot: dict[str, Any],
+    editor_id: uuid.UUID | None,
+) -> int | None:
+    """Store the document of a whiteboard with what was derived from it; returns the new version.
+
+    When the text changed, the memory mirror is marked pending and a job copies
+    it a little later (`MIRROR_DELAY`), so that drawing does not rewrite the
+    memory at every pause. Returns None when the whiteboard is gone.
+    """
+    board = (
+        await session.execute(
+            select(
+                Whiteboard.workspace_id,
+                Whiteboard.version,
+                Whiteboard.content_text,
+                Whiteboard.trashed_at,
+                Whiteboard.updated_by_id,
+            )
+            .where(Whiteboard.id == whiteboard_id)
+            .with_for_update()
+        )
+    ).one_or_none()
+    if board is None:
+        return None
+    version = board.version + 1
+    text_changed = text != board.content_text
+    values: dict[str, Any] = {
+        "state": state,
+        "content_text": text,
+        "content_json": snapshot,
+        "version": version,
+        "updated_at": datetime.now(UTC),
+        "updated_by_id": editor_id or board.updated_by_id,
+    }
+    pending = text_changed and board.trashed_at is None
+    if pending:
+        values |= {"mirror_state": MirrorState.PENDING, "mirror_requested_at": func.now()}
+    await session.execute(
+        update(Whiteboard)
+        .where(Whiteboard.id == whiteboard_id)
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    if pending:
+        await enqueue_mirror(session, whiteboard_id, delay=MIRROR_DELAY)
+    await events.emit(
+        session,
+        "whiteboard.change_content",
+        workspace_id=board.workspace_id,
+        target_type="whiteboard",
+        target_id=whiteboard_id,
+        actor_user_id=editor_id,
+        payload={"text": text, "text_changed": text_changed, "version": version},
+        # A signal between domains, emitted every few seconds while a whiteboard is edited.
+        audit=False,
+    )
+    return version
+
+
+async def add_image(
+    session: AsyncSession, whiteboard_id: uuid.UUID, attachment_id: uuid.UUID
+) -> None:
+    session.add(WhiteboardImage(whiteboard_id=whiteboard_id, attachment_id=attachment_id))
+    await session.flush()
+
+
+# --- Preview ----------------------------------------------------------------
+
+
+async def set_preview(
+    session: AsyncSession, found: WhiteboardAccess, *, data: bytes, content_type: str
+) -> None:
+    await session.execute(
+        update(Whiteboard)
+        .where(Whiteboard.id == found.whiteboard.id)
+        .values(preview=data, preview_type=content_type)
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def get_preview(session: AsyncSession, whiteboard_id: uuid.UUID) -> tuple[bytes, str] | None:
+    row = (
+        await session.execute(
+            select(Whiteboard.preview, Whiteboard.preview_type).where(
+                Whiteboard.id == whiteboard_id
+            )
+        )
+    ).one_or_none()
+    if row is None or row.preview is None or row.preview_type is None:
+        return None
+    return row.preview, row.preview_type

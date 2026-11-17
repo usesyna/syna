@@ -10,7 +10,7 @@ from typing import Protocol
 
 from fastapi import status
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
@@ -187,6 +187,70 @@ async def trash(session: AsyncSession, attachment: Attachment, role: Role) -> No
         target_id=attachment.id,
         metadata={"project_id": attachment.project_id},
     )
+
+
+async def align_attachments(
+    session: AsyncSession,
+    attachment_ids: Collection[uuid.UUID],
+    *,
+    project_id: uuid.UUID,
+    level_rank: int,
+) -> None:
+    """Put attachments in a project, at least as confidential as ``level_rank``.
+
+    For content that owns its attachments (a whiteboard): they follow it when it
+    moves to another project of the workspace or its level is raised. A level is
+    never lowered here.
+    """
+    if not attachment_ids:
+        return
+    await session.execute(
+        update(Attachment)
+        .where(Attachment.id.in_(attachment_ids))
+        .values(
+            project_id=project_id,
+            level_rank=func.greatest(Attachment.level_rank, level_rank),
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def set_attachment_level(
+    session: AsyncSession, attachment_ids: Collection[uuid.UUID], *, level_rank: int
+) -> None:
+    """Give attachments exactly ``level_rank``: the explicit lowering of content that owns them."""
+    if not attachment_ids:
+        return
+    await session.execute(
+        update(Attachment)
+        .where(Attachment.id.in_(attachment_ids))
+        .values(level_rank=level_rank)
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def delete_attachments(
+    session: AsyncSession, attachment_ids: Collection[uuid.UUID]
+) -> list[str]:
+    """Delete attachments for good, for content that owns them and is itself deleted.
+
+    Returns their storage keys: the caller deletes the blobs once the deletion is
+    committed (:func:`delete_blobs`), as for the purge of the trash.
+    """
+    if not attachment_ids:
+        return []
+    keys = await session.scalars(
+        delete(Attachment)
+        .where(Attachment.id.in_(attachment_ids))
+        .returning(Attachment.storage_key)
+    )
+    return list(keys)
+
+
+async def delete_blobs(keys: Collection[str]) -> None:
+    storage = get_storage()
+    for key in keys:
+        await storage.delete(key)
 
 
 async def purge_trashed(session: AsyncSession, *, limit: int = 500) -> list[str]:

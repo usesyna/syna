@@ -1325,8 +1325,13 @@ async def mirror_page(
     url: str | None = None,
     author_user_id: uuid.UUID | None = None,
     updated_at: datetime | None = None,
+    source_type: str = PAGE_SOURCE_TYPE,
+    item_type: str = "page",
 ) -> MemoryItem:
     """Create or refresh the memory item that mirrors a page (kind ``page``).
+
+    Other content objects with their own id (a whiteboard) are mirrored the same
+    way, with their own ``source_type`` and ``item_type``, which apply on creation.
 
     The page decides everything: the mirror takes its project, level and plain
     text as given, and the pages domain is the one that audits a level or
@@ -1343,9 +1348,9 @@ async def mirror_page(
             workspace_id=project.workspace_id,
             project_id=project.id,
             level_rank=level_rank,
-            source_type=PAGE_SOURCE_TYPE,
+            source_type=source_type,
             external_id=str(page_id),
-            item_type="page",
+            item_type=item_type,
             title=title,
             body=body,
             body_format="text",
