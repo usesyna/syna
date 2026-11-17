@@ -15,7 +15,10 @@ access (``syna.memory.access.resolve_references``):
   on) is readable. Otherwise it is withheld: the question stays, with a notice.
 
 So a raised level, a trash, a project or workspace membership that ends, all
-apply at once to what was saved.
+apply at once to what was saved. A conversation asked in a workspace that
+requires two-step verification is out of reach of a credential that does not
+satisfy it (``syna.permissions``): left out of the list, 403
+``workspace.two_step_required`` when opened.
 """
 
 import uuid
@@ -23,9 +26,10 @@ from collections.abc import Sequence
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import ColumnElement, delete, func, select
+from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import permissions
 from syna.ask.models import AskConversation, AskTurn
 from syna.ask.schemas import AskSourceOut, AskTurnOut
 from syna.ask.service import MAX_HISTORY_TURNS, AskResult, HistoryTurn, Mode
@@ -44,7 +48,7 @@ def conversation_not_found() -> ApiError:
     )
 
 
-def _visible(principal: Principal) -> list[ColumnElement[bool]]:
+def _own(principal: Principal) -> list[ColumnElement[bool]]:
     conditions = [AskConversation.user_id == principal.user_id]
     if principal.workspace_id is not None:
         conditions.append(AskConversation.workspace_id == principal.workspace_id)
@@ -53,16 +57,34 @@ def _visible(principal: Principal) -> list[ColumnElement[bool]]:
     return conditions
 
 
+async def _visible(session: AsyncSession, principal: Principal) -> list[ColumnElement[bool]]:
+    conditions = _own(principal)
+    held = await permissions.workspaces_requiring_two_step(session, principal)
+    if held:
+        conditions.append(
+            or_(AskConversation.workspace_id.is_(None), AskConversation.workspace_id.not_in(held))
+        )
+    return conditions
+
+
 async def get_conversation(
     session: AsyncSession, principal: Principal, conversation_id: uuid.UUID, *, lock: bool = False
 ) -> AskConversation:
     stmt = select(AskConversation).where(
-        AskConversation.id == conversation_id, *_visible(principal)
+        AskConversation.id == conversation_id, *await _visible(session, principal)
     )
     if lock:
         stmt = stmt.with_for_update()
     conversation = await session.scalar(stmt)
     if conversation is None:
+        held = await session.scalar(
+            select(AskConversation.workspace_id).where(
+                AskConversation.id == conversation_id, *_own(principal)
+            )
+        )
+        if held is not None:
+            # Raises 403 workspace.two_step_required for a workspace held by two-step.
+            await permissions.require_workspace_access(session, principal, held)
         raise conversation_not_found()
     return conversation
 
@@ -70,7 +92,7 @@ async def get_conversation(
 async def list_conversations(
     session: AsyncSession, principal: Principal, *, limit: int, offset: int
 ) -> tuple[list[AskConversation], int]:
-    conditions = _visible(principal)
+    conditions = await _visible(session, principal)
     total = await session.scalar(
         select(func.count()).select_from(AskConversation).where(*conditions)
     )

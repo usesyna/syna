@@ -217,7 +217,7 @@ async def _save(
     return shown
 
 
-@router.post("/ask", responses=errors.responses(404, 422, 429))
+@router.post("/ask", responses=errors.responses(403, 404, 422, 429))
 async def ask_question(
     payload: AskRequest, principal: PrincipalDep, session: SessionDep
 ) -> AskTurnOut:
@@ -248,7 +248,7 @@ def _sse(event: str, data: BaseModel) -> bytes:
             "(see AskStartEvent, AskTokenEvent, AskTurnOut).",
             "content": {"text/event-stream": {"schema": {"type": "string"}}},
         },
-        **errors.responses(404, 422, 429),
+        **errors.responses(403, 404, 422, 429),
     },
 )
 async def ask_question_stream(
@@ -323,7 +323,7 @@ async def _detail(
     )
 
 
-@router.get("/ask/conversations/{conversation_id}", responses=errors.responses(404))
+@router.get("/ask/conversations/{conversation_id}", responses=errors.responses(403, 404))
 async def get_ask_conversation(
     conversation_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> AskConversationDetail:
@@ -336,7 +336,7 @@ async def get_ask_conversation(
     return await _detail(session, principal, conversation)
 
 
-@router.patch("/ask/conversations/{conversation_id}", responses=errors.responses(404))
+@router.patch("/ask/conversations/{conversation_id}", responses=errors.responses(403, 404))
 async def rename_ask_conversation(
     conversation_id: uuid.UUID,
     payload: AskConversationUpdate,
@@ -351,7 +351,7 @@ async def rename_ask_conversation(
 @router.delete(
     "/ask/conversations/{conversation_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=errors.responses(404),
+    responses=errors.responses(403, 404),
 )
 async def delete_ask_conversation(
     conversation_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
@@ -363,7 +363,7 @@ async def delete_ask_conversation(
 
 @router.put(
     "/ask/conversations/{conversation_id}/turns/{turn_id}/feedback",
-    responses=errors.responses(404),
+    responses=errors.responses(403, 404),
 )
 async def set_ask_feedback(
     conversation_id: uuid.UUID,
