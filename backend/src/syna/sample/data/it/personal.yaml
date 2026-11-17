@@ -40,8 +40,6 @@ pages:
     by: admin
     title: Progetti in corso
     body: |
-      # Progetti in corso
-
       | Progetto | Cliente | Prossimo passo | Scadenza |
       | --- | --- | --- | --- |
       | Cruscotto scorte | Panificio Fornaro | Proposta con due opzioni | Venerdì |
@@ -53,8 +51,6 @@ pages:
     by: admin
     title: Revisione settimanale
     body: |
-      # Revisione settimanale
-
       Ogni venerdì pomeriggio, mezz'ora.
 
       - [ ] Svuotare la posta e archiviare quello che serve
@@ -66,8 +62,6 @@ pages:
     by: admin
     title: Da leggere
     body: |
-      # Da leggere
-
       ## In lettura
 
       - Un libro sull'imparare in pubblico {{cite:personal-note-book}}

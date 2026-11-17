@@ -47,8 +47,6 @@ pages:
     by: admin
     title: Onboarding guide
     body: |
-      # Onboarding guide
-
       Welcome aboard. Your manager has a copy of this list too; go through it together on your first Friday.
 
       Larchwood makes Dispatch, the app maintenance companies use to plan and track work orders. Technicians use the phone app on site, often without signal; planners use the board in the browser. Our customers range from a 12-person building services firm to Harbourline Facilities with 140 technicians.
@@ -74,8 +72,6 @@ pages:
     parent: onboarding
     title: Your first week
     body: |
-      # Your first week
-
       - [ ] Sign in to the workspace and set your profile picture
       - [ ] Read {{page:welcome}} and {{page:writing-guide}}
       - [ ] Watch the recording of the last Harbourline pilot review {{cite:transcript-pilot-review}}
@@ -94,8 +90,6 @@ pages:
     by: admin
     title: How we write things down
     body: |
-      # How we write things down
-
       We are a small team spread over three cities. If something is only in someone's head or in a chat thread, it is lost the day that person is on holiday.
 
       ## Pages or memory?
@@ -130,8 +124,6 @@ pages:
     versions:
       - label: First draft
         body: |
-          # Dispatch 3.0 launch plan
-
           Dispatch 3.0 brings offline mode to the technician app and a new planner board. Route suggestions are also in scope.
 
           ## Dates
@@ -145,8 +137,6 @@ pages:
           - Pricing for existing customers
       - label: After the pilot review
         body: |
-          # Dispatch 3.0 launch plan
-
           Dispatch 3.0 brings offline mode to the technician app and a new planner board. Route suggestions stay in beta.
 
           ## Dates
@@ -159,8 +149,6 @@ pages:
           - Pricing for existing customers
           - Planner board performance for large accounts
     body: |
-      # Dispatch 3.0 launch plan
-
       Owner: Daniel Okafor. Status: on track for the go/no-go meeting.
 
       ## What ships
@@ -196,8 +184,6 @@ pages:
     parent: launch-plan
     title: Launch checklist
     body: |
-      # Launch checklist
-
       ## Product
 
       - [x] Duplicate fix merged and in rc2 {{cite:gh-412}}
@@ -227,8 +213,6 @@ pages:
     level: 20
     title: Pricing and packaging
     body: |
-      # Pricing and packaging
-
       Not to be shared outside Larchwood until general availability.
 
       | Plan | Price per seat per month | Includes |
@@ -249,8 +233,6 @@ pages:
     parent: launch-plan
     title: Launch FAQ for sales and success
     body: |
-      # Launch FAQ for sales and success
-
       **Does offline mode cost extra?**
       No. It is in every plan.
 
@@ -297,8 +279,6 @@ pages:
     by: writer
     title: Decision records
     body: |
-      # Decision records
-
       Every decision that changes what we build or how we sell it. The format is in {{page:writing-guide}}.
 
       | Record | Status |
@@ -311,8 +291,6 @@ pages:
     parent: decisions
     title: "DR-007: Offline mode is on for every account"
     body: |
-      # DR-007: Offline mode is on for every account
-
       Status: accepted.
 
       ## Context
@@ -333,8 +311,6 @@ pages:
     parent: decisions
     title: "DR-008: Route suggestions stay in beta"
     body: |
-      # DR-008: Route suggestions stay in beta
-
       Status: accepted.
 
       ## Context
@@ -356,8 +332,6 @@ pages:
     by: writer
     title: Weekly updates
     body: |
-      # Weekly updates
-
       Every Friday, five minutes to read. Newest first:
 
       - {{page:weekly-go-no-go}}
@@ -368,8 +342,6 @@ pages:
     parent: weekly
     title: "Weekly update: rc2 in the field"
     body: |
-      # Weekly update: rc2 in the field
-
       **Status: on track.**
 
       - rc2 reached every pilot account on Monday. Two duplicate reports since, both on phones still on 2.9 {{cite:ticket-2304}}.
@@ -385,8 +357,6 @@ pages:
     parent: weekly
     title: "Weekly update: go/no-go week"
     body: |
-      # Weekly update: go/no-go week
-
       **Status: on track, one risk.**
 
       - Go/no-go is on Thursday {{cite:chat-launch-date}}.
@@ -400,8 +370,6 @@ pages:
     by: writer
     title: "Retrospective: Harbourline pilot"
     body: |
-      # Retrospective: Harbourline pilot
-
       Six weeks, 140 technicians, 6 planners. Plan and success criteria: {{cite:doc-pilot-plan}}. Recording of the review with the customer: {{cite:transcript-pilot-review}}.
 
       ## What went well
@@ -437,8 +405,6 @@ pages:
     by: support
     title: Support handbook
     body: |
-      # Support handbook
-
       How we answer customers. Coverage and response targets are in {{cite:doc-support-hours}}.
 
       - {{page:triage}}: how to set the priority of a ticket
@@ -455,8 +421,6 @@ pages:
     parent: support-handbook
     title: Triage and priorities
     body: |
-      # Triage and priorities
-
       | Priority | When | Example |
       | --- | --- | --- |
       | Urgent | Data exposed, or nobody can work | Export link opened without login {{cite:ticket-2322}} |
@@ -473,14 +437,10 @@ pages:
     versions:
       - label: Before the export link incident
         body: |
-          # Escalation runbook
-
           1. Check the ticket has the account, the app version and the time it happened.
           2. Post in #eng-dispatch with the ticket number.
           3. If nobody answers within an hour, call the on-call engineer.
     body: |
-      # Escalation runbook
-
       ## Normal and high priority
 
       1. Check the ticket has the account, the app version and the time it happened. For sync problems ask for the app version first {{cite:fact-old-app}}.
@@ -501,8 +461,6 @@ pages:
     parent: support-handbook
     title: Credits and refunds
     body: |
-      # Credits and refunds
-
       Support can offer, without asking:
 
       - a credit of up to one month for seats billed by mistake, like Brightwell's deactivated users {{cite:ticket-2334}};
@@ -515,8 +473,6 @@ pages:
     parent: support-handbook
     title: Known issues in the 3.0 release candidates
     body: |
-      # Known issues in the 3.0 release candidates
-
       ## Photos cannot be attached offline
 
       The camera button is greyed out without signal {{cite:ticket-2310}}. Tell the customer to attach the photo from the job history once online. Do not promise a date.
@@ -553,8 +509,6 @@ pages:
     level: 20
     title: "Contract summary: Harbourline Facilities"
     body: |
-      # Contract summary: Harbourline Facilities
-
       | | |
       | --- | --- |
       | Customer since | Four years |
@@ -577,8 +531,6 @@ pages:
     by: support
     title: "Support review: last month"
     body: |
-      # Support review: last month
-
       **Tickets:** 214 received, 198 solved. Median first response 52 minutes.
 
       ## Themes
@@ -598,8 +550,6 @@ pages:
     by: writer
     title: Engineering handbook
     body: |
-      # Engineering handbook
-
       - {{page:architecture}}: how a change travels from the phone to the planner
       - {{page:release-process}}: from pull request to the app stores
       - {{page:runbook-sync}}: what to do when sync falls behind
@@ -612,8 +562,6 @@ pages:
     parent: engineering-handbook
     title: "Architecture: offline sync"
     body: |
-      # Architecture: offline sync
-
       The diagram is on the whiteboard {{cite:board-sync}}.
 
       The technician app keeps a queue of changes. When the phone reconnects, the queue is sent to the sync API in order. Each change carries an idempotency key generated when it was queued, so a retried request is answered with the stored result instead of being applied twice {{cite:gh-412}}.
@@ -633,8 +581,6 @@ pages:
     parent: engineering-handbook
     title: Release process
     body: |
-      # Release process
-
       1. Every pull request needs one review and green tests. Offline changes also need the reconnect test with a long offline period, added after the pilot.
       2. Release candidates go to pilot accounts first, then to everyone a week later.
       3. The mobile apps go to the stores three days before a server release that needs them.
@@ -652,13 +598,9 @@ pages:
     versions:
       - label: First version
         body: |
-          # Runbook: sync falls behind
-
           1. Check the queue depth on the sync dashboard.
           2. Restart the sync workers.
     body: |
-      # Runbook: sync falls behind
-
       **Symptoms:** technicians see "changes waiting" for more than ten minutes, planners see stale jobs.
 
       1. Check the queue depth on the sync dashboard. Normal is under 100.
@@ -673,8 +615,6 @@ pages:
     parent: engineering-handbook
     title: On-call handover notes
     body: |
-      # On-call handover notes
-
       ## Jonas to Felix
 
       - Quiet week. One sync backlog on Tuesday night during the database maintenance, cleared in 20 minutes.
@@ -690,8 +630,6 @@ pages:
     level: 20
     title: "Incident review: export links without login"
     body: |
-      # Incident review: export links without login
-
       Severity: high. Status: closed.
 
       ## What happened
@@ -725,8 +663,6 @@ pages:
     level: 30
     title: Salary bands
     body: |
-      # Salary bands
-
       Gross yearly salary, before the annual review. Principles: {{cite:doc-comp-philosophy}}.
 
       | Role | Level 1 | Level 2 | Level 3 |
@@ -743,8 +679,6 @@ pages:
     level: 20
     title: Hiring plan for the next two quarters
     body: |
-      # Hiring plan for the next two quarters
-
       | Role | Team | When | Why |
       | --- | --- | --- | --- |
       | Mobile engineer | Engineering | Now | Photos offline and the next offline features |

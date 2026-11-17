@@ -40,8 +40,6 @@ pages:
     by: admin
     title: Current projects
     body: |
-      # Current projects
-
       | Project | Client | Next step | Due |
       | --- | --- | --- | --- |
       | Stock dashboard | Fernhill | Proposal with two options | Friday |
@@ -53,8 +51,6 @@ pages:
     by: admin
     title: Weekly review
     body: |
-      # Weekly review
-
       Every Friday afternoon, thirty minutes.
 
       - [ ] Empty the inbox and file what matters
@@ -66,8 +62,6 @@ pages:
     by: admin
     title: Reading list
     body: |
-      # Reading list
-
       ## Reading now
 
       - A book on writing in public {{cite:personal-note-book}}
