@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Command palette · Syna</title>
+<script>
+  // Theme and transparency: URL (?theme=dark&glass=off, #dark) wins, then the saved choice.
+  (function () {
+    var root = document.documentElement, q = new URLSearchParams(location.search), hash = location.hash.slice(1);
+    function saved(k) { try { return localStorage.getItem("syna-glass-" + k); } catch (e) { return null; } }
+    var theme = q.get("theme") || (hash === "dark" || hash === "light" ? hash : saved("theme"));
+    root.dataset.theme = theme === "dark" ? "dark" : "light";
+    var glass = q.get("glass") || saved("glass");
+    if (glass === "off") root.dataset.transparency = "reduced";
+    if (q.has("bare")) root.dataset.bare = "";
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Figtree:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="glass.css">
+<style>
+/* The command palette, the slash menu and a context menu, each shown over the same page. */
+.fig { width: 100%; max-width: 560px; height: auto; font-family: var(--font-text); font-size: 12px; }
+.fig-line { fill: none; stroke: var(--color-border-control); stroke-width: 1.4; }
+.fig-box { fill: var(--color-surface); stroke: var(--color-border-control); stroke-width: 1.2; }
+.fig-box--key { stroke: var(--color-secondary-text); stroke-width: 1.6; fill: var(--color-secondary-soft); }
+.fig-text { fill: var(--color-fg-muted); font-weight: 500; }
+.fig-text--key { fill: var(--color-fg); font-weight: 650; font-size: 13px; }
+@media (max-width: 760px) { .figure__img { display: block; overflow-x: auto; } .fig { min-width: 500px; } }
+.scope { font-weight: var(--weight-medium); gap: 3px; padding: 0 6px; }
+.access-note { display: flex; gap: var(--space-1-5); margin-top: var(--space-3); font-size: var(--text-xs); line-height: var(--leading-snug); color: var(--color-fg-subtle); }
+.block--empty { min-height: 28px; }
+.block--empty::after { content: ""; display: inline-block; width: 1.5px; height: 1.15em; margin-left: 1px; vertical-align: text-bottom; background: var(--color-secondary-text); }
+
+.layer { display: none; }
+[data-state="palette"] .layer--palette { display: grid; position: absolute; inset: 0; z-index: var(--z-modal); justify-items: center; align-content: start; padding-top: 84px; }
+[data-state="palette"] .layer--palette > .veil { z-index: 0; }
+[data-state="palette"] .layer--palette > .palette { position: relative; z-index: 1; }
+[data-state="slash"] .layer--slash, [data-state="context"] .layer--context { display: block; position: fixed; z-index: var(--z-float); }
+
+.glyph { display: grid; place-items: center; flex: none; width: 20px; height: 20px; }
+.glyph--ask { border-radius: var(--radius-xs); background: var(--color-accent); color: var(--color-on-accent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3); }
+.glyph--ask .icon { width: 12px; height: 12px; stroke-width: 2; }
+
+.preview__kind { display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-xs); color: var(--color-fg-subtle); }
+.preview__title { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 650; letter-spacing: var(--tracking-heading); line-height: 1.25; }
+.preview__tags { display: flex; align-items: center; gap: var(--space-3); }
+.preview__text { font-size: var(--text-md); line-height: 1.6; color: var(--color-fg); }
+.preview__facts { display: grid; gap: var(--space-2); margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--color-border); font-size: var(--text-sm); color: var(--color-fg-muted); }
+.preview__facts div { display: flex; gap: var(--space-2); }
+.preview__facts .icon { margin-top: 2px; color: var(--color-fg-subtle); }
+
+.slash-menu { width: 304px; max-height: 420px; }
+.slash-menu .menu__item { min-height: 44px; gap: var(--space-2-5); }
+.tile { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: var(--radius-sm); background: var(--color-raised); box-shadow: inset 0 0 0 1px var(--glass-border), 0 1px 1px rgba(16, 38, 30, 0.05); color: var(--color-fg-muted); }
+.menu__item.is-selected .tile { color: var(--color-secondary-text); }
+
+.proto--state { bottom: 58px; padding: 0 var(--space-1-5); }
+@media (max-width: 760px) { .proto--state { top: 100px; bottom: auto; } .palette__cols { grid-template-columns: minmax(0, 1fr); } .palette__preview { display: none; } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H5.5A1.5 1.5 0 0 1 4 19z"/></symbol>
+    <symbol id="i-ask" viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4.5 19.5l1.4-4.2A7.5 7.5 0 1 1 20 11.5Z"/></symbol>
+    <symbol id="i-memory" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.3"/><circle cx="18" cy="6" r="2.3"/><circle cx="12" cy="13" r="2.6"/><circle cx="8" cy="19.5" r="2"/><path d="m7.6 8.7 2.6 2.6M16.3 7.6l-2.6 3.4M10.8 15.3l-1.7 2.5"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13.5 6.5 5.5h11l2.5 8V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></symbol>
+    <symbol id="i-updown" viewBox="0 0 24 24"><path d="m8 9.5 4-4 4 4"/><path d="m8 14.5 4 4 4-4"/></symbol>
+    <symbol id="i-page" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="M13.5 3.5V8H18M8.5 12.5h7M8.5 16h5"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></symbol>
+    <symbol id="i-wb" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="13" rx="2.5"/><path d="M8 21l2-4M16 21l-2-4"/><path d="M7.5 12.5c1.5-3 3-3 4 0s2.5 3 4.5-2"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4 4 9-9"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><circle cx="6.5" cy="6" r="2.3"/><circle cx="6.5" cy="18" r="2.3"/><circle cx="17.5" cy="18" r="2.3"/><path d="M6.5 8.3v7.4M17.5 15.7V10a3 3 0 0 0-3-3h-4"/><path d="m12.5 4.5-2.5 2.5 2.5 2.5"/></symbol>
+    <symbol id="i-jira" viewBox="0 0 24 24"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/><path d="M12 8.5 15.5 12 12 15.5 8.5 12Z"/></symbol>
+    <symbol id="i-webhook" viewBox="0 0 24 24"><path d="M9.5 7.5a3 3 0 1 1 4.2 2.7L16.5 15"/><path d="M5.6 16.6a3 3 0 1 0 4.4 2.4h6"/><path d="M18.5 19.2a3 3 0 1 0-1.5-5.6l-3-5"/></symbol>
+    <symbol id="i-slack" viewBox="0 0 24 24"><path d="M9.5 4 8 20M16 4l-1.5 16M4.5 9h15.5M4 15h15.5"/></symbol>
+    <symbol id="i-drive" viewBox="0 0 24 24"><path d="M9 4h6l6 10.5-3 5H6l-3-5Z"/><path d="m9 4 6 10.5M3 14.5h18M15 4 9 14.5"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7.5 7.5 6 7.5-6"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3.5v4M15 3.5v4M6.5 7.5h11V11a5.5 5.5 0 0 1-11 0zM12 16.5v4"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6Z"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5 12 3.5l4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 10h17M3.5 14.5h17"/></symbol>
+    <symbol id="i-board" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="5" height="15" rx="1.5"/><rect x="10.5" y="4.5" width="5" height="10" rx="1.5"/><rect x="17.5" y="4.5" width="3" height="7" rx="1.2"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4.5M5 5h11l-2 4 2 4H5"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></symbol>
+    <symbol id="i-status" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 24 24"><path d="M9.5 4 8 20M16 4l-1.5 16M4.5 9h15.5M4 15h15.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="M19 11.5 12 18.5a4.5 4.5 0 0 1-6.4-6.4l7.4-7.4a3 3 0 0 1 4.3 4.3l-7.4 7.4a1.5 1.5 0 0 1-2.1-2.1l6.7-6.7"/></symbol>
+    <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M15.5 12v1.5a2.5 2.5 0 0 0 5 0V12a8.5 8.5 0 1 0-3.4 6.8"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></symbol>
+    <symbol id="i-thumb" viewBox="0 0 24 24"><path d="M7.5 10.5v9H5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM7.5 10.5 11 3.5a2 2 0 0 1 2 2v3.5h5.2a2 2 0 0 1 2 2.3l-1.1 6.5a2 2 0 0 1-2 1.7H7.5"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1L19.5 9M19.5 4v5h-5M19.5 12a7.5 7.5 0 0 1-13 5.1L4.5 15M4.5 20v-5h5"/></symbol>
+    <symbol id="i-auto" viewBox="0 0 24 24"><path d="M12 4v4M12 16v4M4 12h4M16 12h4"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h8M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M8 16 16.5 7.5M9.5 7.5h7v7"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7Z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.5 21 19.5H3Z"/><path d="M12 10.5v4M12 17v.2"/></symbol>
+    <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.3 2.4 2.4 4.6-5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 11.5A1.5 1.5 0 0 0 8.8 20h6.4a1.5 1.5 0 0 0 1.5-1.5L17.5 7M10 11v5M14 11v5"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M12 5v14M7 14l5 5 5-5"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4.5 6.5h15M7.5 12h9M10.5 17.5h3"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 4 2.4 5 5.4.7-4 3.8 1 5.5-4.8-2.7L7.2 19l1-5.5-4-3.8L9.6 9Z"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><g class="solid"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></g></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4.5 7h15M4.5 12h15M4.5 17h15"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M8 15.5H6.5L3.5 18V7A1.5 1.5 0 0 1 5 5.5h9A1.5 1.5 0 0 1 15.5 7v2"/><path d="M10.5 11.5A1.5 1.5 0 0 1 12 10h7a1.5 1.5 0 0 1 1.5 1.5V20l-3-2.5H12a1.5 1.5 0 0 1-1.5-1.5Z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="m4.5 17 4.5-4 3.5 3 3-2.5 4.5 3.5"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m9 8-4.5 4L9 16M15 8l4.5 4-4.5 4"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9.5 7h10M9.5 12h10M9.5 17h10M5 7h.2M5 12h.2M5 17h.2"/></symbol>
+    <symbol id="i-todo" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="3"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></symbol>
+    <symbol id="i-h" viewBox="0 0 24 24"><path d="M6.5 5.5v13M17.5 5.5v13M6.5 12h11"/></symbol>
+    <symbol id="i-quote" viewBox="0 0 24 24"><path d="M5 6.5v11M9.5 8.5h10M9.5 12h10M9.5 15.5h6"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.3-5.4L4.5 9M4.5 4.5V9H9M12 8v4.5l2.8 1.7"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5a6 6 0 0 1 12 0M16 5.6a3.2 3.2 0 0 1 0 5.8M17.5 14.2a6 6 0 0 1 3.5 5.3"/></symbol>
+    <symbol id="i-user-plus" viewBox="0 0 24 24"><circle cx="10" cy="8.5" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0M19 8v5M16.5 10.5h5"/></symbol>
+    <symbol id="i-user-minus" viewBox="0 0 24 24"><circle cx="10" cy="8.5" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0M16.5 10.5h5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+    <symbol id="i-lvl-0" viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6Z"/></symbol>
+    <symbol id="i-lvl-1" viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6Z"/><path class="solid" d="M6.4 15.5h11.2c-1.2 2.3-3.2 4-5.6 5-2.4-1-4.4-2.7-5.6-5Z"/></symbol>
+    <symbol id="i-lvl-2" viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6Z"/><path class="solid" d="M5 11.5h14c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9Z"/></symbol>
+    <symbol id="i-lvl-3" viewBox="0 0 24 24"><path style="fill:currentColor" d="M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6Z"/></symbol>
+    <symbol id="i-arrow-r" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-enter" viewBox="0 0 24 24"><path d="M19 6v6a2 2 0 0 1-2 2H6M9.5 10.5 6 14l3.5 3.5"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9.5 17.5h5M10.5 20.5h3M12 3.5a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2v1h5v-1c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3.5Z"/></symbol>
+    <symbol id="i-comment" viewBox="0 0 24 24"><path d="M5 5.5h14A1.5 1.5 0 0 1 20.5 7v8a1.5 1.5 0 0 1-1.5 1.5h-6.5L8 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5Z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M4.5 7A1.5 1.5 0 0 1 6 5.5h3.5l2 2.5H18A1.5 1.5 0 0 1 19.5 9.5V17A1.5 1.5 0 0 1 18 18.5H6A1.5 1.5 0 0 1 4.5 17Z"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M5 9.5h9a5 5 0 0 1 0 10H9M8.5 6 5 9.5 8.5 13"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2H5ZM10 21h4"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></symbol>
+    <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 14a4.2 4.2 0 0 0 7 0M9 9.8v.2M15 9.8v.2"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4.5h6l-1 5 3 3.5H7l3-3.5ZM12 13v7"/></symbol>
+    <symbol id="i-close-panel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15M8 10l2.5 2L8 14"/></symbol>
+  </defs>
+</svg>
+
+<div class="app app--panel" data-state="palette" id="app">
+<aside class="sidebar glass glass--chrome" id="sidebar" aria-label="Workspace">
+  <div class="sidebar__head">
+    <button class="workspace" aria-label="Switch workspace, current: Larkfield">
+      <span class="mark-tile">
+        <svg class="mark" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+          <path class="mark__link" d="M5.5 6.5 12 12l7-5M12 12l-1.8 7.5"/>
+          <circle class="mark__node" cx="5" cy="6" r="2.6"/><circle class="mark__node" cx="19.5" cy="6.5" r="2.6"/><circle class="mark__node mark__node--pine" cx="10" cy="20" r="2.6"/>
+          <circle class="mark__core" cx="12" cy="12" r="3.8"/>
+        </svg>
+      </span>
+      <span class="workspace__name">Larkfield</span>
+      <svg class="icon icon--sm"><use href="#i-updown"/></svg>
+    </button>
+    <a class="search-trigger" href="palette.html">
+      <svg class="icon"><use href="#i-search"/></svg>
+      <span>Search or jump to</span>
+      <kbd class="kbd">⌘K</kbd>
+    </a>
+  </div>
+
+  <div class="sidebar__scroll">
+    <nav class="tree" aria-label="Main">
+      <a class="nav-item" href="app.html"><svg class="icon"><use href="#i-home"/></svg><span class="label">Home</span></a>
+      <a class="nav-item" href="app.html"><svg class="icon"><use href="#i-ask"/></svg><span class="label">Ask Syna</span></a>
+      <a class="nav-item" href="memories.html"><svg class="icon"><use href="#i-memory"/></svg><span class="label">Memories</span></a>
+      <a class="nav-item" href="memories.html"><svg class="icon"><use href="#i-inbox"/></svg><span class="label">Review inbox</span><span class="count">12</span></a>
+      <a class="nav-item" href="chat.html"><svg class="icon"><use href="#i-chat"/></svg><span class="label">Chat</span><span class="count">3</span></a>
+      <a class="nav-item" href="admin.html"><svg class="icon"><use href="#i-users"/></svg><span class="label">People and access</span></a>
+    </nav>
+
+    <div class="sidebar__section">
+      <div class="sidebar__label">Projects <button class="icon-btn icon-btn--xs" aria-label="New project"><svg class="icon icon--sm"><use href="#i-plus"/></svg></button></div>
+      <div class="tree">
+        <a class="nav-item" href="app.html"><span class="twisty"><svg class="icon icon--xs"><use href="#i-chev-d"/></svg></span><span class="proj-mark id-1">A</span><span class="label">Atlas Platform</span></a>
+        <div class="tree__children">
+          <a class="nav-item" href="app.html" aria-current="page"><svg class="icon"><use href="#i-page"/></svg><span class="label">Authentication redesign</span></a>
+          <a class="nav-item" href="app.html"><svg class="icon"><use href="#i-page"/></svg><span class="label">Onboarding guide</span><span class="row-actions"><span class="icon-btn icon-btn--xs"><svg class="icon icon--sm"><use href="#i-more"/></svg></span><span class="icon-btn icon-btn--xs"><svg class="icon icon--sm"><use href="#i-plus"/></svg></span></span></a>
+          <a class="nav-item" href="app.html"><svg class="icon"><use href="#i-todo"/></svg><span class="label">Release checklist</span></a>
+          <a class="nav-item" href="app.html"><svg class="icon"><use href="#i-db"/></svg><span class="label">Roadmap</span></a>
+          <a class="nav-item" href="app.html"><svg class="icon"><use href="#i-wb"/></svg><span class="label">System architecture</span></a>
+        </div>
+        <a class="nav-item" href="app.html"><span class="twisty"><svg class="icon icon--xs"><use href="#i-chev-r"/></svg></span><span class="proj-mark id-2">M</span><span class="label">Mobile app</span></a>
+        <a class="nav-item" href="app.html"><span class="twisty"><svg class="icon icon--xs"><use href="#i-chev-r"/></svg></span><span class="proj-mark id-3">C</span><span class="label">Customer success</span></a>
+        <a class="nav-item" href="app.html"><span class="twisty"><svg class="icon icon--xs"><use href="#i-chev-r"/></svg></span><span class="proj-mark id-6">G</span><span class="label">General</span></a>
+      </div>
+    </div>
+
+    <div class="sidebar__section">
+      <div class="sidebar__label">Sources <button class="icon-btn icon-btn--xs" aria-label="Connect a source"><svg class="icon icon--sm"><use href="#i-plus"/></svg></button></div>
+      <div class="tree">
+        <a class="nav-item source-row src-jira" href="#"><svg class="icon src-mark"><use href="#i-jira"/></svg><span class="label">Jira</span><span class="meta">2 min ago</span></a>
+        <a class="nav-item source-row src-github" href="#"><svg class="icon src-mark"><use href="#i-github"/></svg><span class="label">GitHub</span><span class="meta">5 min ago</span></a>
+        <a class="nav-item source-row src-drive" href="#"><svg class="icon src-mark"><use href="#i-drive"/></svg><span class="label">Shared drive</span><span class="meta">1 h ago</span></a>
+      </div>
+    </div>
+  </div>
+
+  <div class="sidebar__foot">
+    <button class="user" aria-label="Account: Marta Rossi, owner">
+      <span class="avatar id-2">MR</span>
+      <span class="user__text"><span class="user__name">Marta Rossi</span><span class="user__role">Owner</span></span>
+    </button>
+    <button class="icon-btn" data-action="theme" aria-label="Switch between light and dark">
+      <svg class="icon when-light"><use href="#i-moon"/></svg><svg class="icon when-dark"><use href="#i-sun"/></svg>
+    </button>
+    <a class="icon-btn" href="admin.html" aria-label="Settings"><svg class="icon"><use href="#i-gear"/></svg></a>
+  </div>
+</aside>
+<div class="nav-veil" data-action="nav-close"></div>
+
+<main class="sheet paper" id="main">
+  <div class="sheet__main">
+    <header class="topbar">
+      <button class="icon-btn only-phone" data-action="nav" aria-label="Open navigation"><svg class="icon"><use href="#i-menu"/></svg></button>
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <a href="#" class="not-phone">Atlas Platform</a><span class="slash not-phone">/</span>
+        <span class="crumb" aria-current="page">Authentication redesign</span>
+      </nav>
+      <button class="level level--internal" aria-label="Confidentiality level: Internal. Change who can open this page"><svg class="icon"><use href="#i-lvl-1"/></svg>Internal<svg class="icon chev"><use href="#i-chev-d"/></svg></button>
+      <span class="topbar__spacer"></span>
+      <span class="saved not-phone"><svg class="icon icon--sm"><use href="#i-check"/></svg>Saved</span>
+      <span class="avatar-stack not-phone" role="img" aria-label="Luca Bianchi and Sara Conti are editing, Jonas Weber is viewing" style="margin: 0 8px 0 10px">
+        <span class="avatar avatar--sm id-4">LB</span>
+        <span class="avatar avatar--sm id-5">SC</span>
+        <span class="avatar avatar--sm id-6 is-idle">JW</span>
+      </span>
+      <button class="btn btn--secondary btn--sm share"><svg class="icon icon--sm"><use href="#i-share"/></svg><span>Share</span></button>
+      <span class="sep not-phone"></span>
+      <button class="icon-btn not-phone is-on" aria-label="Ask Syna" aria-pressed="true"><svg class="icon"><use href="#i-ask"/></svg></button>
+      <button class="icon-btn not-phone" aria-label="Version history"><svg class="icon"><use href="#i-history"/></svg></button>
+      <button class="icon-btn" aria-label="More"><svg class="icon"><use href="#i-more"/></svg></button>
+    </header>
+
+    <div class="sheet__scroll">
+      <article class="doc">
+        <h1 class="doc__title">Authentication redesign</h1>
+        <p class="doc__meta">Edited 4 minutes ago by <b>Luca Bianchi</b><span class="dot"></span>Created by <b>Marta Rossi</b> on Oct 2</p>
+
+        <div class="doc__body">
+          <div class="block">
+            <div class="block__gutter"><button class="block__btn" aria-label="Add a block below"><svg class="icon icon--sm"><use href="#i-plus"/></svg></button><button class="block__btn block__btn--drag" aria-label="Drag to move, click for options"><svg class="icon icon--sm"><use href="#i-grip"/></svg></button></div>
+            <p>The Atlas Platform login has grown three separate code paths over two years, and enterprise customers keep falling into the gaps between them. This redesign replaces them with a single authentication service that handles local accounts and OIDC single sign-on, so every customer sees one login screen and one session model.</p>
+          </div>
+
+          <div class="block block--h">
+            <div class="block__gutter"><button class="block__btn" aria-label="Add a block below"><svg class="icon icon--sm"><use href="#i-plus"/></svg></button><button class="block__btn block__btn--drag" aria-label="Drag to move, click for options"><svg class="icon icon--sm"><use href="#i-grip"/></svg></button></div>
+            <h2>Context</h2>
+          </div>
+
+          <div class="block">
+            <div class="block__gutter"><button class="block__btn" aria-label="Add a block below"><svg class="icon icon--sm"><use href="#i-plus"/></svg></button><button class="block__btn block__btn--drag" aria-label="Drag to move, click for options"><svg class="icon icon--sm"><use href="#i-grip"/></svg></button></div>
+            <p>Single sign-on became urgent when <span class="cite-wrap"><a class="cite src-jira" href="memories.html"><svg class="icon"><use href="#i-jira"/></svg><b>ATL-482</b><span>Sign-in loops for enterprise pilots</span></a><span class="cite-pop glass" role="tooltip">
+              <span class="cite-pop__head src-jira"><svg class="icon icon--sm src-mark"><use href="#i-jira"/></svg>Jira issue, imported Oct 14</span>
+              <span class="cite-pop__title">ATL-482 · Sign-in loops for enterprise pilots</span>
+              <span class="cite-pop__text">Pilot users are redirected back to the login page after a successful SSO response. Reproduced on both pilot tenants.</span>
+              <span class="cite-pop__foot"><span class="level level--internal"><svg class="icon"><use href="#i-lvl-1"/></svg>Internal</span><span class="verified"><svg class="icon icon--sm"><use href="#i-check-circle"/></svg>Verified</span><span style="margin-left:auto">Cited in 3 pages</span></span>
+            </span></span> started blocking two enterprise pilots in October. What remains is session handling, since the provider itself already landed in <a class="cite src-github" href="memories.html"><svg class="icon"><use href="#i-github"/></svg><b>PR #213</b><span>Add OIDC provider</span></a>. <a class="mention" href="#">@Luca Bianchi</a> owns the rollout and <a class="mention" href="#">@Sara Conti</a> reviews the session model.</p>
+          </div>
+
+          <div class="block">
+            <div class="block__gutter"><button class="block__btn" aria-label="Add a block below"><svg class="icon icon--sm"><use href="#i-plus"/></svg></button><button class="block__btn block__btn--drag" aria-label="Drag to move, click for options"><svg class="icon icon--sm"><use href="#i-grip"/></svg></button></div>
+            <div class="callout"><svg class="icon"><use href="#i-flag"/></svg><p><strong>Decision</strong>&ensp;We ship local login and OIDC together in v1. Magic links move to v1.1.</p></div>
+          </div>
+
+          <div class="block">
+            <div class="block__gutter"><button class="block__btn" aria-label="Add a block below"><svg class="icon icon--sm"><use href="#i-plus"/></svg></button><button class="block__btn block__btn--drag" aria-label="Drag to move, click for options"><svg class="icon icon--sm"><use href="#i-grip"/></svg></button></div>
+            <figure class="figure">
+              <div class="figure__img">
+                <svg class="fig" viewBox="0 0 680 220" role="img" aria-label="Three login paths merge into one authentication service">
+                  <path class="fig-line" d="M172 46C236 46 236 110 300 110M172 110H300M172 174C236 174 236 110 300 110M460 110H520"/>
+                  <rect class="fig-box" x="24" y="28" width="148" height="36" rx="8"/><text class="fig-text" x="98" y="50" text-anchor="middle">Password form</text>
+                  <rect class="fig-box" x="24" y="92" width="148" height="36" rx="8"/><text class="fig-text" x="98" y="114" text-anchor="middle">Magic link</text>
+                  <rect class="fig-box" x="24" y="156" width="148" height="36" rx="8"/><text class="fig-text" x="98" y="178" text-anchor="middle">Legacy SSO</text>
+                  <rect class="fig-box fig-box--key" x="300" y="84" width="160" height="52" rx="8"/><text class="fig-text fig-text--key" x="380" y="107" text-anchor="middle">Auth service</text><text class="fig-text" x="380" y="124" text-anchor="middle" font-size="11">local accounts + OIDC</text>
+                  <rect class="fig-box" x="520" y="92" width="136" height="36" rx="8"/><text class="fig-text" x="588" y="114" text-anchor="middle">One session model</text>
+                </svg>
+              </div>
+              <figcaption>Three login paths today, one authentication service after the redesign.</figcaption>
+            </figure>
+          </div>
+
+          <div class="block block--h">
+            <div class="block__gutter"><button class="block__btn" aria-label="Add a block below"><svg class="icon icon--sm"><use href="#i-plus"/></svg></button><button class="block__btn block__btn--drag" aria-label="Drag to move, click for options"><svg class="icon icon--sm"><use href="#i-grip"/></svg></button></div>
+            <h2>Session model</h2>
+          </div>
+
+          <div class="block">
+            <div class="block__gutter"><button class="block__btn" aria-label="Add a block below"><svg class="icon icon--sm"><use href="#i-plus"/></svg></button><button class="block__btn block__btn--drag" aria-label="Drag to move, click for options"><svg class="icon icon--sm"><use href="#i-grip"/></svg></button></div>
+            <p>Sessions last 12 hours for local accounts and follow the identity provider for single sign-on, capped at 24 hours. Every setting lives in one file:</p>
+          </div>
+
+          <div class="block">
+            <div class="block__gutter"><button class="block__btn" aria-label="Add a block below"><svg class="icon icon--sm"><use href="#i-plus"/></svg></button><button class="block__btn block__btn--drag" aria-label="Drag to move, click for options"><svg class="icon icon--sm"><use href="#i-grip"/></svg></button></div>
+            <div class="code">
+              <div class="code__head"><span>YAML</span><button class="btn btn--quiet btn--sm" style="height:24px"><svg class="icon icon--sm"><use href="#i-copy"/></svg>Copy</button></div>
+<pre><code><span class="c"># auth-service/config/session.yaml</span>
+<span class="k">session</span>:
+  <span class="k">local_ttl</span>: <span class="n">12h</span>
+  <span class="k">sso_ttl</span>: <span class="s">provider</span>        <span class="c"># follow the identity provider</span>
+  <span class="k">sso_ttl_max</span>: <span class="n">24h</span>
+  <span class="k">refresh</span>: <span class="s">sliding</span>
+  <span class="k">revoke_on_password_change</span>: <span class="n">true</span></code></pre>
+            </div>
+          </div>
+
+          <div class="block block--h">
+            <div class="block__gutter"><button class="block__btn" aria-label="Add a block below"><svg class="icon icon--sm"><use href="#i-plus"/></svg></button><button class="block__btn block__btn--drag" aria-label="Drag to move, click for options"><svg class="icon icon--sm"><use href="#i-grip"/></svg></button></div>
+            <h2>Open questions</h2>
+          </div>
+
+          <div class="block">
+            <div class="block__gutter"><button class="block__btn" aria-label="Add a block below"><svg class="icon icon--sm"><use href="#i-plus"/></svg></button><button class="block__btn block__btn--drag" aria-label="Drag to move, click for options"><svg class="icon icon--sm"><use href="#i-grip"/></svg></button></div>
+            <ul class="todo">
+              <li class="is-done"><label class="check"><input type="checkbox" checked aria-label="Done"><span class="check__box"><svg class="icon"><use href="#i-check"/></svg></span></label><span>Confirm the tenant configuration with IT</span></li>
+              <li><label class="check"><input type="checkbox" aria-label="Done"><span class="check__box"><svg class="icon"><use href="#i-check"/></svg></span></label><span>How long should sessions last for OIDC users?<span class="remote-caret id-4" aria-label="Luca Bianchi is typing here"><i class="remote-caret__flag">Luca Bianchi</i></span></span></li>
+              <li><label class="check"><input type="checkbox" aria-label="Done"><span class="check__box"><svg class="icon"><use href="#i-check"/></svg></span></label><span>Do SSO-only accounts keep password reset?</span></li>
+            </ul>
+          </div>
+
+          <div class="block block--empty" id="slash-anchor">/</div>
+        </div>
+      </article>
+    </div>
+  </div>
+</main>
+
+<aside class="panel glass glass--chrome" aria-label="Ask Syna">
+  <div class="panel__head">
+    <h2 class="panel__title">Ask Syna</h2>
+    <button class="btn btn--quiet btn--sm scope" aria-label="Search in: Atlas Platform. Change">in Atlas Platform<svg class="icon icon--xs"><use href="#i-chev-d"/></svg></button>
+    <span class="topbar__spacer"></span>
+    <button class="icon-btn" aria-label="New question"><svg class="icon"><use href="#i-edit"/></svg></button>
+    <button class="icon-btn" aria-label="Close panel"><svg class="icon"><use href="#i-x"/></svg></button>
+  </div>
+
+  <div class="panel__body">
+    <p class="ask-q">Why did we move the SSO deadline?</p>
+
+    <div class="ask-a paper">
+      <p>The deadline moved from November 14 to November 28 because enterprise pilot users were stuck in a redirect loop at <span style="white-space:nowrap">sign-in <a class="cite-n" href="#s1" aria-label="Source 1">1</a>.</span></p>
+      <p>Instead of patching the old flow, the team chose to ship the new OIDC provider alongside local login, which added two weeks of session <span style="white-space:nowrap">work <a class="cite-n" href="#s2" aria-label="Source 2">2</a>.</span></p>
+      <div class="ask-trust">
+        <span>Built from 2 memories you can open</span>
+        <span class="topbar__spacer"></span>
+        <button class="icon-btn icon-btn--xs" aria-label="Copy answer"><svg class="icon icon--sm"><use href="#i-copy"/></svg></button>
+        <button class="icon-btn icon-btn--xs" aria-label="Good answer"><svg class="icon icon--sm"><use href="#i-thumb"/></svg></button>
+        <button class="icon-btn icon-btn--xs" aria-label="Ask again"><svg class="icon icon--sm"><use href="#i-retry"/></svg></button>
+      </div>
+    </div>
+
+    <div class="sidebar__label" style="margin-top:16px;padding:0">Sources</div>
+    <div class="sources">
+      <a class="source" id="s1" href="memories.html">
+        <span class="cite-n source__n">1</span>
+        <span class="source__title">ATL-482 · Sign-in loops for enterprise pilots</span>
+        <span class="source__meta" style="grid-column:2">
+          <span class="src src-jira"><svg class="icon icon--sm src-mark"><use href="#i-jira"/></svg>Jira, Oct 14</span>
+          <span class="level level--plain level--internal"><svg class="icon"><use href="#i-lvl-1"/></svg>Internal</span>
+          <span class="verified"><svg class="icon icon--sm"><use href="#i-check-circle"/></svg>Verified</span>
+        </span>
+      </a>
+      <a class="source" id="s2" href="memories.html">
+        <span class="cite-n source__n">2</span>
+        <span class="source__title">PR #213 · Add OIDC provider</span>
+        <span class="source__meta" style="grid-column:2">
+          <span class="src src-github"><svg class="icon icon--sm src-mark"><use href="#i-github"/></svg>GitHub, Oct 21</span>
+          <span class="level level--plain level--internal"><svg class="icon"><use href="#i-lvl-1"/></svg>Internal</span>
+          <span class="badge badge--auto">Auto-extracted</span>
+        </span>
+      </a>
+    </div>
+    <p class="access-note"><svg class="icon icon--sm"><use href="#i-lvl-0"/></svg>Answers use only what you can open, so they depend on your access.</p>
+  </div>
+
+  <div class="panel__foot">
+    <div class="composer">
+      <textarea rows="1" placeholder="Ask about Atlas Platform" aria-label="Ask Syna"></textarea>
+      <div class="composer__bar">
+        <button class="icon-btn" aria-label="Attach a file"><svg class="icon"><use href="#i-clip"/></svg></button>
+        <button class="icon-btn" aria-label="Mention a page or person"><svg class="icon"><use href="#i-at"/></svg></button>
+        <button class="btn btn--accent composer__send" aria-label="Send"><svg class="icon"><use href="#i-send"/></svg></button>
+      </div>
+    </div>
+  </div>
+</aside>
+
+  <!-- State 1 · command palette -->
+  <div class="layer layer--palette">
+    <div class="veil anim-fade"></div>
+    <div class="palette glass glass--modal anim-rise" role="dialog" aria-modal="true" aria-label="Search or jump to">
+      <div class="palette__input">
+        <svg class="icon icon--lg"><use href="#i-search"/></svg>
+        <input type="text" value="sso" aria-label="Search or jump to" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant="opt-4" spellcheck="false">
+        <kbd class="kbd">esc</kbd>
+      </div>
+      <div class="palette__cols">
+        <div class="palette__list" id="palette-list" role="listbox">
+          <button class="palette__row" role="option" id="opt-0" aria-selected="false"><span class="glyph glyph--ask"><svg class="icon"><use href="#i-ask"/></svg></span><span class="title">Ask Syna about “sso”</span><span class="end"><kbd class="kbd">tab</kbd></span></button>
+
+          <div class="palette__group">Pages</div>
+          <button class="palette__row" role="option" id="opt-1" aria-selected="false"><svg class="icon"><use href="#i-page"/></svg><span class="title"><mark>SSO</mark> rollout plan</span><span class="where">Atlas Platform</span></button>
+          <button class="palette__row" role="option" id="opt-2" aria-selected="false"><svg class="icon"><use href="#i-page"/></svg><span class="title">Authentication redesign</span><span class="where">Atlas Platform</span></button>
+
+          <div class="palette__group">Memories</div>
+          <button class="palette__row src-jira" role="option" id="opt-4" aria-selected="true"><svg class="icon src-mark"><use href="#i-jira"/></svg><span class="title">ATL-482 · Sign-in loops for enterprise pilots</span><span class="end"><svg class="icon icon--sm"><use href="#i-enter"/></svg></span></button>
+          <button class="palette__row src-github" role="option" id="opt-5" aria-selected="false"><svg class="icon src-mark"><use href="#i-github"/></svg><span class="title">PR #213 · Add OIDC provider</span><span class="where">GitHub</span></button>
+          <button class="palette__row" role="option" id="opt-6" aria-selected="false"><svg class="icon"><use href="#i-bulb"/></svg><span class="title"><mark>SSO</mark> is mandatory for enterprise plans</span><span class="where">Fact</span></button>
+
+          <div class="palette__group">Actions</div>
+          <button class="palette__row" role="option" id="opt-7" aria-selected="false"><svg class="icon"><use href="#i-plus"/></svg><span class="title">New page in Atlas Platform</span><span class="end"><span class="kbds"><kbd class="kbd">⌘</kbd><kbd class="kbd">N</kbd></span></span></button>
+          <button class="palette__row" role="option" id="opt-8" aria-selected="false"><svg class="icon"><use href="#i-plug"/></svg><span class="title">Connect a source</span></button>
+
+          <div class="palette__group">People</div>
+          <button class="palette__row" role="option" id="opt-9" aria-selected="false"><span class="avatar avatar--sm id-5">SC</span><span class="title">Sara Conti</span><span class="where">Security, reviews the <mark>SSO</mark> session model</span></button>
+        </div>
+
+        <aside class="palette__preview paper" aria-label="Preview">
+          <div class="preview__kind src-jira"><svg class="icon icon--sm src-mark"><use href="#i-jira"/></svg>Jira issue in Atlas Platform</div>
+          <h2 class="preview__title">ATL-482 · Sign-in loops for enterprise pilots</h2>
+          <div class="preview__tags"><span class="level level--internal"><svg class="icon"><use href="#i-lvl-1"/></svg>Internal</span><span class="verified"><svg class="icon icon--sm"><use href="#i-check-circle"/></svg>Verified</span></div>
+          <p class="preview__text">Pilot users are redirected back to the login page after a successful SSO response. The session cookie is set on the legacy domain, so the new login screen never sees it. Reproduced on both pilot tenants.</p>
+          <div class="preview__facts">
+            <div><svg class="icon icon--sm"><use href="#i-out"/></svg><span>Imported from Jira on Oct 14. Sara Conti verified it on Oct 15.</span></div>
+            <div><svg class="icon icon--sm"><use href="#i-page"/></svg><span>Cited in 3 pages, including Authentication redesign.</span></div>
+          </div>
+        </aside>
+      </div>
+      <div class="palette__foot">
+        <span><span class="kbds"><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd></span>Move</span>
+        <span><kbd class="kbd">↵</kbd>Open</span>
+        <span><span class="kbds"><kbd class="kbd">⌘</kbd><kbd class="kbd">↵</kbd></span>Open beside the page</span>
+        <span><span class="kbds"><kbd class="kbd">⌘</kbd><kbd class="kbd">.</kbd></span>Cite in this page</span>
+        <span class="push">Results depend on your access</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- State 2 · slash menu, hanging from the caret -->
+  <div class="layer layer--slash">
+    <div class="menu slash-menu glass anim-pop" role="listbox" aria-label="Insert a block">
+      <div class="menu__label">Basic blocks</div>
+      <button class="menu__item" role="option"><span class="tile"><svg class="icon"><use href="#i-text"/></svg></span><span>Text<span class="desc">Plain paragraph</span></span></button>
+      <button class="menu__item" role="option"><span class="tile"><svg class="icon"><use href="#i-h"/></svg></span><span>Heading<span class="desc">Section title</span></span><span class="kbds"><kbd class="kbd">#</kbd></span></button>
+      <button class="menu__item" role="option"><span class="tile"><svg class="icon"><use href="#i-todo"/></svg></span><span>To-do list<span class="desc">Track open points</span></span><span class="kbds"><kbd class="kbd">[</kbd><kbd class="kbd">]</kbd></span></button>
+      <button class="menu__item" role="option"><span class="tile"><svg class="icon"><use href="#i-flag"/></svg></span><span>Callout<span class="desc">A decision or a warning</span></span></button>
+      <div class="menu__label">From what Larkfield knows</div>
+      <button class="menu__item is-selected" role="option" aria-selected="true"><span class="tile"><svg class="icon"><use href="#i-memory"/></svg></span><span>Cite a memory<span class="desc">Link the source of a statement</span></span><span class="kbds"><kbd class="kbd">⌘</kbd><kbd class="kbd">.</kbd></span></button>
+      <button class="menu__item" role="option"><span class="tile"><svg class="icon"><use href="#i-ask"/></svg></span><span>Ask Syna<span class="desc">Draft from sources, with citations</span></span></button>
+      <div class="menu__label">Media</div>
+      <button class="menu__item" role="option"><span class="tile"><svg class="icon"><use href="#i-image"/></svg></span><span>Image<span class="desc">Upload or paste</span></span></button>
+    </div>
+  </div>
+
+  <!-- State 3 · context menu on a page in the tree -->
+  <div class="layer layer--context">
+    <div class="menu glass anim-pop" role="menu" aria-label="Onboarding guide">
+      <button class="menu__item" role="menuitem"><svg class="icon"><use href="#i-out"/></svg>Open in new tab</button>
+      <button class="menu__item" role="menuitem"><svg class="icon"><use href="#i-panel"/></svg>Open beside<span class="kbds"><kbd class="kbd">⌘</kbd><kbd class="kbd">↵</kbd></span></button>
+      <div class="menu__sep"></div>
+      <button class="menu__item is-selected" role="menuitem"><svg class="icon"><use href="#i-edit"/></svg>Rename<kbd class="kbd">F2</kbd></button>
+      <button class="menu__item" role="menuitem"><svg class="icon"><use href="#i-copy"/></svg>Duplicate<span class="kbds"><kbd class="kbd">⌘</kbd><kbd class="kbd">D</kbd></span></button>
+      <button class="menu__item" role="menuitem"><svg class="icon"><use href="#i-folder"/></svg>Move to<span class="menu__end"><svg class="icon icon--sm"><use href="#i-chev-r"/></svg></span></button>
+      <button class="menu__item" role="menuitem"><svg class="icon"><use href="#i-lvl-0"/></svg>Change level<span class="menu__end"><span class="level level--plain level--internal"><svg class="icon"><use href="#i-lvl-1"/></svg>Internal</span></span></button>
+      <button class="menu__item" role="menuitem"><svg class="icon"><use href="#i-link"/></svg>Copy link</button>
+      <div class="menu__sep"></div>
+      <button class="menu__item menu__item--danger" role="menuitem"><svg class="icon"><use href="#i-trash"/></svg>Move to trash<kbd class="kbd">⌫</kbd></button>
+    </div>
+  </div>
+</div>
+
+<div class="proto proto--state" role="group" aria-label="State shown">
+  <span class="proto__group">
+    <button type="button" data-state-set="palette">Command palette</button>
+    <button type="button" data-state-set="slash">Slash menu</button>
+    <button type="button" data-state-set="context">Context menu</button>
+  </span>
+</div>
+
+<div class="proto" role="group" aria-label="Reference controls">
+  <a href="index.html">Syna glass</a>
+  <span class="proto__group">
+    <button type="button" data-set-theme="light">Light</button>
+    <button type="button" data-set-theme="dark">Dark</button>
+  </span>
+  <span class="proto__group">
+    <button type="button" data-set-glass="on">Glass</button>
+    <button type="button" data-set-glass="off" title="Simulates prefers-reduced-transparency">Reduced transparency</button>
+  </span>
+</div>
+
+<script src="glass.js"></script>
+<script>
+// Switches between the three states and hangs each menu from its anchor.
+(function () {
+  var app = document.getElementById("app");
+  var scroller = document.querySelector(".sheet__scroll");
+  var treeRow = Array.prototype.find.call(document.querySelectorAll(".sidebar .nav-item"), function (el) { return el.textContent.trim() === "Onboarding guide"; });
+
+  function place(layer, x, y) { layer.style.left = Math.round(x) + "px"; layer.style.top = Math.round(y) + "px"; }
+
+  function show(state) {
+    app.dataset.state = state;
+    document.querySelectorAll("[data-state-set]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.stateSet === state)); });
+    if (treeRow) treeRow.classList.toggle("is-hover", state === "context");
+    scroller.scrollTop = state === "slash" ? scroller.scrollHeight : 0;
+    if (state === "slash") {
+      var anchor = document.getElementById("slash-anchor").getBoundingClientRect();
+      var menu = document.querySelector(".layer--slash");
+      place(menu, anchor.left - 4, anchor.top - menu.firstElementChild.offsetHeight - 8);
+    }
+    if (state === "context" && treeRow) {
+      var row = treeRow.getBoundingClientRect();
+      place(document.querySelector(".layer--context"), row.left + 96, row.top + row.height - 4);
+    }
+    // replay the entrance
+    document.querySelectorAll(".layer .anim-rise, .layer .anim-pop, .layer .anim-fade").forEach(function (el) { el.style.animation = "none"; void el.offsetWidth; el.style.animation = ""; });
+    try { history.replaceState(null, "", location.pathname + location.search + "#" + state); } catch (e) {}
+  }
+
+  document.addEventListener("click", function (event) {
+    var b = event.target.closest("[data-state-set]");
+    if (b) show(b.dataset.stateSet);
+  });
+  var initial = new URLSearchParams(location.search).get("state") || location.hash.slice(1);
+  show(["palette", "slash", "context"].indexOf(initial) > -1 ? initial : "palette");
+})();
+</script>
+</body>
+</html>

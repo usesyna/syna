@@ -3,6 +3,7 @@
   "nav": {
     "label": "Instance administration",
     "users": "Users",
+    "signIn": "Single sign-on",
     "status": "Status",
     "usage": "Usage",
     "activity": "Activity"
@@ -32,7 +33,8 @@
       "deactivate": "Deactivate account",
       "reactivate": "Reactivate account",
       "grant": "Make instance admin",
-      "revoke": "Remove instance admin"
+      "revoke": "Remove instance admin",
+      "resetTwoStep": "Reset two-step verification"
     },
     "deactivate": {
       "title": "Deactivate the account of {{name}}?",
@@ -57,7 +59,21 @@
       "body": "{{name}} will no longer open instance administration. Their workspaces, roles and content are not affected.",
       "confirm": "Remove instance admin",
       "done": "{{name}} is no longer an instance admin"
-    }
+    },
+    "twoStep": "Two-step on",
+    "resetTwoStep": {
+      "title": "Reset two-step verification for {{name}}?",
+      "body": "{{name}} will be signed out on all devices and asked to set up two-step verification again. Their authenticator app and recovery codes stop working, and until they turn it on again they can sign in with the password alone.",
+      "after": "Use this only when they're locked out, after making sure it really is them. Workspaces that require two-step verification stay closed to {{name}} until they set it up. The reset is recorded in the audit log.",
+      "password": "Your password",
+      "passwordHelp": "To confirm that it's you who asks, not someone using your open browser.",
+      "passwordRequired": "Enter your own password.",
+      "codeHelp": "Your own code, since you use two-step verification too.",
+      "confirm": "Reset two-step verification",
+      "done": "Two-step verification of {{name}} was reset"
+    },
+    "ownTwoStep": "To turn off your own two-step verification, use Security in your account.",
+    "ownTwoStepLink": "Open Security"
   },
   "status": {
     "title": "Status",
@@ -148,5 +164,81 @@
   "activity": {
     "title": "Activity",
     "lead": "Sign-ins, accounts, instance admins and server settings, newest first. Workspace events are in each workspace's own activity log."
+  },
+  "providers": {
+    "title": "Single sign-on",
+    "lead": "Let people sign in with the identity provider your company already uses, such as Okta, Microsoft Entra, Google Workspace or Keycloak, through OpenID Connect. Their sign-in page then offers “Continue with” each provider you add here.",
+    "add": "Add provider",
+    "cancel": "Cancel",
+    "name": "Provider",
+    "issuer": "Issuer",
+    "who": "Who can sign in",
+    "status": "Status",
+    "actionsColumn": "Actions",
+    "actions": "Actions for {{name}}",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "whoInvited": "People who were invited",
+    "test": "Test sign-in",
+    "testLabel": "Test the sign-in with {{name}} in a new tab",
+    "edit": "Edit",
+    "remove": "Remove",
+    "emptyTitle": "No provider yet",
+    "emptyBody": "Until you add one, people sign in with their email and password only. Adding one takes a few minutes and does not change existing accounts.",
+    "added": "{{name}} added",
+    "saved": "{{name}} saved",
+    "removed": "{{name}} removed",
+    "removeTitle": "Remove {{name}}?",
+    "removeBody": "The “Continue with {{name}}” button disappears from the sign-in page, and nobody can sign in through it any more.",
+    "removeKeep": "Accounts and their sessions stay as they are. Anyone who only ever signed in through this provider and has no password will need another way in, such as a new provider or a password set by an admin.",
+    "removeConfirm": "Remove provider",
+    "guide": {
+      "title": "How to connect a provider",
+      "create": "At your identity provider, create an application of type “web” that uses OpenID Connect with the authorization code flow.",
+      "redirect": "Register the redirect address below as one of its allowed redirect or callback addresses.",
+      "copy": "Copy its issuer address, client ID and client secret into the form that opens with “Add provider”.",
+      "who": "Choose who may sign in: only people you invited, or anyone with an email at your company's domains. The provider must confirm their email address.",
+      "test": "Use “Test sign-in” on the provider's row to try it in a new tab before telling your team.",
+      "redirectLabel": "Redirect address",
+      "redirectHelp": "The same address for every provider. Some call it the callback URL or the redirect URI."
+    },
+    "form": {
+      "addTitle": "Add a provider",
+      "editTitle": "Edit provider",
+      "name": "Name",
+      "nameHelp": "Shown on the sign-in page as “Continue with …”.",
+      "namePlaceholder": "Acme Okta",
+      "nameRequired": "Give the provider a name.",
+      "issuer": "Issuer address",
+      "issuerHelp": "The address of the provider's OpenID Connect service. Syna adds /.well-known/openid-configuration to find the rest.",
+      "issuerRequired": "Enter the issuer address of the provider.",
+      "issuerInvalid": "Use an https address without anything after the path, such as https://login.example.com. Plain http works only for this machine.",
+      "clientId": "Client ID",
+      "clientIdRequired": "Enter the client ID the provider gave you.",
+      "secret": "Client secret",
+      "secretHelp": "Stored encrypted. Once saved, it can't be read back, only replaced.",
+      "secretReplaceHelp": "Type the new secret. The one stored now is replaced when you save.",
+      "secretRequired": "Enter the client secret the provider gave you.",
+      "secretSet": "Set",
+      "secretChange": "Replace",
+      "secretKept": "The secret is stored encrypted and can't be shown. Leave it as it is to keep using it.",
+      "who": "Who can sign in with it",
+      "whoInvited": "Only people I invited",
+      "whoInvitedHelp": "Anyone who already has an account or an invitation can sign in with the provider. Nobody else gets in.",
+      "whoDomains": "Anyone with an email at these domains",
+      "whoDomainsHelp": "They get an account on their first sign-in, and existing accounts of these domains can use the provider too.",
+      "domains": "Email domains",
+      "domainsHelp": "Separate them with commas or spaces, for example example.com, example.org.",
+      "domainsRequired": "Enter at least one domain, or choose “Only people I invited”.",
+      "domainInvalid": "“{{domain}}” doesn't look like a domain name. Use something like example.com.",
+      "advanced": "Advanced",
+      "scopes": "Scopes",
+      "scopesHelp": "Leave this as it is unless your provider asks for something else. openid and email are needed.",
+      "scopesInvalid": "The scopes must include openid and email.",
+      "enabled": "Enabled",
+      "enabledHelp": "A disabled provider keeps its settings but doesn't appear on the sign-in page.",
+      "add": "Add provider",
+      "save": "Save changes"
+    }
   }
 }

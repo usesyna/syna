@@ -118,5 +118,14 @@
     "confirm": "Lascia lo spazio di lavoro",
     "done": "Hai lasciato {{workspace}}"
   },
-  "withdraw": "Ritira"
+  "withdraw": "Ritira",
+  "regenerate": {
+    "button": "Nuovo link",
+    "label": "Crea un nuovo link per {{email}}",
+    "title": "Creare un nuovo link per {{email}}?",
+    "body": "Il link che avevi inviato smette subito di funzionare e l'invito ottiene una nuova scadenza. Fallo quando il link è andato perso o è finito nel posto sbagliato.",
+    "confirm": "Crea nuovo link",
+    "doneTitle": "Nuovo link pronto",
+    "doneLead": "Invia questo link a {{email}}. Il precedente non funziona più. Questo vale una sola volta ed è valido fino al {{date}}."
+  }
 }

@@ -1,0 +1,670 @@
+import { expect, test } from '@playwright/test'
+import type { APIRequestContext, Browser, BrowserContext, Locator, Page } from '@playwright/test'
+
+// Must match e2e/stack.py and the first account of app.spec.ts.
+const SETUP_TOKEN = 'e2e-setup-token'
+const ada = { name: 'Ada Lovelace', email: 'ada@example.com', password: 'analytical-engine' }
+// Margaret edits; Alan reads, with a clearance up to Internal.
+const margaret = {
+  name: 'Margaret Hamilton',
+  email: 'margaret@example.com',
+  password: 'apollo-guidance',
+}
+const alan = { name: 'Alan Turing', email: 'alan@example.com', password: 'enigma-machine' }
+
+const INTERNAL = 10
+const CONFIDENTIAL = 30
+
+test.describe.configure({ mode: 'serial' })
+
+let workspaceId: string
+let projectId: string
+let projectPath: string
+let databaseUrl: string
+let databaseId: string
+let adaContext: BrowserContext
+let page: Page
+
+async function invite(
+  admin: BrowserContext,
+  browser: Browser,
+  person: { name: string; email: string; password: string },
+  role: 'editor' | 'viewer',
+  clearance: number,
+) {
+  const created = await admin.request.post(`/api/v1/workspaces/${workspaceId}/invites`, {
+    data: { email: person.email, role, clearance_rank: clearance, projects: [] },
+  })
+  expect(created.ok()).toBe(true)
+  const { token } = (await created.json()) as { token: string }
+  const context = await browser.newContext()
+  const accepted = await context.request.post(`/api/v1/auth/invites/${token}/accept`, {
+    data: { name: person.name, password: person.password },
+  })
+  expect(accepted.ok()).toBe(true)
+  await context.close()
+}
+
+async function signedIn(browser: Browser, person: { email: string; password: string }) {
+  const context = await browser.newContext()
+  const response = await context.request.post('/api/v1/auth/login', {
+    data: { email: person.email, password: person.password },
+  })
+  expect(response.ok()).toBe(true)
+  return context
+}
+
+function grid(target: Page): Locator {
+  return target.locator('[data-database-grid]')
+}
+
+/** A cell of the table by row title and column name. */
+function cell(target: Page, rowTitle: string, column: number): Locator {
+  return grid(target)
+    .locator('[role=row]')
+    .filter({ hasText: rowTitle })
+    .locator(`[role=gridcell][data-col="${column}"]`)
+}
+
+async function json<T>(
+  request: APIRequestContext,
+  method: 'get' | 'post' | 'patch',
+  url: string,
+  data?: unknown,
+): Promise<T> {
+  const response = await request[method](url, data === undefined ? undefined : { data })
+  expect(response.ok(), `${method} ${url}: ${response.status()} ${await response.text()}`).toBe(
+    true,
+  )
+  return (await response.json()) as T
+}
+
+/** Adds a property from the + of the table header. */
+async function addProperty(name: string, type: string) {
+  await page.getByRole('button', { name: 'Add a property' }).click()
+  await page.getByRole('textbox', { name: 'Property name' }).fill(name)
+  await page.getByRole('option', { name: type, exact: true }).click()
+  await expect(page.getByRole('columnheader', { name })).toBeVisible()
+}
+
+test.beforeAll(async ({ browser }) => {
+  adaContext = await browser.newContext()
+  const instance = await (await adaContext.request.get('/api/v1/instance')).json()
+  const signIn = instance.setup_required
+    ? adaContext.request.post('/api/v1/auth/setup', {
+        data: {
+          setup_token: SETUP_TOKEN,
+          name: ada.name,
+          email: ada.email,
+          password: ada.password,
+        },
+      })
+    : adaContext.request.post('/api/v1/auth/login', {
+        data: { email: ada.email, password: ada.password },
+      })
+  expect((await signIn).ok()).toBe(true)
+  const workspace = await json<{ id: string; slug: string }>(
+    adaContext.request,
+    'post',
+    '/api/v1/workspaces',
+    {
+      name: 'Databases Lab',
+    },
+  )
+  workspaceId = workspace.id
+  const project = await json<{ id: string; slug: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/workspaces/${workspace.id}/projects`,
+    {
+      name: 'Launch',
+      visibility: 'workspace',
+      default_level_rank: INTERNAL,
+      fact_review_mode: 'auto',
+    },
+  )
+  projectId = project.id
+  projectPath = `/w/${workspace.slug}/p/${project.slug}`
+  await invite(adaContext, browser, margaret, 'editor', CONFIDENTIAL)
+  await invite(adaContext, browser, alan, 'viewer', INTERNAL)
+  page = await adaContext.newPage()
+})
+
+test.afterAll(async () => {
+  await adaContext.close()
+})
+
+test('create a database and give it properties of several types', async () => {
+  await page.goto(projectPath)
+  await page.getByRole('button', { name: 'New database' }).click()
+  await expect(page).toHaveURL(/\/pages\/[0-9a-f-]+$/)
+  databaseUrl = page.url()
+  databaseId = databaseUrl.split('/').pop()!
+
+  const title = page.getByRole('textbox', { name: 'Database title' })
+  await expect(title).toBeFocused()
+  await page.keyboard.type('Launch plan')
+  await page.keyboard.press('Enter')
+  await expect(
+    page
+      .getByRole('complementary', { name: 'Workspace' })
+      .getByRole('link', { name: 'Launch plan' }),
+  ).toBeVisible()
+
+  await addProperty('Status', 'Status')
+  await addProperty('Priority', 'Select')
+  await addProperty('Due', 'Date')
+  await addProperty('Estimate', 'Number')
+  await addProperty('Shipped', 'Checkbox')
+  await expect(page.getByRole('columnheader')).toHaveCount(8)
+
+  await page.reload()
+  await expect(page.getByRole('columnheader', { name: 'Shipped' })).toBeVisible()
+})
+
+test('edit cells with the keyboard only', async () => {
+  const newRow = page.getByRole('button', { name: 'New', exact: true }).last()
+  await newRow.focus()
+  await page.keyboard.press('Enter')
+  // The title of the new row is open for typing.
+  const titleField = grid(page).getByRole('textbox', { name: 'Name' })
+  await expect(titleField).toBeFocused()
+  await page.keyboard.type('Write the press kit')
+  await page.keyboard.press('Tab')
+
+  // Status: Enter opens the picker, typing filters it, Enter picks.
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('combobox')).toBeFocused()
+  await page.keyboard.type('In prog')
+  await page.keyboard.press('Enter')
+  await expect(cell(page, 'Write the press kit', 1)).toContainText('In progress')
+
+  // Priority: typing starts the picker, and Enter creates the option on the spot.
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.type('High')
+  await page.keyboard.press('Enter')
+  await expect(cell(page, 'Write the press kit', 2)).toContainText('High')
+
+  // Due: the date field takes typed dates.
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('2026-12-01')
+  await page.keyboard.press('Enter')
+  await expect(cell(page, 'Write the press kit', 3)).toContainText('Dec 1, 2026')
+
+  // Estimate: typing a digit starts editing.
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.type('12.5')
+  await page.keyboard.press('Enter')
+  await expect(cell(page, 'Write the press kit', 4)).toContainText('12.5')
+
+  // Shipped: Space toggles the checkbox.
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press(' ')
+  await expect(
+    cell(page, 'Write the press kit', 5).getByRole('img', { name: 'Checked' }),
+  ).toBeVisible()
+
+  // A second row from the keyboard, then Escape leaves its title as it was.
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await expect(grid(page).getByRole('textbox', { name: 'Name' })).toBeFocused()
+  await page.keyboard.type('Brief the support team')
+  await page.keyboard.press('Enter')
+  await expect(grid(page).locator('[role=row][data-row-id]')).toHaveCount(2)
+
+  // Everything was stored.
+  await page.reload()
+  await expect(cell(page, 'Write the press kit', 2)).toContainText('High')
+  await expect(cell(page, 'Write the press kit', 4)).toContainText('12.5')
+  await expect(grid(page)).toContainText('Brief the support team')
+})
+
+test('filter, sort and group, then save the view for everyone', async () => {
+  const rows = await json<{ id: string }[]>(
+    adaContext.request,
+    'get',
+    `/api/v1/databases/${databaseId}`,
+  ).then(async () => {
+    const created = []
+    for (const [title, status, estimate] of [
+      ['Book the venue', 'Done', 3],
+      ['Record the demo', 'Not started', 8],
+      ['Translate the site', 'In progress', 5],
+    ] as const) {
+      created.push(
+        await json<{ id: string }>(
+          adaContext.request,
+          'post',
+          `/api/v1/databases/${databaseId}/rows`,
+          {
+            title,
+            values: { Status: status, Estimate: estimate },
+          },
+        ),
+      )
+    }
+    return created
+  })
+  expect(rows).toHaveLength(3)
+  await page.reload()
+  await expect(grid(page).locator('[role=row][data-row-id]')).toHaveCount(5)
+
+  // Filter: Status is In progress.
+  await page.getByRole('button', { name: 'Filter', exact: true }).click()
+  await page.getByRole('button', { name: 'Add a condition' }).click()
+  await page
+    .getByRole('combobox', { name: 'Property', exact: true })
+    .selectOption({ label: 'Status' })
+  await page
+    .getByRole('combobox', { name: 'Value', exact: true })
+    .selectOption({ label: 'In progress' })
+  await page.keyboard.press('Escape')
+  await expect(grid(page).locator('[role=row][data-row-id]')).toHaveCount(2)
+  await expect(page).toHaveURL(/[?&]a=/)
+
+  // Sort by Estimate, largest first.
+  await page.getByRole('button', { name: 'Sort', exact: true }).click()
+  await page.getByRole('button', { name: 'Add a sort' }).click()
+  await page
+    .getByRole('combobox', { name: 'Property', exact: true })
+    .selectOption({ label: 'Estimate' })
+  await page.getByRole('combobox', { name: 'Direction' }).selectOption({ label: 'Descending' })
+  await page.keyboard.press('Escape')
+  await expect(grid(page).locator('[role=row][data-row-id]').first()).toContainText(
+    'Write the press kit',
+  )
+
+  // Group by Priority.
+  await page.getByRole('button', { name: 'Group', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Priority' }).click()
+  await expect(grid(page).getByRole('button', { name: /^No Priority/ })).toBeVisible()
+
+  // Saved for everyone: the link goes back to plain, and a reload keeps it.
+  await expect(page.getByText('Only you see these changes, until they are saved')).toBeVisible()
+  await page.getByRole('button', { name: 'Save for everyone' }).click()
+  await expect(page).not.toHaveURL(/[?&]a=/)
+  await page.goto(databaseUrl)
+  await expect(page.getByRole('button', { name: 'Grouped by Priority' })).toBeVisible()
+  await expect(grid(page).locator('[role=row][data-row-id]')).toHaveCount(2)
+
+  // Back to all the rows, saved again.
+  await page.getByRole('button', { name: 'Filter 1' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove all filters' }).click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Grouped by Priority' }).click()
+  await page.getByRole('menuitem', { name: "Don't group" }).click()
+  await page.getByRole('button', { name: 'Save for everyone' }).click()
+  await expect(grid(page).locator('[role=row][data-row-id]')).toHaveCount(5)
+})
+
+test('move cards between board columns with the mouse and with the keyboard', async () => {
+  await page.getByRole('button', { name: 'Add a view' }).click()
+  await page.getByRole('button', { name: 'Board', exact: true }).click()
+  await expect(page.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true')
+  const column = (name: string) =>
+    page.locator('[data-board-column]').filter({ has: page.getByText(name, { exact: true }) })
+  const card = (title: string) => page.locator(`[data-card-id]`).filter({ hasText: title })
+  await expect(column('Not started').locator('[data-card-id]')).toContainText(['Record the demo'])
+
+  // Drag "Record the demo" onto Done.
+  const from = await card('Record the demo').boundingBox()
+  const to = await column('Done').boundingBox()
+  await page.mouse.move(from!.x + 30, from!.y + 15)
+  await page.mouse.down()
+  await page.mouse.move(from!.x + 50, from!.y + 30, { steps: 3 })
+  await page.mouse.move(to!.x + 80, to!.y + to!.height - 20, { steps: 10 })
+  await page.mouse.up()
+  await expect(
+    column('Done').locator('[data-card-id]').filter({ hasText: 'Record the demo' }),
+  ).toHaveCount(1)
+
+  // Space lifts a card, arrows carry it, Space drops it.
+  await card('Book the venue').focus()
+  await page.keyboard.press(' ')
+  await expect(page.locator('[data-database-announcer]')).toContainText('Picked up')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press(' ')
+  await expect(page.locator('[data-database-announcer]')).toContainText('moved to In progress')
+  await expect(
+    column('In progress').locator('[data-card-id]').filter({ hasText: 'Book the venue' }),
+  ).toHaveCount(1)
+
+  // Both moves were stored.
+  await page.reload()
+  await expect(
+    column('Done').locator('[data-card-id]').filter({ hasText: 'Record the demo' }),
+  ).toHaveCount(1)
+  await expect(
+    column('In progress').locator('[data-card-id]').filter({ hasText: 'Book the venue' }),
+  ).toHaveCount(1)
+  await page.getByRole('tab', { name: 'Table' }).click()
+})
+
+test('open a row beside the table, write in it, and see the change in the table', async () => {
+  const row = grid(page).locator('[role=row]').filter({ hasText: 'Translate the site' })
+  await row.hover()
+  await row.getByRole('button', { name: 'Open' }).click()
+  // Docked beside the table on wide screens, a floating sheet narrower.
+  const peek = page
+    .getByRole('complementary', { name: 'Translate the site' })
+    .or(page.getByRole('dialog', { name: 'Translate the site' }))
+  await expect(peek).toBeVisible()
+
+  // The level of the row is in view, and its properties sit above the text.
+  await expect(peek.getByRole('button', { name: /Confidentiality level: Internal/ })).toBeVisible()
+  await expect(peek.getByRole('region', { name: 'Properties' })).toContainText('In progress')
+
+  const title = peek.getByRole('textbox', { name: 'Title' })
+  await title.fill('Translate the site into Italian')
+  await title.press('Enter')
+  await expect(peek.locator('.bn-editor')).toBeFocused()
+  await page.keyboard.type('Start with the pricing page.')
+  await expect(peek.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible({
+    timeout: 15_000,
+  })
+  await peek.getByRole('button', { name: 'Close' }).click()
+  await expect(peek).toBeHidden()
+  await expect(grid(page)).toContainText('Translate the site into Italian')
+
+  // Opened as a page, it has the same properties and text.
+  const rowId = await grid(page)
+    .locator('[role=row]')
+    .filter({ hasText: 'Translate the site into Italian' })
+    .getAttribute('data-row-id')
+  await page.goto(`${projectPath}/pages/${rowId}`)
+  await expect(page.getByRole('region', { name: 'Properties' })).toContainText('In progress')
+  await expect(page.locator('.bn-editor')).toContainText('Start with the pricing page.')
+  await page.goto(databaseUrl)
+})
+
+test('a viewer reads the database with no editing affordances', async ({ browser }) => {
+  const context = await signedIn(browser, alan)
+  const reader = await context.newPage()
+  await reader.goto(databaseUrl)
+  await expect(grid(reader)).toContainText('Write the press kit')
+  await expect(reader.getByRole('button', { name: 'New', exact: true })).toHaveCount(0)
+  await expect(reader.getByRole('button', { name: 'Add a property' })).toHaveCount(0)
+  await expect(reader.getByRole('button', { name: 'Add a view' })).toHaveCount(0)
+  await expect(reader.getByRole('textbox', { name: 'Database title' })).toHaveCount(0)
+  await expect(reader.getByRole('heading', { name: 'Launch plan' })).toBeVisible()
+
+  // Typing and double clicks change nothing.
+  await cell(reader, 'Write the press kit', 0).dblclick()
+  await expect(grid(reader).getByRole('textbox')).toHaveCount(0)
+  await reader.keyboard.type('x')
+  await reader.keyboard.press('Delete')
+  await expect(cell(reader, 'Write the press kit', 0)).toContainText('Write the press kit')
+  // The checkbox does not toggle, and the column menu offers no renaming.
+  await cell(reader, 'Write the press kit', 5).click()
+  await expect(
+    cell(reader, 'Write the press kit', 5).getByRole('img', { name: 'Checked' }),
+  ).toBeVisible()
+  await reader.getByRole('columnheader', { name: 'Status' }).getByRole('button').click()
+  await expect(reader.getByRole('menu').getByRole('textbox')).toHaveCount(0)
+  await expect(reader.getByRole('menuitem', { name: 'Delete property' })).toHaveCount(0)
+  await context.close()
+})
+
+test('a row above the reader’s clearance is absent from the table, the counts and a relation', async ({
+  browser,
+}) => {
+  // A second database with a confidential row and an internal one, related from the plan.
+  const specs = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/projects/${projectId}/databases`,
+    {
+      title: 'Specs',
+    },
+  )
+  const secret = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/databases/${specs.id}/rows`,
+    {
+      title: 'Acquisition plan',
+      level_rank: CONFIDENTIAL,
+    },
+  )
+  const open = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/databases/${specs.id}/rows`,
+    {
+      title: 'Pricing spec',
+    },
+  )
+  const relation = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/databases/${databaseId}/properties`,
+    {
+      name: 'Specs',
+      type: 'relation',
+      config: { database_id: specs.id },
+    },
+  )
+  const rows = await json<{ rows: { id: string; title: string; version: number }[] }>(
+    adaContext.request,
+    'post',
+    `/api/v1/databases/${databaseId}/query`,
+    { limit: 50 },
+  )
+  const kit = rows.rows.find((row) => row.title === 'Write the press kit')!
+  await json(adaContext.request, 'patch', `/api/v1/database-rows/${kit.id}`, {
+    base_version: kit.version,
+    values: { [relation.id]: [secret.id, open.id] },
+  })
+  await json(adaContext.request, 'post', `/api/v1/databases/${databaseId}/rows`, {
+    title: 'Board meeting notes',
+    level_rank: CONFIDENTIAL,
+    values: { Status: 'Not started' },
+  })
+
+  // The owner sees everything.
+  await page.reload()
+  await expect(grid(page).locator('[role=row][data-row-id]')).toHaveCount(6)
+  await expect(cell(page, 'Write the press kit', 6)).toContainText('Acquisition plan')
+
+  const context = await signedIn(browser, alan)
+  const reader = await context.newPage()
+  await reader.goto(databaseUrl)
+  await expect(grid(reader)).toContainText('Write the press kit')
+  await expect(grid(reader).locator('[role=row][data-row-id]')).toHaveCount(5)
+  await expect(grid(reader)).toHaveAttribute('aria-rowcount', '6')
+  await expect(grid(reader)).not.toContainText('Board meeting notes')
+  const related = cell(reader, 'Write the press kit', 6)
+  await expect(related).toContainText('Pricing spec')
+  await expect(related).not.toContainText('Acquisition plan')
+  await expect(related.getByRole('button')).toHaveCount(1)
+
+  // The board counts only what the reader may open.
+  await reader.getByRole('tab', { name: 'Board' }).click()
+  const notStarted = reader
+    .locator('[data-board-column]')
+    .filter({ has: reader.getByText('Not started', { exact: true }) })
+  await expect(notStarted.locator('[data-card-id]')).toHaveCount(1)
+  await expect(reader.getByRole('region', { name: 'Not started, 1 card' })).toHaveCount(1)
+  await context.close()
+})
+
+test('a type change that would reveal confidential values asks for the options instead', async () => {
+  const codename = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/databases/${databaseId}/properties`,
+    {
+      name: 'Codename',
+      type: 'text',
+    },
+  )
+  const listed = await json<{ rows: { id: string; title: string; version: number }[] }>(
+    adaContext.request,
+    'post',
+    `/api/v1/databases/${databaseId}/query`,
+    { limit: 50 },
+  )
+  for (const [title, value] of [
+    ['Board meeting notes', 'Falcon'],
+    ['Write the press kit', 'Eagle'],
+  ]) {
+    const target = listed.rows.find((item) => item.title === title)!
+    await json(adaContext.request, 'patch', `/api/v1/database-rows/${target.id}`, {
+      base_version: target.version,
+      values: { [codename.id]: value },
+    })
+  }
+  await page.goto(databaseUrl)
+  await page.getByRole('columnheader', { name: 'Codename' }).getByRole('button').click()
+  await page.getByRole('menuitem', { name: /^Change type/ }).press('ArrowRight')
+  await page.getByRole('menuitem', { name: 'Select', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Change the type of “Codename”' })
+  await expect(
+    dialog.getByText(
+      'Some rows at a higher level have values that would become options. Add the options yourself to continue.',
+    ),
+  ).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Change type' })).toBeDisabled()
+
+  // Naming the options in the dialog is the way through.
+  for (const name of ['Falcon', 'Eagle']) {
+    await dialog.getByRole('button', { name: 'Add an option' }).click()
+    await dialog.getByRole('textbox', { name: 'Option name' }).last().fill(name)
+  }
+  await expect(dialog.getByText('2 values carry over.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Change type' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(cell(page, 'Write the press kit', 7)).toContainText('Eagle')
+  await expect(cell(page, 'Board meeting notes', 7)).toContainText('Falcon')
+})
+
+test('move rows to the trash together, then undo', async () => {
+  await page.goto(databaseUrl)
+  const rows = grid(page).locator('[role=row][data-row-id]')
+  await expect(rows).toHaveCount(6)
+  for (const title of ['Book the venue', 'Record the demo']) {
+    const row = rows.filter({ hasText: title })
+    await row.hover()
+    await row.getByRole('checkbox').click()
+  }
+  const bar = page.getByRole('toolbar', { name: '2 rows selected' })
+  await bar.getByRole('button', { name: 'Move to trash' }).click()
+  await expect(rows).toHaveCount(4)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.getByText('2 rows restored').first()).toBeVisible()
+  await expect(rows).toHaveCount(6)
+  await page.reload()
+  await expect(rows).toHaveCount(6)
+})
+
+test('import rows from a CSV file and export them again', async () => {
+  const contacts = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/projects/${projectId}/databases`,
+    {
+      title: 'Press contacts',
+    },
+  )
+  await page.goto(`${projectPath}/pages/${contacts.id}`)
+  await page.getByRole('button', { name: 'Database actions' }).click()
+  await page.getByRole('menuitem', { name: 'Import CSV' }).click()
+  const csv =
+    'Name,Email,Outlet\nGiulia Neri,giulia@example.com,Il Giornale Tech\nTom Baker,tom@example.com,"Wired, UK"\nSara Conti,sara@example.com,Radio Uno\n'
+  await page
+    .getByLabel('Choose a CSV file')
+    .setInputFiles({ name: 'contacts.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) })
+  const dialog = page.getByRole('dialog', { name: 'Import rows from a CSV file' })
+  await expect(dialog.getByText('3 rows to import')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Import 3 rows' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(grid(page).locator('[role=row][data-row-id]')).toHaveCount(3)
+  await expect(page.getByRole('columnheader', { name: 'Outlet' })).toBeVisible()
+
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Database actions' }).click()
+  await page.getByRole('menuitem', { name: 'Export CSV' }).click()
+  const file = await download
+  const text = await (
+    await file.createReadStream()
+  )
+    .toArray()
+    .then((chunks) => Buffer.concat(chunks).toString('utf8'))
+  for (const value of [
+    'Giulia Neri',
+    'giulia@example.com',
+    '"Wired, UK"',
+    'Sara Conti',
+    'Radio Uno',
+  ]) {
+    expect(text).toContain(value)
+  }
+})
+
+test('several thousand rows scroll without the page growing', async () => {
+  test.setTimeout(560_000)
+  const big = await json<{ id: string }>(
+    adaContext.request,
+    'post',
+    `/api/v1/projects/${projectId}/databases`,
+    {
+      title: 'Event log',
+      properties: [
+        {
+          name: 'Kind',
+          type: 'select',
+          config: { options: [{ name: 'Info' }, { name: 'Warning' }] },
+        },
+        { name: 'Count', type: 'number' },
+      ],
+    },
+  )
+  const count = 2500
+  const lines = ['Name,Kind,Count']
+  for (let index = 1; index <= count; index += 1)
+    lines.push(`Event ${index},${index % 7 ? 'Info' : 'Warning'},${index}`)
+  const imported = await adaContext.request.post(`/api/v1/databases/${big.id}/import`, {
+    data: { csv: lines.join('\n'), mapping: {}, create_missing: false, dry_run: false },
+    timeout: 280_000,
+  })
+  expect(imported.ok()).toBe(true)
+
+  await page.goto(`${projectPath}/pages/${big.id}`)
+  await expect(grid(page)).toHaveAttribute('aria-rowcount', String(count + 1))
+  const rendered = grid(page).locator('[role=row][aria-rowindex]')
+  await expect(rendered.first()).toBeVisible()
+  const initial = await rendered.count()
+  expect(initial).toBeLessThan(80)
+
+  // Scroll through the whole table: rows come in as needed, the DOM stays small.
+  const scroller = page.locator('[data-database-scroller]')
+  for (let step = 0; step < 12; step += 1) {
+    await scroller.evaluate((element) => element.scrollBy(0, element.scrollHeight / 10))
+    await page.waitForTimeout(150)
+    expect(await rendered.count()).toBeLessThan(80)
+  }
+  await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight))
+  await expect(
+    grid(page)
+      .locator('[role=row][data-row-id]')
+      .filter({ hasText: `Event ${count}` }),
+  ).toBeVisible({
+    timeout: 60_000,
+  })
+  expect(await rendered.count()).toBeLessThan(80)
+
+  // Thousands of rows leave the worker indexing them: let it finish, so that what runs after
+  // this file (reading uploaded files) does not queue behind them.
+  await expect
+    .poll(
+      async () => {
+        const status = (await (await adaContext.request.get('/api/v1/instance/status')).json()) as {
+          queue: { waiting: number; running: number }[]
+        }
+        return status.queue.reduce((sum, item) => sum + item.waiting + item.running, 0)
+      },
+      { timeout: 240_000, intervals: [2_000] },
+    )
+    .toBe(0)
+})

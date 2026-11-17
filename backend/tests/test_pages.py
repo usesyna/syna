@@ -111,6 +111,32 @@ async def test_rename_and_icon(world: World) -> None:
     assert (without_icon.json()["title"], without_icon.json()["icon"]) == ("Final", None)
 
 
+async def test_full_width_is_off_by_default_and_editors_change_it(world: World) -> None:
+    page = await create(world.editor, world.general, "Wide", level_rank=0)
+    url = f"/pages/{page['id']}"
+    assert page["full_width"] is False
+
+    wide = await world.editor.client.patch(url, json={"full_width": True})
+    assert (wide.json()["full_width"], wide.json()["title"]) == (True, "Wide")
+    assert wide.json()["updated_by_id"] == str(world.editor.id)
+    # Readers of the page see the width its editors chose; other changes leave it alone.
+    assert (await world.viewer.client.get(url)).json()["full_width"] is True
+    renamed = await world.editor.client.patch(url, json={"title": "Wider"})
+    assert renamed.json()["full_width"] is True
+    narrow = await world.admin.client.patch(url, json={"full_width": False})
+    assert narrow.json()["full_width"] is False
+    assert (await world.viewer.client.get(url)).json()["full_width"] is False
+
+
+async def test_full_width_is_refused_to_viewers(world: World) -> None:
+    page = await create(world.owner, world.general, "Public", level_rank=0)
+    url = f"/pages/{page['id']}"
+
+    refused = await world.viewer.client.patch(url, json={"full_width": True})
+    assert refused.status_code == 403
+    assert (await world.viewer.client.get(url)).json()["full_width"] is False
+
+
 # --- Who can do what --------------------------------------------------------
 
 

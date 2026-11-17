@@ -1,0 +1,400 @@
+import {
+  CircleCheck,
+  CircleSlash,
+  CircleX,
+  Loader,
+  Pencil,
+  Play,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useParams } from 'react-router'
+import { isApiError } from '@/api/client'
+import { errorMessage } from '@/api/errors'
+import { useMe, useProjects } from '@/api/hooks'
+import { LoadError } from '@/components/LoadError'
+import { Page } from '@/components/Page'
+import { Button } from '@/components/ui/Button'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { iconSm } from '@/components/ui/icon'
+import { SegmentedControl } from '@/components/ui/SegmentedControl'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { pagePaths } from '@/features/pages/paths'
+import { useMembers } from '@/features/people/api'
+import { SourcesFrame, When, gutter, useNow } from '@/features/sources/parts'
+import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
+import { formatCost, formatDateTime, formatNumber } from '@/lib/format'
+import { useToast } from '@/lib/toast'
+import type { Rule, Run } from './api'
+import { useDeleteRule, useRule, useRuns, useRunNow } from './api'
+import { DeleteDialog, RestoreDialog } from './AutomationsPage'
+import { RuleMarkers, SentenceView, StateLabel, StateNote } from './parts'
+import { automationPaths } from './paths'
+import { describeRule, ruleName } from './sentence'
+import { useSentenceContext } from './useSentence'
+
+const PAGE = 25
+const MAX = 200
+type Outcome = 'all' | 'succeeded' | 'skipped' | 'failed'
+
+/** /w/:workspace/automations/:ruleId: what a rule does, who it runs as, and what it did. */
+export function RulePage() {
+  const { t } = useTranslation('automations')
+  const { ruleId } = useParams()
+  const workspace = useCurrentWorkspace()
+  const rule = useRule(ruleId)
+  const name = rule.data ? ruleName(rule.data, t) : ''
+  usePageTitle({ label: t('title'), href: automationPaths.home(workspace.slug) }, name)
+
+  if (rule.isPending) return <DetailSkeleton />
+  if (rule.isError) {
+    if (isApiError(rule.error, 404)) {
+      return (
+        <Page title={t('detail.goneTitle')}>
+          <EmptyState
+            title={t('detail.goneTitle')}
+            description={t('detail.goneBody')}
+            actions={
+              <Button asChild variant="primary">
+                <Link to={automationPaths.home(workspace.slug)}>{t('detail.back')}</Link>
+              </Button>
+            }
+          />
+        </Page>
+      )
+    }
+    return <LoadError error={rule.error} onRetry={rule.refetch} />
+  }
+  return <RuleDetail rule={rule.data} name={name} />
+}
+
+function DetailSkeleton() {
+  const { t } = useTranslation()
+  return (
+    <div aria-busy className="mx-auto grid w-full max-w-200 gap-4 px-5 pt-8 sm:px-10 sm:pt-12">
+      <span className="sr-only">{t('ui.loading')}</span>
+      <Skeleton className="h-8 w-1/2" />
+      <Skeleton className="w-5/6" />
+      <Skeleton className="w-2/3" />
+      <Skeleton className="mt-8 w-full" />
+      <Skeleton className="w-full" />
+    </div>
+  )
+}
+
+function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
+  const { t, i18n } = useTranslation('automations')
+  const workspace = useCurrentWorkspace()
+  const navigate = useNavigate()
+  const notify = useToast()
+  const me = useMe().data
+  const projects = useProjects(workspace.id).data ?? []
+  const members = useMembers(workspace.id, workspace.kind !== 'personal').data ?? []
+  const ctx = useSentenceContext(workspace, [rule])
+  const run = useRunNow()
+  const remove = useDeleteRule()
+  const [restoring, setRestoring] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const now = useNow()
+  const segments = describeRule(rule, ctx)
+  const owner =
+    rule.owner_id === me?.user.id
+      ? t('detail.you')
+      : (members.find((member) => member.user_id === rule.owner_id)?.name ?? null)
+  const project = projects.find((item) => item.id === rule.project_id)
+  const pageId = rule.action.type === 'living_block' ? rule.action.page_id : null
+  const canRun = rule.can_edit && rule.state !== 'disabled' && rule.state !== 'paused'
+
+  return (
+    <SourcesFrame
+      eyebrow={
+        <>
+          <Link to={automationPaths.home(workspace.slug)} className="hover:text-fg hover:underline">
+            {t('title')}
+          </Link>
+          <span aria-hidden> / </span>
+          <span>{project ? project.name : t('scope.workspace')}</span>
+        </>
+      }
+      title={
+        <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+          {name}
+          <RuleMarkers rule={rule} />
+        </span>
+      }
+    >
+      {rule.can_edit ? (
+        <TopBarSlot slot="actions">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!canRun}
+            loading={run.isPending}
+            onClick={() =>
+              run.mutate(rule.id, {
+                onSuccess: (queued) =>
+                  notify({ title: queued.queued ? t('run.queued') : t('run.alreadyQueued') }),
+                onError: (error) =>
+                  notify({
+                    tone: 'error',
+                    title: t('run.failed'),
+                    description: errorMessage(error),
+                  }),
+              })
+            }
+          >
+            <Play aria-hidden />
+            {t('menu.runNow')}
+          </Button>
+          <Button asChild size="sm" variant="primary">
+            <Link to={automationPaths.edit(workspace.slug, rule.id)}>
+              <Pencil aria-hidden />
+              {t('menu.edit')}
+            </Link>
+          </Button>
+        </TopBarSlot>
+      ) : null}
+      <div className={cn(gutter, 'grid max-w-200 gap-8')}>
+        <p className="max-w-(--measure) font-display text-xl leading-snug font-medium tracking-heading text-fg-muted text-balance">
+          <SentenceView segments={segments} />
+        </p>
+
+        <StateNote rule={rule} />
+
+        <dl className="grid gap-x-8 gap-y-4 text-sm sm:grid-cols-[max-content_1fr]">
+          <dt className="font-semibold text-fg-subtle">{t('detail.state')}</dt>
+          <dd>
+            <StateLabel state={rule.state} className="text-sm" />
+          </dd>
+          <dt className="font-semibold text-fg-subtle">{t('detail.runsAs')}</dt>
+          <dd className="text-fg-muted">
+            {owner ? (
+              <>
+                <span className="font-medium text-fg">{owner}</span>
+                {' · '}
+                {rule.owner_id === me?.user.id ? t('detail.runsAsYou') : t('detail.runsAsHelp')}
+              </>
+            ) : (
+              t('detail.noOwner')
+            )}
+          </dd>
+          <dt className="font-semibold text-fg-subtle">{t('detail.scope')}</dt>
+          <dd className="text-fg-muted">
+            {project ? t('scope.projectNamed', { name: project.name }) : t('scope.workspaceLong')}
+          </dd>
+          {rule.next_run_at && rule.state === 'active' ? (
+            <>
+              <dt className="font-semibold text-fg-subtle">{t('detail.nextRun')}</dt>
+              <dd className="text-fg-muted tabular-nums">
+                <When value={rule.next_run_at} now={now} />
+                <span className="text-fg-subtle">
+                  {' · '}
+                  {formatDateTime(rule.next_run_at, i18n.language)}
+                </span>
+              </dd>
+            </>
+          ) : null}
+          {pageId && project ? (
+            <>
+              <dt className="font-semibold text-fg-subtle">{t('detail.page')}</dt>
+              <dd>
+                <Link
+                  to={pagePaths.page(workspace.slug, project.slug, pageId)}
+                  className="font-medium text-secondary-text hover:underline"
+                >
+                  {ctx.pageTitle(pageId) ?? t('detail.openPage')}
+                </Link>
+              </dd>
+            </>
+          ) : null}
+        </dl>
+
+        {rule.can_edit && (rule.is_default ? rule.edited : true) ? (
+          <div className="flex flex-wrap gap-2">
+            {rule.is_default && rule.edited ? (
+              <Button size="sm" variant="ghost" onClick={() => setRestoring(true)}>
+                <RotateCcw aria-hidden />
+                {t('restore.action')}
+              </Button>
+            ) : null}
+            {!rule.is_default ? (
+              <Button size="sm" variant="ghost" onClick={() => setDeleting(true)}>
+                <Trash2 aria-hidden />
+                {t('menu.delete')}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+
+        <RunHistory rule={rule} />
+      </div>
+      <RestoreDialog rule={rule} name={name} open={restoring} onOpenChange={setRestoring} />
+      <DeleteDialog
+        rule={rule}
+        name={name}
+        open={deleting}
+        onOpenChange={setDeleting}
+        pending={remove.isPending}
+        error={remove.error}
+        onConfirm={() =>
+          remove.mutate(rule.id, {
+            onSuccess: () => {
+              notify({ title: t('delete.done', { name }) })
+              void navigate(automationPaths.home(workspace.slug))
+            },
+          })
+        }
+      />
+    </SourcesFrame>
+  )
+}
+
+function RunHistory({ rule }: { rule: Rule }) {
+  const { t } = useTranslation('automations')
+  const [limit, setLimit] = useState(PAGE)
+  const [outcome, setOutcome] = useState<Outcome>('all')
+  const runs = useRuns(rule.id, limit, rule.can_edit)
+  const now = useNow()
+  if (!rule.can_edit) {
+    return (
+      <section aria-labelledby="rule-runs">
+        <HistoryHead />
+        <p className="text-sm text-fg-subtle">{t('history.editorsOnly')}</p>
+      </section>
+    )
+  }
+  const all = runs.data ?? []
+  const shown = outcome === 'all' ? all : all.filter((run) => run.status === outcome)
+  const more = all.length >= limit && limit < MAX
+  return (
+    <section aria-labelledby="rule-runs" className="grid gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <HistoryHead />
+        <SegmentedControl<Outcome>
+          label={t('history.filter')}
+          value={outcome}
+          onValueChange={setOutcome}
+          options={(['all', 'succeeded', 'skipped', 'failed'] as const).map((value) => ({
+            value,
+            label: t(`history.outcomes.${value}`),
+          }))}
+        />
+      </div>
+      {runs.isPending ? (
+        <div aria-busy className="grid gap-3 border-t border-border pt-4">
+          <Skeleton className="w-2/3" />
+          <Skeleton className="w-1/2" />
+        </div>
+      ) : runs.isError ? (
+        <LoadError error={runs.error} onRetry={runs.refetch} className="p-0 sm:p-0" />
+      ) : shown.length === 0 ? (
+        <p className="border-t border-border pt-4 text-sm text-fg-subtle">
+          {all.length === 0 ? t('history.none') : t('history.noneMatching')}
+        </p>
+      ) : (
+        <ol aria-label={t('history.title')} className="border-t border-border">
+          {shown.map((run) => (
+            <RunRow key={run.id} run={run} now={now} />
+          ))}
+        </ol>
+      )}
+      {more ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="justify-self-start"
+          onClick={() => setLimit((value) => Math.min(MAX, value + PAGE * 2))}
+          loading={runs.isFetching}
+        >
+          {t('history.more')}
+        </Button>
+      ) : null}
+    </section>
+  )
+}
+
+function HistoryHead() {
+  const { t } = useTranslation('automations')
+  return (
+    <h2 id="rule-runs" className="font-display text-lg font-semibold tracking-heading">
+      {t('history.title')}
+    </h2>
+  )
+}
+
+const STATUS_ICON = {
+  running: Loader,
+  succeeded: CircleCheck,
+  skipped: CircleSlash,
+  failed: CircleX,
+} as const
+
+function RunRow({ run, now }: { run: Run; now: number }) {
+  const { t, i18n } = useTranslation('automations')
+  const Icon = STATUS_ICON[run.status]
+  const skipped = Object.entries(run.skipped).filter(([, count]) => count > 0)
+  const cost = run.cost_usd === null ? null : Number(run.cost_usd)
+  return (
+    <li className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-b border-border py-3 text-sm">
+      <Icon
+        aria-hidden
+        className={cn(
+          iconSm,
+          'mt-0.5',
+          run.status === 'failed'
+            ? 'text-danger-text'
+            : run.status === 'succeeded'
+              ? 'text-success'
+              : 'text-fg-subtle',
+          run.status === 'running' && 'motion-safe:animate-spin',
+        )}
+      />
+      <div className="grid min-w-0 gap-1">
+        <p className="flex flex-wrap items-baseline gap-x-2">
+          <span className="font-semibold">{t(`history.status.${run.status}`)}</span>
+          <span className="text-fg-muted">
+            {t(`history.trigger.${run.trigger}` as 'history.trigger.manual', {
+              defaultValue: run.trigger,
+            })}
+          </span>
+          <span className="text-xs text-fg-subtle tabular-nums">
+            <When value={run.created_at} now={now} />
+          </span>
+        </p>
+        <p className="text-fg-muted tabular-nums">
+          {t('history.counts', {
+            read: formatNumber(run.read_count, i18n.language),
+            written: formatNumber(run.written_count, i18n.language),
+          })}
+          {run.model_calls > 0 ? (
+            <>
+              {' · '}
+              {t('history.modelCalls', { count: run.model_calls })}
+              {cost !== null ? ` · ${formatCost(cost, i18n.language)}` : ''}
+            </>
+          ) : null}
+        </p>
+        {skipped.length ? (
+          <ul className="grid gap-0.5 text-xs text-fg-subtle">
+            {skipped.map(([reason, count]) => (
+              <li key={reason}>
+                {t(`skipped.${reason}` as 'skipped.other', {
+                  count,
+                  defaultValue: t('skipped.other', { count, reason }),
+                })}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {run.error ? (
+          <p className="rounded-sm bg-danger-soft px-2 py-1.5 text-xs text-danger-text">
+            {run.error}
+          </p>
+        ) : null}
+      </div>
+    </li>
+  )
+}

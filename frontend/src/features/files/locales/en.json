@@ -1,0 +1,124 @@
+{
+  "kind": {
+    "pdf": "PDF",
+    "docx": "Word document",
+    "markdown": "Markdown",
+    "html": "Web page",
+    "csv": "Spreadsheet (CSV)",
+    "text": "Plain text",
+    "image": "Image",
+    "archive": "Archive",
+    "other": "File"
+  },
+  "dialog": {
+    "title": "Upload files",
+    "lead": "Choose files for the memory of this workspace, then the project and who can read them.",
+    "drop": "Drop files here, or choose them",
+    "dropHint": "Syna reads the text of documents so it can answer from them.",
+    "limits": "Up to {{count}} files, {{mb}} MB each. PDF, Word, Markdown, HTML, CSV and text are read; other files are kept and found by name.",
+    "chosen": "Chosen files",
+    "remove": "Remove {{name}}",
+    "summary_one": "{{count}} file",
+    "summary_other": "{{count}} files",
+    "addMore": "Add more",
+    "project": "Project",
+    "projectDefault": "(project default)",
+    "who": "Everyone in {{project}} cleared for {{level}} will be able to read these files, and the text Syna draws from them.",
+    "whoPersonal": "Only you can read these files.",
+    "submit_one": "Upload {{count}} file",
+    "submit_other": "Upload {{count}} files",
+    "folders_one": "{{count}} folder was left out: folders can't be uploaded. Choose the files inside it, or zip it first.",
+    "folders_other": "{{count}} folders were left out: folders can't be uploaded. Choose the files inside them, or zip them first.",
+    "refused": {
+      "tooLarge": "{{name}} is larger than {{mb}} MB and was left out. Split it or compress it, then add it again.",
+      "duplicate": "{{name}} is already in the list.",
+      "tooMany": "{{name}} was left out: {{count}} files at a time is the most. Upload the rest in another go."
+    }
+  },
+  "drop": {
+    "title": "Drop to add to memory",
+    "hint": "You'll choose the project and who can read the files before anything is uploaded.",
+    "viewerTitle": "You can't add files here",
+    "viewerHint": "Adding files takes the editor role in a project. Ask an editor or an admin."
+  },
+  "dock": {
+    "label": "Uploads and imports",
+    "uploading": "Uploading {{done}} of {{total}}",
+    "reading": "Reading the text of {{count}} files",
+    "attention_one": "{{count}} file needs a look",
+    "attention_other": "{{count}} files need a look",
+    "done_one": "{{count}} file added to memory",
+    "done_other": "{{count}} files added to memory",
+    "into": "Into {{project}}",
+    "progress": "Overall upload progress",
+    "fold": "Fold the list",
+    "unfold": "Show the list",
+    "clear": "Clear the finished ones"
+  },
+  "row": {
+    "waiting": "Waiting its turn",
+    "sending": "Uploading, {{percent}}%",
+    "saving": "Saving",
+    "stored": "Uploaded",
+    "failed": "Not uploaded",
+    "cancelled": "Cancelled",
+    "cancel": "Cancel the upload of {{name}}",
+    "dismiss": "Remove {{name}} from the list",
+    "retryUpload": "Try again",
+    "retryReading": "Read again",
+    "open": "Open"
+  },
+  "upload": {
+    "tooLarge": "This file is larger than the {{mb}} MB limit. Split it or compress it, then upload it again."
+  },
+  "extraction": {
+    "queued": "Reading the text",
+    "queuedHelp": "It's in memory already. The text will appear in a moment.",
+    "done": "Text ready",
+    "truncatedHelp": "The file is long, so only the beginning of its text is kept.",
+    "noText": "No text found",
+    "noTextHelp": "The file is stored and findable by name. A scan becomes searchable once it goes through text recognition.",
+    "unsupported": "Stored, text not read",
+    "unsupportedHelp": "This type of file is kept and found by name, but Syna can't read text from it.",
+    "tooLarge": "Too large to read",
+    "tooLargeHelp": "The file is stored. Split it into smaller files to have its text read, or try again if the limit was raised.",
+    "failed": "Couldn't read the text",
+    "failedHelp": "The file is stored. Try reading it again; if that keeps failing, upload a fresh copy."
+  },
+  "reason": {
+    "type": "Text can't be read from this type of file.",
+    "size": "Text is read from files up to {{mb}} MB.",
+    "damaged": "The file couldn't be opened: it may be damaged.",
+    "missing": "The stored file is missing.",
+    "nested": "The file is nested too deeply to be read.",
+    "password": "The PDF is protected by a password.",
+    "pages_one": "The PDF has {{count}} page, over the limit of {{limit}}.",
+    "pages_other": "The PDF has {{count}} pages, over the limit of {{limit}}.",
+    "wordParts": "The Word file contains too many parts.",
+    "wordLarge": "The Word file is too large once unpacked.",
+    "wordZip": "The Word file is compressed in a suspicious way, so it wasn't opened.",
+    "scan": "No text found: the PDF may be a scan.",
+    "empty": "The file has no text.",
+    "tooSlow": "Reading its text took too long: the file is too complex.",
+    "tooMuchMemory": "Reading its text needs too much memory: the file is too complex."
+  },
+  "palette": {
+    "upload": "Upload files"
+  },
+  "detail": {
+    "file": "File",
+    "download": "Download",
+    "downloadName": "Download {{name}}",
+    "type": "Type",
+    "size": "Size",
+    "pages_one": "{{count}} page",
+    "pages_other": "{{count}} pages",
+    "original": "The original is no longer stored, only its text.",
+    "text": "Extracted text",
+    "reading": "Reading the text of this file",
+    "retry": "Read the text again",
+    "loadFailed": "The state of this file couldn't be loaded.",
+    "retryLoad": "Try again",
+    "retryFailed": "Couldn't start reading again"
+  }
+}

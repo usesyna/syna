@@ -10,7 +10,7 @@ export function ThemeToggle() {
   return (
     <select
       aria-label={t('theme.label')}
-      className="h-(--control-sm) rounded-sm border border-border-control bg-surface px-2 text-sm text-fg"
+      className="h-(--control-sm) cursor-pointer rounded-sm border border-glass-border bg-glass-control px-2 text-sm text-fg transition-colors duration-(--duration-fast) ease-out hover:bg-glass-selected"
       value={theme}
       onChange={(event) => setTheme(event.target.value as ThemePreference)}
     >

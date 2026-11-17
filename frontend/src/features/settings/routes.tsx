@@ -36,6 +36,12 @@ export default {
           path: 'activity',
           lazy: async () => ({ Component: (await import('./ActivityPage')).ActivityPage }),
         },
+        {
+          path: 'sharing',
+          lazy: async () => ({
+            Component: (await import('@/features/sharing/PublicLinksPage')).PublicLinksPage,
+          }),
+        },
       ],
     },
   ],

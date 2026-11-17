@@ -1,0 +1,99 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { Hash, Lock, PenLine } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { Avatar } from '@/components/ui/Avatar'
+import { Count } from '@/components/ui/Badge'
+import { iconSm } from '@/components/ui/icon'
+import { formatRelative } from '@/lib/format'
+import { cn } from '@/lib/cn'
+import { paths } from '@/lib/paths'
+import type { Conversation } from '../api'
+import { draftKey, useDrafts } from '../composer/drafts'
+import { conversationTitle, othersOf } from '../names'
+import type { PeopleDirectory } from '../people'
+import { PresenceDot } from '../presence/PresenceDot'
+import { unreadOf } from '../sidebar/ConversationsSection'
+import { prefetchTimeline } from '../view/useTimeline'
+
+/** Conversations as a list of their own: the home on a phone, the unread view. */
+export function ConversationRows({
+  conversations,
+  people,
+  projectName,
+}: {
+  conversations: Conversation[]
+  people: PeopleDirectory
+  projectName: (id: string | null) => string | undefined
+}) {
+  const { t, i18n } = useTranslation('conversations')
+  const queryClient = useQueryClient()
+  const drafts = useDrafts()
+  return (
+    <ul className="divide-y divide-border border-y border-border">
+      {conversations.map((conversation) => {
+        const title = conversationTitle(conversation, people, t)
+        const { unread, count } = unreadOf(conversation)
+        const others = othersOf(conversation, people.me)
+        const muted = conversation.membership?.muted
+        return (
+          <li key={conversation.id}>
+            <Link
+              to={paths.conversation(people.workspaceSlug, conversation.id)}
+              onPointerEnter={() => prefetchTimeline(queryClient, conversation.id)}
+              className={cn(
+                'flex min-h-14 items-center gap-3 px-1 py-2.5 transition-colors duration-(--duration-fast) hover:bg-subtle',
+                muted && 'opacity-60',
+              )}
+            >
+              <span className="relative grid size-8 shrink-0 place-items-center rounded-md bg-muted text-fg-muted">
+                {conversation.kind !== 'channel' ? (
+                  <>
+                    <Avatar name={title} size="lg" decorative />
+                    {others.length === 1 ? (
+                      <PresenceDot
+                        presence={people.presence(others[0]!)}
+                        className="absolute -right-0.5 -bottom-0.5"
+                      />
+                    ) : null}
+                  </>
+                ) : conversation.is_private ? (
+                  <Lock aria-hidden className={iconSm} />
+                ) : (
+                  <Hash aria-hidden className={iconSm} />
+                )}
+              </span>
+              <span className="min-w-0 flex-1 leading-snug">
+                <span className={cn('block truncate', unread ? 'font-semibold' : 'font-medium')}>
+                  {conversation.kind === 'channel' ? `#${title}` : title}
+                </span>
+                <span className="block truncate text-xs text-fg-subtle">
+                  {[
+                    conversation.kind === 'channel' ? projectName(conversation.project_id) : null,
+                    conversation.last_message_at
+                      ? formatRelative(conversation.last_message_at, i18n.language)
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </span>
+              {drafts.has(draftKey(conversation.id)) ? (
+                <PenLine aria-label={t('sidebar.draft')} className={cn(iconSm, 'text-fg-subtle')} />
+              ) : null}
+              {count > 0 && !muted ? (
+                <Count
+                  value={count}
+                  tone="accent"
+                  aria-label={t('sidebar.unreadCount', { count })}
+                />
+              ) : unread && !muted ? (
+                <span aria-label={t('sidebar.unread')} className="size-2 rounded-full bg-accent" />
+              ) : null}
+            </Link>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}

@@ -1,0 +1,96 @@
+{
+  "title": "Cerca",
+  "titleFor": "“{{query}}”",
+  "detail": "Memoria",
+  "field": {
+    "label": "Cerca nelle pagine e nella memoria",
+    "placeholder": "Cerca nelle pagine e nella memoria",
+    "clear": "Cancella la ricerca",
+    "help": "I risultati compaiono mentre scrivi. Premi la freccia giù per spostarti sui risultati."
+  },
+  "scope": {
+    "label": "Dove cercare",
+    "here": "Questo spazio di lavoro",
+    "all": "Tutti i miei spazi"
+  },
+  "filters": {
+    "label": "Restringi i risultati",
+    "kind": "Tipo",
+    "source": "Fonte",
+    "project": "Progetto",
+    "workspace": "Spazio di lavoro",
+    "date": "Data",
+    "verified": "Verificati",
+    "thisOne": "Scelto prima"
+  },
+  "kinds": {
+    "page": "Pagine",
+    "source": "Dalle fonti",
+    "fact": "Fatti"
+  },
+  "dates": {
+    "week": "Ultima settimana",
+    "month": "Ultimo mese",
+    "year": "Ultimo anno"
+  },
+  "askAbout": "Chiedi a Syna: “{{query}}”",
+  "results": {
+    "label": "Risultati",
+    "untitled": "Senza titolo",
+    "private": "Conversazione privata",
+    "privateHelp": "Solo chi partecipa a questa conversazione può trovarla.",
+    "openInSource": "Apri in {{source}}, in una nuova scheda",
+    "openInSourceHint": "Apri in {{source}} (o)",
+    "loadingMore": "Carico altri risultati",
+    "loadMore": "Mostra altri",
+    "end": "Non c'è altro che corrisponda.",
+    "count_one": "{{count}} risultato",
+    "count_other": "{{count}} risultati",
+    "announce_one": "{{count}} risultato",
+    "announce_other": "{{count}} risultati",
+    "access": "I risultati dipendono da ciò a cui hai accesso."
+  },
+  "notice": {
+    "noModel": "Solo parole esatte: per cercare in base al significato serve un modello di embedding, e non ce n'è uno configurato.",
+    "providerError": "Per ora solo parole esatte: il modello di embedding non risponde.",
+    "setUpModel": "Configura un modello",
+    "checkModel": "Controlla le impostazioni del modello"
+  },
+  "first": {
+    "recent": "Ricerche recenti",
+    "forget": "Togli “{{query}}” dalle ricerche recenti",
+    "title": "Trova la risposta o il documento",
+    "body": "La ricerca legge le tue pagine e tutto quello che arriva dalle fonti: issue, pull request, note e i fatti ricavati da loro. Scrivi qualche parola, oppure chiedi come faresti con un collega.",
+    "example1": "chiavi di firma",
+    "example2": "chi ha deciso il single sign-on",
+    "example3": "orari del supporto",
+    "tips": "Per essere più precisi"
+  },
+  "tips": {
+    "phraseExample": "\"release train\"",
+    "phrase": "Queste parole, in quest'ordine",
+    "excludeExample": "okta -azure",
+    "exclude": "Escludi i risultati con una parola",
+    "eitherExample": "okta or azure",
+    "either": "L'una o l'altra parola"
+  },
+  "empty": {
+    "title": "Nessun risultato per <q>{{query}}</q>",
+    "body": "Prova con meno parole o con parole diverse, magari una che ti aspetti nel titolo.",
+    "withFilters_one": "Un filtro sta restringendo i risultati. Toglilo per vederne di più.",
+    "withFilters_other": "{{count}} filtri stanno restringendo i risultati. Toglili per vederne di più.",
+    "clearFilters": "Togli tutti i filtri",
+    "searchAll": "Cerca in tutti i miei spazi",
+    "activeFilters": "Filtri attivi",
+    "removeFilter": "(togli)",
+    "announce": "Nessun risultato"
+  },
+  "palette": {
+    "pages": "Pagine",
+    "memories": "Memorie",
+    "search": "Cerca",
+    "everywhere": "Cerca ovunque “{{query}}”",
+    "openSearch": "Cerca nelle pagine e nella memoria",
+    "recentSearches": "Ricerche recenti"
+  }
+}

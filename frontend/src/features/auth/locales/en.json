@@ -8,5 +8,35 @@
   "emailInvalid": "This doesn't look like an email address. Check it for typos.",
   "passwordRequired": "Enter your password.",
   "noAccount": "No account yet? Accounts are created by invitation: ask a workspace admin to send you an invite link.",
-  "forgot": "Forgot your password? Whoever runs Syna can reset it for you."
+  "forgot": "Forgot your password? Whoever runs Syna can reset it for you.",
+  "sso": {
+    "divider": "or",
+    "continueWith": "Continue with {{name}}",
+    "group": "Single sign-on"
+  },
+  "ssoError": {
+    "title": "Single sign-on didn't work",
+    "providerUnavailable": "This sign-in option isn't available at the moment. Use your email and password, or ask whoever runs Syna.",
+    "invalidState": "That sign-in expired, or was started in another tab or browser. Start it again from here.",
+    "providerError": "The provider didn't complete the sign-in. You may have cancelled it. Try again when you're ready.",
+    "emailMissing": "The provider didn't share an email address, and Syna needs one to find your account. Ask whoever runs Syna to check the provider's settings.",
+    "emailNotVerified": "The provider says your email address isn't verified yet. Verify it there, then sign in again.",
+    "linkRefused": "An account with this email already exists and signs in with a password. Use your email and password below.",
+    "providerUnreachable": "Syna couldn't reach the provider. Try again in a moment; if it keeps happening, tell whoever runs Syna.",
+    "providerBlocked": "Syna isn't allowed to contact this provider. Ask whoever runs Syna to check the provider's address.",
+    "tokenExchangeFailed": "The provider refused to complete the sign-in. Try again, or ask whoever runs Syna to check the client details of this provider.",
+    "invalidIdToken": "The answer of the provider couldn't be verified. Try again; if it keeps happening, tell whoever runs Syna.",
+    "invitationRequired": "There's no Syna account for this email yet. Ask a workspace admin to invite you, then sign in again.",
+    "deactivated": "This account has been deactivated. Contact whoever runs Syna to get it back.",
+    "conflict": "Your account was being created at the same moment. Sign in again and it will work.",
+    "unknown": "Single sign-on didn't work. Try again, or use your email and password."
+  },
+  "throttledWait": "Too many attempts. You can try again in {{time}}.",
+  "twoStep": {
+    "title": "Check it's you",
+    "lead": "Enter the code from your authenticator app to finish signing in as {{email}}.",
+    "submit": "Verify and sign in",
+    "back": "Use a different account",
+    "expired": "Your sign-in took too long, so it expired for your safety. Enter your email and password again."
+  }
 }

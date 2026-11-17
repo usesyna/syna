@@ -1,0 +1,155 @@
+@reference '../../../styles/index.css';
+
+/*
+ * The board's title field stands in for the current crumb of the top bar
+ * (BoardTitle): the breadcrumb keeps the project link before it.
+ */
+header:has([data-board-title]) nav [aria-current='page'] {
+  display: none;
+}
+
+/*
+ * Excalidraw's interface in the product's materials: its islands, menus and
+ * dialogs read the app tokens, so light and dark follow the app theme. The
+ * drawing itself keeps Excalidraw's own colours and fonts.
+ */
+.syna-board .excalidraw,
+.syna-board .excalidraw.theme--dark {
+  --ui-font: var(--font-text);
+  --color-primary: var(--color-secondary);
+  --color-primary-darker: var(--color-secondary-hover);
+  --color-primary-darkest: var(--color-secondary-hover);
+  --color-primary-hover: var(--color-secondary-hover);
+  --color-primary-light: var(--color-secondary-soft);
+  --color-primary-light-darker: var(--color-secondary-soft);
+  --color-brand-hover: var(--color-secondary-hover);
+  --color-brand-active: var(--color-secondary-hover);
+  --color-surface-primary-container: var(--color-secondary-soft);
+  --color-on-primary-container: var(--color-secondary-text);
+  --color-promo: var(--color-secondary);
+  --color-logo-icon: var(--color-secondary);
+  --color-selection: var(--color-secondary);
+  --select-highlight-color: var(--color-secondary);
+  --color-slider-track: var(--color-secondary-soft);
+  --color-slider-thumb: var(--color-secondary);
+
+  --island-bg-color: var(--color-raised);
+  --popup-bg-color: var(--color-raised);
+  --sidebar-bg-color: var(--color-raised);
+  --default-bg-color: var(--color-surface);
+  --input-bg-color: var(--color-surface);
+  --input-hover-bg-color: var(--color-subtle);
+  --input-border-color: var(--color-border-control);
+  --input-label-color: var(--color-fg-muted);
+  --popup-secondary-bg-color: var(--color-subtle);
+  --popup-text-color: var(--color-fg);
+  --color-surface-lowest: var(--color-raised);
+  --color-surface-low: var(--color-subtle);
+  --color-surface-mid: var(--color-subtle);
+  --color-surface-high: var(--color-muted);
+  --color-on-surface: var(--color-fg);
+  --text-primary-color: var(--color-fg);
+  --icon-fill-color: var(--color-fg-muted);
+  --keybinding-color: var(--color-fg-subtle);
+  --link-color: var(--color-secondary-text);
+  --focus-highlight-color: var(--color-focus-soft);
+  --button-hover-bg: var(--color-subtle);
+  --button-active-bg: var(--color-muted);
+  --button-gray-1: var(--color-subtle);
+  --button-gray-2: var(--color-subtle);
+  --button-gray-3: var(--color-muted);
+  --color-gray-40: var(--color-fg-subtle);
+  --color-gray-60: var(--color-fg-subtle);
+  --button-active-border: var(--color-secondary);
+  --default-border-color: var(--color-border);
+  --sidebar-border-color: var(--color-border);
+  --dialog-border-color: var(--color-border);
+  --avatar-border-color: var(--color-surface);
+  --color-border-outline: var(--color-border-strong);
+  --color-border-outline-variant: var(--color-border);
+
+  --shadow-island: var(--shadow-pop);
+  --modal-shadow: var(--shadow-dialog);
+  --sidebar-shadow: var(--shadow-dialog);
+  /* Excalidraw rounds its controls with these: 6 for controls, 8 for rows in menus. */
+  --border-radius-md: var(--radius-md);
+  --border-radius-lg: var(--radius-sm);
+
+  font-family: var(--font-text);
+}
+
+/*
+ * Islands sit on the canvas like the app's menus: raised, a hairline, a soft
+ * shadow, 12 px corners. Only the toolbar is glass, so drawings pass under it
+ * and the screen keeps to four blurred layers (sidebar, top bar, toolbar, one
+ * floating layer).
+ */
+.syna-board .excalidraw .Island,
+.syna-board .excalidraw .dropdown-menu .dropdown-menu-container,
+.syna-board .excalidraw .picker,
+.syna-board .excalidraw .zoom-actions,
+.syna-board .excalidraw .undo-redo-buttons {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+.syna-board .excalidraw .dropdown-menu .dropdown-menu-container,
+.syna-board .excalidraw .picker {
+  box-shadow: var(--shadow-pop);
+}
+
+.syna-board .excalidraw .App-toolbar.Island {
+  @apply glass;
+  --island-bg-color: transparent;
+  --button-hover-bg: var(--glass-fill-hover);
+  --default-border-color: var(--glass-divider);
+  border-radius: var(--radius-lg);
+}
+
+/* The menu button, zoom and undo read as one family: raised, never a grey block. */
+.syna-board .excalidraw .main-menu-trigger,
+.syna-board .excalidraw .zoom-actions,
+.syna-board .excalidraw .undo-redo-buttons {
+  --color-surface-low: var(--color-raised);
+  --color-surface-high: var(--color-raised);
+  box-shadow: var(--shadow-control);
+}
+.syna-board .excalidraw .main-menu-trigger {
+  border-color: var(--color-border);
+  border-radius: var(--radius-lg);
+}
+.syna-board .excalidraw .main-menu-trigger:hover,
+.syna-board .excalidraw .zoom-button:hover,
+.syna-board .excalidraw .undo-redo-buttons button:hover:not(:disabled) {
+  --color-surface-low: var(--color-subtle);
+  --color-surface-high: var(--color-subtle);
+}
+.syna-board .excalidraw .zoom-button,
+.syna-board .excalidraw .undo-redo-buttons button {
+  border-color: transparent !important;
+}
+
+/* The hint under the toolbar and the welcome lines: the app's quiet text. */
+.syna-board .excalidraw .HintViewer,
+.syna-board .excalidraw .welcome-screen-decor {
+  color: var(--color-fg-subtle);
+}
+
+/* Only the app's own chrome speaks of people and files here. */
+.syna-board .excalidraw .default-sidebar-trigger,
+.syna-board .excalidraw .UserList__wrapper,
+.syna-board .excalidraw .help-icon {
+  display: none;
+}
+
+/* A calm hand-off between view and edit modes. */
+.syna-board .excalidraw .App-toolbar-container,
+.syna-board .excalidraw .layer-ui__wrapper__footer-left {
+  transition: opacity var(--duration-base) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .syna-board .excalidraw * {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}

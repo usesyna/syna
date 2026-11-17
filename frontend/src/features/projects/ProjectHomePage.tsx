@@ -1,4 +1,13 @@
-import { FileText, Globe, Lock, Settings, ShieldCheck, Sparkles } from 'lucide-react'
+import {
+  FileText,
+  FileUp,
+  Globe,
+  Lock,
+  MessageCircle,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
@@ -9,12 +18,17 @@ import { Page } from '@/components/Page'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { importPaths } from '@/features/imports/paths'
+import { ProjectPages } from '@/features/pages/ProjectPages'
+import { canEditIn } from '@/features/pages/roles'
+import { ProjectBoards } from '@/features/whiteboards/ProjectBoards'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 
 export function ProjectHomePage() {
   const { t } = useTranslation('projects')
+  const { t: tImports } = useTranslation('imports')
   const { project: slug } = useParams()
   const workspace = useCurrentWorkspace()
   const projects = useProjects(workspace.id)
@@ -35,14 +49,30 @@ export function ProjectHomePage() {
       title={project.name}
       lead={project.is_default ? t('home.default') : undefined}
       actions={
-        !isPersonal && isAdminRole(project.role) ? (
-          <Button asChild>
-            <Link to={paths.projectSettings(workspace.slug, project.slug)}>
-              <Settings aria-hidden />
-              {t('home.settings')}
+        <>
+          <Button asChild variant="ghost">
+            <Link to={`${paths.ask(workspace.slug)}?project=${encodeURIComponent(project.slug)}`}>
+              <MessageCircle aria-hidden />
+              {t('home.askAbout')}
             </Link>
           </Button>
-        ) : undefined
+          {canEditIn(project) ? (
+            <Button asChild>
+              <Link to={importPaths.start(workspace.slug, project.slug)}>
+                <FileUp aria-hidden />
+                {tImports('entry.button')}
+              </Link>
+            </Button>
+          ) : null}
+          {!isPersonal && isAdminRole(project.role) ? (
+            <Button asChild>
+              <Link to={paths.projectSettings(workspace.slug, project.slug)}>
+                <Settings aria-hidden />
+                {t('home.settings')}
+              </Link>
+            </Button>
+          ) : null}
+        </>
       }
     >
       <dl className="grid gap-x-8 gap-y-4 border-y border-border py-4 text-sm sm:grid-cols-3">
@@ -81,23 +111,37 @@ export function ProjectHomePage() {
         </Fact>
       </dl>
 
-      <EmptyState
-        icon={FileText}
-        titleAs="h2"
-        title={t('home.emptyTitle')}
-        description={t('home.emptyBody')}
-        className="mt-10"
-        actions={
-          <>
-            <Button asChild variant="primary">
-              <Link to={paths.sources(workspace.slug)}>{t('home.source')}</Link>
-            </Button>
-            <Button asChild>
-              <Link to={paths.ask(workspace.slug)}>{t('home.ask')}</Link>
-            </Button>
-          </>
+      <ProjectPages
+        workspace={workspace}
+        project={project}
+        empty={
+          <EmptyState
+            icon={FileText}
+            titleAs="h3"
+            title={t('home.emptyTitle')}
+            description={t('home.emptyBody')}
+            actions={
+              <>
+                {canEditIn(project) ? (
+                  <Button asChild variant="primary">
+                    <Link to={importPaths.start(workspace.slug, project.slug)}>
+                      <FileUp aria-hidden />
+                      {tImports('entry.emptyAction')}
+                    </Link>
+                  </Button>
+                ) : null}
+                <Button asChild>
+                  <Link to={paths.sources(workspace.slug)}>{t('home.source')}</Link>
+                </Button>
+                <Button asChild>
+                  <Link to={paths.ask(workspace.slug)}>{t('home.ask')}</Link>
+                </Button>
+              </>
+            }
+          />
         }
       />
+      <ProjectBoards workspace={workspace} project={project} />
     </Page>
   )
 }

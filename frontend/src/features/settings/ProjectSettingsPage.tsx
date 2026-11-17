@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
-import { api, unwrap } from '@/api/client'
+import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { queryKeys, useLevels, useProjects } from '@/api/hooks'
@@ -44,6 +44,7 @@ import type { ProjectMember } from './api'
 import { SettingsPage } from './SettingsPage'
 
 type Visibility = Schemas['ProjectVisibility']
+type VisibilityChange = Schemas['ProjectVisibilityChange']
 type ReviewMode = Schemas['FactReviewMode']
 type ProjectRole = 'admin' | 'editor' | 'viewer'
 
@@ -98,6 +99,8 @@ function SettingsForm({ project }: { project: Project }) {
   const [level, setLevel] = useState(project.default_level_rank)
   const [review, setReview] = useState<ReviewMode>(project.fact_review_mode)
   const [confirming, setConfirming] = useState(false)
+  // Opening a private project to the workspace: who gains access, as the server counts it.
+  const [widening, setWidening] = useState<VisibilityChange | null>(null)
   const [showErrors, setShowErrors] = useState(false)
   const trimmed = name.trim()
 
@@ -109,26 +112,57 @@ function SettingsForm({ project }: { project: Project }) {
     level !== project.default_level_rank ||
     review !== project.fact_review_mode
 
+  const body = (extra: { dry_run?: boolean; confirm_widening?: boolean } = {}) => ({
+    name: trimmed !== project.name ? trimmed : undefined,
+    visibility: visibility !== project.visibility ? visibility : undefined,
+    default_level_rank: level !== project.default_level_rank ? level : undefined,
+    fact_review_mode: review !== project.fact_review_mode ? review : undefined,
+    ...extra,
+  })
+  const opening = visibility === 'workspace' && project.visibility !== 'workspace'
+
+  const preview = useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.PATCH('/api/v1/projects/{project_id}', {
+          params: { path: { project_id: project.id } },
+          body: { visibility: 'workspace', dry_run: true },
+        }),
+      ),
+    onSuccess: (result) => {
+      setWidening(result.visibility_change)
+      setConfirming(true)
+    },
+  })
+
   const save = useMutation({
     mutationFn: () =>
       unwrap(
         api.PATCH('/api/v1/projects/{project_id}', {
           params: { path: { project_id: project.id } },
-          body: {
-            name: trimmed !== project.name ? trimmed : undefined,
-            visibility: visibility !== project.visibility ? visibility : undefined,
-            default_level_rank: level !== project.default_level_rank ? level : undefined,
-            fact_review_mode: review !== project.fact_review_mode ? review : undefined,
-          },
+          // Widening is sent only after its audience was shown and confirmed.
+          body: body({ confirm_widening: opening && confirming }),
         }),
       ),
     onSuccess: async () => {
       setConfirming(false)
+      setWidening(null)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.projects(workspace.id) }),
         queryClient.invalidateQueries({ queryKey: settingsKeys.access(workspace.id) }),
       ])
       notify({ title: t('project.saved') })
+    },
+    onError: (error) => {
+      // The server asks for the confirmation: show what it would widen.
+      if (isApiError(error, 409) && error.code === 'project.widening_confirmation_required') {
+        const change = error.params.visibility_change as VisibilityChange | undefined
+        if (change) {
+          setWidening(change)
+          setConfirming(true)
+          save.reset()
+        }
+      }
     },
   })
 
@@ -147,7 +181,8 @@ function SettingsForm({ project }: { project: Project }) {
     setShowErrors(true)
     if (!trimmed || !changed) return
     // Who can open the project changes: show who gains or loses access first.
-    if (visibility !== project.visibility) setConfirming(true)
+    if (opening) preview.mutate()
+    else if (visibility !== project.visibility) setConfirming(true)
     else save.mutate()
   }
 
@@ -160,6 +195,7 @@ function SettingsForm({ project }: { project: Project }) {
       </h2>
       <form onSubmit={submit} noValidate className="grid max-w-130 gap-6">
         {save.isError && !confirming ? <FormAlert>{errorMessage(save.error)}</FormAlert> : null}
+        {preview.isError ? <FormAlert>{errorMessage(preview.error)}</FormAlert> : null}
         <FormField
           label={t('project.name')}
           error={showErrors && !trimmed ? t('project.nameRequired') : undefined}
@@ -208,7 +244,12 @@ function SettingsForm({ project }: { project: Project }) {
           ]}
         />
         <div>
-          <Button type="submit" variant="primary" loading={save.isPending} disabled={!changed}>
+          <Button
+            type="submit"
+            variant="primary"
+            loading={save.isPending || preview.isPending}
+            disabled={!changed}
+          >
             {t('project.save')}
           </Button>
         </div>
@@ -218,7 +259,10 @@ function SettingsForm({ project }: { project: Project }) {
         open={confirming}
         onOpenChange={(open) => {
           setConfirming(open)
-          if (!open) save.reset()
+          if (!open) {
+            save.reset()
+            setWidening(null)
+          }
         }}
         title={
           visibility === 'workspace'
@@ -233,25 +277,77 @@ function SettingsForm({ project }: { project: Project }) {
         error={save.isError ? save.error : undefined}
         onConfirm={() => save.mutate()}
       >
-        <p>
-          {audience === null
-            ? t('project.audienceUnknown')
-            : visibility === 'workspace'
-              ? t('project.gain', { count: audience.gain.length })
-              : t('project.lose', { count: audience.lose.length })}
-        </p>
-        {affected.length > 0 ? (
-          <p className="text-fg">
-            {affected
-              .slice(0, 8)
-              .map((member) => member.name)
-              .join(', ')}
-            {affected.length > 8 ? ` ${t('project.andMore', { count: affected.length - 8 })}` : ''}
-          </p>
-        ) : null}
+        {visibility === 'workspace' ? (
+          <>
+            <WideningAudience change={widening} />
+            {/* Admins see the members behind the counts in the access overview too. */}
+            {widening?.gained_total && affected.length > 0 ? (
+              <p className="text-fg">
+                {affected
+                  .slice(0, 8)
+                  .map((member) => member.name)
+                  .join(', ')}
+                {affected.length > 8
+                  ? ` ${t('project.andMore', { count: affected.length - 8 })}`
+                  : ''}
+              </p>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <p>
+              {audience === null
+                ? t('project.audienceUnknown')
+                : t('project.lose', { count: audience.lose.length })}
+            </p>
+            {affected.length > 0 ? (
+              <p className="text-fg">
+                {affected
+                  .slice(0, 8)
+                  .map((member) => member.name)
+                  .join(', ')}
+                {affected.length > 8
+                  ? ` ${t('project.andMore', { count: affected.length - 8 })}`
+                  : ''}
+              </p>
+            ) : null}
+          </>
+        )}
         <p>{t('project.levelsStill')}</p>
       </ConfirmDialog>
     </section>
+  )
+}
+
+/** Who gains access when a private project opens to the workspace, by role and clearance. */
+function WideningAudience({ change }: { change: VisibilityChange | null }) {
+  const { t } = useTranslation('settings')
+  const { t: tCommon } = useTranslation()
+  const workspace = useCurrentWorkspace()
+  const levels = useLevels(workspace.id).data ?? []
+  if (!change) return <p>{t('project.audienceUnknown')}</p>
+  const reach = (rank: number) => {
+    const reachable = levels.filter((item) => item.rank <= rank)
+    const top = reachable[reachable.length - 1]
+    return reachable.length === levels.length || !top
+      ? t('project.everyLevel')
+      : t('project.upTo', { level: levelName(top, tCommon) })
+  }
+  return (
+    <>
+      <p className="font-medium text-fg">{t('project.gain', { count: change.gained_total })}</p>
+      {change.gained_access.length ? (
+        <ul className="grid gap-1 rounded-md border border-border bg-subtle px-3 py-2 text-sm">
+          {change.gained_access.map((group) => (
+            <li key={`${group.role}-${group.clearance_rank}`} className="flex items-baseline gap-3">
+              <span className="font-medium text-fg">{tCommon(`roles.${group.role}`)}</span>
+              <span className="text-fg-muted">{reach(group.clearance_rank)}</span>
+              <span className="ml-auto font-semibold text-fg tabular-nums">{group.count}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
   )
 }
 

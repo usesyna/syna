@@ -1,0 +1,479 @@
+import {
+  Bookmark,
+  BookmarkCheck,
+  Copy,
+  Link2,
+  MailOpen,
+  MessageSquareText,
+  MoreHorizontal,
+  Pencil,
+  Pin,
+  PinOff,
+  RotateCw,
+  SmilePlus,
+  Trash2,
+} from 'lucide-react'
+import { memo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { Avatar, AvatarStack } from '@/components/ui/Avatar'
+import { IconButton } from '@/components/ui/Button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
+import { iconXs } from '@/components/ui/icon'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { Tooltip } from '@/components/ui/Tooltip'
+import { errorMessage } from '@/api/errors'
+import { cn } from '@/lib/cn'
+import type { MessageActions } from '../actions'
+import { useRevisions } from '../api'
+import type { Conversation, Message } from '../api'
+import { Composer } from '../composer/Composer'
+import type { Readable } from '../audience'
+import { EmojiPicker } from '../emoji/EmojiPicker'
+import { QUICK_REACTIONS } from '../emoji/data'
+import type { PeopleDirectory } from '../people'
+import { PresenceDot } from '../presence/PresenceDot'
+import { formatTime, fullMoment } from '../time'
+import type { TimelineMessage } from '../timeline'
+import { Attachments } from './Attachments'
+import { MessageBody } from './MessageBody'
+import { Reactions } from './Reactions'
+
+export interface RowContext {
+  conversation: Conversation
+  people: PeopleDirectory
+  actions: MessageActions
+  channels: Conversation[]
+  readable?: Readable
+  savedIds: Set<string>
+  /** Opens the thread of a message. */
+  openThread?: (rootId: string) => void
+  /** The address of a message, for "Copy link". */
+  linkTo: (message: Message) => string
+  /** Notifies with a short sentence. */
+  say: (text: string) => void
+}
+
+interface MessageRowProps {
+  message: TimelineMessage
+  grouped: boolean
+  context: RowContext
+  editing: boolean
+  onEditingChange: (editing: boolean) => void
+  highlighted?: boolean
+  /** In a thread panel: smaller, and no thread link. */
+  compact?: boolean
+  /** Reachable with Tab: the newest message of the list. */
+  tabStop?: boolean
+}
+
+/**
+ * One message: who and when, the text with its chips, files, reactions and
+ * thread, and the actions on hover or with the keyboard once focused.
+ */
+export const MessageRow = memo(function MessageRow({
+  message,
+  grouped,
+  context,
+  editing,
+  onEditingChange,
+  highlighted = false,
+  compact = false,
+  tabStop = false,
+}: MessageRowProps) {
+  const { t, i18n } = useTranslation('conversations')
+  const { people, actions, conversation } = context
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const author = people.name(message.author_id) ?? t('people.formerMember')
+  const mine = message.author_id === people.me
+  const deleted = Boolean(message.deleted_at)
+  const outgoing = message.outgoing
+  const archived = Boolean(conversation.archived_at)
+  const saved = context.savedIds.has(message.id)
+  const mentionsMe = message.mentions.some(
+    (mention) =>
+      (mention.type === 'user' && mention.id === people.me) ||
+      mention.type === 'everyone' ||
+      mention.type === 'here',
+  )
+  const time = formatTime(message.created_at, i18n.language)
+  const canAct = !outgoing && !deleted
+
+  function onKeyDown(event: React.KeyboardEvent) {
+    if (event.target !== event.currentTarget || !canAct || event.metaKey || event.ctrlKey) return
+    const keys: Record<string, (() => void) | undefined> = {
+      r: !compact && context.openThread ? () => context.openThread!(message.id) : undefined,
+      e: mine && !archived ? () => onEditingChange(true) : undefined,
+      Delete: mine ? () => setConfirmDelete(true) : undefined,
+      Backspace: mine ? () => setConfirmDelete(true) : undefined,
+      p: () => actions.pin(message),
+      s: () => actions.save(message, !saved),
+      l: () => copyLink(),
+      u: !compact ? () => actions.unreadFrom(message) : undefined,
+      '+': () => setPicking(true),
+      '=': () => setPicking(true),
+    }
+    const run = keys[event.key]
+    if (run) {
+      event.preventDefault()
+      run()
+    }
+  }
+
+  function copyLink() {
+    void navigator.clipboard
+      ?.writeText(new URL(context.linkTo(message), window.location.origin).toString())
+      .then(() => context.say(t('actions.linkCopied')))
+  }
+
+  if (editing) {
+    return (
+      <div className={cn('px-4 py-1.5 sm:px-8', compact && 'px-0 sm:px-0')}>
+        <Composer
+          conversation={conversation}
+          people={people}
+          channels={context.channels}
+          placeholder={t('composer.editPlaceholder')}
+          editing={{ markdown: message.body ?? '', onCancel: () => onEditingChange(false) }}
+          readable={context.readable}
+          autoFocus
+          onSend={({ body }) => {
+            if (body !== message.body) actions.edit(message, body)
+            onEditingChange(false)
+          }}
+        />
+      </div>
+    )
+  }
+
+  const tools =
+    canAct && !archived ? (
+      <div
+        className={cn(
+          'absolute -top-3.5 right-4 z-2 hidden items-center gap-px rounded-md bg-raised p-0.5 shadow-pop ring-1 ring-border-strong sm:right-8',
+          'group-hover/message:flex group-focus-within/message:flex',
+          (picking || menuOpen) && 'flex',
+          compact && 'right-0 sm:right-0',
+        )}
+      >
+        {QUICK_REACTIONS.slice(0, 3).map((emoji) => (
+          <button
+            key={emoji}
+            type="button"
+            aria-label={t('reactions.reactWith', { emoji })}
+            onClick={() => actions.react(message, emoji)}
+            className="grid size-7 cursor-pointer place-items-center rounded-sm text-base leading-none hover:bg-muted"
+          >
+            {emoji}
+          </button>
+        ))}
+        <EmojiPicker
+          open={picking}
+          onOpenChange={setPicking}
+          onPick={(emoji) => actions.react(message, emoji)}
+        >
+          <IconButton label={t('reactions.add')} shortcut="+" icon={<SmilePlus aria-hidden />} />
+        </EmojiPicker>
+        {!compact && context.openThread ? (
+          <IconButton
+            label={t('actions.replyInThread')}
+            shortcut="R"
+            icon={<MessageSquareText aria-hidden />}
+            onClick={() => context.openThread!(message.id)}
+          />
+        ) : null}
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger asChild>
+            <IconButton label={t('actions.more')} icon={<MoreHorizontal aria-hidden />} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56">
+            {mine ? (
+              <DropdownMenuItem
+                icon={<Pencil aria-hidden />}
+                shortcut="E"
+                onSelect={() => onEditingChange(true)}
+              >
+                {t('actions.edit')}
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem icon={<Link2 aria-hidden />} shortcut="L" onSelect={copyLink}>
+              {t('actions.copyLink')}
+            </DropdownMenuItem>
+            {message.body ? (
+              <DropdownMenuItem
+                icon={<Copy aria-hidden />}
+                onSelect={() =>
+                  void navigator.clipboard
+                    ?.writeText(message.body ?? '')
+                    .then(() => context.say(t('actions.textCopied')))
+                }
+              >
+                {t('actions.copyText')}
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem
+              icon={saved ? <BookmarkCheck aria-hidden /> : <Bookmark aria-hidden />}
+              shortcut="S"
+              onSelect={() => actions.save(message, !saved)}
+            >
+              {saved ? t('actions.unsave') : t('actions.save')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              icon={message.pinned_at ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+              shortcut="P"
+              onSelect={() => actions.pin(message)}
+            >
+              {message.pinned_at ? t('actions.unpin') : t('actions.pin')}
+            </DropdownMenuItem>
+            {!compact && conversation.membership ? (
+              <DropdownMenuItem
+                icon={<MailOpen aria-hidden />}
+                shortcut="U"
+                onSelect={() => actions.unreadFrom(message)}
+              >
+                {t('actions.markUnread')}
+              </DropdownMenuItem>
+            ) : null}
+            {mine ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  danger
+                  icon={<Trash2 aria-hidden />}
+                  shortcut="⌫"
+                  onSelect={() => setConfirmDelete(true)}
+                >
+                  {t('actions.delete')}
+                </DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    ) : null
+
+  return (
+    <article
+      data-message-id={message.id}
+      tabIndex={tabStop ? 0 : -1}
+      onKeyDown={onKeyDown}
+      aria-label={t('message.label', { name: author, time })}
+      className={cn(
+        'group/message relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-3 px-4 outline-none sm:px-8',
+        'transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:bg-subtle',
+        'focus-visible:shadow-[inset_2px_0_0_var(--color-focus)]',
+        grouped ? 'py-0.5' : 'pt-2 pb-1',
+        compact &&
+          'grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2.5 px-0 hover:bg-transparent focus-visible:bg-transparent sm:px-0',
+        mentionsMe && !mine && 'bg-accent-soft/40 shadow-[inset_2px_0_0_var(--color-accent)]',
+        highlighted && 'bg-secondary-soft',
+        outgoing && 'text-fg-muted',
+      )}
+    >
+      {grouped ? (
+        <time
+          dateTime={message.created_at}
+          title={fullMoment(message.created_at, i18n.language)}
+          className="mt-[0.2rem] text-right text-2xs leading-6 text-fg-subtle tabular-nums opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100"
+        >
+          {time}
+        </time>
+      ) : (
+        <span className="relative mt-0.5 self-start">
+          <Avatar name={author} size={compact ? 'md' : 'lg'} decorative />
+          {message.author_id && !compact ? (
+            <PresenceDot
+              presence={people.presence(message.author_id)}
+              className="absolute -right-0.5 -bottom-0.5 [--dot-ring:var(--color-surface)]"
+            />
+          ) : null}
+        </span>
+      )}
+      <div className="min-w-0">
+        {message.pinned_at ? (
+          <p className="flex items-center gap-1 text-xs font-medium text-secondary-text">
+            <Pin aria-hidden className={iconXs} />
+            {t('message.pinned')}
+          </p>
+        ) : null}
+        {grouped ? null : (
+          <div className="flex items-baseline gap-2 leading-snug">
+            <span className="truncate font-semibold text-fg">{author}</span>
+            {message.author_id && people.status(message.author_id)?.emoji ? (
+              <Tooltip content={people.status(message.author_id)?.text || author}>
+                <span className="text-xs">{people.status(message.author_id)?.emoji}</span>
+              </Tooltip>
+            ) : null}
+            <time
+              dateTime={message.created_at}
+              title={fullMoment(message.created_at, i18n.language)}
+              className="shrink-0 text-xs text-fg-subtle tabular-nums"
+            >
+              {outgoing?.state === 'sending' ? t('message.sending') : time}
+            </time>
+            {message.broadcast ? (
+              <span className="text-xs text-fg-subtle">{t('message.fromThread')}</span>
+            ) : null}
+          </div>
+        )}
+        {deleted ? (
+          <p className="mt-0.5 text-sm text-fg-subtle italic">{t('message.deleted')}</p>
+        ) : (
+          <>
+            {message.body ? (
+              <div className="flex flex-wrap items-baseline gap-x-1.5">
+                <MessageBody
+                  body={message.body}
+                  me={people.me}
+                  className={cn('max-w-[68ch] min-w-0', compact && 'text-md')}
+                />
+                {message.edited_at ? <EditedMark message={message} /> : null}
+              </div>
+            ) : null}
+            {message.attachments.length ? (
+              <Attachments
+                conversationId={message.conversation_id}
+                attachments={message.attachments}
+              />
+            ) : null}
+            <Reactions
+              reactions={message.reactions}
+              people={people}
+              onToggle={(emoji) => actions.react(message, emoji)}
+            />
+          </>
+        )}
+        {outgoing?.state === 'failed' ? (
+          <OutgoingState message={message} context={context} />
+        ) : outgoing ? (
+          // Said in the time slot above: a line here would shift the list when it settles.
+          <span className="sr-only">{t('message.sending')}</span>
+        ) : null}
+        {!compact && message.reply_count > 0 && context.openThread ? (
+          <ThreadLink message={message} context={context} />
+        ) : null}
+      </div>
+      {tools}
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={t('actions.deleteTitle')}
+        confirmLabel={t('actions.delete')}
+        destructive
+        onConfirm={() => {
+          setConfirmDelete(false)
+          void actions.remove(message)
+        }}
+      >
+        <p>{message.reply_count > 0 ? t('actions.deleteWithThread') : t('actions.deleteBody')}</p>
+      </ConfirmDialog>
+    </article>
+  )
+})
+
+function EditedMark({ message }: { message: Message }) {
+  const { t, i18n } = useTranslation('conversations')
+  const [open, setOpen] = useState(false)
+  const revisions = useRevisions(message.id, open)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="cursor-pointer text-xs text-fg-subtle hover:text-fg-muted hover:underline"
+          title={message.edited_at ? fullMoment(message.edited_at, i18n.language) : undefined}
+        >
+          {t('message.edited')}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-96 p-0">
+        <h3 className="border-b border-border px-3 py-2 text-xs font-semibold text-fg-subtle">
+          {t('message.history')}
+        </h3>
+        <div className="max-h-72 overflow-y-auto">
+          {revisions.isPending ? (
+            <div className="grid gap-2 p-3">
+              <Skeleton className="w-3/4" />
+              <Skeleton className="w-1/2" />
+            </div>
+          ) : revisions.isError ? (
+            <p className="p-3 text-sm text-danger-text">{errorMessage(revisions.error)}</p>
+          ) : (
+            <ol className="divide-y divide-border">
+              {[...revisions.data].reverse().map((revision) => (
+                <li key={revision.written_at} className="px-3 py-2">
+                  <time className="text-xs text-fg-subtle">
+                    {fullMoment(revision.written_at, i18n.language)}
+                  </time>
+                  <MessageBody
+                    body={revision.body}
+                    me=""
+                    className="mt-0.5 text-sm text-fg-muted"
+                  />
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function OutgoingState({ message, context }: { message: TimelineMessage; context: RowContext }) {
+  const { t } = useTranslation('conversations')
+  const outgoing = message.outgoing!
+  return (
+    <p role="alert" className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-danger-text">
+      <span>
+        {t('message.notSent')} {errorMessage(outgoing.error)}
+      </span>
+      <button
+        type="button"
+        onClick={() => context.actions.retry(outgoing.clientId, message.thread_root_id)}
+        className="inline-flex cursor-pointer items-center gap-1 font-semibold text-secondary-text hover:underline"
+      >
+        <RotateCw aria-hidden className={iconXs} />
+        {t('message.retry')}
+      </button>
+      <button
+        type="button"
+        onClick={() => context.actions.discard(outgoing.clientId, message.thread_root_id)}
+        className="cursor-pointer font-semibold text-fg-muted hover:underline"
+      >
+        {t('message.discard')}
+      </button>
+    </p>
+  )
+}
+
+function ThreadLink({ message, context }: { message: Message; context: RowContext }) {
+  const { t, i18n } = useTranslation('conversations')
+  const people = message.reply_user_ids.slice(0, 3).map((id) => ({
+    name: context.people.name(id) ?? t('people.someone'),
+  }))
+  return (
+    <button
+      type="button"
+      onClick={() => context.openThread!(message.id)}
+      className="-ml-1 mt-1 inline-flex h-7 cursor-pointer items-center gap-2 rounded-sm pr-2 pl-1 text-sm font-semibold text-secondary-text transition-colors duration-(--duration-fast) hover:bg-secondary-soft"
+    >
+      <AvatarStack people={people} size="xs" max={3} className="[--stack-ring:transparent]" />
+      {t('thread.replies', { count: message.reply_count })}
+      {message.last_reply_at ? (
+        <span className="font-normal text-fg-subtle">
+          {t('thread.lastReply', { time: formatTime(message.last_reply_at, i18n.language) })}
+        </span>
+      ) : null}
+    </button>
+  )
+}

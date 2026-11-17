@@ -9,8 +9,11 @@ export const DropdownMenuTrigger = MenuPrimitive.Trigger
 export const DropdownMenuGroup = MenuPrimitive.Group
 export const DropdownMenuRadioGroup = MenuPrimitive.RadioGroup
 
-export const menuSurfaceClasses =
-  'z-50 min-w-54 rounded-md border border-border-strong bg-raised p-1 text-sm text-fg shadow-pop'
+/** A floating menu: float glass, radius 12, growing from the corner it hangs from. */
+export const menuSurfaceClasses = cn(
+  'glass z-(--z-float) min-w-56 rounded-lg p-1 text-sm text-fg outline-none',
+  'origin-(--radix-dropdown-menu-content-transform-origin) data-[state=open]:anim-pop data-[state=closed]:anim-exit',
+)
 
 interface DropdownMenuContentProps extends ComponentProps<typeof MenuPrimitive.Content> {
   container?: HTMLElement | null
@@ -34,9 +37,11 @@ export function DropdownMenuContent({
   )
 }
 
+/** A row inside a floating layer: radius 8, keyboard and pointer selection in pine tint. */
 export const menuItemClasses = cn(
-  'flex h-(--row-height) w-full cursor-pointer items-center gap-2 rounded-xs px-2 text-left font-medium outline-none select-none',
-  '[&>svg]:text-fg-subtle data-highlighted:bg-muted',
+  'flex min-h-(--row-height) w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left font-medium outline-none select-none',
+  'transition-colors duration-(--duration-fast) ease-out',
+  '[&>svg]:text-fg-subtle data-highlighted:bg-glass-accent data-highlighted:[&>svg]:text-secondary-text',
   'data-disabled:cursor-not-allowed data-disabled:bg-transparent data-disabled:text-fg-disabled data-disabled:[&>svg]:text-current',
 )
 
@@ -62,7 +67,8 @@ export function DropdownMenuItem({
     <MenuPrimitive.Item
       className={cn(
         menuItemClasses,
-        danger && 'text-danger-text data-highlighted:bg-danger-soft [&>svg]:text-danger-text',
+        danger &&
+          'text-danger-text data-highlighted:bg-danger-soft [&>svg]:text-danger-text data-highlighted:[&>svg]:text-danger-text',
         className,
       )}
       {...props}
@@ -97,7 +103,7 @@ export function DropdownMenuRadioItem({
 }
 
 export const menuLabelClasses = 'px-2 pt-1.5 pb-1 text-xs font-semibold text-fg-subtle'
-export const menuSeparatorClasses = '-mx-1 my-1 h-px bg-border'
+export const menuSeparatorClasses = 'mx-2 my-1 h-px bg-glass-divider'
 
 export function DropdownMenuLabel({
   className,

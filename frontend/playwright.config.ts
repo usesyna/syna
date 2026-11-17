@@ -1,9 +1,13 @@
 import { defineConfig } from '@playwright/test'
 
 // An isolated stack: its own database (syna_e2e), API and web server, on ports
-// that never collide with the development ones (8010 and 5180).
-const API_PORT = 8020
-const WEB_PORT = 5190
+// that never collide with the development ones (8010 and 5180). The environment
+// can move all three, so that two checkouts run their suites at the same time.
+const API_PORT = Number(process.env.SYNA_E2E_API_PORT ?? 8020)
+const WEB_PORT = Number(process.env.SYNA_E2E_WEB_PORT ?? 5190)
+const DATABASE = process.env.SYNA_E2E_DATABASE ?? 'syna_e2e'
+// The fake identity provider of the single sign-on tests.
+const OIDC_PORT = Number(process.env.SYNA_E2E_OIDC_PORT ?? API_PORT + 1000)
 const WEB_URL = `http://localhost:${WEB_PORT}`
 
 export default defineConfig({
@@ -29,7 +33,11 @@ export default defineConfig({
       // Sync the backend dependencies first: the backend changes often under this suite.
       command: 'uv sync && uv run --directory ../backend python ../frontend/e2e/stack.py',
       url: `http://localhost:${API_PORT}/api/v1/health`,
-      env: { SYNA_E2E_API_PORT: String(API_PORT), SYNA_E2E_WEB_URL: WEB_URL },
+      env: {
+        SYNA_E2E_API_PORT: String(API_PORT),
+        SYNA_E2E_WEB_URL: WEB_URL,
+        SYNA_E2E_DATABASE: DATABASE,
+      },
       reuseExistingServer: false,
       timeout: 120_000,
       stdout: 'ignore',
@@ -41,6 +49,13 @@ export default defineConfig({
       env: { SYNA_API_URL: `http://localhost:${API_PORT}` },
       reuseExistingServer: false,
       timeout: 60_000,
+    },
+    {
+      command: 'node --experimental-strip-types e2e/oidc-provider.ts',
+      url: `http://127.0.0.1:${OIDC_PORT}/.well-known/openid-configuration`,
+      env: { SYNA_E2E_OIDC_PORT: String(OIDC_PORT) },
+      reuseExistingServer: false,
+      timeout: 30_000,
     },
   ],
 })

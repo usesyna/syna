@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Ellipsis, PauseCircle, PlayCircle, ShieldMinus, ShieldPlus } from 'lucide-react'
+import { Ellipsis, PauseCircle, PlayCircle, ShieldMinus, ShieldOff, ShieldPlus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { useMe } from '@/api/hooks'
@@ -28,9 +29,11 @@ import {
   TableRow,
 } from '@/components/ui/Table'
 import { formatDate } from '@/lib/format'
+import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
 import { AdminPage } from './AdminPage'
+import { ResetTwoStepDialog } from './ResetTwoStepDialog'
 import { adminKeys, useInstanceUsers } from './api'
 import type { InstanceUser } from './api'
 
@@ -52,6 +55,7 @@ export function UsersPage() {
   const narrow = useMediaQuery(NARROW_SCREEN)
   const [query, setQuery] = useState('')
   const [pending, setPending] = useState<{ user: InstanceUser; change: Change } | null>(null)
+  const [resetting, setResetting] = useState<InstanceUser | null>(null)
 
   const needle = query.trim().toLowerCase()
   const shown = (users.data ?? []).filter(
@@ -65,6 +69,7 @@ export function UsersPage() {
         user={user}
         lastAdmin={user.is_instance_admin && user.is_active && activeAdmins.length === 1}
         onChange={(change) => setPending({ user, change })}
+        onResetTwoStep={() => setResetting(user)}
       />
     )
 
@@ -77,6 +82,14 @@ export function UsersPage() {
         placeholder={t('users.search')}
         className="mb-4 max-w-80"
       />
+      {me?.user.two_step_enabled ? (
+        <p className="mb-4 text-sm text-fg-subtle">
+          {t('users.ownTwoStep')}{' '}
+          <Link to={paths.security} className="font-medium underline underline-offset-2">
+            {t('users.ownTwoStepLink')}
+          </Link>
+        </p>
+      ) : null}
       {users.isPending ? (
         <ListLoading rows={4} />
       ) : users.isError ? (
@@ -138,6 +151,7 @@ export function UsersPage() {
         </Button>
       ) : null}
       <ChangeDialog pending={pending} onClose={() => setPending(null)} />
+      <ResetTwoStepDialog user={resetting} onClose={() => setResetting(null)} />
     </AdminPage>
   )
 }
@@ -170,6 +184,7 @@ function UserBadges({ user }: { user: InstanceUser }) {
         <Badge tone="warning">{t('users.deactivated')}</Badge>
       )}
       {user.is_instance_admin ? <Badge tone="info">{t('users.admin')}</Badge> : null}
+      {user.two_step_enabled ? <Badge>{t('users.twoStep')}</Badge> : null}
     </span>
   )
 }
@@ -183,10 +198,12 @@ function UserActions({
   user,
   lastAdmin,
   onChange,
+  onResetTwoStep,
 }: {
   user: InstanceUser
   lastAdmin: boolean
   onChange: (change: Change) => void
+  onResetTwoStep: () => void
 }) {
   const { t } = useTranslation('admin')
   return (
@@ -227,6 +244,11 @@ function UserActions({
             {t('users.menu.grant')}
           </DropdownMenuItem>
         )}
+        {user.two_step_enabled ? (
+          <DropdownMenuItem icon={<ShieldOff aria-hidden />} onSelect={onResetTwoStep}>
+            {t('users.menu.resetTwoStep')}
+          </DropdownMenuItem>
+        ) : null}
         {lastAdmin ? (
           <p className="max-w-60 px-2 pt-1 pb-1.5 text-xs leading-snug text-fg-subtle">
             {t('users.lastAdmin')}

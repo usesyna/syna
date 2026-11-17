@@ -42,15 +42,16 @@ export function ChoiceList<T extends string>({
           <label
             key={choice.value}
             className={cn(
-              'flex cursor-pointer items-start gap-2.5 rounded-md border border-border-control bg-surface px-3 py-2.5',
-              'transition-colors duration-(--duration-fast) ease-out hover:bg-subtle',
-              'has-data-[state=checked]:border-secondary has-data-[state=checked]:bg-secondary-soft',
+              'flex cursor-pointer items-start gap-2.5 rounded-md border border-border-strong bg-raised px-3 py-2.5',
+              'transition-[background-color,border-color,box-shadow] duration-(--duration-fast) ease-out hover:border-border-control',
+              'has-data-[state=checked]:border-secondary-text has-data-[state=checked]:bg-secondary-soft has-data-[state=checked]:shadow-[inset_0_0_0_0.5px_var(--color-secondary-text)]',
+              'has-focus-visible:shadow-focus',
             )}
           >
             <RadioGroup.Item
               value={choice.value}
               className={cn(
-                'mt-0.5 grid size-4 shrink-0 cursor-pointer place-items-center rounded-full border-[1.5px] border-border-control bg-surface',
+                'mt-0.5 grid size-4 shrink-0 cursor-pointer place-items-center rounded-full border-[1.5px] border-border-control bg-raised focus-visible:outline-none',
                 'data-[state=checked]:border-secondary',
               )}
             >

@@ -1,0 +1,469 @@
+{
+  "nav": {
+    "title": "Conversazioni"
+  },
+  "firstRun": {
+    "title": "Parlate accanto al lavoro",
+    "body": "Le conversazioni sono i canali di un progetto e i messaggi diretti tra persone, proprio accanto alle pagine e alle memorie. Quello che scrivete qui diventa conoscenza ricercabile, così le risposte date in un thread non vanno perse.",
+    "audience": "I messaggi li trova solo chi può leggere la conversazione."
+  },
+  "sidebar": {
+    "new": "Nuova conversazione",
+    "newChannel": "Nuovo canale",
+    "newMessage": "Nuovo messaggio",
+    "browse": "Sfoglia i canali",
+    "direct": "Messaggi diretti",
+    "draft": "Bozza",
+    "muted": "Silenziata",
+    "unread": "Da leggere",
+    "unreadCount_one": "{{count}} ti aspetta",
+    "unreadCount_other": "{{count}} ti aspettano",
+    "loading": "Caricamento delle conversazioni",
+    "firstChannel": "Apri il primo canale"
+  },
+  "people": {
+    "someone": "Qualcuno",
+    "formerMember": "Ex membro"
+  },
+  "direct": {
+    "notes": "Le tue note",
+    "title": "Nuovo messaggio",
+    "lead": "Scrivi a una persona o a qualcuna insieme. Lo leggono solo le persone che scegli.",
+    "to": "A",
+    "privateNote": "Una conversazione diretta resta tra voi due, anche rispetto agli amministratori del workspace.",
+    "groupNote_one": "Un gruppo di {{count}}: lo legge solo chi ne fa parte.",
+    "groupNote_other": "Un gruppo di {{count}}: lo legge solo chi ne fa parte.",
+    "start": "Apri la conversazione",
+    "startGroup": "Crea il gruppo",
+    "failed": "Non è stato possibile aprire la conversazione"
+  },
+  "audience": {
+    "public": "Tutte le persone di {{project}} abilitate a {{level}}",
+    "privateProject": "I membri di {{project}} abilitati a {{level}}",
+    "private_one": "Solo il suo unico membro",
+    "private_other": "Solo i suoi {{count}} membri",
+    "privateUnknown": "Solo i suoi membri",
+    "direct": "Solo tu e {{name}}",
+    "group_one": "Solo la persona che ne fa parte",
+    "group_other": "Solo le {{count}} persone che ne fanno parte",
+    "onlyYou": "Solo tu"
+  },
+  "intro": {
+    "channel": "Questo canale è nato il {{date}}.",
+    "channelBy": "{{name}} ha aperto questo canale il {{date}}.",
+    "direct": "Qui inizia la tua conversazione con {{names}}.",
+    "notes": "Uno spazio per appuntarti le cose.",
+    "memoryChannel": "I suoi messaggi diventano conoscenza ricercabile per le stesse persone.",
+    "memoryDirect": "I suoi messaggi li ritrova nella ricerca solo chi ne fa parte.",
+    "memoryOff": "I suoi messaggi restano fuori dalla memoria: si vedono qui e da nessun'altra parte."
+  },
+  "header": {
+    "audience": "Chi può leggerla: {{audience}}. Dettagli",
+    "private": "Privato",
+    "members_one": "{{count}} membro",
+    "members_other": "{{count}} membri",
+    "search": "Cerca nei messaggi",
+    "details": "Dettagli",
+    "more": "Altro",
+    "markRead": "Segna tutto come letto",
+    "notify": "Avvisami per",
+    "mute": "Silenzia",
+    "unmute": "Riattiva",
+    "leave": "Esci dal canale",
+    "left": "Sei uscito da #{{name}}",
+    "leaveFailed": "Non è stato possibile uscire dal canale",
+    "preferencesFailed": "Non è stato possibile cambiare le notifiche"
+  },
+  "notify": {
+    "all": "Ogni messaggio",
+    "mentions": "Menzioni e thread che seguo",
+    "nothing": "Niente",
+    "allHelp": "Ogni nuovo messaggio qui arriva tra le tue notifiche.",
+    "mentionsHelp": "Solo quando qualcuno ti menziona o risponde in un thread che segui.",
+    "nothingHelp": "Da qui non arriva nessuna notifica; i messaggi nuovi restano comunque da leggere.",
+    "muted": "Silenziata",
+    "mutedHelp": "Una conversazione silenziata appare attenuata nell'elenco e non mostra conteggi."
+  },
+  "view": {
+    "archived": "Questo canale è archiviato. La cronologia resta leggibile, ma nessuno può scriverci.",
+    "unarchive": "Ripristina",
+    "unarchiveFailed": "Non è stato possibile ripristinare il canale",
+    "previewing": "Stai dando un'occhiata a #{{name}}. Entra per scrivere e seguire le novità.",
+    "join": "Entra",
+    "joined": "Sei entrato in #{{name}}",
+    "joinFailed": "Non è stato possibile entrare nel canale"
+  },
+  "unavailable": {
+    "title": "Questa conversazione non è disponibile",
+    "body": "Può essere privata, può essere stata rimossa, oppure il link è sbagliato. Chiedi a qualcuno che ne fa parte di aggiungerti.",
+    "back": "Torna alle conversazioni"
+  },
+  "list": {
+    "label": "Messaggi in {{name}}",
+    "new": "Nuovi messaggi",
+    "newMessages": "Da qui i messaggi nuovi",
+    "jumpToLatest": "Vai agli ultimi",
+    "joined_one": "{{names}} si è unito",
+    "joined_other": "{{names}} si sono uniti",
+    "joinedMany_one": "{{names}} e un'altra persona si sono uniti",
+    "joinedMany_other": "{{names}} e altre {{count}} persone si sono uniti",
+    "targetMissing": "Quel messaggio non c'è più, oppure non puoi leggerlo."
+  },
+  "live": {
+    "one": "Nuovo messaggio da {{name}}",
+    "many_one": "{{count}} nuovo messaggio da {{names}}",
+    "many_other": "{{count}} nuovi messaggi da {{names}}"
+  },
+  "typing": {
+    "one": "{{name}} sta scrivendo",
+    "two": "{{first}} e {{second}} stanno scrivendo",
+    "many": "Più persone stanno scrivendo"
+  },
+  "time": {
+    "today": "Oggi",
+    "yesterday": "Ieri"
+  },
+  "message": {
+    "label": "{{name}} alle {{time}}",
+    "edited": "(modificato)",
+    "history": "Versioni precedenti",
+    "deleted": "Questo messaggio è stato eliminato.",
+    "pinned": "Fissato",
+    "fromThread": "ha risposto in un thread",
+    "sending": "Invio in corso…",
+    "notSent": "Non inviato.",
+    "retry": "Riprova",
+    "discard": "Scarta"
+  },
+  "actions": {
+    "replyInThread": "Rispondi nel thread",
+    "more": "Altre azioni",
+    "edit": "Modifica",
+    "copyLink": "Copia il link",
+    "copyText": "Copia il testo",
+    "save": "Salva per dopo",
+    "unsave": "Togli dai salvati",
+    "pin": "Fissa nella conversazione",
+    "unpin": "Togli dai fissati",
+    "markUnread": "Segna come da leggere da qui",
+    "delete": "Elimina",
+    "deleteTitle": "Eliminare questo messaggio?",
+    "deleteBody": "Sparisce per tutti, qui e nella ricerca.",
+    "deleteWithThread": "Sparisce per tutti; il suo thread resta, sotto un segnaposto.",
+    "linkCopied": "Link copiato",
+    "textCopied": "Testo copiato",
+    "pinned": "Messaggio fissato",
+    "unpinned": "Messaggio non più fissato",
+    "saved": "Salvato per dopo",
+    "unsaved": "Tolto dai salvati",
+    "editFailed": "Non è stato possibile salvare la modifica",
+    "deleteFailed": "Non è stato possibile eliminare il messaggio",
+    "reactFailed": "Non è stato possibile aggiungere la reazione",
+    "pinFailed": "Non è stato possibile cambiare il fissato",
+    "saveFailed": "Non è stato possibile aggiornare i messaggi salvati",
+    "followFailed": "Non è stato possibile cambiare come segui il thread",
+    "unreadFailed": "Non è stato possibile segnarlo come da leggere"
+  },
+  "reactions": {
+    "add": "Aggiungi una reazione",
+    "reactWith": "Reagisci con {{emoji}}",
+    "label_one": "{{emoji}}, {{count}} reazione. Aggiungi o togli la tua",
+    "label_other": "{{emoji}}, {{count}} reazioni. Aggiungi o togli la tua",
+    "who": "{{names}} ha reagito con {{emoji}}",
+    "you": "Tu"
+  },
+  "attachments": {
+    "openImage": "Apri {{name}}",
+    "imageFailed": "Non è stato possibile mostrare {{name}}",
+    "download": "Scarica {{name}}",
+    "close": "Chiudi"
+  },
+  "composer": {
+    "placeholderChannel": "Scrivi in #{{name}}",
+    "placeholderDirect": "Scrivi a {{name}}",
+    "replyPlaceholder": "Rispondi nel thread",
+    "editPlaceholder": "Modifica il messaggio",
+    "attach": "Allega file",
+    "mentionSomeone": "Menziona qualcuno o qualcosa",
+    "emojiButton": "Emoji",
+    "alsoSend": "Invia anche nel canale",
+    "alsoSendDirect": "Invia anche nella conversazione",
+    "send": "Invia",
+    "sendReply": "Invia la risposta",
+    "save": "Salva",
+    "cancel": "Annulla",
+    "sendHint": "per inviare",
+    "newLineHint": "per andare a capo",
+    "saveHint": "per salvare",
+    "cancelHint": "per annullare",
+    "files": "File da inviare",
+    "uploading": "Caricamento, {{percent}}%",
+    "removeFile": "Togli {{name}}",
+    "retryFile": "Carica di nuovo {{name}}",
+    "stillUploading": "Aspetta che i file finiscano di caricarsi",
+    "refused": {
+      "tooLarge": "{{name}} è troppo grande per essere allegato",
+      "tooMany": "{{name}} non è stato aggiunto: un messaggio contiene al massimo 10 file"
+    },
+    "cannotReadWarning_one": "{{names}} non può leggere questa conversazione, quindi la menzione non gli arriverà.",
+    "cannotReadWarning_other": "{{names}} non possono leggere questa conversazione, quindi la menzione non arriverà.",
+    "notMemberWarning_one": "{{names}} non fa parte di questa conversazione, quindi la menzione non gli arriverà. Aggiungilo prima, se deve leggerla.",
+    "notMemberWarning_other": "{{names}} non fanno parte di questa conversazione, quindi la menzione non arriverà. Aggiungili prima, se devono leggerla.",
+    "mention": "Menziona",
+    "channels": "Canali",
+    "emoji": "Emoji",
+    "people": "Persone",
+    "pages": "Pagine",
+    "memories": "Memorie",
+    "untitled": "Senza titolo",
+    "you": "{{name}} (tu)",
+    "hereHelp": "Chi è online nella conversazione",
+    "everyoneHelp": "Tutte le persone della conversazione",
+    "nobody": "Nessuno e niente con questo nome",
+    "noChannel": "Nessun canale con questo nome",
+    "searching": "Ricerca in corso",
+    "insert": "per inserire"
+  },
+  "references": {
+    "privateChannel": "canale privato"
+  },
+  "thread": {
+    "label": "Thread",
+    "title": "Thread",
+    "close": "Chiudi il thread",
+    "follow": "Segui il thread",
+    "unfollow": "Smetti di seguire",
+    "loading": "Caricamento del thread",
+    "older": "Mostra le risposte precedenti",
+    "replies_one": "{{count}} risposta",
+    "replies_other": "{{count}} risposte",
+    "noReplies": "Ancora nessuna risposta",
+    "lastReply": "Ultima risposta alle {{time}}",
+    "emptyTitle": "Inizia il thread",
+    "emptyBody": "Le risposte restano raccolte qui, così la conversazione resta leggibile."
+  },
+  "threads": {
+    "title": "Thread",
+    "lead": "I thread in cui ti hanno risposto o menzionato, prima quelli con novità.",
+    "emptyTitle": "Ancora nessun thread",
+    "emptyBody": "Quando qualcuno risponde in un thread che segui o ti menziona in uno, lo trovi qui.",
+    "new_one": "{{count}} nuova",
+    "new_other": "{{count}} nuove"
+  },
+  "saved": {
+    "title": "Salvati",
+    "lead": "I messaggi che hai messo da parte. Questo elenco lo vedi solo tu.",
+    "emptyTitle": "Ancora niente di salvato",
+    "emptyBody": "Salva un messaggio dal suo menu, o premendo S, per ritrovarlo qui.",
+    "elsewhere": "Una conversazione"
+  },
+  "unread": {
+    "title": "Da leggere",
+    "lead": "Tutte le conversazioni con qualcosa di nuovo, prima quelle che aspettano te.",
+    "readAll": "Segna tutto come letto",
+    "emptyTitle": "Sei in pari",
+    "emptyBody": "I nuovi messaggi dei tuoi canali e delle conversazioni dirette compariranno qui."
+  },
+  "pins": {
+    "title": "Messaggi fissati",
+    "empty": "Qui non c'è niente di fissato. Fissa un messaggio dal suo menu, così lo trovano tutti."
+  },
+  "search": {
+    "label": "Cerca nei messaggi",
+    "title": "Cerca",
+    "close": "Chiudi la ricerca",
+    "field": "Parole da cercare",
+    "placeholderHere": "Cerca in {{name}}",
+    "placeholderAll": "Cerca in tutte le conversazioni",
+    "scope": "Dove cercare",
+    "here": "Questa conversazione",
+    "all": "Tutte",
+    "hint": "Scrivi qualche parola. La ricerca guarda solo le conversazioni che puoi leggere.",
+    "emptyTitle": "Nessun messaggio corrisponde",
+    "emptyBody": "Prova con altre parole, oppure cerca in tutte le conversazioni.",
+    "more": "Sono i 50 più recenti. Aggiungi parole per restringere."
+  },
+  "details": {
+    "about": "Informazioni",
+    "members": "Membri",
+    "access": "Accesso",
+    "notifications": "Notifiche",
+    "whoReads": "Chi può leggerla",
+    "topic": "Argomento",
+    "topicHelp": "Una riga mostrata in cima al canale.",
+    "description": "Descrizione",
+    "save": "Salva le modifiche",
+    "saved": "Canale aggiornato",
+    "created": "Aperto il {{date}}.",
+    "createdBy": "Aperto da {{name}} il {{date}}.",
+    "archiveTitle": "Archivia",
+    "archiveBody": "Un canale archiviato resta leggibile, ma nessuno può più scriverci. Puoi ripristinarlo quando vuoi.",
+    "unarchiveTitle": "Archiviato",
+    "unarchiveBody": "Ripristina il canale perché le persone possano tornare a scriverci.",
+    "archive": "Archivia il canale",
+    "archived": "Canale archiviato",
+    "unarchived": "Il canale è tornato attivo",
+    "archiveFailed": "Non è stato possibile cambiare il canale"
+  },
+  "members": {
+    "count_one": "{{count}} membro",
+    "count_other": "{{count}} membri",
+    "manager": "Gestisce il canale",
+    "member": "Membro",
+    "makeManager": "Rendi gestore",
+    "makeMember": "Rendi membro",
+    "remove": "Togli {{name}}",
+    "removed": "{{name}} è stato tolto",
+    "removeFailed": "Non è stato possibile toglierlo",
+    "roleFailed": "Non è stato possibile cambiare il ruolo",
+    "addButton": "Aggiungi persone",
+    "addPeople": "Aggiungi persone",
+    "addLabel": "Persone da aggiungere",
+    "add_one": "Aggiungi {{count}} persona",
+    "add_other": "Aggiungi {{count}} persone",
+    "added_one": "{{count}} persona aggiunta",
+    "added_other": "{{count}} persone aggiunte",
+    "addFailed": "Non è stato possibile aggiungere qualcuno",
+    "startGroup": "Crea un gruppo con loro",
+    "groupFailed": "Non è stato possibile creare il gruppo",
+    "addPrivateHelp": "Leggeranno tutta la cronologia di questo canale privato.",
+    "addPublicHelp": "Possono già leggere questo canale; aggiungerli lo mette nel loro elenco.",
+    "addDirectHelp": "Le persone di una conversazione restano quelle, quindi si apre un nuovo gruppo con chi c'è già e le persone che scegli.",
+    "belowLevel": "Non abilitato al livello di questo canale",
+    "publicNote": "Chiunque possa leggere questo canale può entrarci; i membri sono le persone che l'hanno fatto."
+  },
+  "access": {
+    "visibility": "Chi può trovarlo",
+    "levelHelp": "Chi in {{project}} può leggerlo, in base all'abilitazione.",
+    "current": "attuale",
+    "projectDefault": "predefinito del progetto",
+    "projectDefaultHint": "(predefinito del progetto)",
+    "gain_one": "{{count}} persona inizierebbe a leggere il canale e i suoi {{messages}} messaggi",
+    "gain_other": "{{count}} persone inizierebbero a leggere il canale e i suoi {{messages}} messaggi",
+    "lose_one": "{{count}} persona non potrebbe più leggere il canale",
+    "lose_other": "{{count}} persone non potrebbero più leggere il canale",
+    "same": "Lo leggerebbero le stesse persone",
+    "readers": "Lo leggono ora: {{before}}. Dopo la modifica: {{after}}.",
+    "confirm_one": "Ho capito che {{count}} persona in più leggerà tutta la cronologia",
+    "confirm_other": "Ho capito che {{count}} persone in più leggeranno tutta la cronologia",
+    "apply": "Applica",
+    "changed": "Accesso modificato",
+    "memory": "Conserva i messaggi come conoscenza ricercabile",
+    "memoryOnHelp": "I messaggi diventano memorie che la ricerca e Chiedi a Syna trovano, per le stesse persone che leggono il canale.",
+    "memoryOffHelp": "I messaggi restano solo in questo canale: la ricerca e Chiedi a Syna non li vedono mai.",
+    "memoryOn": "I messaggi verranno conservati come conoscenza",
+    "memoryOffDone": "I messaggi restano fuori dalla memoria"
+  },
+  "create": {
+    "title": "Nuovo canale",
+    "project": "Progetto",
+    "name": "Nome",
+    "nameHelp": "Breve e riconoscibile, per esempio pianificazione-rilasci.",
+    "namePlaceholder": "pianificazione-rilasci",
+    "topicPlaceholder": "A cosa serve questo canale",
+    "public": "Pubblico",
+    "publicHelp": "Chiunque possa leggere il progetto a questo livello può trovarlo ed entrarci.",
+    "private": "Privato",
+    "privateHelp": "Lo trova e lo legge solo chi aggiungi. Anche gli amministratori del workspace vanno aggiunti.",
+    "levelHelp": "I messaggi prendono questo livello, come una pagina.",
+    "audiencePrivate": "Solo le persone che aggiungi",
+    "noProject": "Per creare un canale in un progetto devi esserne editor.",
+    "submit": "Crea il canale",
+    "created": "#{{name}} è pronto"
+  },
+  "browse": {
+    "title": "Sfoglia i canali",
+    "lead": "I canali dei progetti a cui hai accesso. Dai un'occhiata prima di entrare.",
+    "search": "Trova un canale",
+    "project": "Progetto",
+    "allProjects": "Tutti i progetti",
+    "preview": "Dai un'occhiata",
+    "member": "Ci sei già",
+    "noMatch": "Nessun canale con questo nome",
+    "emptyTitle": "Ancora nessun canale",
+    "emptyBody": "I canali tengono in un posto solo la conversazione di un progetto, accanto alle sue pagine.",
+    "access": "I canali privati compaiono qui solo se ne fai parte."
+  },
+  "picker": {
+    "placeholder": "Nome o email",
+    "nobody": "Nessuno corrisponde"
+  },
+  "presence": {
+    "online": "Online",
+    "away": "Assente",
+    "offline": "Non connesso"
+  },
+  "status": {
+    "title": "Imposta uno stato",
+    "text": "Stato",
+    "emoji": "Scegli un'emoji",
+    "placeholder": "In un workshop fino alle 15",
+    "clearAfter": "Cancella dopo",
+    "save": "Salva lo stato",
+    "saved": "Stato impostato",
+    "clear": "Cancella lo stato",
+    "cleared": "Stato cancellato",
+    "suggestions": {
+      "meeting": "In riunione",
+      "focus": "Concentrato",
+      "sick": "In malattia",
+      "vacation": "In ferie"
+    },
+    "until": {
+      "30m": "30 minuti",
+      "1h": "1 ora",
+      "4h": "4 ore",
+      "today": "Oggi",
+      "week": "Questa settimana",
+      "never": "Non cancellare"
+    }
+  },
+  "emoji": {
+    "label": "Emoji",
+    "search": "Cerca un'emoji",
+    "recent": "Usate spesso",
+    "results": "Risultati",
+    "none": "Nessuna emoji con questo nome",
+    "groups": {
+      "smileys": "Faccine ed emozioni",
+      "people": "Persone",
+      "nature": "Animali e natura",
+      "food": "Cibo e bevande",
+      "travel": "Viaggi e luoghi",
+      "activities": "Attività",
+      "objects": "Oggetti",
+      "symbols": "Simboli",
+      "flags": "Bandiere"
+    }
+  },
+  "palette": {
+    "group": "Conversazioni",
+    "goTo": "Conversazioni",
+    "writeTo": "Scrivi a",
+    "switch": "Vai a una conversazione…",
+    "newMessage": "Nuovo messaggio a…",
+    "newChannel": "Nuovo canale",
+    "browse": "Sfoglia i canali",
+    "unread": "Conversazioni da leggere",
+    "status": "Imposta uno stato",
+    "messagePerson": "Scrivi a {{name}}"
+  },
+  "switcher": {
+    "placeholder": "Vai a un canale o a una persona",
+    "empty": "Nessuna conversazione con questo nome"
+  },
+  "connection": {
+    "reconnecting": "Riconnessione in corso. I nuovi messaggi arriveranno appena possibile."
+  },
+  "memory": {
+    "open": "Apri la conversazione"
+  },
+  "settings": {
+    "title": "Messaggi diretti nella memoria",
+    "label": "Conserva i messaggi diretti come conoscenza ricercabile",
+    "onHelp": "Le conversazioni dirette e di gruppo restano nella memoria, dove le ritrova solo chi ne fa parte. Disattivando, quanto conservato viene rimosso.",
+    "offHelp": "Le conversazioni dirette e di gruppo restano fuori dalla memoria: la ricerca e Chiedi a Syna non le vedono mai. I canali seguono la loro impostazione.",
+    "on": "I messaggi diretti vengono conservati nella memoria",
+    "off": "I messaggi diretti restano fuori dalla memoria"
+  }
+}

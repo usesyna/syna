@@ -1,0 +1,216 @@
+{
+  "title": "Importa da Notion o Obsidian",
+  "lead": "Porta in {{project}} le pagine che hai già. Prima di creare qualsiasi cosa vedrai esattamente cosa succederà.",
+  "back": "Torna a {{project}}",
+  "format": {
+    "notion": "Esportazione di Notion",
+    "obsidian": "Vault di Obsidian"
+  },
+  "steps": {
+    "label": "Passaggi dell'importazione",
+    "source": "Origine",
+    "review": "Controllo",
+    "import": "Importazione",
+    "done": "Fatto",
+    "completed": "(completato)"
+  },
+  "viewer": {
+    "title": "Non puoi importare in questo progetto",
+    "body": "Per importare pagine in {{project}} serve il ruolo di editor. Chiedi a un editor o a un amministratore del progetto."
+  },
+  "source": {
+    "legend": "Dove si trovano le tue note?",
+    "notion": {
+      "name": "Notion",
+      "about": "Pagine e database esportati da uno spazio di lavoro Notion.",
+      "step1": "In Notion apri Impostazioni e scegli Esporta.",
+      "step2": "Come formato scegli Markdown e CSV e attiva Includi le sottopagine.",
+      "step3": "Esporta, poi scarica il file .zip che Notion ti fornisce."
+    },
+    "obsidian": {
+      "name": "Obsidian",
+      "about": "Un vault di note Markdown, con i suoi allegati.",
+      "step1": "Trova sul computer la cartella del tuo vault. Il vault resta com'è.",
+      "step2": "Comprimi tutta la cartella: tasto destro e Comprimi su Mac, oppure Invia a, Cartella compressa su Windows.",
+      "step3": "Le cartelle nascoste, come .obsidian, vengono escluse in automatico."
+    },
+    "howTitle": "Come esportare da {{source}}",
+    "dropTitle": "Trascina il file .zip",
+    "drop": "Trascina qui il .zip, oppure scegli il file",
+    "dropNow": "Rilascialo adesso",
+    "dropHint": "Fino a {{mb}} MB. Non viene creato ancora niente: prima controlli tutto.",
+    "notZip": "{{name}} non è un file .zip. Un'esportazione di {{source}} è un .zip: esporta di nuovo, oppure comprimi la cartella, poi trascina l'archivio.",
+    "tooLarge": "{{name}} supera i {{mb}} MB. Dividi l'esportazione in parti più piccole e importale una alla volta.",
+    "several": "Gli archivi si importano uno alla volta: {{name}} è stato preso, gli altri sono stati esclusi.",
+    "cancel": "Annulla",
+    "uploading": "Caricamento di {{name}}",
+    "reading": "Lettura dell'archivio",
+    "readingHelp": "Vengono lette pagine, tabelle e allegati. Non viene creato ancora niente."
+  },
+  "review": {
+    "title": "Controlla prima di importare",
+    "lead": "Ecco cosa contiene l'archivio e cosa ne sarà. Non viene creato niente finché non confermi.",
+    "duplicateLabel": "Già importato.",
+    "duplicate": "Hai già importato questo archivio il {{date}}. Importarlo di nuovo crea tutte le sue pagine una seconda volta.",
+    "duplicateOpen": "Apri quell'importazione",
+    "destination": "Dove va a finire",
+    "parent": "Dentro",
+    "change": "Cambia",
+    "levelFloor": "Non più basso della pagina in cui va.",
+    "audience_one": "{{formatted}} persona di {{project}} potrà leggere le pagine importate.",
+    "audience_other": "{{formatted}} persone di {{project}} potranno leggere le pagine importate.",
+    "audiencePersonal": "Solo tu potrai leggere le pagine importate.",
+    "start_one": "Importa {{count}} pagina",
+    "start_other": "Importa {{count}} pagine",
+    "discard": "Scarta questa importazione",
+    "background": "Procede in background: puoi andare via e tornare.",
+    "nothing": "In questo archivio non ci sono pagine da importare."
+  },
+  "counts": {
+    "review": {
+      "pages": "Pagine",
+      "databases": "Database",
+      "attachments": "Allegati"
+    },
+    "report": {
+      "pages": "Pagine create",
+      "databases": "Database",
+      "attachments": "Allegati salvati"
+    }
+  },
+  "issues": {
+    "skipped_one": "{{count}} elemento non verrà importato",
+    "skipped_other": "{{count}} elementi non verranno importati",
+    "skippedHelp": "Questi vengono esclusi del tutto. Per ognuno c'è il motivo.",
+    "degraded_one": "{{count}} elemento verrà mantenuto solo in parte",
+    "degraded_other": "{{count}} elementi verranno mantenuti solo in parte",
+    "degradedHelp": "Questi arrivano con una perdita, per esempio un link che resta semplice testo o un contenuto incorporato mostrato come link.",
+    "skippedDone_one": "{{count}} elemento è stato escluso",
+    "skippedDone_other": "{{count}} elementi sono stati esclusi",
+    "skippedHelpDone": "Questi non sono stati importati. Per ognuno c'è il motivo.",
+    "degradedDone_one": "{{count}} elemento è stato mantenuto solo in parte",
+    "degradedDone_other": "{{count}} elementi sono stati mantenuti solo in parte",
+    "degradedHelpDone": "Questi sono arrivati con una perdita, per esempio un link rimasto semplice testo o un contenuto incorporato mostrato come link.",
+    "none": "Tutto ciò che c'è nell'archivio si può importare così com'è.",
+    "more_one": "E ancora {{count}}.",
+    "more_other": "E ancora {{count}}."
+  },
+  "parent": {
+    "title": "Dove vanno le pagine?",
+    "lead": "Scegli la pagina in cui inserirle, oppure il livello principale del progetto. Arrivano come una nuova pagina con tutto il resto dell'archivio al suo interno.",
+    "label": "Destinazione",
+    "top": "Livello principale di {{project}}",
+    "untitled": "Senza titolo",
+    "loading": "Caricamento delle pagine",
+    "loadFailed": "Non è stato possibile caricare le pagine.",
+    "retry": "Riprova",
+    "expand": "Espandi {{name}}",
+    "collapse": "Comprimi {{name}}",
+    "cancel": "Annulla",
+    "choose": "Usa questo posto"
+  },
+  "progress": {
+    "title": "Importazione di {{file}}",
+    "label": "Avanzamento dell'importazione",
+    "queued": "In attesa di iniziare",
+    "queuedHelp": "L'importazione aspetta il suo turno. Parte da sola.",
+    "announce": "{{step}}, {{percent}}%",
+    "count": "{{done}} di {{total}}",
+    "steps": {
+      "reading": "Lettura dell'archivio",
+      "pages": "Creazione delle pagine",
+      "attachments": "Salvataggio degli allegati",
+      "content": "Riempimento delle pagine"
+    },
+    "leave": "Puoi lasciare questa pagina senza problemi. L'importazione continua, e la ritrovi in basso sullo schermo e nella cronologia delle importazioni del progetto.",
+    "back": "Torna a {{project}}"
+  },
+  "report": {
+    "title": "Importazione completata",
+    "done": "{{file}} è stato importato",
+    "finished": "Completata il {{date}}",
+    "allKept": "Tutto ciò che c'era nell'archivio è arrivato com'era.",
+    "hidden": "Una parte di ciò che questa importazione ha creato è fuori dalla tua portata, quindi i dettagli non vengono mostrati. Le pagine che puoi aprire restano nel progetto.",
+    "created_one": "{{count}} pagina creata",
+    "created_other": "{{count}} pagine create",
+    "moreCreated_one": "E ancora {{count}}.",
+    "moreCreated_other": "E ancora {{count}}.",
+    "untitled": "Senza titolo",
+    "open": "Apri le pagine importate",
+    "another": "Importa un altro archivio",
+    "failed": "L'importazione non è andata a buon fine",
+    "failedHelp": "Qualcosa l'ha interrotta. Puoi riprovare, oppure scartarla e ricominciare con lo stesso archivio.",
+    "reason": "Cos'è successo.",
+    "retry": "Riprova",
+    "discard": "Scarta questa importazione",
+    "undone": "Importazione annullata",
+    "undoneHelp": "Le pagine create da {{file}} sono nel cestino di {{project}}. Puoi ripristinarle da lì per 30 giorni.",
+    "cancelled": "Importazione scartata",
+    "cancelledHelp": "Da {{file}} non è stato creato niente, e l'archivio caricato è stato rimosso.",
+    "trash": "Apri il cestino"
+  },
+  "undo": {
+    "button": "Annulla l'importazione",
+    "until": "Puoi annullarla fino al {{date}}.",
+    "expired": "Il tempo per annullare questa importazione è scaduto.",
+    "title": "Annullare questa importazione?",
+    "body_one": "“{{title}}” e la {{formatted}} pagina al suo interno vanno nel cestino di {{project}}.",
+    "body_other": "“{{title}}” e le {{formatted}} pagine al suo interno vanno nel cestino di {{project}}.",
+    "bodyAlone": "“{{title}}” va nel cestino di {{project}}.",
+    "added": "Vanno nel cestino anche le pagine aggiunte al loro interno dopo l'importazione.",
+    "restore": "Non viene cancellato niente: puoi ripristinare tutto dal cestino per 30 giorni.",
+    "confirm": "Sposta nel cestino",
+    "done": "“{{title}}” è nel cestino"
+  },
+  "history": {
+    "title": "Importazioni precedenti",
+    "loading": "Caricamento delle importazioni precedenti",
+    "empty": "In questo progetto non è stato ancora importato niente.",
+    "hidden": "Dettagli non disponibili per te",
+    "byYou": "da te",
+    "open": "Apri il resoconto",
+    "continue": "Continua",
+    "follow": "Segui",
+    "pages_one": "{{formatted}} pagina",
+    "pages_other": "{{formatted}} pagine",
+    "attachments_one": "{{formatted}} allegato",
+    "attachments_other": "{{formatted}} allegati"
+  },
+  "state": {
+    "analyzed": "Aspetta te",
+    "queued": "In attesa di iniziare",
+    "running": "In corso",
+    "done": "Completata",
+    "failed": "Non riuscita",
+    "undone": "Annullata",
+    "cancelled": "Scartata"
+  },
+  "dock": {
+    "running_one": "Importazione in corso",
+    "running_other": "{{count}} importazioni in corso",
+    "finished_one": "Importazione completata",
+    "finished_other": "{{count}} importazioni completate",
+    "failed_one": "Importazione non riuscita",
+    "failed_other": "{{count}} importazioni non riuscite",
+    "from": "Importazione da {{source}}",
+    "into": "In {{project}}",
+    "open": "Apri",
+    "report": "Apri il resoconto",
+    "dismiss": "Togli {{name}} dall'elenco",
+    "pagesCreated_one": "{{count}} pagina creata",
+    "pagesCreated_other": "{{count}} pagine create",
+    "gone": "Questa importazione non è più disponibile.",
+    "label": "Importazioni"
+  },
+  "palette": {
+    "notion": "Importa da Notion in {{project}}",
+    "obsidian": "Importa da Obsidian in {{project}}"
+  },
+  "entry": {
+    "button": "Importa",
+    "project": "Importa da Notion o Obsidian",
+    "emptyAction": "Importa da Notion o Obsidian",
+    "intoPage": "Importa in questa pagina…",
+    "intoProject": "Importa da Notion o Obsidian…"
+  }
+}

@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest'
+import {
+  countLeaves,
+  defaultLeaf,
+  quickFilter,
+  toApiFilter,
+  valueKind,
+  valuesForFilter,
+  withOperator,
+} from './filters'
+import type { Property } from './types'
+
+const status: Property = {
+  id: 's',
+  name: 'Status',
+  type: 'status',
+  config: { options: [{ id: 'done', name: 'Done', color: 'green', group: 'complete' }] },
+  deleted_at: null,
+}
+const due: Property = { id: 'd', name: 'Due', type: 'date', config: {}, deleted_at: null }
+const owner: Property = { id: 'o', name: 'Owner', type: 'person', config: {}, deleted_at: null }
+const done: Property = { id: 'c', name: 'Done', type: 'checkbox', config: {}, deleted_at: null }
+const name: Property = { id: 'title', name: 'Name', type: 'title', config: {}, deleted_at: null }
+
+describe('the filter model', () => {
+  it('starts a condition with a sensible operator and value', () => {
+    expect(defaultLeaf(status)).toEqual({ property: 's', operator: 'equals' })
+    expect(defaultLeaf(owner)).toEqual({ property: 'o', operator: 'contains', value: 'me' })
+    expect(defaultLeaf(due)).toEqual({ property: 'd', operator: 'equals', value: 'today' })
+    expect(defaultLeaf(done)).toEqual({ property: 'c', operator: 'equals', value: true })
+  })
+
+  it('knows what each operator compares with', () => {
+    expect(valueKind('status', 'is_any_of')).toBe('options')
+    expect(valueKind('date', 'between')).toBe('dateRange')
+    expect(valueKind('text', 'is_empty')).toBe('none')
+    expect(valueKind('created_by', 'equals')).toBe('person')
+  })
+
+  it('keeps the value when the operator changes to a compatible one', () => {
+    expect(
+      withOperator(status, { property: 's', operator: 'equals', value: 'done' }, 'is_any_of'),
+    ).toEqual({
+      property: 's',
+      operator: 'is_any_of',
+      value: ['done'],
+    })
+    expect(
+      withOperator(due, { property: 'd', operator: 'equals', value: 'today' }, 'between'),
+    ).toEqual({
+      property: 'd',
+      operator: 'between',
+      value: ['today', 'today'],
+    })
+  })
+
+  it('sends only complete conditions and drops empty groups', () => {
+    const tree = {
+      and: [
+        { property: 's', operator: 'equals' },
+        { or: [{ property: 'title', operator: 'contains', value: '' }] },
+        { property: 'title', operator: 'contains', value: 'x' },
+      ],
+    }
+    expect(toApiFilter(tree)).toEqual({
+      and: [{ property: 'title', operator: 'contains', value: 'x' }],
+    })
+    expect(toApiFilter({ and: [{ property: 's', operator: 'equals' }] })).toBeNull()
+    expect(countLeaves(tree)).toBe(3)
+  })
+
+  it('gives new rows the values a filter asks for', () => {
+    const filter = {
+      and: [
+        { property: 's', operator: 'equals', value: 'done' },
+        { property: 'o', operator: 'contains', value: 'me' },
+        { property: 'c', operator: 'equals', value: true },
+      ],
+    }
+    expect(valuesForFilter(filter, [status, owner, done], 'u1')).toEqual({
+      s: 'done',
+      o: ['u1'],
+      c: true,
+    })
+    // An "or" offers no single value to use.
+    expect(
+      valuesForFilter(
+        {
+          or: [
+            { property: 's', operator: 'equals', value: 'done' },
+            { property: 'c', operator: 'equals', value: true },
+          ],
+        },
+        [status, done],
+        'u1',
+      ),
+    ).toEqual({})
+  })
+
+  it('builds quick filters from a cell', () => {
+    expect(quickFilter(status, 'done')).toEqual({
+      property: 's',
+      operator: 'equals',
+      value: 'done',
+    })
+    expect(quickFilter(status, 'done', true)).toEqual({
+      property: 's',
+      operator: 'does_not_equal',
+      value: 'done',
+    })
+    expect(quickFilter(owner, [])).toEqual({ property: 'o', operator: 'is_empty' })
+    expect(quickFilter(name, 'Spec')).toEqual({
+      property: 'title',
+      operator: 'equals',
+      value: 'Spec',
+    })
+    expect(quickFilter(due, { start: '2026-11-17', end: null })).toEqual({
+      property: 'd',
+      operator: 'equals',
+      value: '2026-11-17',
+    })
+  })
+})

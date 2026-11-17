@@ -14,8 +14,9 @@ export function Checkbox({ label, className, ...props }: CheckboxProps) {
   const box = (
     <CheckboxPrimitive.Root
       className={cn(
-        'group/box grid size-4 shrink-0 cursor-pointer place-items-center rounded-xs border-[1.5px] border-border-control bg-surface text-on-secondary',
+        'group/box grid size-4 shrink-0 cursor-pointer place-items-center rounded-xs border-[1.5px] border-border-control bg-raised text-on-secondary',
         'transition-[background-color,border-color] duration-(--duration-fast) ease-out',
+        'focus-visible:shadow-focus focus-visible:outline-none',
         'enabled:data-[state=unchecked]:hover:border-fg-subtle enabled:data-[state=unchecked]:group-hover/control:border-fg-subtle',
         'data-[state=checked]:border-secondary data-[state=checked]:bg-secondary',
         'data-[state=indeterminate]:border-secondary data-[state=indeterminate]:bg-secondary',
@@ -54,8 +55,9 @@ export function Switch({ label, className, ...props }: SwitchProps) {
   const control = (
     <SwitchPrimitive.Root
       className={cn(
-        'group/switch relative h-4.5 w-7.5 shrink-0 cursor-pointer rounded-full bg-border-control',
+        'group/switch relative h-4.5 w-7.5 shrink-0 cursor-pointer rounded-full bg-border-control shadow-[inset_0_1px_1px_var(--glass-border)]',
         'transition-colors duration-(--duration-base) ease-out',
+        'focus-visible:shadow-focus focus-visible:outline-none',
         'data-[state=checked]:bg-secondary disabled:cursor-not-allowed disabled:bg-muted',
         label ? undefined : className,
       )}
@@ -63,9 +65,9 @@ export function Switch({ label, className, ...props }: SwitchProps) {
     >
       <SwitchPrimitive.Thumb
         className={cn(
-          'block size-3.5 translate-x-0.5 rounded-full bg-raised shadow-control',
-          'transition-transform duration-(--duration-base) ease-out',
-          'data-[state=checked]:translate-x-3.5 data-[state=checked]:bg-on-secondary',
+          'block size-3.5 translate-x-0.5 rounded-full bg-on-secondary shadow-control',
+          'transition-[translate] duration-(--duration-base) ease-spring',
+          'data-[state=checked]:translate-x-3.5',
           'group-disabled/switch:bg-fg-disabled group-disabled/switch:shadow-none',
         )}
       />

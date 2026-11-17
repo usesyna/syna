@@ -1,0 +1,33 @@
+import { createContext, useContext } from 'react'
+import type { Project, Workspace } from '@/api/hooks'
+import type { Member } from '@/features/people/api'
+import type { CellContext, PasteContext } from './model/values'
+import type { Database, Property, Row } from './model/types'
+import type { DatabaseActions } from './useDatabaseActions'
+
+export interface DatabaseContextValue {
+  workspace: Workspace
+  project: Project
+  database: Database
+  /** Editors change values, the schema and the views; viewers only read. */
+  canEdit: boolean
+  actions: DatabaseActions
+  me: { id: string; name: string }
+  members: Member[]
+  cells: PasteContext
+  /** Opens a row beside the view, or as a full page. */
+  openRow: (row: Pick<Row, 'id'>, mode?: 'peek' | 'page') => void
+  /** Remembers names of people seen in query results. */
+  learnUsers: (users: { id: string; name: string }[]) => void
+  propertyById: (id: string) => Property | undefined
+}
+
+export const DatabaseContext = createContext<DatabaseContextValue | null>(null)
+
+export function useDatabaseContext(): DatabaseContextValue {
+  const value = useContext(DatabaseContext)
+  if (!value) throw new Error('useDatabaseContext must be used inside a database')
+  return value
+}
+
+export type { CellContext }

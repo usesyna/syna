@@ -169,6 +169,7 @@ async def _database_out(
             for t in await rows.list_templates(session, page.id)
         ],
         role=found.access.role,
+        full_width=page.full_width,
         breadcrumbs=await pages.breadcrumbs(session, principal, page),
         created_at=page.created_at,
         updated_at=page.updated_at,

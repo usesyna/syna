@@ -1,0 +1,582 @@
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Eye,
+  EyeOff,
+  Group,
+  ListFilter,
+  Plus,
+  Search,
+  Settings2,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Button, IconButton } from '@/components/ui/Button'
+import { Switch } from '@/components/ui/Checkbox'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
+import { Select } from '@/components/ui/Input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
+import { cn } from '@/lib/cn'
+import { useSearchParams } from 'react-router'
+import { TypeIcon } from '../components/look'
+import { useDatabaseContext } from '../context'
+import { countLeaves } from '../model/filters'
+import { DATE_TYPES, GROUPABLE_TYPES, NOT_SORTABLE } from '../model/types'
+import type { Sort } from '../model/types'
+import { moveVisible, toggleVisible } from '../model/viewState'
+import { useNewRow } from '../useNewRow'
+import { useViewControls } from '../viewContext'
+import { FilterBuilder } from './FilterBuilder'
+import { LAYOUT_ICONS, LAYOUTS } from './layouts'
+import { TemplatesMenu } from './TemplatesMenu'
+
+const toolClasses =
+  'text-fg-subtle aria-expanded:bg-muted aria-expanded:text-fg data-[active=true]:text-secondary-text'
+
+/** Filter, sort, group, search, properties and layout options of the open view, and New. */
+export function Toolbar() {
+  const { t } = useTranslation('databases')
+  const { canEdit } = useDatabaseContext()
+  const controls = useViewControls()
+  const { config, view } = controls
+  const { filterOpen, setFilterOpen } = controls
+  const newRow = useNewRow()
+
+  const filters = countLeaves(config.filter)
+  const sorts = config.sorts.length
+
+  return (
+    <div
+      className="flex min-h-11 flex-wrap items-center gap-1 py-1.5"
+      role="toolbar"
+      aria-label={t('toolbar.label')}
+    >
+      <SearchBox />
+      <Popover open={filterOpen} onOpenChange={setFilterOpen}>
+        <PopoverTrigger asChild>
+          <Button size="sm" variant="ghost" className={toolClasses} data-active={filters > 0}>
+            <ListFilter aria-hidden className="size-3.5" />
+            <span className="hidden sm:inline">{t('toolbar.filter')}</span>
+            {filters ? <span className="tabular-nums">{filters}</span> : null}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-[min(44rem,calc(100vw-1rem))]">
+          <FilterBuilder filter={config.filter} onChange={controls.setFilter} />
+        </PopoverContent>
+      </Popover>
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button size="sm" variant="ghost" className={toolClasses} data-active={sorts > 0}>
+            <ArrowUpDown aria-hidden className="size-3.5" />
+            <span className="hidden sm:inline">{t('toolbar.sort')}</span>
+            {sorts ? <span className="tabular-nums">{sorts}</span> : null}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-[min(28rem,calc(100vw-1rem))]">
+          <SortBuilder sorts={config.sorts} onChange={controls.setSorts} />
+        </PopoverContent>
+      </Popover>
+      {view.layout === 'table' ||
+      view.layout === 'board' ||
+      view.layout === 'list' ||
+      view.layout === 'gallery' ? (
+        <GroupMenu />
+      ) : null}
+      <PropertiesMenu />
+      <SettingsMenu />
+      <span className="flex-1" />
+      {canEdit ? (
+        <div className="flex items-center">
+          <Button size="sm" variant="primary" className="rounded-r-none" onClick={() => newRow()}>
+            <Plus aria-hidden className="size-3.5" />
+            {t('rows.new')}
+          </Button>
+          <TemplatesMenu onPick={(templateId) => newRow({ templateId })} />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function SearchBox() {
+  const { t } = useTranslation('databases')
+  const [params, setParams] = useSearchParams()
+  const [text, setText] = useState(params.get('q') ?? '')
+  const [open, setOpen] = useState(Boolean(params.get('q')))
+  const field = useRef<HTMLInputElement>(null)
+  const setParamsRef = useRef(setParams)
+  useEffect(() => {
+    setParamsRef.current = setParams
+  }, [setParams])
+  // Only the search itself is written, onto the link as it is now: other changes made
+  // meanwhile (a sort, a filter) stay.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const live = new URLSearchParams(window.location.search)
+      const wanted = text.trim()
+      if ((live.get('q') ?? '') === wanted) return
+      if (wanted) live.set('q', wanted)
+      else live.delete('q')
+      setParamsRef.current(live, { replace: true })
+    }, 200)
+    return () => clearTimeout(timer)
+  }, [text])
+  if (!open) {
+    return (
+      <IconButton
+        size="sm"
+        label={t('toolbar.search')}
+        icon={<Search aria-hidden className="size-3.5" />}
+        onClick={() => {
+          setOpen(true)
+          requestAnimationFrame(() => field.current?.focus())
+        }}
+        className="text-fg-subtle"
+      />
+    )
+  }
+  return (
+    <span className="relative inline-flex items-center">
+      <Search aria-hidden className="pointer-events-none absolute left-2 size-3.5 text-fg-subtle" />
+      <input
+        ref={field}
+        type="search"
+        aria-label={t('toolbar.search')}
+        value={text}
+        placeholder={t('toolbar.searchPlaceholder')}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={() => {
+          if (!text) setOpen(false)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            setText('')
+            setOpen(false)
+          }
+        }}
+        className="h-(--control-sm) w-44 rounded-sm border border-border-control bg-surface pr-7 pl-7 text-sm caret-accent outline-none focus-visible:border-focus [&::-webkit-search-cancel-button]:appearance-none"
+      />
+      {text ? (
+        <button
+          type="button"
+          aria-label={t('toolbar.clearSearch')}
+          onClick={() => setText('')}
+          className="absolute right-1.5 grid size-4 cursor-pointer place-items-center text-fg-subtle hover:text-fg"
+        >
+          <X aria-hidden className="size-3" />
+        </button>
+      ) : null}
+    </span>
+  )
+}
+
+/** Sorts in order of importance: the first decides, the next break ties. */
+export function SortBuilder({
+  sorts,
+  onChange,
+}: {
+  sorts: Sort[]
+  onChange: (sorts: Sort[]) => void
+}) {
+  const { t } = useTranslation('databases')
+  const { database } = useDatabaseContext()
+  const sortable = database.properties.filter((prop) => !NOT_SORTABLE.has(prop.type))
+  const unused = sortable.filter((prop) => !sorts.some((sort) => sort.property === prop.id))
+  const move = (from: number, to: number) => {
+    const next = [...sorts]
+    const [item] = next.splice(from, 1)
+    next.splice(to, 0, item!)
+    onChange(next)
+  }
+  return (
+    <div className="grid gap-2" role="group" aria-label={t('sort.title')}>
+      {sorts.length === 0 ? <p className="px-1 text-sm text-fg-subtle">{t('sort.empty')}</p> : null}
+      <ol className="grid gap-1.5">
+        {sorts.map((sort, index) => (
+          <li key={`${sort.property}-${index}`} className="flex items-center gap-1.5">
+            <span className="w-12 shrink-0 pl-1 text-sm text-fg-subtle">
+              {index === 0 ? t('sort.by') : t('sort.then')}
+            </span>
+            <Select
+              aria-label={t('sort.property')}
+              value={sort.property}
+              onChange={(event) =>
+                onChange(
+                  sorts.map((item, i) =>
+                    i === index ? { ...item, property: event.target.value } : item,
+                  ),
+                )
+              }
+              className="min-w-0 flex-1 [&_select]:h-(--control-sm) [&_select]:text-sm"
+            >
+              {sortable
+                .filter((prop) => prop.id === sort.property || unused.includes(prop))
+                .map((prop) => (
+                  <option key={prop.id} value={prop.id}>
+                    {prop.name}
+                  </option>
+                ))}
+            </Select>
+            <Select
+              aria-label={t('sort.direction')}
+              value={sort.direction}
+              onChange={(event) =>
+                onChange(
+                  sorts.map((item, i) =>
+                    i === index
+                      ? { ...item, direction: event.target.value as Sort['direction'] }
+                      : item,
+                  ),
+                )
+              }
+              className="w-36 shrink-0 [&_select]:h-(--control-sm) [&_select]:text-sm"
+            >
+              <option value="ascending">{t('sort.ascendingShort')}</option>
+              <option value="descending">{t('sort.descendingShort')}</option>
+            </Select>
+            <IconButton
+              size="sm"
+              label={t('sort.up')}
+              icon={<ArrowUp aria-hidden className="size-3.5" />}
+              disabled={index === 0}
+              onClick={() => move(index, index - 1)}
+            />
+            <IconButton
+              size="sm"
+              label={t('sort.down')}
+              icon={<ArrowDown aria-hidden className="size-3.5" />}
+              disabled={index === sorts.length - 1}
+              onClick={() => move(index, index + 1)}
+            />
+            <IconButton
+              size="sm"
+              label={t('sort.remove')}
+              icon={<Trash2 aria-hidden className="size-3.5" />}
+              onClick={() => onChange(sorts.filter((_, i) => i !== index))}
+            />
+          </li>
+        ))}
+      </ol>
+      <div className="flex gap-1">
+        {unused.length ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              onChange([...sorts, { property: unused[0]!.id, direction: 'ascending' }])
+            }
+          >
+            <Plus aria-hidden className="size-3.5" />
+            {t('sort.add')}
+          </Button>
+        ) : null}
+        {sorts.length ? (
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => onChange([])}>
+            {t('sort.clear')}
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function GroupMenu() {
+  const { t } = useTranslation('databases')
+  const { database } = useDatabaseContext()
+  const controls = useViewControls()
+  const { config, view } = controls
+  const groupable = database.properties.filter((prop) => GROUPABLE_TYPES.has(prop.type))
+  const current = groupable.find((prop) => prop.id === config.group_by)
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="sm" variant="ghost" className={toolClasses} data-active={Boolean(current)}>
+          <Group aria-hidden className="size-3.5" />
+          <span className="hidden max-w-36 truncate sm:inline">
+            {current ? t('toolbar.groupedBy', { name: current.name }) : t('toolbar.group')}
+          </span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuLabel>{t('group.title')}</DropdownMenuLabel>
+        {groupable.length === 0 ? (
+          <p className="px-2 pb-2 text-xs text-fg-subtle">{t('group.nothing')}</p>
+        ) : null}
+        {groupable.map((prop) => (
+          <DropdownMenuItem
+            key={prop.id}
+            icon={<TypeIcon type={prop.type} />}
+            end={prop.id === config.group_by ? '✓' : undefined}
+            onSelect={() => controls.setAdhoc({ group_by: prop.id })}
+          >
+            {prop.name}
+          </DropdownMenuItem>
+        ))}
+        {current && view.layout !== 'board' ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              icon={<X aria-hidden />}
+              onSelect={() => controls.setAdhoc({ group_by: null })}
+            >
+              {t('group.remove')}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function PropertiesMenu() {
+  const { t } = useTranslation('databases')
+  const { database, canEdit } = useDatabaseContext()
+  const controls = useViewControls()
+  const { config, visible } = controls
+  if (!canEdit) return null
+  const shownIds = new Set(visible.map((prop) => prop.id))
+  const others = database.properties.filter((prop) => prop.type !== 'title')
+  const order = visible.filter((prop) => prop.type !== 'title').map((prop) => prop.id)
+  const hidden = others.filter((prop) => !shownIds.has(prop.id))
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button size="sm" variant="ghost" className={toolClasses}>
+          {hidden.length ? (
+            <EyeOff aria-hidden className="size-3.5" />
+          ) : (
+            <Eye aria-hidden className="size-3.5" />
+          )}
+          <span className="hidden sm:inline">{t('toolbar.properties')}</span>
+          {hidden.length ? (
+            <span className="tabular-nums">
+              {t('toolbar.hiddenCount', { count: hidden.length })}
+            </span>
+          ) : null}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 p-1">
+        <p className="px-2 pt-1 pb-1.5 text-xs font-semibold text-fg-subtle">
+          {t('toolbar.shown')}
+        </p>
+        <ul>
+          {visible.map((prop, index) => (
+            <li
+              key={prop.id}
+              className="flex h-(--row-height) items-center gap-2 rounded-md px-2 hover:bg-glass-hover"
+            >
+              <TypeIcon type={prop.type} className="text-fg-subtle" />
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{prop.name}</span>
+              {prop.type !== 'title' ? (
+                <>
+                  <IconButton
+                    size="xs"
+                    label={t('property.moveUp')}
+                    icon={<ArrowUp aria-hidden className="size-3" />}
+                    disabled={index <= 1}
+                    onClick={() =>
+                      controls.saveConfig({
+                        visible_properties: moveVisible(order, prop.id, order[index - 2] ?? null),
+                      })
+                    }
+                  />
+                  <IconButton
+                    size="xs"
+                    label={t('property.moveDown')}
+                    icon={<ArrowDown aria-hidden className="size-3" />}
+                    disabled={index >= visible.length - 1}
+                    onClick={() =>
+                      controls.saveConfig({
+                        visible_properties: moveVisible(order, prop.id, order[index + 1] ?? null),
+                      })
+                    }
+                  />
+                  <Switch
+                    aria-label={t('toolbar.showProperty', { name: prop.name })}
+                    checked
+                    onCheckedChange={() =>
+                      controls.saveConfig({
+                        visible_properties: toggleVisible(
+                          database.properties,
+                          config,
+                          prop.id,
+                          false,
+                        ),
+                      })
+                    }
+                  />
+                </>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {hidden.length ? (
+          <>
+            <p className="px-2 pt-2 pb-1.5 text-xs font-semibold text-fg-subtle">
+              {t('toolbar.hidden')}
+            </p>
+            <ul>
+              {hidden.map((prop) => (
+                <li
+                  key={prop.id}
+                  className="flex h-(--row-height) items-center gap-2 rounded-md px-2 hover:bg-glass-hover"
+                >
+                  <TypeIcon type={prop.type} className="text-fg-disabled" />
+                  <span className="min-w-0 flex-1 truncate text-sm text-fg-muted">{prop.name}</span>
+                  <Switch
+                    aria-label={t('toolbar.showProperty', { name: prop.name })}
+                    checked={false}
+                    onCheckedChange={() =>
+                      controls.saveConfig({
+                        visible_properties: toggleVisible(
+                          database.properties,
+                          config,
+                          prop.id,
+                          true,
+                        ),
+                      })
+                    }
+                  />
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function SettingsMenu() {
+  const { t } = useTranslation('databases')
+  const { database, canEdit, actions } = useDatabaseContext()
+  const controls = useViewControls()
+  const { view, saved } = controls
+  if (!canEdit) return null
+  const dates = database.properties.filter((prop) => DATE_TYPES.has(prop.type))
+  const files = database.properties.filter((prop) => prop.type === 'files')
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <IconButton
+          size="sm"
+          label={t('toolbar.settings')}
+          icon={<Settings2 aria-hidden className="size-3.5" />}
+          className="text-fg-subtle"
+        />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="grid w-72 gap-3">
+        <div role="group" aria-label={t('settings.layout')}>
+          <p className="mb-1.5 text-xs font-semibold text-fg-subtle">{t('settings.layout')}</p>
+          <div className="grid grid-cols-3 gap-1">
+            {LAYOUTS.map((layout) => {
+              const Icon = LAYOUT_ICONS[layout]
+              return (
+                <button
+                  key={layout}
+                  type="button"
+                  aria-pressed={view.layout === layout}
+                  onClick={() => void actions.updateView(view.id, { layout })}
+                  className={cn(
+                    'grid h-14 cursor-pointer place-items-center gap-0.5 rounded-sm border text-xs font-medium transition-colors duration-(--duration-fast)',
+                    view.layout === layout
+                      ? 'border-secondary bg-secondary-soft text-secondary-text'
+                      : 'border-glass-divider text-fg-muted hover:bg-glass-hover',
+                  )}
+                >
+                  <Icon aria-hidden className="size-4" />
+                  {t(`layouts.${layout}`)}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+        {view.layout === 'calendar' || view.layout === 'timeline' ? (
+          <label className="grid gap-1 text-sm">
+            <span className="text-xs font-semibold text-fg-subtle">
+              {t('settings.dateProperty')}
+            </span>
+            <Select
+              value={saved.date_property ?? ''}
+              onChange={(event) =>
+                controls.saveConfig({ date_property: event.target.value || null })
+              }
+              className="[&_select]:h-(--control-sm) [&_select]:text-sm"
+            >
+              <option value="">{t('settings.chooseDate')}</option>
+              {dates.map((prop) => (
+                <option key={prop.id} value={prop.id}>
+                  {prop.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+        ) : null}
+        {view.layout === 'gallery' ? (
+          <label className="grid gap-1 text-sm">
+            <span className="text-xs font-semibold text-fg-subtle">{t('settings.cover')}</span>
+            <Select
+              value={saved.cover ?? ''}
+              onChange={(event) => controls.saveConfig({ cover: event.target.value || null })}
+              className="[&_select]:h-(--control-sm) [&_select]:text-sm"
+            >
+              <option value="">{t('settings.noCover')}</option>
+              {files.map((prop) => (
+                <option key={prop.id} value={prop.id}>
+                  {prop.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+        ) : null}
+        {view.layout === 'gallery' || view.layout === 'board' ? (
+          <label className="grid gap-1 text-sm">
+            <span className="text-xs font-semibold text-fg-subtle">{t('settings.cardSize')}</span>
+            <Select
+              value={saved.card_size}
+              onChange={(event) =>
+                controls.saveConfig({
+                  card_size: event.target.value as 'small' | 'medium' | 'large',
+                })
+              }
+              className="[&_select]:h-(--control-sm) [&_select]:text-sm"
+            >
+              {(['small', 'medium', 'large'] as const).map((size) => (
+                <option key={size} value={size}>
+                  {t(`settings.size.${size}`)}
+                </option>
+              ))}
+            </Select>
+          </label>
+        ) : null}
+        {view.layout === 'table' ? (
+          <Switch
+            checked={saved.wrap_cells}
+            onCheckedChange={(wrap_cells) => controls.saveConfig({ wrap_cells })}
+            label={t('settings.wrap')}
+            className="text-sm"
+          />
+        ) : null}
+        {view.layout === 'board' || saved.group_by ? (
+          <Switch
+            checked={saved.hide_empty_groups}
+            onCheckedChange={(hide_empty_groups) => controls.saveConfig({ hide_empty_groups })}
+            label={t('settings.hideEmpty')}
+            className="text-sm"
+          />
+        ) : null}
+      </PopoverContent>
+    </Popover>
+  )
+}

@@ -8,6 +8,7 @@
     "access": "Accessi",
     "levels": "Livelli",
     "models": "Modelli e consumi",
+    "sharing": "Condivisione",
     "activity": "Attività"
   },
   "forbidden": {
@@ -23,7 +24,9 @@
     "nameHelpPersonal": "Lo vedi solo tu. Finché coincide con il tuo nome, compare come “Personale”.",
     "nameRequired": "Dai un nome allo spazio di lavoro.",
     "save": "Salva",
-    "saved": "Spazio di lavoro rinominato in “{{name}}”"
+    "saved": "Spazio di lavoro rinominato in “{{name}}”",
+    "securityTitle": "Sicurezza",
+    "securityLead": "Le regole con cui le persone accedono a questo spazio di lavoro."
   },
   "projects": {
     "title": "Progetti",
@@ -101,7 +104,9 @@
     "everyoneAdded": "Tutti i membri dello spazio di lavoro sono già elencati qui.",
     "addSubmit": "Aggiungi al progetto",
     "added": "{{name}} aggiunto a {{project}}",
-    "cancel": "Annulla"
+    "cancel": "Annulla",
+    "everyLevel": "tutti i livelli",
+    "upTo": "fino a {{level}}"
   },
   "access": {
     "title": "Accessi",
@@ -286,5 +291,44 @@
     "title": "Attività",
     "lead": "Tutto ciò che ha cambiato chi vede cosa in questo spazio di lavoro, e chi l'ha fatto. Niente di questo registro si può modificare o cancellare.",
     "everything": "Tutto"
+  },
+  "searchIndex": {
+    "title": "Indice di ricerca",
+    "lead": "Tutto si trova per parole appena viene salvato. Con un modello di embedding la ricerca capisce anche il significato: “chi si occupa della fatturazione” trova la pagina che parla del “team pagamenti”.",
+    "summaryWordsOnly": "La ricerca trova solo le parole esatte: per questo spazio di lavoro non c'è un modello di embedding. Configuralo qui sopra e la ricerca capirà anche il significato.",
+    "summaryPending_one": "La ricerca per significato si sta aggiornando: {{pending}} elemento aspetta di essere preparato con {{model}}. Nel frattempo la ricerca funziona.",
+    "summaryPending_other": "La ricerca per significato si sta aggiornando: {{pending}} elementi aspettano di essere preparati con {{model}}. Nel frattempo la ricerca funziona.",
+    "summaryFailed_one": "{{failed}} elemento non è stato preparato per la ricerca per significato. Si trova comunque per parole e viene riprovato ogni ora.",
+    "summaryFailed_other": "{{failed}} elementi non sono stati preparati per la ricerca per significato. Si trovano comunque per parole e vengono riprovati ogni ora.",
+    "summaryReady": "La ricerca capisce il significato ed è aggiornata, con {{model}}.",
+    "counts": {
+      "embedded": "Pronti per significato",
+      "pending": "In attesa",
+      "failed": "Non preparati",
+      "wordsOnly": "Solo parole"
+    },
+    "aboveCeiling_one": "{{value}} elemento supera il limite di elaborazione esterna: non viene mai inviato al modello e si trova solo per parole.",
+    "aboveCeiling_other": "{{value}} elementi superano il limite di elaborazione esterna: non vengono mai inviati al modello e si trovano solo per parole.",
+    "lastError": "Ultimo problema",
+    "rebuild": "Ricostruisci l'indice",
+    "confirmTitle": "Ricostruire l'indice di ricerca?",
+    "confirmBody": "Tutti gli elementi di questo spazio di lavoro vengono indicizzati di nuovo in background. La ricerca continua a funzionare, ma per qualche minuto i risultati potrebbero essere incompleti.",
+    "embeddings": "Prepara di nuovo tutto anche per la ricerca per significato (usa il modello di embedding, che può avere un costo)",
+    "confirm": "Ricostruisci",
+    "started": "Sto ricostruendo l'indice di ricerca"
+  },
+  "twoStep": {
+    "label": "Richiedi la verifica in due passaggi",
+    "effect": "I membri che non hanno attivato la verifica in due passaggi non possono aprire questo spazio di lavoro, e le loro sessioni e i loro token di accesso non lo raggiungono, finché non la attivano. Vedono una breve spiegazione e possono configurarla in circa un minuto. Chi accede con l'accesso unico la soddisfa già.",
+    "advice": "Avvisa prima il tuo team, così nessuno viene colto di sorpresa. Ruoli, livelli di accesso e contenuti restano esattamente come sono.",
+    "nowRequired": "La verifica in due passaggi ora è obbligatoria",
+    "nowOptional": "La verifica in due passaggi non è più obbligatoria",
+    "firstLabel": "Prima tocca a te.",
+    "first": "Devi avere la verifica in due passaggi attiva sul tuo account prima di poterla richiedere, altrimenti perderesti l'accesso a questo spazio di lavoro.",
+    "firstLink": "Attivala nel tuo account",
+    "confirmTitle": "Richiedere la verifica in due passaggi?",
+    "confirmBody": "Da ora, ogni membro senza verifica in due passaggi perde l'accesso a questo spazio di lavoro finché non la attiva. Questo vale anche per i suoi token di accesso.",
+    "confirmKeep": "Non viene eliminato nulla e nessun ruolo cambia. Puoi disattivarla in qualsiasi momento.",
+    "confirm": "Richiedila"
   }
 }

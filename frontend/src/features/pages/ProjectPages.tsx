@@ -1,0 +1,132 @@
+import { useQueries } from '@tanstack/react-query'
+import { Plus, Table2, Trash2 } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { useLevels, useProjects } from '@/api/hooks'
+import type { Project, Workspace } from '@/api/hooks'
+import { LevelTag } from '@/components/LevelTag'
+import { LoadError } from '@/components/LoadError'
+import { Button } from '@/components/ui/Button'
+import { iconSm } from '@/components/ui/icon'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { fetchChildren, pageKeys, usePageChildren } from './api'
+import { PageIcon } from './PageIcon'
+import { pagePaths } from './paths'
+import { canEditIn } from './roles'
+import { timeAgo } from './time'
+import { usePageActions } from './usePageActions'
+import { useCreateDatabase } from '@/features/databases/useCreateDatabase'
+
+interface ProjectPagesProps {
+  workspace: Workspace
+  project: Project
+  /** Shown while the project has no pages. */
+  empty: ReactNode
+}
+
+/** The pages at the top of a project, for its home: open one or start a new one. */
+export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
+  const { t, i18n } = useTranslation('pages')
+  const pages = usePageChildren(project.id, null)
+  const levels = useLevels(workspace.id)
+  const actions = usePageActions(workspace, project)
+  const { t: tDb } = useTranslation('databases')
+  const databases = useCreateDatabase(workspace)
+  const canEdit = canEditIn(project)
+  const showLevels = workspace.kind !== 'personal'
+
+  return (
+    <section aria-labelledby="project-pages" className="mt-10">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h2
+          id="project-pages"
+          className="mr-auto font-display text-xl leading-snug font-semibold tracking-heading"
+        >
+          {t('project.pages')}
+        </h2>
+        {canEdit ? (
+          <>
+            <Button asChild variant="ghost" size="sm">
+              <Link to={pagePaths.trash(workspace.slug, project.slug)}>
+                <Trash2 aria-hidden className={iconSm} />
+                {t('project.trash')}
+              </Link>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={databases.creating}
+              onClick={() => databases.createDatabase(project, null)}
+            >
+              <Table2 aria-hidden className={iconSm} />
+              {tDb('database.new')}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={actions.creating}
+              onClick={() => actions.createPage(null)}
+            >
+              <Plus aria-hidden className={iconSm} />
+              {t('project.newPage')}
+            </Button>
+          </>
+        ) : null}
+      </div>
+      {pages.isPending ? (
+        <div aria-busy className="grid gap-4 py-3">
+          <span className="sr-only">{t('tree.loading')}</span>
+          <Skeleton className="w-2/3" />
+          <Skeleton className="w-1/2" />
+        </div>
+      ) : pages.isError ? (
+        <LoadError error={pages.error} onRetry={pages.refetch} className="p-0" />
+      ) : pages.data.length === 0 ? (
+        <div className="border-t border-border pt-6">{empty}</div>
+      ) : (
+        <ul className="border-y border-border">
+          {pages.data.map((page) => {
+            const level = levels.data?.find((item) => item.rank === page.level_rank)
+            return (
+              <li key={page.id} className="border-b border-border last:border-b-0">
+                <Link
+                  to={pagePaths.page(workspace.slug, project.slug, page.id)}
+                  className="flex items-center gap-3 rounded-sm px-2 py-2.5 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle"
+                >
+                  <PageIcon kind={page.kind} icon={page.icon} className="text-fg-subtle" />
+                  <span
+                    className={
+                      page.title ? 'min-w-0 flex-1 truncate font-medium' : 'flex-1 text-fg-subtle'
+                    }
+                  >
+                    {page.title || t('untitled')}
+                  </span>
+                  {showLevels && level ? <LevelTag level={level} /> : null}
+                  <span className="hidden text-xs whitespace-nowrap text-fg-subtle sm:inline">
+                    {timeAgo(page.updated_at, i18n.language)}
+                  </span>
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+/** Whether the workspace has at least one page this person can open; undefined while unknown. */
+export function useHasPages(workspaceId: string): boolean | undefined {
+  const projects = useProjects(workspaceId)
+  const roots = useQueries({
+    queries: (projects.data ?? []).map((project) => ({
+      queryKey: pageKeys.children(project.id, null),
+      queryFn: () => fetchChildren(project.id, null),
+      staleTime: 30_000,
+    })),
+  })
+  if (roots.some((query) => (query.data?.length ?? 0) > 0)) return true
+  if (!projects.data || roots.some((query) => query.isPending)) return undefined
+  return false
+}

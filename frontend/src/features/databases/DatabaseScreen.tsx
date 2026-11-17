@@ -1,0 +1,567 @@
+import { Download, Ellipsis, FolderInput, SmilePlus, Trash2, Upload } from 'lucide-react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { isApiError } from '@/api/client'
+import { useMe } from '@/api/hooks'
+import type { Project, Workspace } from '@/api/hooks'
+import { LoadError } from '@/components/LoadError'
+import { Button, IconButton } from '@/components/ui/Button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
+import { iconSm } from '@/components/ui/icon'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { pageKeys, useUpdatePage } from '@/features/pages/api'
+import type { PageOut } from '@/features/pages/api'
+import { IconPicker } from '@/features/pages/IconPicker'
+import { FullWidthItem } from '@/features/pages/page/FullWidthItem'
+import { LevelControl } from '@/features/pages/page/LevelControl'
+import { pagePaths } from '@/features/pages/paths'
+import { canEdit as roleCanEdit } from '@/features/pages/roles'
+import { MoveDialog } from '@/features/pages/tree/MoveDialog'
+import { usePageActions } from '@/features/pages/usePageActions'
+import { useMembers } from '@/features/people/api'
+import { TopBarSlot } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
+import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { useDatabase } from './api'
+import { Announcer } from './components/Announcer'
+import { DatabaseContext, useDatabaseContext } from './context'
+import type { DatabaseContextValue } from './context'
+import { defaultLeaf, toApiFilter } from './model/filters'
+import { viewConfig } from './model/types'
+import type { Database, FilterNode, Property, Row, Sort, View, ViewConfig } from './model/types'
+import type { PasteContext } from './model/values'
+import {
+  decodeAdhoc,
+  effectiveConfig,
+  encodeAdhoc,
+  isAdhocEmpty,
+  normalizeAdhoc,
+  querySpec,
+  visibleProperties,
+} from './model/viewState'
+import type { Adhoc } from './model/viewState'
+import { RowPeek } from './row/RowPeek'
+import { useDatabaseActions } from './useDatabaseActions'
+import { ViewControlsContext } from './viewContext'
+import type { ViewControls } from './viewContext'
+import { Toolbar } from './view/Toolbar'
+import { ViewTabs } from './view/ViewTabs'
+import { AdhocBar } from './view/AdhocBar'
+import { LayoutBody } from './view/LayoutBody'
+
+const ImportDialog = lazy(() => import('./csv/ImportDialog'))
+
+/** A database page: its title, its views, and the rows of the open view. */
+export function DatabaseScreen({
+  workspace,
+  project,
+  page,
+}: {
+  workspace: Workspace
+  project: Project
+  page: PageOut
+}) {
+  const database = useDatabase(page.id)
+  if (database.isPending) return <DatabaseSkeleton />
+  if (database.isError) {
+    if (isApiError(database.error, 404)) return <LoadError error={database.error} />
+    return <LoadError error={database.error} onRetry={database.refetch} />
+  }
+  return (
+    <DatabaseView workspace={workspace} project={project} page={page} database={database.data} />
+  )
+}
+
+function DatabaseView({
+  workspace,
+  project,
+  page,
+  database,
+}: {
+  workspace: Workspace
+  project: Project
+  page: PageOut
+  database: Database
+}) {
+  const { t, i18n } = useTranslation('databases')
+  const navigate = useNavigate()
+  const me = useMe().data!.user
+  const members = useMembers(workspace.id, workspace.kind !== 'personal')
+  const actions = useDatabaseActions(database)
+  const pageActions = usePageActions(workspace, project)
+  // The width of the page is the editors' choice, as for any page; a phone has nothing to choose.
+  const phoneScreen = useMediaQuery(PHONE)
+  const queryClient = useQueryClient()
+  const updatePage = useUpdatePage()
+  const [widthFailed, setWidthFailed] = useState(false)
+  const setFullWidth = (next: boolean) => {
+    setWidthFailed(false)
+    updatePage.mutate(
+      { pageId: page.id, full_width: next },
+      {
+        onError: () => {
+          queryClient.setQueryData<PageOut>(pageKeys.page(page.id), (current) =>
+            current ? { ...current, full_width: !next } : current,
+          )
+          setWidthFailed(true)
+        },
+      },
+    )
+  }
+  const column = page.full_width ? 'max-w-full' : 'max-w-6xl'
+  const [params, setParams] = useSearchParams()
+  const phone = !useMediaQuery('(min-width: 40rem)')
+  const trashed = database.trashed_at !== null
+  const canEdit = roleCanEdit(database.role) && !trashed
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
+  const [moving, setMoving] = useState(false)
+  const [importing, setImporting] = useState(false)
+
+  // --- People ------------------------------------------------------------------
+
+  const [learned, setLearned] = useState<Map<string, string>>(() => new Map())
+  const learnUsers = useCallback((users: { id: string; name: string }[]) => {
+    setLearned((current) => {
+      if (users.every((user) => current.get(user.id) === user.name)) return current
+      const next = new Map(current)
+      for (const user of users) next.set(user.id, user.name)
+      return next
+    })
+  }, [])
+  const memberList = useMemo(() => members.data ?? [], [members.data])
+  const cells = useMemo<PasteContext>(() => {
+    const names = new Map<string, string>(learned)
+    for (const member of memberList) names.set(member.user_id, member.name)
+    names.set(me.id, me.name)
+    return {
+      locale: i18n.language,
+      userName: (id) => names.get(id),
+      userIdByName: (name) => {
+        const folded = name.trim().toLocaleLowerCase()
+        for (const [id, value] of names) if (value.toLocaleLowerCase() === folded) return id
+        return undefined
+      },
+    }
+  }, [learned, memberList, me.id, me.name, i18n.language])
+
+  // --- The open view and its unsaved changes -----------------------------------
+
+  const views = database.views
+  const view: View = views.find((item) => item.id === params.get('v')) ?? views[0]!
+  const saved = useMemo(() => viewConfig(view), [view])
+  const adhoc = useMemo(() => normalizeAdhoc(saved, decodeAdhoc(params.get('a'))), [saved, params])
+  const config = useMemo(() => effectiveConfig(saved, adhoc), [saved, adhoc])
+  const search = params.get('q') ?? ''
+  const spec = useMemo(
+    () => querySpec(config, database.properties, search),
+    [config, database.properties, search],
+  )
+  const visible = useMemo(
+    () => visibleProperties(database.properties, config),
+    [database.properties, config],
+  )
+
+  const updateParams = useCallback(
+    (change: (next: URLSearchParams) => void, replace = true) => {
+      // From the link as it is now, not as the last render saw it: changes made in quick
+      // succession all land.
+      const next = new URLSearchParams(window.location.search)
+      change(next)
+      setParams(next, { replace })
+    },
+    [setParams],
+  )
+
+  const [filterOpen, setFilterOpen] = useState(false)
+  const latestParams = useRef(params)
+  useEffect(() => {
+    latestParams.current = params
+  }, [params])
+
+  const controls = useMemo<ViewControls>(() => {
+    // Merged with the link as it is now, so that quick changes in a row never undo each other.
+    const setAdhoc = (patch: Adhoc) =>
+      updateParams((next) => {
+        const current = normalizeAdhoc(saved, decodeAdhoc(next.get('a')))
+        const merged = normalizeAdhoc(saved, { ...current, ...patch })
+        const encoded = encodeAdhoc(merged)
+        if (encoded) next.set('a', encoded)
+        else next.delete('a')
+      })
+    return {
+      view,
+      saved,
+      config,
+      adhoc,
+      spec,
+      visible,
+      search,
+      setAdhoc,
+      saveConfig: (patch: Partial<ViewConfig>) => {
+        if (!canEdit) return
+        void actions.updateView(view.id, { config: patch })
+      },
+      setSorts: (sorts: Sort[]) => setAdhoc({ sorts }),
+      setFilter: (filter: FilterNode | null) => setAdhoc({ filter }),
+      addFilter: (propertyId: string) => {
+        const prop = database.properties.find((item) => item.id === propertyId)
+        if (!prop) return
+        const leaf = defaultLeaf(prop)
+        const current = config.filter
+        setAdhoc({
+          filter: !current
+            ? { and: [leaf] }
+            : 'and' in current
+              ? { and: [...current.and, leaf] }
+              : { and: [current, leaf] },
+        })
+        setFilterOpen(true)
+      },
+      filterOpen,
+      setFilterOpen,
+      saveAdhoc: () => {
+        const current = normalizeAdhoc(saved, decodeAdhoc(latestParams.current.get('a')))
+        if (isAdhocEmpty(current)) return
+        void actions.updateView(view.id, {
+          config: {
+            ...(current.filter !== undefined ? { filter: toApiFilter(current.filter) } : {}),
+            ...(current.sorts !== undefined ? { sorts: current.sorts } : {}),
+            ...(current.group_by !== undefined ? { group_by: current.group_by } : {}),
+          },
+        })
+        setAdhoc({ filter: undefined, sorts: undefined, group_by: undefined })
+      },
+    }
+  }, [
+    view,
+    saved,
+    config,
+    adhoc,
+    spec,
+    visible,
+    search,
+    updateParams,
+    canEdit,
+    actions,
+    database.properties,
+    filterOpen,
+  ])
+
+  const openRowId = params.get('row')
+  const openRow = useCallback(
+    (row: Pick<Row, 'id'>, mode: 'peek' | 'page' = 'peek') => {
+      if (mode === 'page' || phone) {
+        void navigate(pagePaths.page(workspace.slug, project.slug, row.id))
+        return
+      }
+      updateParams((next) => next.set('row', row.id), false)
+    },
+    [navigate, workspace.slug, project.slug, phone, updateParams],
+  )
+
+  const propertyMap = useMemo(
+    () => new Map(database.properties.map((prop) => [prop.id, prop])),
+    [database.properties],
+  )
+  const context = useMemo<DatabaseContextValue>(
+    () => ({
+      workspace,
+      project,
+      database,
+      canEdit,
+      actions,
+      me: { id: me.id, name: me.name },
+      members: memberList,
+      cells,
+      openRow,
+      learnUsers,
+      propertyById: (id: string): Property | undefined => propertyMap.get(id),
+    }),
+    [
+      workspace,
+      project,
+      database,
+      canEdit,
+      actions,
+      me.id,
+      me.name,
+      memberList,
+      cells,
+      openRow,
+      learnUsers,
+      propertyMap,
+    ],
+  )
+
+  // A view removed elsewhere, or a link to one that is gone: show the first.
+  useEffect(() => {
+    const asked = params.get('v')
+    if (asked && !views.some((item) => item.id === asked)) {
+      updateParams((next) => {
+        next.delete('v')
+        next.delete('a')
+      })
+    }
+  }, [params, views, updateParams])
+
+  const selectView = (id: string) =>
+    updateParams((next) => {
+      next.set('v', id)
+      next.delete('a')
+      next.delete('q')
+    }, false)
+
+  return (
+    <DatabaseContext.Provider value={context}>
+      <ViewControlsContext.Provider value={controls}>
+        <Announcer>
+          {workspace.kind === 'personal' ? null : (
+            <TopBarSlot slot="level">
+              <LevelControl workspace={workspace} page={page} canChange={canEdit} />
+            </TopBarSlot>
+          )}
+          <TopBarSlot slot="actions">
+            <DropdownMenu onOpenChange={() => setWidthFailed(false)}>
+              <DropdownMenuTrigger asChild>
+                <IconButton label={t('database.actions')} icon={<Ellipsis aria-hidden />} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {canEdit && !phoneScreen ? (
+                  <>
+                    <FullWidthItem
+                      checked={page.full_width}
+                      onCheckedChange={setFullWidth}
+                      failed={widthFailed}
+                    />
+                    <DropdownMenuSeparator />
+                  </>
+                ) : null}
+                {canEdit ? (
+                  <DropdownMenuItem
+                    icon={<Upload aria-hidden />}
+                    onSelect={() => setImporting(true)}
+                  >
+                    {t('csv.import')}
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuItem
+                  icon={<Download aria-hidden />}
+                  onSelect={() => {
+                    window.location.href = `/api/v1/databases/${database.id}/export?view_id=${view.id}`
+                  }}
+                >
+                  {t('csv.export')}
+                </DropdownMenuItem>
+                {canEdit ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      icon={<FolderInput aria-hidden />}
+                      onSelect={() => setMoving(true)}
+                    >
+                      {t('database.move')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      danger
+                      icon={<Trash2 aria-hidden />}
+                      onSelect={() => pageActions.trashPage(page)}
+                    >
+                      {t('database.trash')}
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </TopBarSlot>
+
+          <div
+            ref={setScroller}
+            className="relative h-full overflow-auto overscroll-x-contain"
+            data-database-scroller=""
+          >
+            <div className={cn('sticky left-0 mx-auto w-full', column)}>
+              <Header database={database} canEdit={canEdit} />
+              <div className="px-4 sm:px-12">
+                <ViewTabs view={view} onSelect={selectView} />
+                <Toolbar />
+                <AdhocBar />
+              </div>
+            </div>
+            <div className={cn('mx-auto pb-24 sm:px-12', column)}>
+              <LayoutBody scroller={scroller} layout={view.layout} />
+            </div>
+          </div>
+
+          {openRowId ? (
+            <RowPeek
+              key={openRowId}
+              rowId={openRowId}
+              onClose={() => updateParams((next) => next.delete('row'), false)}
+            />
+          ) : null}
+          {moving ? (
+            <MoveDialog
+              workspace={workspace}
+              project={project}
+              page={page}
+              onClose={() => setMoving(false)}
+            />
+          ) : null}
+          {importing ? (
+            <Suspense fallback={null}>
+              <ImportDialog onClose={() => setImporting(false)} />
+            </Suspense>
+          ) : null}
+        </Announcer>
+      </ViewControlsContext.Provider>
+    </DatabaseContext.Provider>
+  )
+}
+
+/** The title, icon and description of the database, edited in place. */
+function Header({ database, canEdit }: { database: Database; canEdit: boolean }) {
+  const { t } = useTranslation('databases')
+  const { actions } = useDatabaseContext()
+  const location = useLocation()
+  const created = (location.state as { created?: boolean } | null)?.created === true
+  const [title, setTitle] = useState(database.title)
+  const [description, setDescription] = useState(database.description)
+  const [seen, setSeen] = useState({ title: database.title, description: database.description })
+  if (seen.title !== database.title || seen.description !== database.description) {
+    setSeen({ title: database.title, description: database.description })
+    if (document.activeElement?.getAttribute('data-field') !== 'title') setTitle(database.title)
+    if (document.activeElement?.getAttribute('data-field') !== 'description')
+      setDescription(database.description)
+  }
+  const descriptionRef = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const element = descriptionRef.current
+    if (!element) return
+    element.style.height = 'auto'
+    element.style.height = `${element.scrollHeight}px`
+  }, [description])
+
+  const saveTitle = () => {
+    const next = title.trim()
+    if (next !== database.title) void actions.update({ title: next })
+  }
+  const saveDescription = () => {
+    if (description !== database.description) void actions.update({ description })
+  }
+
+  return (
+    <header className="group/header px-4 pt-8 pb-2 sm:px-12 sm:pt-10">
+      {database.icon ? (
+        canEdit ? (
+          <IconPicker value={database.icon} onChange={(icon) => void actions.update({ icon })}>
+            <button
+              type="button"
+              aria-label={t('database.changeIcon')}
+              className="mb-2 -ml-1 grid size-12 cursor-pointer place-items-center rounded-md text-4xl leading-none transition-colors duration-(--duration-fast) hover:bg-muted"
+            >
+              {database.icon}
+            </button>
+          </IconPicker>
+        ) : (
+          <span aria-hidden className="mb-2 block text-4xl leading-none">
+            {database.icon}
+          </span>
+        )
+      ) : canEdit ? (
+        <div className="-mt-6 mb-1 h-6">
+          <IconPicker value={null} onChange={(icon) => void actions.update({ icon })}>
+            <Button
+              size="xs"
+              variant="ghost"
+              className="-ml-2 opacity-0 transition-opacity duration-(--duration-fast) group-hover/header:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100"
+            >
+              <SmilePlus aria-hidden className={iconSm} />
+              {t('database.addIcon')}
+            </Button>
+          </IconPicker>
+        </div>
+      ) : null}
+      {canEdit ? (
+        <input
+          data-field="title"
+          autoFocus={created && !database.title}
+          aria-label={t('database.title')}
+          value={title}
+          maxLength={255}
+          placeholder={t('untitled')}
+          onChange={(event) => setTitle(event.target.value)}
+          onBlur={saveTitle}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              saveTitle()
+              descriptionRef.current?.focus()
+            }
+          }}
+          className="block w-full bg-transparent font-display text-3xl leading-tight font-bold tracking-display text-fg caret-accent outline-none placeholder:text-fg-disabled sm:text-4xl"
+        />
+      ) : (
+        <h1 className="font-display text-3xl leading-tight font-bold tracking-display sm:text-4xl">
+          {database.title || <span className="text-fg-subtle">{t('untitled')}</span>}
+        </h1>
+      )}
+      {canEdit ? (
+        <textarea
+          ref={descriptionRef}
+          data-field="description"
+          rows={1}
+          aria-label={t('database.description')}
+          value={description}
+          maxLength={10_000}
+          placeholder={t('database.descriptionPlaceholder')}
+          onChange={(event) => setDescription(event.target.value)}
+          onBlur={saveDescription}
+          className="mt-2 block w-full max-w-(--measure) resize-none bg-transparent text-md leading-normal text-fg-muted caret-accent outline-none placeholder:text-fg-disabled"
+        />
+      ) : database.description ? (
+        <p className="mt-2 max-w-(--measure) text-md leading-normal whitespace-pre-wrap text-fg-muted">
+          {database.description}
+        </p>
+      ) : null}
+    </header>
+  )
+}
+
+function DatabaseSkeleton() {
+  const { t } = useTranslation('databases')
+  return (
+    <div aria-busy className="grid gap-4 px-4 pt-10 sm:px-12">
+      <span className="sr-only">{t('database.loading')}</span>
+      <Skeleton className="h-9 w-1/3" />
+      <Skeleton className="w-1/4" />
+      <div className="mt-6 flex gap-4">
+        <Skeleton className="w-16" />
+        <Skeleton className="w-16" />
+      </div>
+      <div className="mt-2 grid gap-5">
+        {Array.from({ length: 6 }, (_, index) => (
+          <Skeleton key={index} style={{ width: `${70 - index * 6}%` }} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export default DatabaseScreen

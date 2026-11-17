@@ -115,6 +115,7 @@ class SharedPage:
     title: str
     kind: PageKind
     position: int
+    full_width: bool
 
 
 @dataclass(slots=True)
@@ -357,7 +358,14 @@ async def publication(
     preview) means everything that qualifies now. None when the shared page
     cannot be published at all (gone, trashed, elsewhere, above the ceiling).
     """
-    columns = (Page.id, Page.parent_id, Page.title, Page.kind, Page.position)
+    columns = (
+        Page.id,
+        Page.parent_id,
+        Page.title,
+        Page.kind,
+        Page.position,
+        Page.full_width,
+    )
     tree = (
         select(Page.id, Page.parent_id)
         .where(

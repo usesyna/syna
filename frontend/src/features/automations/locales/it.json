@@ -1,0 +1,660 @@
+{
+  "title": "Automazioni",
+  "lead": "Regole che tengono in ordine la memoria da sole: riassumono, estraggono fatti, etichettano e scrivono riepiloghi, usando solo ciò che il loro proprietario può leggere.",
+  "nav": "Automazioni",
+  "sentence": {
+    "event": "Quando <t>{{trigger}}</t>, <a>{{action}}</a>.",
+    "eventWithConditions": "Quando <t>{{trigger}}</t> e <c>{{conditions}}</c>, <a>{{action}}</a>.",
+    "eventWithConditions_vowel": "Quando <t>{{trigger}}</t> ed <c>{{conditions}}</c>, <a>{{action}}</a>.",
+    "batch": "<t>{{trigger}}</t>, prendi {{items}} cambiati dall'ultima esecuzione e <a>{{action}}</a>.",
+    "batch_female": "<t>{{trigger}}</t>, prendi {{items}} cambiate dall'ultima esecuzione e <a>{{action}}</a>.",
+    "batchWithConditions": "<t>{{trigger}}</t>, prendi {{items}} cambiati dall'ultima esecuzione (<c>{{conditions}}</c>) e <a>{{action}}</a>.",
+    "batchWithConditions_female": "<t>{{trigger}}</t>, prendi {{items}} cambiate dall'ultima esecuzione (<c>{{conditions}}</c>) e <a>{{action}}</a>.",
+    "scheduled": "<t>{{trigger}}</t>, <a>{{action}}</a>."
+  },
+  "subject": {
+    "one": {
+      "anything": "qualcosa",
+      "source": "un elemento",
+      "imported": "un elemento importato",
+      "fact": "un fatto",
+      "page": "una pagina"
+    },
+    "many": {
+      "anything": "gli elementi",
+      "source": "gli elementi",
+      "imported": "gli elementi importati",
+      "fact": "i fatti",
+      "page": "le pagine"
+    }
+  },
+  "trigger": {
+    "memory": {
+      "created": "{{subject}} viene aggiunto",
+      "created_female": "{{subject}} viene aggiunta",
+      "updated": "{{subject}} cambia",
+      "updated_female": "{{subject}} cambia",
+      "both": "{{subject}} viene aggiunto o cambia",
+      "both_female": "{{subject}} viene aggiunta o cambia"
+    },
+    "page": {
+      "any": "una pagina cambia",
+      "one": "«{{page}}» cambia"
+    },
+    "daily": "Ogni giorno alle {{time}}",
+    "daily_h1": "Ogni giorno all'{{time}}",
+    "weekly": "Ogni {{day}} alle {{time}}",
+    "weekly_h1": "Ogni {{day}} all'{{time}}",
+    "everyMinutes_one": "Ogni minuto",
+    "everyMinutes_other": "Ogni {{count}} minuti",
+    "everyHours_one": "Ogni ora",
+    "everyHours_other": "Ogni {{count}} ore",
+    "everyDays_one": "Ogni 24 ore",
+    "everyDays_other": "Ogni {{count}} giorni",
+    "manual": "Quando qualcuno la avvia"
+  },
+  "weekdays": {
+    "monday": "lunedì",
+    "tuesday": "martedì",
+    "wednesday": "mercoledì",
+    "thursday": "giovedì",
+    "friday": "venerdì",
+    "saturday": "sabato",
+    "sunday": "domenica"
+  },
+  "conditions": {
+    "event": {
+      "projects": "è in {{list}}",
+      "sources": "arriva da {{list}}",
+      "excluded": "non arriva da {{list}}",
+      "connections": "arriva tramite {{list}}",
+      "levelAtMost": "è di livello {{level}} o inferiore",
+      "levelAtLeast": "è di livello {{level}} o superiore",
+      "levelBetween": "ha un livello tra {{min}} e {{max}}",
+      "levelIs": "è di livello {{level}}",
+      "labels": "ha l'etichetta {{list}}",
+      "text": "menziona «{{text}}»"
+    },
+    "batch": {
+      "projects": "in {{list}}",
+      "sources": "da {{list}}",
+      "excluded": "non da {{list}}",
+      "connections": "tramite {{list}}",
+      "levelAtMost": "di livello {{level}} o inferiore",
+      "levelAtLeast": "di livello {{level}} o superiore",
+      "levelBetween": "con livello tra {{min}} e {{max}}",
+      "levelIs": "solo di livello {{level}}",
+      "labels": "con l'etichetta {{list}}",
+      "text": "che menzionano «{{text}}»"
+    }
+  },
+  "action": {
+    "summarise": {
+      "event": "riassumilo se supera {{chars}} caratteri",
+      "event_female": "riassumila se supera {{chars}} caratteri",
+      "eventAlways": "riassumilo",
+      "eventAlways_female": "riassumila",
+      "batch": "riassumi quelli che superano {{chars}} caratteri",
+      "batch_female": "riassumi quelle che superano {{chars}} caratteri",
+      "batchAlways": "riassumili",
+      "batchAlways_female": "riassumile"
+    },
+    "extract": {
+      "event_one": "estraine un fatto se supera {{chars}} caratteri",
+      "event_other": "estraine fino a {{count}} fatti se supera {{chars}} caratteri",
+      "event_female_one": "estraine un fatto se supera {{chars}} caratteri",
+      "event_female_other": "estraine fino a {{count}} fatti se supera {{chars}} caratteri",
+      "eventAlways_one": "estraine un fatto",
+      "eventAlways_other": "estraine fino a {{count}} fatti",
+      "eventAlways_female_one": "estraine un fatto",
+      "eventAlways_female_other": "estraine fino a {{count}} fatti",
+      "batch_one": "estrai un fatto da ciascuno che supera {{chars}} caratteri",
+      "batch_other": "estrai fino a {{count}} fatti da ciascuno che supera {{chars}} caratteri",
+      "batch_female_one": "estrai un fatto da ciascuna che supera {{chars}} caratteri",
+      "batch_female_other": "estrai fino a {{count}} fatti da ciascuna che supera {{chars}} caratteri",
+      "batchAlways_one": "estrai un fatto da ciascuno",
+      "batchAlways_other": "estrai fino a {{count}} fatti da ciascuno",
+      "batchAlways_female_one": "estrai un fatto da ciascuna",
+      "batchAlways_female_other": "estrai fino a {{count}} fatti da ciascuna"
+    },
+    "classify": {
+      "eventOne": "etichettalo come {{labels}}",
+      "eventOne_female": "etichettala come {{labels}}",
+      "eventMany": "assegnagli le etichette adatte tra {{labels}}",
+      "eventMany_female": "assegnale le etichette adatte tra {{labels}}",
+      "batchOne": "etichetta ciascuno come {{labels}}",
+      "batchOne_female": "etichetta ciascuna come {{labels}}",
+      "batchMany": "assegna a ciascuno le etichette adatte tra {{labels}}",
+      "batchMany_female": "assegna a ciascuna le etichette adatte tra {{labels}}"
+    },
+    "notify": "avvisa {{people}}",
+    "connection": "esegui «{{action}}» su {{connection}}",
+    "digest": {
+      "perProject": "scrivi cosa è cambiato in una pagina «{{title}}» in ogni progetto",
+      "page": "scrivi cosa è cambiato in «{{page}}»",
+      "somePage": "scrivi cosa è cambiato in una pagina che non puoi aprire",
+      "newPage": "scrivi cosa è cambiato in una nuova pagina «{{title}}»"
+    },
+    "living": {
+      "page": "tieni aggiornato un blocco di «{{page}}» che risponde a «{{instruction}}»",
+      "thisPage": "tieni aggiornato un blocco di una pagina che risponde a «{{instruction}}»"
+    }
+  },
+  "more": {
+    "labels": {
+      "conjunction": "{{list}} e altre {{count}}",
+      "disjunction": "{{list}} o altre {{count}}"
+    },
+    "people": {
+      "conjunction": "{{list}} e altre {{count}} persone",
+      "disjunction": "{{list}} o altre {{count}} persone"
+    }
+  },
+  "unknown": {
+    "project": "un progetto che non puoi aprire",
+    "connection": "una connessione che non puoi aprire",
+    "person": "un ex membro"
+  },
+  "defaults": {
+    "summarise_long_items": "Riassumi gli elementi lunghi",
+    "extract_facts": "Estrai fatti dagli elementi importati",
+    "classify_by_type": "Classifica per tipo",
+    "weekly_digest": "Riepilogo settimanale per progetto"
+  },
+  "home": {
+    "create": "Nuova regola",
+    "readOnly": "Puoi vedere cosa gira in questo workspace. Gli editor cambiano le regole dei loro progetti, gli admin quelle di tutto il workspace."
+  },
+  "groups": {
+    "default": "Regole predefinite",
+    "defaultHelp": "Arrivano con Syna. Puoi modificarle, spegnerle o ripristinarle, non eliminarle.",
+    "custom": "Le tue regole",
+    "blocks": "Blocchi vivi",
+    "blocksHelp": "Blocchi di pagina che continuano a rispondere a una domanda."
+  },
+  "overview": {
+    "label": "Ultime 24 ore",
+    "runs": "Esecuzioni oggi",
+    "failures": "Errori",
+    "modelCalls": "Chiamate al modello",
+    "ofBudget": "su {{budget}} al giorno",
+    "cost": "Circa {{cost}} nelle ultime 24 ore",
+    "noModel": "Nessun modello è configurato per le automazioni: le regole che riassumono, estraggono fatti o etichettano sono in attesa."
+  },
+  "empty": {
+    "title": "Ancora nessuna regola tua",
+    "body": "Scrivila come una frase: quando succede qualcosa, cosa farne. Provala su un elemento vero prima che parta.",
+    "bodyReadOnly": "Qui scrivono le regole gli editor e gli admin. Le regole predefinite qui sopra tengono già in ordine la memoria."
+  },
+  "scope": {
+    "workspace": "Tutto il workspace",
+    "workspaceLong": "Tutto il workspace",
+    "projectNamed": "Solo {{name}}"
+  },
+  "meta": {
+    "lastRun": "Ultima esecuzione",
+    "lastFailed": "Non riuscita",
+    "neverRan": "Non è ancora partita",
+    "nextRun": "Prossima",
+    "failures_one": "{{count}} errore oggi",
+    "failures_other": "{{count}} errori oggi"
+  },
+  "toggle": {
+    "on": "«{{name}}» è attiva",
+    "off": "«{{name}}» è spenta",
+    "undo": "Annulla",
+    "failed": "Non è stato possibile cambiare la regola",
+    "label": "Esegui «{{name}}»",
+    "isOn": "Attiva",
+    "isOff": "Spenta"
+  },
+  "restore": {
+    "action": "Ripristina predefinita",
+    "title": "Ripristinare «{{name}}»?",
+    "confirm": "Ripristina",
+    "done": "Regola predefinita ripristinata",
+    "body": "Trigger, condizioni e azione tornano come li fornisce Syna, e la regola girerà a tuo nome. Subito dopo puoi annullare."
+  },
+  "menu": {
+    "label": "Altro per «{{name}}»",
+    "edit": "Modifica",
+    "runNow": "Esegui ora",
+    "openPage": "Apri la pagina",
+    "delete": "Elimina"
+  },
+  "run": {
+    "queued": "Esecuzione in coda: parte tra pochi secondi",
+    "alreadyQueued": "C'è già un'esecuzione in attesa",
+    "failed": "Non è stato possibile eseguire la regola"
+  },
+  "delete": {
+    "done": "«{{name}}» eliminata",
+    "title": "Eliminare «{{name}}»?",
+    "confirm": "Elimina regola",
+    "body": "Si ferma subito. Quello che ha già scritto resta dov'è.",
+    "bodyBlocks": "Si ferma subito. I blocchi che teneva aggiornati restano nelle loro pagine come testo normale."
+  },
+  "state": {
+    "active": "Attiva",
+    "disabled": "Spenta",
+    "paused": "In pausa",
+    "waiting_for_model": "In attesa di un modello",
+    "fixFailed": "Non ha funzionato"
+  },
+  "markers": {
+    "default": "Predefinita",
+    "defaultEdited": "Predefinita, modificata"
+  },
+  "reasons": {
+    "waiting_for_model": "Ha bisogno di un modello e nessuno è configurato per le automazioni.",
+    "owner_lost_access": "Gira a nome di una persona che non raggiunge più ciò che le serve.",
+    "repeated_failures": "Si è fermata dopo diversi errori di fila.",
+    "block_removed": "Il blocco che teneva aggiornato è stato tolto dalla pagina.",
+    "unknown": "È in pausa."
+  },
+  "fix": {
+    "setUpModel": "Configura un modello",
+    "askAdminModel": "Un admin può configurarne uno.",
+    "takeOwnership": "Prendila in carico",
+    "tookOwnership": "Ora la regola gira a tuo nome",
+    "askAdminOwner": "Un admin può prenderla in carico.",
+    "resume": "Riprendi",
+    "resumed": "Regola ripresa",
+    "blockRemoved": "Aggiungi un nuovo blocco vivo alla pagina, poi elimina questa regola."
+  },
+  "detail": {
+    "goneTitle": "Questa regola non c'è",
+    "goneBody": "È stata eliminata, oppure non puoi vedere il contenuto su cui lavora.",
+    "back": "Torna alle automazioni",
+    "you": "Tu",
+    "state": "Stato",
+    "runsAs": "Gira a nome di",
+    "runsAsHelp": "legge solo ciò che questa persona può leggere, verificato a ogni esecuzione.",
+    "noOwner": "Nessuno: un admin può prenderla in carico.",
+    "scope": "Vale per",
+    "nextRun": "Prossima esecuzione",
+    "page": "Pagina",
+    "openPage": "Apri la pagina",
+    "runsAsYou": "legge solo ciò che puoi leggere tu, verificato a ogni esecuzione."
+  },
+  "history": {
+    "title": "Storico delle esecuzioni",
+    "editorsOnly": "Lo storico è visibile a chi può modificare questa regola.",
+    "filter": "Mostra esecuzioni",
+    "outcomes": {
+      "all": "Tutte",
+      "succeeded": "Fatte",
+      "skipped": "Saltate",
+      "failed": "Non riuscite"
+    },
+    "none": "Ancora nessuna esecuzione. Compaiono qui appena la regola parte.",
+    "noneMatching": "Nessuna esecuzione recente con questo esito.",
+    "more": "Mostra esecuzioni precedenti",
+    "status": {
+      "running": "In corso",
+      "succeeded": "Fatta",
+      "skipped": "Niente da fare",
+      "failed": "Non riuscita"
+    },
+    "trigger": {
+      "memory_item": "dopo un cambiamento in memoria",
+      "page": "dopo la modifica di una pagina",
+      "schedule": "da programma",
+      "manual": "avviata a mano"
+    },
+    "counts": "Letti {{read}} · scritti {{written}}",
+    "modelCalls_one": "{{count}} chiamata al modello",
+    "modelCalls_other": "{{count}} chiamate al modello"
+  },
+  "skipped": {
+    "confidentiality_one": "{{count}} elemento è sopra il livello che si può inviare a un fornitore di modelli",
+    "confidentiality_other": "{{count}} elementi sono sopra il livello che si può inviare a un fornitore di modelli",
+    "no_access_one": "{{count}} elemento è fuori dalla portata del proprietario",
+    "no_access_other": "{{count}} elementi sono fuori dalla portata del proprietario",
+    "conditions_one": "Non rispetta le condizioni",
+    "conditions_other": "{{count}} elementi non rispettano le condizioni",
+    "unchanged_one": "Niente di nuovo da scrivere: il risultato è uguale a prima",
+    "unchanged_other": "{{count}} risultati sono uguali a prima",
+    "duplicate_one": "{{count}} fatto era già noto",
+    "duplicate_other": "{{count}} fatti erano già noti",
+    "rejected_output_one": "{{count}} risposta del modello non era valida ed è stata scartata",
+    "rejected_output_other": "{{count}} risposte del modello non erano valide e sono state scartate",
+    "too_short_one": "È più corto della lunghezza minima",
+    "too_short_other": "{{count}} elementi sono più corti della lunghezza minima",
+    "not_applicable_one": "È già un fatto",
+    "not_applicable_other": "{{count}} elementi sono già fatti",
+    "budget_one": "Il budget giornaliero di chiamate al modello è esaurito",
+    "budget_other": "Il budget giornaliero di chiamate al modello è esaurito ({{count}})",
+    "waiting_for_model_one": "Nessun modello è configurato",
+    "waiting_for_model_other": "Nessun modello è configurato ({{count}})",
+    "page_unavailable_one": "La pagina non c'è più o non è raggiungibile",
+    "page_unavailable_other": "{{count}} pagine non ci sono più o non sono raggiungibili",
+    "outside_page_scope_one": "{{count}} fonte esclusa: non tutti i lettori della pagina possono aprirla",
+    "outside_page_scope_other": "{{count}} fonti escluse: non tutti i lettori della pagina possono aprirle",
+    "other_one": "{{count}} saltato ({{reason}})",
+    "other_other": "{{count}} saltati ({{reason}})"
+  },
+  "editor": {
+    "newTitle": "Nuova regola",
+    "editTitle": "Modifica regola",
+    "lead": "Clicca le parole sottolineate per cambiarle. Non parte nulla finché non salvi.",
+    "noAccessTitle": "Non puoi modificare questa regola",
+    "noAccessProject": "La modificano solo gli editor del suo progetto.",
+    "noAccessWorkspace": "Le regole di tutto il workspace le modificano solo gli admin.",
+    "noAccessCreate": "Le regole le scrivono gli editor di un progetto e gli admin.",
+    "viewRule": "Guarda la regola",
+    "name": "Nome",
+    "nameHelp": "Lascialo vuoto per usare il nome suggerito.",
+    "scope": "Vale per",
+    "whatItDoes": "Cosa fa",
+    "parts": {
+      "trigger": "Quando",
+      "conditions": "Solo se",
+      "action": "Allora"
+    },
+    "editPart": "{{part}}: {{text}}. Cambia",
+    "addCondition": "solo se…",
+    "addConditionBatch": "solo alcuni…",
+    "owner": {
+      "new": "Girerà a tuo nome: legge solo ciò che puoi leggere tu, verificato a ogni esecuzione.",
+      "you": "Gira a tuo nome: legge solo ciò che puoi leggere tu, verificato a ogni esecuzione.",
+      "takeOver": "Salvando, girerà a tuo nome invece che a nome di {{name}}: leggerà solo ciò che puoi leggere tu.",
+      "other": "Gira a nome di {{name}}: legge solo ciò che {{name}} può leggere. Se cambi cosa fa, girerà a tuo nome."
+    },
+    "enabled": "Attiva dopo il salvataggio",
+    "cancel": "Annulla",
+    "save": "Salva modifiche",
+    "create": "Crea regola",
+    "created": "«{{name}}» creata",
+    "saved": "Modifiche salvate",
+    "problems": {
+      "server": "Il server ha rifiutato questa parte.",
+      "eventOnly": "Avvisi e azioni nelle connessioni reagiscono a un cambiamento: scegli «Quando qualcosa cambia in memoria» o «Quando una pagina cambia».",
+      "interval": "Scegli un intervallo di almeno 15 minuti.",
+      "levelOrder": "Il livello più basso è sopra quello più alto.",
+      "labelsRequired": "Aggiungi almeno un'etichetta tra cui scegliere.",
+      "labelsDistinct": "Le etichette devono essere tutte diverse.",
+      "labelNone": "«none» è il modo in cui il modello dice che nessuna etichetta va bene: scegli un'altra parola.",
+      "peopleRequired": "Scegli chi avvisare.",
+      "connectionRequired": "Scegli una connessione e una delle sue azioni."
+    },
+    "trigger": {
+      "label": "Cosa fa partire la regola",
+      "types": {
+        "memory_item": "Quando qualcosa cambia in memoria",
+        "page": "Quando una pagina cambia",
+        "schedule": "Secondo un programma",
+        "manual": "Solo quando la avvii a mano"
+      },
+      "typesHelp": {
+        "memory_item": "Un elemento viene importato, scritto o modificato.",
+        "page": "Qualcuno modifica una pagina; quello che scrive la regola non conta.",
+        "schedule": "Ogni giorno, ogni settimana o ogni pochi minuti.",
+        "manual": "Da «Esegui ora»."
+      },
+      "notWithAction": "Non disponibile con questa azione.",
+      "whichPage": "Quale pagina",
+      "anyPage": "Qualsiasi pagina dell'ambito della regola.",
+      "manualItems": "Ogni esecuzione passa gli elementi cambiati dall'ultima volta.",
+      "manualPage": "Ogni esecuzione riscrive.",
+      "when": "Quando un elemento viene",
+      "created": "Aggiunto",
+      "updated": "Modificato",
+      "what": "Quali elementi",
+      "whatHelp": "Nessuno selezionato vuol dire qualsiasi cosa in memoria.",
+      "onlyImported": "Solo quelli importati (escludi le note scritte qui)",
+      "debounce": "Aspetta che le cose si assestino",
+      "debounceHelp": "Tanti cambiamenti di fila fanno una sola esecuzione.",
+      "debounceNone": "Non aspettare"
+    },
+    "duration": {
+      "seconds_one": "{{count}} secondo",
+      "seconds_other": "{{count}} secondi",
+      "minutes_one": "{{count}} minuto",
+      "minutes_other": "{{count}} minuti",
+      "hours_one": "{{count}} ora",
+      "hours_other": "{{count}} ore"
+    },
+    "kinds": {
+      "source": "Elementi e note",
+      "fact": "Fatti",
+      "page": "Pagine"
+    },
+    "schedule": {
+      "every": "Ogni quanto",
+      "daily": "Ogni giorno",
+      "weekly": "Ogni settimana",
+      "interval": "Ogni…",
+      "day": "Giorno",
+      "time": "Ora",
+      "next": "Prossime esecuzioni",
+      "zone": "Nel fuso orario del workspace, {{zone}}.",
+      "zoneUnknown": "Mostrate in {{zone}}, il tuo fuso orario: la regola segue il fuso del workspace, che vedono solo gli admin."
+    },
+    "conditions": {
+      "none": "Agisce su ogni elemento che la fa partire. Aggiungi una condizione per restringere.",
+      "kinds": {
+        "projects": "In questi progetti",
+        "sources": "Da queste fonti",
+        "excluded": "Non da queste fonti",
+        "connections": "Tramite queste connessioni",
+        "level": "Livello di riservatezza",
+        "labels": "Con una di queste etichette",
+        "text": "Che menziona"
+      },
+      "remove": "Togli «{{name}}»",
+      "add": "Aggiungi una condizione",
+      "noConnections": "Nessuna connessione visibile in questo workspace.",
+      "levelFrom": "Da",
+      "levelTo": "Fino a",
+      "anyLevel": "Qualsiasi",
+      "textPlaceholder": "Una parola o una frase"
+    },
+    "labels": {
+      "remove": "Togli {{label}}",
+      "placeholder": "Scrivi un'etichetta e premi Invio",
+      "suggestions": "Suggerimenti"
+    },
+    "action": {
+      "label": "Cosa fa la regola",
+      "types": {
+        "summarise": "Riassumi",
+        "extract_facts": "Estrai fatti",
+        "classify": "Etichetta",
+        "digest": "Scrivi un riepilogo",
+        "notify": "Avvisa persone",
+        "connection_action": "Agisci in uno strumento collegato",
+        "living_block": "Tieni aggiornato un blocco vivo"
+      },
+      "typesHelp": {
+        "summarise": "Un breve riassunto accanto all'elemento.",
+        "extract_facts": "Affermazioni brevi con l'elemento come prova.",
+        "classify": "Etichette da una lista che scegli tu.",
+        "digest": "Cosa è cambiato, scritto in una pagina con le fonti.",
+        "notify": "Un avviso alle persone che scegli.",
+        "connection_action": "Crea una issue, aggiungi un commento…",
+        "living_block": "Un blocco che continua a rispondere a una domanda."
+      },
+      "needsEvent": "Reagisce a un cambiamento: non con un programma.",
+      "minChars": "Solo se più lungo di (caratteri)",
+      "minCharsHelp": "0 per ogni elemento.",
+      "maxWords": "Al massimo (parole)",
+      "maxFacts": "Al massimo (fatti)",
+      "factsReview": "I fatti seguono l'impostazione di revisione di ogni progetto: aspettano nella coda di revisione, oppure vengono salvati come estratti automaticamente.",
+      "labels": "Etichette tra cui scegliere",
+      "labelsHelp": "Il modello sceglie solo da questa lista, oppure nessuna se non ce n'è una adatta.",
+      "multiple": "Consenti più di un'etichetta per elemento"
+    },
+    "digest": {
+      "where": "Dove scrivere",
+      "new": "Una nuova pagina",
+      "newHelp": "Creata alla prima esecuzione, nel progetto della regola.",
+      "page": "Una pagina che esiste",
+      "perProject": "Una pagina per progetto",
+      "perProjectHelp": "Ogni progetto ha la sua pagina.",
+      "title": "Titolo della pagina",
+      "maxItems": "Al massimo (cambiamenti per riepilogo)",
+      "noModel": "Senza un modello, il riepilogo elenca cosa è cambiato."
+    },
+    "notify": {
+      "who": "Chi avvisare",
+      "help": "Ricevono l'avviso solo le persone che possono leggere l'elemento.",
+      "filter": "Cerca una persona"
+    },
+    "connection": {
+      "none": "Nessuna connessione di questo workspace può ancora agire su un altro strumento.",
+      "connection": "Connessione",
+      "choose": "Scegli…",
+      "action": "Azione",
+      "insert": "Inserisci",
+      "allowModel": "Consenti in questo campo testo scritto da un modello",
+      "modelWarning": "Riassunti ed etichette li scrive un modello: possono essere sbagliati, e il testo di una fonte può influenzarli. Usali solo dove un errore non fa danni.",
+      "fields": {
+        "title": "titolo",
+        "url": "link",
+        "source_type": "fonte",
+        "item_type": "tipo",
+        "author_name": "autore",
+        "occurred_at": "data",
+        "id": "id elemento",
+        "project_id": "id progetto",
+        "summary": "riassunto",
+        "labels": "etichette"
+      }
+    },
+    "narrow": "Solo se: restringi gli elementi su cui agisce"
+  },
+  "names": {
+    "summarise": "Riassumi elementi",
+    "extract_facts": "Estrai fatti",
+    "classify": "Etichetta elementi",
+    "digest": "Riepilogo",
+    "notify": "Avvisa persone",
+    "connection_action": "Agisci in uno strumento collegato",
+    "living_block": "Blocco vivo"
+  },
+  "living": {
+    "instruction": "A cosa risponde",
+    "instructionHelp": "Una domanda o un'istruzione, in parole semplici.",
+    "scope": "Dove cerca",
+    "scopeHelp": "Usa solo fonti che ogni lettore della pagina può aprire.",
+    "scopeAll": "Ovunque la pagina lo consente",
+    "scopeSome": "Solo alcuni progetti",
+    "editorsOnly": "Solo chi può modificare questa pagina può aggiungere un blocco vivo.",
+    "slashTitle": "Blocco vivo",
+    "slashHelp": "Risponde a una domanda dalla memoria e tiene aggiornata la risposta",
+    "dialogTitle": "Aggiungi un blocco vivo",
+    "dialogLead": "Risponde a una domanda dalla memoria, cita ogni affermazione e tiene aggiornata la risposta. Nessuno ci scrive dentro: si riscrive da solo.",
+    "question": "A cosa deve rispondere?",
+    "tryOne": "Prova",
+    "examples": {
+      "risks": "Rischi aperti in questo progetto",
+      "decisions": "Decisioni prese questo mese",
+      "customers": "Cosa hanno chiesto i clienti di recente"
+    },
+    "refresh": "Quando si riscrive",
+    "refreshOptions": {
+      "daily": "Ogni mattina",
+      "changes": "Quando cambiano le fonti",
+      "manual": "Solo su richiesta"
+    },
+    "refreshHelp": {
+      "daily": "Alle 07:00 nel fuso orario del workspace, e ogni volta che lo aggiorni.",
+      "changes": "Pochi minuti dopo un cambiamento in memoria, e ogni volta che lo aggiorni.",
+      "manual": "Solo quando qualcuno lo aggiorna."
+    },
+    "honest": "Usa solo fonti che ogni lettore di questa pagina può aprire: allo stesso livello della pagina o più basso, in questo progetto o in progetti aperti a tutto il workspace, mai conversazioni private.",
+    "add": "Aggiungi blocco",
+    "addedWaiting": "Blocco vivo aggiunto",
+    "addedWaitingHelp": "Si riempirà quando sarà configurato un modello per le automazioni."
+  },
+  "pickers": {
+    "results": "Risultati",
+    "searching": "Ricerca…",
+    "nothing": "Nessun risultato con questo titolo",
+    "unavailable": "Una pagina che non puoi aprire",
+    "findPage": "Cerca una pagina per titolo",
+    "findItem": "Cerca un elemento per titolo",
+    "clear": "Togli"
+  },
+  "test": {
+    "copyName": "Prova di {{name}}",
+    "title": "Prova questa regola",
+    "leadItem": "Guarda cosa scriverebbe su un elemento vero. Non viene salvato nulla.",
+    "leadPage": "Guarda cosa scriverebbe adesso. Non viene salvato nulla.",
+    "chosen": "Elemento su cui provarla",
+    "mostRecent": "Elemento più recente su cui agirebbe",
+    "noMatch": "Nessun elemento recente corrisponde. Scegline uno per titolo.",
+    "pickAnother": "Scegli un altro elemento",
+    "running": "Prova in corso…",
+    "run": "Avvia la prova",
+    "nothingSaved": "Il modello viene chiamato una volta e conta nel budget giornaliero.",
+    "waiting": "Questa regola ha bisogno di un modello e nessuno è configurato per le automazioni.",
+    "wouldWrite": "Scriverebbe",
+    "skipped": "Lo salterebbe",
+    "nothing": "Non cambierebbe nulla",
+    "labels": "Etichette che aggiungerebbe",
+    "noLabel": "Nessuna etichetta della lista va bene: non ne aggiungerebbe nessuna.",
+    "recipients": "Avviserebbe {{names}}.",
+    "noStatements": "Non ha trovato niente da scrivere.",
+    "modelCalls_one": "Questa prova ha chiamato il modello una volta.",
+    "modelCalls_other": "Questa prova ha chiamato il modello {{count}} volte.",
+    "source": "Fonte",
+    "would": {
+      "summarise": "Scriverebbe questo riassunto",
+      "extract_facts": "Proporrebbe questi fatti",
+      "classify": "Aggiungerebbe queste etichette",
+      "digest": "Scriverebbe",
+      "notify": "Invierebbe un avviso",
+      "connection_action": "Invierebbe questo allo strumento collegato",
+      "living_block": "Scriverebbe"
+    }
+  },
+  "palette": {
+    "group": "Automazioni",
+    "newRule": "Nuova regola di automazione",
+    "livingBlock": "Aggiungi un blocco vivo a questa pagina"
+  },
+  "block": {
+    "label": "Blocco vivo",
+    "digest": "Riepilogo",
+    "preparing": "Sta scrivendo la prima risposta…",
+    "updating": "Aggiornamento…",
+    "updated": "Aggiornato {{time}}",
+    "fromSources_one": "da {{count}} fonte",
+    "fromSources_other": "da {{count}} fonti",
+    "honest": "solo fonti che ogni lettore di questa pagina può aprire",
+    "refresh": "Aggiorna ora",
+    "refreshFailed": "Non è stato possibile aggiornare il blocco",
+    "more": "Altro per questo blocco",
+    "editInstruction": "Modifica a cosa risponde",
+    "saveInstruction": "Salva e aggiorna",
+    "openRule": "Apri la regola",
+    "detach": "Trasforma in testo normale",
+    "detachTitle": "Trasformare questo blocco in testo normale?",
+    "detachConfirm": "Trasforma in testo",
+    "detachBody": "L'elenco resta nella pagina come testo modificabile, con le sue citazioni. La regola si ferma e viene eliminata.",
+    "detachBodyDigest": "L'elenco resta nella pagina come testo modificabile, con le sue citazioni. La regola del riepilogo viene spenta.",
+    "detached": "Il blocco ora è testo normale",
+    "waiting": "Si riempirà quando sarà configurato un modello per le automazioni.",
+    "paused": "La sua regola è in pausa.",
+    "empty": "Per ora non ha trovato niente. Riproverà alla prossima esecuzione.",
+    "readOnlyHint": "Questo elenco lo scrive la sua regola. Per cambiarlo a mano, trasformalo in testo normale dal menu del blocco.",
+    "readOnlyViewer": "Questo elenco lo scrive la sua regola.",
+    "sources": "Fonti",
+    "untitledSource": "Fonte senza titolo",
+    "restricted": "Una fonte che non puoi aprire",
+    "removed": "Una fonte eliminata",
+    "checked": "Controllato {{time}}"
+  },
+  "results": {
+    "summary": "Riassunto",
+    "labels": "Etichette",
+    "byRule": "Aggiunta dalla regola «{{name}}»"
+  },
+  "placeholder": {
+    "labels": "le etichette che scegli",
+    "people": "le persone che scegli",
+    "connection": "esegui un'azione in uno strumento collegato"
+  }
+}

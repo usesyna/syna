@@ -1,0 +1,65 @@
+/*
+ * Comment anchors in the page text. The mark itself draws nothing: the
+ * comments of the page write which threads are open, and which one is active,
+ * into a small stylesheet (see highlightRules), with these colours.
+ */
+
+:root {
+  --comment-highlight: color-mix(in oklab, var(--color-warning-soft) 70%, transparent);
+  --comment-underline: color-mix(in oklab, var(--color-warning) 45%, transparent);
+  --comment-highlight-active: var(--color-warning-soft);
+  --comment-underline-active: var(--color-warning);
+}
+
+.syna-editor .syna-comment-anchor {
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
+}
+
+/* References written in a comment box. */
+.syna-comment-chip {
+  display: inline-block;
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-xs);
+  background-color: var(--color-secondary-soft);
+  color: var(--color-secondary-text);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+  white-space: nowrap;
+  user-select: all;
+}
+
+.syna-comment-chip.is-flagged {
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning-text);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.syna-comment-input:empty::before {
+  content: attr(data-placeholder);
+  color: var(--color-fg-subtle);
+  pointer-events: none;
+}
+
+@keyframes comment-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateX(16px);
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}

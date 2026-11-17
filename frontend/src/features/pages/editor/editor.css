@@ -1,0 +1,434 @@
+@reference '../../../styles/index.css';
+
+/*
+ * The page editor in the typography of design/glass (the .doc styles of
+ * app.html): BlockNote's own look is replaced block by block, with tokens only.
+ */
+
+/* Floating menus, toolbars and popovers render in a portal on the body (see
+   CollaborativeEditor), above the sheet and its top bar, below modal layers. */
+.bn-root {
+  --bn-ui-base-z-index: var(--z-float);
+  --bn-shadow-medium: var(--glass-shadow-2);
+  --bn-shadow-light: var(--shadow-control);
+  --bn-border: 1px solid var(--glass-border);
+  --bn-border-radius-medium: var(--radius-lg);
+  --bn-border-radius-small: var(--radius-md);
+}
+
+.syna-editor .bn-editor {
+  padding-inline: 0;
+  background: transparent;
+  color: var(--color-fg);
+}
+
+.syna-editor .bn-default-styles {
+  font-family: var(--font-text);
+  font-size: var(--text-lg);
+}
+
+.syna-editor .bn-editor ::selection {
+  background: var(--color-selection);
+}
+
+.syna-editor .bn-block-outer {
+  line-height: var(--leading-relaxed);
+}
+
+/* ── Spacing between blocks ────────────────────────────────── */
+
+.syna-editor .bn-block-content {
+  padding-block: 0;
+}
+
+.syna-editor
+  .bn-block-content:is(
+    [data-content-type='paragraph'],
+    [data-content-type='quote'],
+    [data-content-type='codeBlock'],
+    [data-content-type='table']
+  ) {
+  padding-top: var(--space-3);
+}
+
+.syna-editor
+  .bn-block-content:is(
+    [data-content-type='bulletListItem'],
+    [data-content-type='numberedListItem'],
+    [data-content-type='checkListItem'],
+    [data-content-type='toggleListItem']
+  ) {
+  padding-block: calc(var(--space-1) * 0.75);
+}
+
+/* A list starts a little apart from the paragraph before it. */
+.syna-editor
+  .bn-block-outer:not(
+    :has(
+      > .bn-block
+        > .bn-block-content:is(
+          [data-content-type='bulletListItem'],
+          [data-content-type='numberedListItem'],
+          [data-content-type='checkListItem'],
+          [data-content-type='toggleListItem']
+        )
+    )
+  )
+  + .bn-block-outer
+  > .bn-block
+  > .bn-block-content:is(
+    [data-content-type='bulletListItem'],
+    [data-content-type='numberedListItem'],
+    [data-content-type='checkListItem'],
+    [data-content-type='toggleListItem']
+  ) {
+  padding-top: var(--space-2);
+}
+
+.syna-editor .bn-block-content[data-content-type='callout'] {
+  padding-top: var(--space-5);
+}
+
+/* The first block sits right under the title's meta line. */
+.syna-editor
+  .bn-editor
+  > .bn-block-group
+  > .bn-block-outer:first-child
+  > .bn-block
+  > .bn-block-content {
+  padding-top: 0;
+}
+
+/* ── Headings ──────────────────────────────────────────────── */
+
+.syna-editor [data-content-type='heading'][data-level='1'] {
+  --level: var(--text-3xl);
+}
+.syna-editor [data-content-type='heading'][data-level='2'] {
+  --level: var(--text-2xl);
+}
+.syna-editor [data-content-type='heading'][data-level] {
+  padding-top: var(--space-10);
+  line-height: var(--leading-snug);
+}
+.syna-editor
+  [data-content-type='heading']:is(
+    [data-level='3'],
+    [data-level='4'],
+    [data-level='5'],
+    [data-level='6']
+  ) {
+  --level: var(--text-xl);
+  padding-top: var(--space-8);
+}
+.syna-editor [data-content-type='heading'] > :is(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--font-display);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-heading);
+}
+.syna-editor [data-content-type='heading'][data-level='1'] > h1 {
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-display);
+}
+
+/* The paragraph after a heading stays close to it. */
+.syna-editor
+  .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type='heading'])
+  + .bn-block-outer
+  > .bn-block
+  > .bn-block-content {
+  padding-top: var(--space-2);
+}
+
+/* ── Lists ─────────────────────────────────────────────────── */
+
+.syna-editor
+  .bn-block-content:is(
+    [data-content-type='bulletListItem'],
+    [data-content-type='numberedListItem']
+  )::before {
+  color: var(--color-fg-subtle);
+}
+
+.syna-editor .bn-block-content[data-content-type='checkListItem'] > div:has(> input) {
+  height: calc(1em * var(--leading-relaxed));
+  display: flex;
+  align-items: center;
+}
+
+/* The checkbox of the design system: 16px, pine when done. */
+.syna-editor .bn-block-content[data-content-type='checkListItem'] > div > input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin: 0 10px 0 0;
+  border: 1.5px solid var(--color-border-control);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+.syna-editor .bn-block-content[data-content-type='checkListItem'] > div > input:hover {
+  border-color: var(--color-fg-subtle);
+}
+.syna-editor .bn-block-content[data-content-type='checkListItem'] > div > input:checked {
+  border-color: var(--color-secondary);
+  background: var(--color-secondary);
+}
+.syna-editor .bn-block-content[data-content-type='checkListItem'] > div > input:checked::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  background: var(--color-on-secondary);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+.syna-editor .bn-block-content[data-content-type='checkListItem'] > div > input:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.syna-editor
+  .bn-block-content[data-content-type='checkListItem'][data-checked='true']
+  .bn-inline-content {
+  color: var(--color-fg-subtle);
+  text-decoration-color: var(--color-fg-disabled);
+}
+
+/* ── Quote, divider, code, table ───────────────────────────── */
+
+.syna-editor [data-content-type='quote'] blockquote {
+  border-left: 2px solid var(--color-border-strong);
+  padding-left: var(--space-4);
+  color: var(--color-fg-muted);
+}
+
+.syna-editor [data-content-type='divider'] {
+  padding-block: var(--space-4);
+}
+.syna-editor [data-content-type='divider'] hr {
+  margin: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.syna-editor .bn-block-content[data-content-type='codeBlock'] {
+  background: transparent;
+  color: var(--color-fg);
+}
+.syna-editor .bn-block-content[data-content-type='codeBlock'] > pre {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  line-height: var(--leading-normal);
+}
+.syna-editor .bn-block-content[data-content-type='codeBlock'] > div > select {
+  top: calc(var(--space-3) + 2px);
+  left: auto;
+  right: var(--space-3);
+  color: var(--color-fg-subtle);
+}
+.syna-editor .bn-block-content[data-content-type='codeBlock'] > div > select > option {
+  color: var(--color-fg);
+}
+
+.syna-editor .bn-inline-content code {
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  background: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+}
+
+.syna-editor [data-content-type='table'] table {
+  font-size: var(--text-md);
+  line-height: var(--leading-normal);
+}
+/* On a full-width page a table takes the width of the page, as the text does
+   (BlockNote sets its own width with !important). */
+[data-wide] .syna-editor [data-content-type='table'] table {
+  width: 100% !important;
+}
+/* BlockNote keeps room around the table for its add buttons (9px left, 22px right).
+   The table itself starts and ends where the text and the code blocks do. */
+[data-wide] .syna-editor [data-content-type='table'] .tableWrapper {
+  margin-inline: -9px -22px;
+  width: calc(100% + 31px);
+}
+.syna-editor [data-content-type='table'] :is(th, td) {
+  border: 1px solid var(--color-border);
+  padding: var(--space-1-5) var(--space-3);
+}
+.syna-editor [data-content-type='table'] th {
+  background: var(--color-subtle);
+  font-weight: var(--weight-semibold);
+}
+
+/* ── Links, colors, placeholders ───────────────────────────── */
+
+.syna-editor .bn-editor a {
+  color: var(--color-secondary-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* Citations and page links are chips, not underlined text. */
+.syna-editor .bn-editor .syna-reference a {
+  color: var(--color-fg-muted);
+  text-decoration: none;
+}
+
+.syna-editor .bn-block-content:has(.ProseMirror-trailingBreak:only-child)::after {
+  color: var(--color-fg-disabled);
+  font-style: normal;
+}
+
+/* ── Other people's cursors ────────────────────────────────── */
+
+.syna-editor .bn-collaboration-cursor__base .bn-collaboration-cursor__label,
+.syna-editor .bn-collaboration-cursor__base[data-active] .bn-collaboration-cursor__label {
+  top: -16px;
+  max-width: 20rem;
+  max-height: none;
+  padding: 3px 5px;
+  border-radius: var(--radius-xs) var(--radius-xs) var(--radius-xs) 0;
+  color: var(--color-on-identity);
+  font-family: var(--font-text);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-none);
+}
+
+/* ── Read-only ─────────────────────────────────────────────── */
+
+.syna-editor .bn-editor[contenteditable='false'] [data-content-type='checkListItem'] input {
+  cursor: default;
+}
+
+/* ── Menus: the slash menu, the block menu and the toolbar ─── */
+
+/* Every floating layer of the editor is float glass, like the menus of the app. */
+.bn-root.bn-mantine
+  :is(
+    .bn-suggestion-menu,
+    .bn-grid-suggestion-menu,
+    .bn-toolbar,
+    .bn-menu-dropdown,
+    .bn-form-popover
+  ) {
+  @apply glass anim-pop;
+  border-radius: var(--radius-lg);
+  color: var(--color-fg);
+}
+
+.bn-mantine .bn-suggestion-menu {
+  width: 304px;
+  max-width: 320px;
+  max-height: min(420px, var(--bn-suggestion-menu-max-height, 420px));
+  padding: var(--space-1);
+}
+.bn-mantine .bn-suggestion-menu-item[aria-selected='true'] {
+  background-color: var(--glass-fill-accent);
+}
+.bn-mantine .bn-suggestion-menu-item:not([aria-selected='true']):hover {
+  background-color: var(--glass-fill-hover);
+}
+.bn-mantine .bn-toolbar {
+  gap: 1px;
+  padding: 3px;
+}
+.bn-mantine .bn-toolbar :is(.mantine-Button-root, .mantine-ActionIcon-root) {
+  border-radius: var(--radius-md);
+  color: var(--color-fg-muted);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+.bn-mantine .bn-menu-dropdown {
+  padding: var(--space-1);
+}
+.bn-mantine .bn-suggestion-menu-label {
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--color-fg-subtle);
+}
+.bn-mantine .bn-suggestion-menu-item:not(.bn-suggestion-menu-item-small) {
+  min-height: 44px;
+  gap: var(--space-2-5);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+}
+.bn-mantine .bn-mt-suggestion-menu-item-section {
+  color: var(--color-fg-subtle);
+}
+/* Each block type sits on a small solid tile; the chosen one turns pine. */
+.bn-mantine .bn-mt-suggestion-menu-item-section[data-position='left'] {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-raised);
+  box-shadow:
+    inset 0 0 0 1px var(--glass-border),
+    var(--shadow-control);
+  color: var(--color-fg-muted);
+}
+.bn-mantine
+  .bn-suggestion-menu-item[aria-selected='true']
+  .bn-mt-suggestion-menu-item-section[data-position='left'] {
+  color: var(--color-secondary-text);
+}
+.bn-mantine .bn-mt-suggestion-menu-item-section[data-position='left'] svg {
+  width: 16px;
+  height: 16px;
+}
+.bn-mantine .bn-mt-suggestion-menu-item-title {
+  font-family: var(--font-text);
+  font-size: var(--text-md);
+  color: var(--color-fg);
+}
+.bn-mantine .bn-mt-suggestion-menu-item-subtitle {
+  font-size: var(--text-xs);
+  color: var(--color-fg-subtle);
+}
+/* Shortcuts read like the Kbd of the design system. */
+.bn-mantine .bn-suggestion-menu-item .mantine-Badge-root {
+  height: 18px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: var(--glass-fill-hover);
+  box-shadow: inset 0 0 0 1px var(--glass-divider);
+  color: var(--color-fg-subtle);
+  font-family: var(--font-text);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-medium);
+  text-transform: none;
+}
+.bn-mantine .bn-toolbar,
+.bn-mantine .bn-menu-dropdown {
+  font-family: var(--font-text);
+  font-size: var(--text-sm);
+}
+.bn-mantine .bn-menu-dropdown .mantine-Menu-item {
+  border-radius: var(--radius-md);
+}
+.bn-mantine .bn-menu-dropdown .mantine-Menu-item[data-hovered] {
+  background-color: var(--glass-fill-accent);
+}
+.bn-mantine .bn-menu-dropdown .mantine-Menu-divider {
+  border-color: var(--glass-divider);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .syna-editor *,
+  .bn-mantine * {
+    transition: none !important;
+  }
+}

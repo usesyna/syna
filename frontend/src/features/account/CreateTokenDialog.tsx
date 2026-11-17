@@ -26,6 +26,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
+import { isCancelled, useConfirmed } from './confirmation'
 import { EXPIRY_CHOICES, expiryFrom, tokenKeys } from './tokens'
 import type { ExpiryChoice } from './tokens'
 
@@ -59,6 +60,8 @@ function CreateTokenForm() {
   const [projectIds, setProjectIds] = useState<string[]>([])
   const [maxLevel, setMaxLevel] = useState<string>(ALL)
   const [expiry, setExpiry] = useState<ExpiryChoice>('90')
+  const [conversations, setConversations] = useState(false)
+  const confirmed = useConfirmed()
   const [showErrors, setShowErrors] = useState(false)
 
   const workspace = workspaces.find((item) => item.id === workspaceId)
@@ -66,7 +69,10 @@ function CreateTokenForm() {
   const levels = useLevels(workspace?.kind === 'company' ? workspace.id : undefined)
 
   const create = useMutation({
-    mutationFn: (body: Schemas['TokenCreate']) => unwrap(api.POST('/api/v1/auth/tokens', { body })),
+    // With two-step verification on, the API may ask for a fresh code first: the same request
+    // is sent again once the person has confirmed.
+    mutationFn: (body: Schemas['TokenCreate']) =>
+      confirmed(() => unwrap(api.POST('/api/v1/auth/tokens', { body }))),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: tokenKeys.all }),
   })
 
@@ -107,8 +113,7 @@ function CreateTokenForm() {
       name: name.trim(),
       workspace_id: workspace?.id ?? null,
       read_only: access === 'read',
-      // Conversations are not offered here yet: the token stays out of them.
-      include_conversations: false,
+      include_conversations: conversations,
       project_ids: workspace && projectIds.length > 0 ? projectIds : null,
       max_level_rank: workspace && maxLevel !== ALL ? Number(maxLevel) : null,
       expires_at: expiryFrom(expiry),
@@ -124,7 +129,9 @@ function CreateTokenForm() {
       <DialogHeader title={t('create.title')} />
       <DialogBody className="min-h-0 space-y-5 overflow-y-auto">
         <DialogDescription className="sr-only">{t('tokens.lead')}</DialogDescription>
-        {create.isError ? <FormAlert>{errorMessage(create.error)}</FormAlert> : null}
+        {create.isError && !isCancelled(create.error) ? (
+          <FormAlert>{errorMessage(create.error)}</FormAlert>
+        ) : null}
         <FormField label={t('create.name')} help={t('create.nameHelp')} error={nameError}>
           <Input
             autoFocus
@@ -208,6 +215,16 @@ function CreateTokenForm() {
             )}
           </FormField>
         ) : null}
+
+        <fieldset className="grid gap-1.5">
+          <legend className="mb-1.5 text-sm font-semibold">{t('create.conversations')}</legend>
+          <Checkbox
+            label={t('create.conversationsLabel')}
+            checked={conversations}
+            onCheckedChange={(checked) => setConversations(checked === true)}
+          />
+          <p className="text-xs leading-snug text-fg-subtle">{t('create.conversationsHelp')}</p>
+        </fieldset>
 
         <FormField label={t('create.expiry')} help={t('create.expiryHelp')}>
           <Select

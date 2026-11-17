@@ -1,0 +1,221 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, unwrap } from '@/api/client'
+import type { Schemas } from '@/api/client'
+
+export type AskTurn = Schemas['AskTurnOut']
+export type AskSource = Schemas['AskSourceOut']
+export type AskRequest = Schemas['AskRequest']
+export type Conversation = Schemas['AskConversationOut']
+export type ConversationDetail = Schemas['AskConversationDetail']
+export type Unanswered = Schemas['AskUnansweredOut']
+export type UnansweredStatus = Schemas['AskUnansweredOut']['status']
+export type Vote = 'up' | 'down'
+
+export const askKeys = {
+  all: ['ask'] as const,
+  conversations: ['ask', 'conversations'] as const,
+  conversation: (id: string) => ['ask', 'conversation', id] as const,
+  preferences: ['ask', 'preferences'] as const,
+  suggestions: (projectId: string) => ['ask', 'suggestions', projectId] as const,
+  unanswered: (workspaceId: string) => ['ask', 'unanswered', workspaceId] as const,
+}
+
+// The list endpoint returns at most 100 at a time: enough for the side column;
+// its search is done by the server, over every title.
+const CONVERSATIONS = 100
+
+export function useConversations(search = '') {
+  const q = search.trim()
+  return useQuery({
+    queryKey: [...askKeys.conversations, { q }],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/ask/conversations', {
+          params: { query: { limit: CONVERSATIONS, ...(q ? { q } : {}) } },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useConversation(id: string | undefined) {
+  return useQuery({
+    queryKey: askKeys.conversation(id ?? ''),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/ask/conversations/{conversation_id}', {
+          params: { path: { conversation_id: id! } },
+        }),
+      ),
+    enabled: Boolean(id),
+    retry: false,
+  })
+}
+
+export function useRenameConversation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, title }: { id: string; title: string }) =>
+      unwrap(
+        api.PATCH('/api/v1/ask/conversations/{conversation_id}', {
+          params: { path: { conversation_id: id } },
+          body: { title },
+        }),
+      ),
+    onMutate: ({ id, title }) => {
+      queryClient.setQueriesData<Schemas['AskConversationPage']>(
+        { queryKey: askKeys.conversations },
+        (page) =>
+          page
+            ? {
+                ...page,
+                items: page.items.map((item) => (item.id === id ? { ...item, title } : item)),
+              }
+            : page,
+      )
+    },
+    onSettled: (_data, _error, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: askKeys.conversations })
+      void queryClient.invalidateQueries({ queryKey: askKeys.conversation(id) })
+    },
+  })
+}
+
+export function deleteConversation(id: string) {
+  return unwrap(
+    api.DELETE('/api/v1/ask/conversations/{conversation_id}', {
+      params: { path: { conversation_id: id } },
+    }),
+  )
+}
+
+export function useFeedback(conversationId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      turnId,
+      vote,
+      reason,
+    }: {
+      turnId: string
+      vote: Vote | null
+      reason?: string
+    }) =>
+      unwrap(
+        api.PUT('/api/v1/ask/conversations/{conversation_id}/turns/{turn_id}/feedback', {
+          params: { path: { conversation_id: conversationId, turn_id: turnId } },
+          body: { vote, reason: reason || null },
+        }),
+      ),
+    // The vote shows at once; the server's answer confirms it.
+    onMutate: ({ turnId, vote }) => {
+      queryClient.setQueryData<ConversationDetail>(
+        askKeys.conversation(conversationId),
+        (detail) =>
+          detail
+            ? {
+                ...detail,
+                turns: detail.turns.map((turn) =>
+                  turn.id === turnId ? { ...turn, feedback: vote } : turn,
+                ),
+              }
+            : detail,
+      )
+    },
+    onError: () =>
+      void queryClient.invalidateQueries({ queryKey: askKeys.conversation(conversationId) }),
+  })
+}
+
+export function usePreferences() {
+  return useQuery({
+    queryKey: askKeys.preferences,
+    queryFn: () => unwrap(api.GET('/api/v1/ask/preferences')),
+    staleTime: 60_000,
+  })
+}
+
+export function useSetPreferences() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (logQuestions: boolean) =>
+      unwrap(api.PUT('/api/v1/ask/preferences', { body: { log_questions: logQuestions } })),
+    onSuccess: (preferences) => queryClient.setQueryData(askKeys.preferences, preferences),
+  })
+}
+
+export function useSuggestions(projectId: string | undefined) {
+  return useQuery({
+    queryKey: askKeys.suggestions(projectId ?? ''),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/projects/{project_id}/ask/suggestions', {
+          params: { path: { project_id: projectId! } },
+        }),
+      ),
+    enabled: Boolean(projectId),
+    staleTime: 60_000,
+  })
+}
+
+export interface UnansweredFilters {
+  projectId?: string
+  status: UnansweredStatus
+}
+
+export function useUnanswered(workspaceId: string, filters: UnansweredFilters, enabled = true) {
+  return useQuery({
+    queryKey: [...askKeys.unanswered(workspaceId), filters],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/ask/unanswered', {
+          params: {
+            path: { workspace_id: workspaceId },
+            query: { project_id: filters.projectId, status: filters.status, limit: 100 },
+          },
+        }),
+      ),
+    enabled,
+    retry: false,
+  })
+}
+
+export function useReviewUnanswered(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      id,
+      status,
+      pageId,
+    }: {
+      id: string
+      status: UnansweredStatus
+      pageId?: string | null
+    }) =>
+      unwrap(
+        api.PATCH('/api/v1/workspaces/{workspace_id}/ask/unanswered/{entry_id}', {
+          params: { path: { workspace_id: workspaceId, entry_id: id } },
+          body: { status, page_id: pageId ?? null },
+        }),
+      ),
+    onSettled: () =>
+      void queryClient.invalidateQueries({ queryKey: askKeys.unanswered(workspaceId) }),
+  })
+}
+
+/** Pages of a workspace whose title starts with what is typed, for the page picker. */
+export function usePageSuggestions(workspaceId: string, text: string) {
+  const q = text.trim()
+  return useQuery({
+    queryKey: ['ask', 'page-picker', workspaceId, q],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/search/suggest', {
+          params: { query: { q, workspace_id: [workspaceId], kind: ['page'], limit: 8 } },
+        }),
+      ),
+    enabled: q.length > 0,
+    staleTime: 30_000,
+    placeholderData: (previous) => previous,
+  })
+}

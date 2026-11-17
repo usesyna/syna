@@ -1,7 +1,81 @@
 {
   "title": "Review inbox",
-  "lead": "Facts that Syna extracts from your sources wait here for a person to approve them, in the projects that ask for a review. Only approved facts are used in answers.",
-  "emptyTitle": "Nothing to review",
-  "emptyBody": "You're all caught up. When a project reviews extracted facts before using them, they'll wait here for you.",
-  "home": "Back to home"
+  "leadShort": "Facts drawn from your sources wait here for a person, and so does anything someone reported. Only approved facts are used in answers.",
+  "left_one": "{{count}} left",
+  "left_other": "{{count}} left",
+  "leftMore_one": "{{count}}+ left",
+  "leftMore_other": "{{count}}+ left",
+  "loadMore": "Load the next ones",
+  "failed": "That decision didn't go through",
+  "untitled": "Untitled",
+  "upNext": "Up next",
+  "browse": "Browse memories",
+  "kind": {
+    "fact": "Fact to review",
+    "reported": "Reported"
+  },
+  "approve": "Approve",
+  "editApprove": "Edit and approve",
+  "reject": "Reject",
+  "resolve": "Fixed",
+  "dismiss": "Dismiss report",
+  "openItem": "Open it",
+  "openOriginal": "Open the original",
+  "openIn": "Open in {{source}}",
+  "evidence": "What it was drawn from",
+  "original": "About the item",
+  "reportedHelp": "Fix the item or its source, then mark the report as fixed. Dismiss it if nothing is wrong.",
+  "noEvidence": "No source is attached to this fact.",
+  "restricted": "A source not available to you",
+  "removed": "A source that has been deleted",
+  "changed": "Changed since the fact was drawn from it",
+  "editTitle": "Title of the fact",
+  "editBody": "Text of the fact",
+  "saveApprove": "Save and approve",
+  "cancelEdit": "Cancel",
+  "done": {
+    "approve": "Approved",
+    "reject": "Rejected",
+    "resolve": "Marked as fixed",
+    "dismiss": "Report dismissed"
+  },
+  "reason": {
+    "wrong": "Wrong",
+    "outdated": "Out of date"
+  },
+  "bulk": {
+    "action_one": "Approve {{count}} safe",
+    "action_other": "Approve {{count}} safe",
+    "title_one": "Approve {{count}} fact?",
+    "title_other": "Approve {{count}} facts?",
+    "body": "Only the facts whose sources you can all read and that haven't changed since are included. Anything else stays here for a closer look.",
+    "confirm_one": "Approve {{count}}",
+    "confirm_other": "Approve {{count}}",
+    "done_one": "{{count}} fact approved",
+    "done_other": "{{count}} facts approved"
+  },
+  "caughtUp": {
+    "title": "You're all caught up",
+    "afterTitle_one": "Done: {{count}} reviewed",
+    "afterTitle_other": "Done: {{count}} reviewed",
+    "body": "New facts from projects that review before using them, and anything people report, will wait here for you."
+  },
+  "noAccess": {
+    "title": "Reviewing is for editors",
+    "body": "Facts and reports are reviewed by the editors of each project. You can still read and report memories."
+  },
+  "keys": {
+    "title": "Keyboard shortcuts",
+    "facts": "Facts",
+    "reports": "Reports",
+    "flow": "Moving around",
+    "approve": "Approve",
+    "edit": "Edit, then approve",
+    "reject": "Reject",
+    "resolve": "Mark as fixed",
+    "dismiss": "Dismiss the report",
+    "move": "Next and previous",
+    "open": "Open the original",
+    "undo": "Undo the last decision"
+  }
 }

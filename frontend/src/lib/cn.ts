@@ -8,7 +8,24 @@ const merge = extendTailwindMerge({
     classGroups: {
       'font-size': [{ text: ['2xs', 'xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl', '4xl'] }],
       'font-weight': [{ font: ['regular', 'medium', 'semibold', 'bold'] }],
-      shadow: [{ shadow: ['control', 'pop', 'dialog'] }],
+      shadow: [
+        {
+          shadow: [
+            'control',
+            'pop',
+            'dialog',
+            'sheet',
+            'glass-1',
+            'glass-2',
+            'glass-3',
+            'focus',
+            'bar',
+            'lifted',
+            'button',
+            'tooltip',
+          ],
+        },
+      ],
     },
   },
 })

@@ -1,0 +1,563 @@
+import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Button, IconButton } from '@/components/ui/Button'
+import { Switch } from '@/components/ui/Checkbox'
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+} from '@/components/ui/Dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
+import { FormField } from '@/components/ui/FormField'
+import { Input, Select } from '@/components/ui/Input'
+import { cn } from '@/lib/cn'
+import { useDatabase, useWorkspaceDatabases } from '../api'
+import { OPTION_SWATCH, OptionPill } from '../components/look'
+import { useDatabaseContext } from '../context'
+import {
+  NUMBER_FORMATS,
+  OPTION_COLORS,
+  ROLLUP_FUNCTIONS,
+  STATUS_GROUPS,
+  optionsOf,
+} from '../model/types'
+import type { OptionColor, Property, PropertyType, SelectOption, StatusGroup } from '../model/types'
+import { formatNumber } from '../model/values'
+import { FormulaEditor } from './FormulaEditor'
+
+/** Types with settings beyond their name. */
+export const CONFIGURABLE: ReadonlySet<PropertyType> = new Set<PropertyType>([
+  'number',
+  'select',
+  'multi_select',
+  'status',
+  'date',
+  'relation',
+  'rollup',
+  'formula',
+  'unique_id',
+])
+
+/** Types that cannot be created without settings. */
+export const NEEDS_SETUP: ReadonlySet<PropertyType> = new Set<PropertyType>([
+  'relation',
+  'rollup',
+  'formula',
+])
+
+interface PropertyDialogProps {
+  /** The property to edit, or the type and name of one to create. */
+  target: Property | { type: PropertyType; name: string; beforeId?: string | null }
+  onClose: () => void
+  onCreated?: (prop: Property) => void
+}
+
+/** The settings of a property: number format, options, date format, relation, rollup, formula. */
+export function PropertyDialog({ target, onClose, onCreated }: PropertyDialogProps) {
+  const { t } = useTranslation('databases')
+  const { actions, database } = useDatabaseContext()
+  const existing = 'id' in target ? target : null
+  const type = target.type
+  const [name, setName] = useState(target.name)
+  const [draftConfig, setConfig] = useState<Record<string, unknown>>(() =>
+    existing ? { ...existing.config } : defaultConfig(type),
+  )
+  const [relatedName, setRelatedName] = useState(database.title || t('untitled'))
+  const [formulaValid, setFormulaValid] = useState(type !== 'formula')
+  const [saving, setSaving] = useState(false)
+  const set = (patch: Record<string, unknown>) => setConfig((current) => ({ ...current, ...patch }))
+
+  const config = draftConfig
+  const ready =
+    name.trim().length > 0 &&
+    (type !== 'formula' || formulaValid) &&
+    (type !== 'relation' || Boolean(config.database_id)) &&
+    (type !== 'rollup' ||
+      (Boolean(config.relation_property_id) && Boolean(config.target_property_id)))
+
+  async function save() {
+    if (!ready) return
+    setSaving(true)
+    const config = Array.isArray(draftConfig.options)
+      ? { ...draftConfig, options: cleanOptions(draftConfig.options as SelectOption[]) }
+      : draftConfig
+    if (existing) {
+      const body: { name?: string; config?: Record<string, unknown> } = {}
+      if (name.trim() !== existing.name) body.name = name.trim()
+      if (JSON.stringify(config) !== JSON.stringify(existing.config)) body.config = config
+      if (body.name || body.config) await actions.updateProperty(existing, body)
+      setSaving(false)
+      onClose()
+      return
+    }
+    const created = await actions.addProperty({
+      name: name.trim(),
+      type,
+      config:
+        type === 'relation' && config.two_way
+          ? { ...config, related_property_name: relatedName.trim() || database.title }
+          : config,
+      before_id: 'beforeId' in target ? (target.beforeId ?? null) : null,
+    })
+    setSaving(false)
+    if (created) {
+      onCreated?.(created)
+      onClose()
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-130 flex-col">
+        <DialogHeader title={existing ? t('property.editTitle') : t('property.newTitle')} />
+        <form
+          className="contents"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void save()
+          }}
+        >
+          <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
+            <FormField label={t('property.name')}>
+              <Input
+                autoFocus
+                value={name}
+                maxLength={100}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </FormField>
+            {type === 'number' ? <NumberSettings config={config} set={set} /> : null}
+            {type === 'select' || type === 'multi_select' || type === 'status' ? (
+              <OptionsSettings
+                status={type === 'status'}
+                options={optionsOf({ config } as Property)}
+                onChange={(options) => set({ options })}
+              />
+            ) : null}
+            {type === 'date' ? <DateSettings config={config} set={set} /> : null}
+            {type === 'relation' ? (
+              <RelationSettings
+                config={config}
+                set={set}
+                locked={Boolean(existing)}
+                relatedName={relatedName}
+                onRelatedName={setRelatedName}
+              />
+            ) : null}
+            {type === 'rollup' ? <RollupSettings config={config} set={set} /> : null}
+            {type === 'formula' ? (
+              <FormField label={t('formula.label')}>
+                <FormulaEditor
+                  databaseId={database.id}
+                  properties={database.properties}
+                  propertyName={existing?.name}
+                  value={String(config.expression ?? '')}
+                  onChange={(expression) => set({ expression })}
+                  onValidity={setFormulaValid}
+                />
+              </FormField>
+            ) : null}
+            {type === 'unique_id' ? (
+              <FormField label={t('property.prefix')} help={t('property.prefixHelp')} optional>
+                <Input
+                  value={String(config.prefix ?? '')}
+                  maxLength={10}
+                  onChange={(event) =>
+                    set({
+                      prefix: event.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase() || null,
+                    })
+                  }
+                />
+              </FormField>
+            ) : null}
+          </DialogBody>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button>{t('cancel')}</Button>
+            </DialogClose>
+            <Button type="submit" variant="primary" loading={saving} disabled={!ready}>
+              {existing ? t('property.save') : t('property.create')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function defaultConfig(type: PropertyType): Record<string, unknown> {
+  switch (type) {
+    case 'number':
+      return { format: 'number', precision: null }
+    case 'select':
+    case 'multi_select':
+      return { options: [] }
+    case 'date':
+      return { date_format: 'full', time_format: '24h' }
+    case 'relation':
+      return { database_id: null, two_way: false }
+    case 'rollup':
+      return { relation_property_id: null, target_property_id: null, function: 'count' }
+    case 'formula':
+      return { expression: '' }
+    default:
+      return {}
+  }
+}
+
+type SettingsProps = {
+  config: Record<string, unknown>
+  set: (patch: Record<string, unknown>) => void
+}
+
+function NumberSettings({ config, set }: SettingsProps) {
+  const { t, i18n } = useTranslation('databases')
+  const precision =
+    config.precision === null || config.precision === undefined ? '' : String(config.precision)
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <FormField label={t('property.numberFormat')}>
+        <Select
+          value={String(config.format ?? 'number')}
+          onChange={(event) => set({ format: event.target.value })}
+        >
+          {NUMBER_FORMATS.map((format) => (
+            <option key={format} value={format}>
+              {t(`numberFormat.${format}`)} ·{' '}
+              {formatNumber(
+                1234.5,
+                { format, precision: config.precision as number | null },
+                i18n.language,
+              )}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      <FormField label={t('property.decimals')}>
+        <Select
+          value={precision}
+          onChange={(event) =>
+            set({ precision: event.target.value === '' ? null : Number(event.target.value) })
+          }
+        >
+          <option value="">{t('property.decimalsAuto')}</option>
+          {[0, 1, 2, 3, 4].map((digits) => (
+            <option key={digits} value={digits}>
+              {digits}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+    </div>
+  )
+}
+
+function DateSettings({ config, set }: SettingsProps) {
+  const { t } = useTranslation('databases')
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <FormField label={t('property.dateFormat')}>
+        <Select
+          value={String(config.date_format ?? 'full')}
+          onChange={(event) => set({ date_format: event.target.value })}
+        >
+          {(['full', 'short', 'iso', 'relative'] as const).map((format) => (
+            <option key={format} value={format}>
+              {t(`dateFormat.${format}`)}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      <FormField label={t('property.timeFormat')}>
+        <Select
+          value={String(config.time_format ?? '24h')}
+          onChange={(event) => set({ time_format: event.target.value })}
+        >
+          <option value="24h">{t('timeFormat.24h')}</option>
+          <option value="12h">{t('timeFormat.12h')}</option>
+        </Select>
+      </FormField>
+    </div>
+  )
+}
+
+/** The options of a select or status: names, colours, order and, for statuses, their group. */
+export function OptionsSettings({
+  options,
+  onChange,
+  status,
+}: {
+  options: SelectOption[]
+  onChange: (options: SelectOption[]) => void
+  status: boolean
+}) {
+  const { t } = useTranslation('databases')
+  const [dragging, setDragging] = useState<number | null>(null)
+  const update = (index: number, patch: Partial<SelectOption>) =>
+    onChange(options.map((option, i) => (i === index ? { ...option, ...patch } : option)))
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= options.length) return
+    const next = [...options]
+    const [item] = next.splice(from, 1)
+    next.splice(to, 0, item!)
+    onChange(next)
+  }
+  const add = () =>
+    onChange([
+      ...options,
+      {
+        id: '',
+        name: '',
+        color: OPTION_COLORS[(options.length % (OPTION_COLORS.length - 1)) + 1]!,
+        ...(status ? { group: 'to_do' as StatusGroup } : {}),
+      },
+    ])
+
+  return (
+    <fieldset className="grid gap-1.5">
+      <legend className="mb-1.5 text-sm font-semibold text-fg">{t('property.options')}</legend>
+      {options.length === 0 ? (
+        <p className="text-sm text-fg-subtle">{t('property.noOptions')}</p>
+      ) : null}
+      <ul className="grid gap-1">
+        {options.map((option, index) => (
+          <li
+            key={option.id || `new-${index}`}
+            draggable
+            onDragStart={() => setDragging(index)}
+            onDragOver={(event) => {
+              if (dragging === null) return
+              event.preventDefault()
+            }}
+            onDrop={() => {
+              if (dragging !== null) move(dragging, index)
+              setDragging(null)
+            }}
+            onDragEnd={() => setDragging(null)}
+            className={cn('flex items-center gap-1.5', dragging === index && 'opacity-50')}
+          >
+            <GripVertical aria-hidden className="size-3.5 cursor-grab text-fg-disabled" />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={t('property.optionColor', {
+                    name: option.name || t('property.optionName'),
+                  })}
+                  className={cn(
+                    'size-5 shrink-0 cursor-pointer rounded-xs border',
+                    OPTION_SWATCH[option.color],
+                  )}
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="min-w-44">
+                <DropdownMenuLabel>{t('property.color')}</DropdownMenuLabel>
+                {OPTION_COLORS.map((color) => (
+                  <DropdownMenuItem
+                    key={color}
+                    icon={
+                      <span
+                        aria-hidden
+                        className={cn('size-3.5 rounded-xs border', OPTION_SWATCH[color])}
+                      />
+                    }
+                    end={option.color === color ? '✓' : undefined}
+                    onSelect={() => update(index, { color: color as OptionColor })}
+                  >
+                    {t(`colors.${color}`)}
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  icon={<ArrowUp aria-hidden />}
+                  disabled={index === 0}
+                  onSelect={() => move(index, index - 1)}
+                >
+                  {t('property.moveUp')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  icon={<ArrowDown aria-hidden />}
+                  disabled={index === options.length - 1}
+                  onSelect={() => move(index, index + 1)}
+                >
+                  {t('property.moveDown')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Input
+              aria-label={t('property.optionName')}
+              value={option.name}
+              maxLength={100}
+              placeholder={t('property.optionName')}
+              onChange={(event) => update(index, { name: event.target.value.replace(/,/g, '') })}
+              className="h-(--control-sm) text-sm"
+            />
+            {status ? (
+              <Select
+                aria-label={t('property.statusGroup')}
+                value={option.group ?? 'to_do'}
+                onChange={(event) => update(index, { group: event.target.value as StatusGroup })}
+                className="w-36 shrink-0 [&_select]:h-(--control-sm) [&_select]:text-sm"
+              >
+                {STATUS_GROUPS.map((group) => (
+                  <option key={group} value={group}>
+                    {t(`status.${group}`)}
+                  </option>
+                ))}
+              </Select>
+            ) : null}
+            <IconButton
+              size="sm"
+              label={t('property.removeOption', { name: option.name || t('property.optionName') })}
+              icon={<Trash2 aria-hidden className="size-3.5" />}
+              onClick={() => onChange(options.filter((_, i) => i !== index))}
+            />
+          </li>
+        ))}
+      </ul>
+      <Button size="sm" variant="ghost" className="justify-self-start" onClick={add}>
+        <Plus aria-hidden className="size-3.5" />
+        {t('property.addOption')}
+      </Button>
+      {options.some((option) => option.name) ? (
+        <div className="mt-1 flex flex-wrap gap-1" aria-hidden>
+          {options
+            .filter((option) => option.name)
+            .map((option, index) => (
+              <OptionPill key={option.id || index} option={option} status={status} />
+            ))}
+        </div>
+      ) : null}
+    </fieldset>
+  )
+}
+
+/** The options as the API takes them: new ones without an id, empty ones left out. */
+export function cleanOptions(options: SelectOption[]): Record<string, unknown>[] {
+  return options
+    .filter((option) => option.name.trim())
+    .map(({ id, ...rest }) => (id ? { id, ...rest } : rest))
+}
+
+function RelationSettings({
+  config,
+  set,
+  locked,
+  relatedName,
+  onRelatedName,
+}: SettingsProps & {
+  locked: boolean
+  relatedName: string
+  onRelatedName: (name: string) => void
+}) {
+  const { t } = useTranslation('databases')
+  const { workspace } = useDatabaseContext()
+  const databases = useWorkspaceDatabases(workspace.id)
+  return (
+    <>
+      <FormField
+        label={t('property.relatedDatabase')}
+        help={locked ? t('property.relationLocked') : undefined}
+      >
+        <Select
+          disabled={locked}
+          value={String(config.database_id ?? '')}
+          onChange={(event) => set({ database_id: event.target.value || null })}
+        >
+          <option value="">{t('property.chooseDatabase')}</option>
+          {(databases.data ?? []).map((item) => (
+            <option key={item.id} value={item.id}>
+              {[item.icon, item.title || t('untitled')].filter(Boolean).join(' ')}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      <Switch
+        disabled={locked}
+        checked={Boolean(config.two_way)}
+        onCheckedChange={(two_way) => set({ two_way })}
+        label={t('property.twoWay')}
+        className="text-sm"
+      />
+      {config.two_way && !locked ? (
+        <FormField label={t('property.relatedName')} help={t('property.relatedNameHelp')}>
+          <Input
+            value={relatedName}
+            maxLength={100}
+            onChange={(event) => onRelatedName(event.target.value)}
+          />
+        </FormField>
+      ) : null}
+    </>
+  )
+}
+
+function RollupSettings({ config, set }: SettingsProps) {
+  const { t } = useTranslation('databases')
+  const { database } = useDatabaseContext()
+  const relations = database.properties.filter((prop) => prop.type === 'relation')
+  const relation = relations.find((prop) => prop.id === config.relation_property_id)
+  const targetId = (relation?.config as { database_id?: string } | undefined)?.database_id
+  const target = useDatabase(targetId)
+  return (
+    <>
+      {relations.length === 0 ? (
+        <p className="text-sm text-fg-subtle">{t('property.rollupNeedsRelation')}</p>
+      ) : null}
+      <FormField label={t('property.rollupRelation')}>
+        <Select
+          value={String(config.relation_property_id ?? '')}
+          onChange={(event) =>
+            set({ relation_property_id: event.target.value || null, target_property_id: null })
+          }
+        >
+          <option value="">{t('property.choose')}</option>
+          {relations.map((prop) => (
+            <option key={prop.id} value={prop.id}>
+              {prop.name}
+            </option>
+          ))}
+        </Select>
+      </FormField>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <FormField label={t('property.rollupTarget')}>
+          <Select
+            disabled={!target.data}
+            value={String(config.target_property_id ?? '')}
+            onChange={(event) => set({ target_property_id: event.target.value || null })}
+          >
+            <option value="">{t('property.choose')}</option>
+            {(target.data?.properties ?? []).map((prop) => (
+              <option key={prop.id} value={prop.id}>
+                {prop.name}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        <FormField label={t('property.rollupFunction')}>
+          <Select
+            value={String(config.function ?? 'count')}
+            onChange={(event) => set({ function: event.target.value })}
+          >
+            {ROLLUP_FUNCTIONS.map((fn) => (
+              <option key={fn} value={fn}>
+                {t(`rollup.${fn}`)}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+      </div>
+    </>
+  )
+}

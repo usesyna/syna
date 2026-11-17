@@ -577,6 +577,22 @@ async def test_public_content_keeps_only_known_shapes_and_safe_addresses(
 # --- Safety rails ---------------------------------------------------------------
 
 
+async def test_the_public_page_carries_the_width_of_the_page(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Root", level_rank=0)
+    child = await page(world.owner, world.general, "Child", parent_id=root["id"], level_rank=0)
+    token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
+
+    assert (await read(anonymous, token)).json()["full_width"] is False
+    await world.editor.client.patch(f"/pages/{root['id']}", json={"full_width": True})
+    assert (await read(anonymous, token)).json()["full_width"] is True
+    assert (await read(anonymous, token, f"/pages/{child['id']}")).json()["full_width"] is False
+    # Changing the width does not stop the link.
+    assert (await state(world.editor, root["id"]))["published"] is True
+
+
 async def test_sub_pages_follow_the_level_of_the_shared_page_at_view_time(
     world: World, anonymous: AsyncClient
 ) -> None:

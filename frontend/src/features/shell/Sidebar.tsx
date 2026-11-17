@@ -5,6 +5,8 @@ import {
   FileText,
   LogOut,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plug,
   Plus,
   Presentation,
@@ -14,7 +16,7 @@ import {
   Table2,
   UserRound,
 } from 'lucide-react'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -41,7 +43,7 @@ import type { SourceKind } from '@/components/ui/sources'
 import { SUPPORTED_LANGUAGES } from '@/i18n'
 import { cn } from '@/lib/cn'
 import { useTheme } from '@/lib/theme'
-import type { ThemePreference } from '@/lib/theme'
+import type { ThemePreference, TransparencyPreference } from '@/lib/theme'
 import { useShell } from './ShellContext'
 
 export interface SidebarNavItem {
@@ -53,6 +55,8 @@ export interface SidebarNavItem {
   count?: number
   /** Spoken in place of the bare number, for example "12 facts waiting". */
   countLabel?: string
+  /** Trailing detail when there is no count, such as a keyboard shortcut. */
+  hint?: ReactNode
 }
 
 export type ProjectItemKind = 'page' | 'database' | 'whiteboard'
@@ -74,6 +78,8 @@ export interface SidebarProject {
   /** The project home. A project without items is a plain link to it. */
   href?: string
   current?: boolean
+  /** Replaces the row and the items above with a rendering of its own, such as a page tree. */
+  node?: ReactNode
 }
 
 export type SourceSyncState =
@@ -106,6 +112,8 @@ interface SidebarProps {
   onWorkspaceSelect?: (id: string) => void
   onCreateWorkspace?: () => void
   nav: SidebarNavItem[]
+  /** A section of its own under the navigation, such as the conversations of the workspace. */
+  conversations?: ReactNode
   projects: SidebarProject[]
   onCreateProject?: () => void
   /** Shows placeholder rows while the projects load. */
@@ -127,15 +135,16 @@ const KIND_ICONS: Record<ProjectItemKind, typeof FileText> = {
   whiteboard: Presentation,
 }
 
-const rowClasses = cn(
-  'relative flex h-(--row-height) items-center gap-2 rounded-sm border border-transparent px-2',
+/** A row of the sidebar on glass: plain fills on hover, the current one lifted. */
+export const rowClasses = cn(
+  'relative flex h-(--row-height) items-center gap-2 rounded-sm px-2',
   'text-sm font-medium whitespace-nowrap text-fg-muted',
-  'transition-colors duration-(--duration-fast) ease-out hover:bg-canvas-hover hover:text-fg',
-  '[&>svg]:text-fg-subtle',
-  'aria-[current=page]:border-border-canvas aria-[current=page]:bg-surface aria-[current=page]:font-semibold aria-[current=page]:text-fg aria-[current=page]:[&>svg]:text-fg',
+  'transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover hover:text-fg active:bg-glass-active',
+  '[&>svg]:text-fg-subtle [&>svg]:transition-colors',
+  'aria-[current=page]:bg-glass-selected aria-[current=page]:font-semibold aria-[current=page]:text-fg aria-[current=page]:shadow-lifted aria-[current=page]:[&>svg]:text-secondary-text',
 )
 
-const ghostOnCanvas = 'hover:not-disabled:bg-canvas-hover'
+const ghostOnCanvas = 'hover:not-disabled:bg-glass-hover active:not-disabled:bg-glass-active'
 
 export function Sidebar({
   workspace,
@@ -143,6 +152,7 @@ export function Sidebar({
   onWorkspaceSelect,
   onCreateWorkspace,
   nav,
+  conversations,
   projects,
   onCreateProject,
   projectsLoading = false,
@@ -156,31 +166,50 @@ export function Sidebar({
   onSignOut,
 }: SidebarProps) {
   const { t } = useTranslation()
-  const { openCommandPalette } = useShell()
+  const { openCommandPalette, canCollapseSidebar, sidebarCollapsed, setSidebarCollapsed } =
+    useShell()
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col px-2 pt-2">
-      <WorkspaceSwitcher
-        workspace={workspace}
-        workspaces={workspaces ?? [workspace]}
-        onSelect={onWorkspaceSelect}
-        onCreate={onCreateWorkspace}
-      />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="grid gap-1.5 px-2 pt-2 pb-1.5">
+        <div className="flex items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <WorkspaceSwitcher
+              workspace={workspace}
+              workspaces={workspaces ?? [workspace]}
+              onSelect={onWorkspaceSelect}
+              onCreate={onCreateWorkspace}
+            />
+          </div>
+          {canCollapseSidebar ? (
+            // Floating in while collapsed, the same control keeps the sidebar open instead.
+            <IconButton
+              label={sidebarCollapsed ? t('shell.keepSidebar') : t('shell.hideSidebar')}
+              shortcut={`${modKeyLabel()}\\`}
+              icon={
+                sidebarCollapsed ? <PanelLeftOpen aria-hidden /> : <PanelLeftClose aria-hidden />
+              }
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              className={ghostOnCanvas}
+            />
+          ) : null}
+        </div>
 
-      <button
-        type="button"
-        onClick={openCommandPalette}
-        className={cn(
-          'mt-1 mb-3 flex h-(--row-height) w-full cursor-pointer items-center gap-2 rounded-sm border border-border-canvas bg-surface pr-1.5 pl-2',
-          'text-left text-sm text-fg-subtle transition-colors duration-(--duration-fast) ease-out hover:border-border-control',
-        )}
-      >
-        <Search aria-hidden />
-        {t('shell.search')}
-        <Kbd className="ml-auto">{modKeyLabel()}K</Kbd>
-      </button>
+        <button
+          type="button"
+          onClick={openCommandPalette}
+          className={cn(
+            'flex h-(--control-md) w-full cursor-pointer items-center gap-2 rounded-sm bg-glass-control pr-1.5 pl-2 shadow-[inset_0_0_0_1px_var(--glass-border)]',
+            'text-left text-sm text-fg-subtle transition-colors duration-(--duration-fast) ease-out hover:bg-glass-selected hover:text-fg-muted',
+          )}
+        >
+          <Search aria-hidden />
+          <span className="flex-1">{t('shell.search')}</span>
+          <Kbd>{modKeyLabel()}K</Kbd>
+        </button>
+      </div>
 
-      <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-3">
         <nav aria-label={t('shell.nav')} className="grid gap-px">
           {nav.map((item) => (
             <Link
@@ -197,10 +226,14 @@ export function Sidebar({
                   tone="accent"
                   aria-label={item.countLabel ?? String(item.count)}
                 />
-              ) : null}
+              ) : (
+                item.hint
+              )}
             </Link>
           ))}
         </nav>
+
+        {conversations}
 
         <SectionHead
           title={t('shell.projects')}
@@ -215,7 +248,13 @@ export function Sidebar({
               <Skeleton className="w-1/2" />
             </div>
           ) : (
-            projects.map((project) => <ProjectTree key={project.id} project={project} />)
+            projects.map((project) =>
+              project.node ? (
+                <Fragment key={project.id}>{project.node}</Fragment>
+              ) : (
+                <ProjectTree key={project.id} project={project} />
+              ),
+            )
           )}
         </div>
 
@@ -269,13 +308,13 @@ function WorkspaceSwitcher({
         <button
           type="button"
           aria-label={t('shell.switchWorkspace', { name: workspace.name })}
-          className="flex h-10 w-full cursor-pointer items-center gap-2 rounded-sm px-2 text-left transition-colors duration-(--duration-fast) ease-out hover:bg-canvas-hover"
+          className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-sm px-1.5 text-left transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover active:bg-glass-active data-[state=open]:bg-glass-hover"
         >
           <MarkTile />
-          <span className="min-w-0 flex-1 truncate font-display text-lg font-semibold tracking-heading">
+          <span className="min-w-0 flex-1 truncate font-display text-[0.9375rem] font-semibold tracking-heading">
             {workspace.name}
           </span>
-          <ChevronsUpDown aria-hidden className="text-fg-subtle" />
+          <ChevronsUpDown aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
@@ -322,7 +361,7 @@ function SectionHead({
   onAction?: () => void
 }) {
   return (
-    <div className="mt-5 flex h-7 items-center justify-between pr-1 pl-2 text-xs font-semibold text-fg-subtle">
+    <div className="mt-4 flex h-6.5 items-center justify-between pr-1 pl-2 text-xs font-semibold text-fg-subtle">
       <h2>{title}</h2>
       {onAction ? (
         <IconButton
@@ -382,7 +421,7 @@ function ProjectTree({ project }: { project: SidebarProject }) {
       {expanded ? (
         <div
           id={branchId}
-          className="relative grid before:absolute before:inset-y-0.5 before:left-4 before:border-l before:border-border-canvas"
+          className="relative ml-4.25 grid gap-px pl-1.75 before:absolute before:inset-y-0.5 before:left-0 before:border-l before:border-glass-divider"
         >
           {project.items.map((item) => {
             const Icon = KIND_ICONS[item.kind]
@@ -391,7 +430,7 @@ function ProjectTree({ project }: { project: SidebarProject }) {
                 key={item.id}
                 to={item.href}
                 aria-current={item.current ? 'page' : undefined}
-                className={cn(rowClasses, 'pl-6.5')}
+                className={rowClasses}
               >
                 <Icon aria-hidden />
                 <span className="min-w-0 flex-1 truncate">{item.title}</span>
@@ -457,14 +496,16 @@ function UserFooter({
   onSignOut?: () => void
 }) {
   const { t, i18n } = useTranslation()
-  const { theme, resolvedTheme, setTheme } = useTheme()
+  const { theme, resolvedTheme, setTheme, transparency, setTransparency } = useTheme()
   const next = resolvedTheme === 'dark' ? 'light' : 'dark'
   return (
-    <div className="-mx-2 flex h-13 shrink-0 items-center gap-2 border-t border-border-canvas pr-3 pl-4">
-      <Avatar name={user.name} identity={user.identity} decorative />
-      <div className="min-w-0 flex-1 leading-snug">
-        <b className="block truncate text-sm font-semibold">{user.name}</b>
-        <span className="block truncate text-xs text-fg-subtle">{user.role}</span>
+    <div className="flex shrink-0 items-center gap-1 border-t border-glass-divider p-2 text-sm">
+      <div className="flex h-9 min-w-0 flex-1 items-center gap-2 px-1.5">
+        <Avatar name={user.name} identity={user.identity} decorative />
+        <div className="min-w-0 flex-1 leading-tight">
+          <b className="block truncate font-semibold">{user.name}</b>
+          <span className="block truncate text-xs text-fg-subtle">{user.role}</span>
+        </div>
       </div>
       <IconButton
         label={next === 'dark' ? t('shell.switchToDark') : t('shell.switchToLight')}
@@ -489,6 +530,18 @@ function UserFooter({
             {(['light', 'dark', 'system'] as const).map((option) => (
               <DropdownMenuRadioItem key={option} value={option}>
                 {t(`theme.${option}`)}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>{t('transparency.label')}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={transparency}
+            onValueChange={(value) => setTransparency(value as TransparencyPreference)}
+          >
+            {(['system', 'reduced'] as const).map((option) => (
+              <DropdownMenuRadioItem key={option} value={option}>
+                {t(`transparency.${option}`)}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>

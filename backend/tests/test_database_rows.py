@@ -177,6 +177,17 @@ async def test_duplicate_copies_values_and_body_after_the_original(world: World)
     assert content["text"] == "Body text"
 
 
+async def test_duplicate_keeps_the_width_of_the_page(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    original = await create_row(world.editor, database, "Spec")
+    await world.editor.client.patch(f"/pages/{original['id']}", json={"full_width": True})
+
+    copy = (await world.editor.client.post(f"/database-rows/{original['id']}/duplicate")).json()
+    assert (await world.editor.client.get(f"/pages/{copy['id']}")).json()["full_width"] is True
+    fresh = await create_row(world.editor, database, "Fresh")
+    assert (await world.editor.client.get(f"/pages/{fresh['id']}")).json()["full_width"] is False
+
+
 async def test_templates_give_defaults_for_new_rows(world: World) -> None:
     database = await create_database(world.editor, world.general)
     priority = await add_property(

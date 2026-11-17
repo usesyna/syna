@@ -44,6 +44,21 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'models.embedding_provider': 'embeddingProvider',
   'job.not_found': 'jobNotFailed',
   'attachment.too_large': 'tooLarge',
+  'request.too_large': 'tooLarge',
+  'models.endpoint_blocked': 'endpointBlocked',
+  'auth.cross_site_request': 'crossSite',
+  'connection.action_target_not_found': 'actionTargetNotFound',
+  'auth.invalid_code': 'invalidCode',
+  'auth.two_step_challenge_invalid': 'challengeExpired',
+  'auth.two_step_confirmation_required': 'confirmationRequired',
+  'auth.recent_sign_in_required': 'recentSignInRequired',
+  'workspace.two_step_required': 'workspaceTwoStep',
+  'two_step.password_required': 'twoStepPasswordRequired',
+  'two_step.not_enabled': 'twoStepNotEnabled',
+  'settings.two_step_not_set_up': 'requireNeedsOwnTwoStep',
+  'session.not_found': 'sessionGone',
+  'auth.reconfirmation_required': 'reconfirmationRequired',
+  'two_step.reset_own_account': 'resetOwnTwoStep',
 }
 
 type ErrorKey =
@@ -74,6 +89,7 @@ type ErrorKey =
   | 'ownerOnly'
   | 'expiryInPast'
   | 'browserOnly'
+  | 'crossSite'
   | 'lastOwner'
   | 'levelRankTaken'
   | 'levelNameTaken'
@@ -87,6 +103,19 @@ type ErrorKey =
   | 'inviteProjects'
   | 'instanceAdminRequired'
   | 'tooLarge'
+  | 'endpointBlocked'
+  | 'actionTargetNotFound'
+  | 'invalidCode'
+  | 'challengeExpired'
+  | 'confirmationRequired'
+  | 'recentSignInRequired'
+  | 'workspaceTwoStep'
+  | 'twoStepPasswordRequired'
+  | 'twoStepNotEnabled'
+  | 'requireNeedsOwnTwoStep'
+  | 'sessionGone'
+  | 'reconfirmationRequired'
+  | 'resetOwnTwoStep'
   | 'withDetail'
 
 function keyForStatus(status: number): ErrorKey {
@@ -124,6 +153,10 @@ export function errorMessage(error: unknown, t: TFunction<'common'> = i18n.t): s
     if (seconds) {
       return t('errors.throttledFor', { count: Math.max(1, Math.ceil(seconds / 60)) })
     }
+  }
+  if (key === 'tooLarge' && error instanceof ApiError) {
+    const limit = Number(error.params.limit_mb)
+    if (Number.isFinite(limit) && limit > 0) return t('errors.tooLargeLimit', { limit })
   }
   if (key === 'withDetail' && error instanceof ApiError) {
     return t('errors.withDetail', { detail: error.detail ?? '' })

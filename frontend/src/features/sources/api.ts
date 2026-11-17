@@ -1,0 +1,354 @@
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
+import { useRef } from 'react'
+import { api, unwrap } from '@/api/client'
+import type { Schemas } from '@/api/client'
+
+export type Connector = Schemas['ConnectorOut']
+export type ConnectorAction = Schemas['ConnectorActionSpec']
+export type SecretField = Schemas['ConnectorSecretField']
+export type Connection = Schemas['ConnectionOut']
+export type ConnectionState = Schemas['ConnectionState']
+export type ConnectionScope = Schemas['ConnectionScope']
+export type Overview = Schemas['ConnectionsOverviewOut']
+export type SetupStep = Schemas['SetupStepOut']
+export type Discovery = Schemas['DiscoveryOut']
+export type Estimate = Schemas['EstimateOut']
+export type Audience = Schemas['ConnectionAudienceOut']
+export type Run = Schemas['ConnectionRunOut']
+export type Delivery = Schemas['WebhookDeliveryOut']
+export type UnrestrictedItem = Schemas['UnrestrictedItemOut']
+export type ConnectionCreate = Schemas['ConnectionCreate']
+export type ConnectionUpdate = Schemas['ConnectionUpdate']
+
+export const sourceKeys = {
+  connectors: ['connectors'] as const,
+  list: (workspaceId: string) => ['connections', 'list', workspaceId] as const,
+  overview: (workspaceId: string) => ['connections', 'overview', workspaceId] as const,
+  one: (connectionId: string) => ['connections', 'one', connectionId] as const,
+  runs: (connectionId: string) => ['connections', 'one', connectionId, 'runs'] as const,
+  deliveries: (connectionId: string) => ['connections', 'one', connectionId, 'deliveries'] as const,
+  unrestricted: (connectionId: string) =>
+    ['connections', 'one', connectionId, 'unrestricted'] as const,
+  actions: (connectionId: string) => ['connections', 'one', connectionId, 'actions'] as const,
+  audience: (connectionId: string, target?: AudienceTarget) =>
+    ['connections', 'one', connectionId, 'audience', target ?? null] as const,
+}
+
+export interface AudienceTarget {
+  project_id?: string
+  level_rank?: number
+  private?: boolean
+}
+
+export function hasCapability(
+  subject: { capabilities: string[] } | undefined,
+  capability: 'pull' | 'webhook' | 'actions' | 'discovery',
+): boolean {
+  return subject?.capabilities.includes(capability) ?? false
+}
+
+/** The connectors installed on this instance, by name. */
+export function useConnectors() {
+  return useQuery({
+    queryKey: sourceKeys.connectors,
+    queryFn: async () => {
+      const connectors = await unwrap(api.GET('/api/v1/connectors'))
+      return [...connectors].sort((a, b) => a.name.localeCompare(b.name))
+    },
+    staleTime: 5 * 60_000,
+  })
+}
+
+export function useConnector(key: string | undefined): Connector | undefined {
+  return useConnectors().data?.find((connector) => connector.key === key)
+}
+
+/**
+ * How often to look again while something moves: quickly at first, then less
+ * and less, so a long import does not hammer the server. Nothing moving: once a
+ * minute, so the times stay right.
+ */
+export function pollDelay(busyPolls: number): number {
+  return Math.min(2000 * 1.5 ** busyPolls, 15_000)
+}
+
+const IDLE_POLL = 60_000
+
+/** True while the connection imports or waits for its first import. */
+export function isBusy(connection: Connection): boolean {
+  return (
+    connection.health.running ||
+    (connection.state === 'active' &&
+      hasCapability(connection, 'pull') &&
+      connection.health.last_success_at === null &&
+      connection.health.consecutive_failures === 0)
+  )
+}
+
+/** Polls with backoff while `busy` says something is moving. */
+function useBackoff<T>(busy: (data: T | undefined) => boolean) {
+  const polls = useRef(0)
+  return (data: T | undefined) => {
+    if (!busy(data)) {
+      polls.current = 0
+      return IDLE_POLL
+    }
+    polls.current += 1
+    return pollDelay(polls.current - 1)
+  }
+}
+
+/** The connections the caller can see in a workspace: shared ones and their own. */
+export function useConnections(workspaceId: string | undefined) {
+  const interval = useBackoff<Connection[]>((data) => data?.some(isBusy) ?? false)
+  return useQuery({
+    queryKey: sourceKeys.list(workspaceId ?? ''),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/connections', {
+          params: { path: { workspace_id: workspaceId! } },
+        }),
+      ),
+    enabled: Boolean(workspaceId),
+    refetchInterval: (query) => interval(query.state.data),
+  })
+}
+
+/** Counts by state and the shared connections that need attention. Admins only. */
+export function useOverview(workspaceId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: sourceKeys.overview(workspaceId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/connections/overview', {
+          params: { path: { workspace_id: workspaceId } },
+        }),
+      ),
+    enabled,
+    refetchInterval: IDLE_POLL,
+  })
+}
+
+export function fetchConnection(connectionId: string) {
+  return unwrap(
+    api.GET('/api/v1/connections/{connection_id}', {
+      params: { path: { connection_id: connectionId } },
+    }),
+  )
+}
+
+export function useConnection(connectionId: string | undefined) {
+  const interval = useBackoff<Connection>((data) => (data ? isBusy(data) : false))
+  return useQuery({
+    queryKey: sourceKeys.one(connectionId ?? ''),
+    queryFn: () => fetchConnection(connectionId!),
+    enabled: Boolean(connectionId),
+    refetchInterval: (query) => interval(query.state.data),
+  })
+}
+
+/** Puts a connection the API returned in every cache that shows it. */
+export function storeConnection(queryClient: QueryClient, connection: Connection) {
+  queryClient.setQueryData(sourceKeys.one(connection.id), connection)
+  queryClient.setQueryData<Connection[]>(sourceKeys.list(connection.workspace_id), (list) => {
+    if (!list) return list
+    const index = list.findIndex((item) => item.id === connection.id)
+    if (index === -1) return [...list, connection]
+    return list.map((item) => (item.id === connection.id ? connection : item))
+  })
+}
+
+export function forgetConnection(queryClient: QueryClient, connection: Connection) {
+  queryClient.setQueryData<Connection[]>(sourceKeys.list(connection.workspace_id), (list) =>
+    list?.filter((item) => item.id !== connection.id),
+  )
+  queryClient.removeQueries({ queryKey: sourceKeys.one(connection.id) })
+}
+
+export function useInvalidateConnections() {
+  const queryClient = useQueryClient()
+  return (workspaceId: string) =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: sourceKeys.list(workspaceId) }),
+      queryClient.invalidateQueries({ queryKey: sourceKeys.overview(workspaceId) }),
+    ])
+}
+
+const RUNS_PAGE = 20
+
+/** Sync runs, most recent first, a page at a time. */
+export function useRuns(connectionId: string, busy: boolean) {
+  return useInfiniteQuery({
+    queryKey: sourceKeys.runs(connectionId),
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/api/v1/connections/{connection_id}/runs', {
+          params: {
+            path: { connection_id: connectionId },
+            query: { cursor: pageParam, limit: RUNS_PAGE },
+          },
+        }),
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+    refetchInterval: busy ? 5000 : false,
+  })
+}
+
+export function useDeliveries(connectionId: string, interval: number | false = false) {
+  return useQuery({
+    queryKey: sourceKeys.deliveries(connectionId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/connections/{connection_id}/deliveries', {
+          params: { path: { connection_id: connectionId } },
+        }),
+      ),
+    refetchInterval: interval,
+  })
+}
+
+export function useUnrestricted(connectionId: string, enabled = true) {
+  return useQuery({
+    queryKey: sourceKeys.unrestricted(connectionId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/connections/{connection_id}/unrestricted', {
+          params: { path: { connection_id: connectionId } },
+        }),
+      ),
+    enabled,
+  })
+}
+
+export function useAudience(connectionId: string | undefined, target?: AudienceTarget) {
+  return useQuery({
+    queryKey: sourceKeys.audience(connectionId ?? '', target),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/connections/{connection_id}/audience', {
+          params: { path: { connection_id: connectionId! }, query: target },
+        }),
+      ),
+    enabled: Boolean(connectionId),
+  })
+}
+
+// --- Calls ------------------------------------------------------------------
+
+type ConnectionVerb = 'pause' | 'resume' | 'retry' | 'activate'
+
+export function connectionCall(connectionId: string, verb: ConnectionVerb) {
+  const path = { connection_id: connectionId }
+  switch (verb) {
+    case 'pause':
+      return unwrap(api.POST('/api/v1/connections/{connection_id}/pause', { params: { path } }))
+    case 'resume':
+      return unwrap(api.POST('/api/v1/connections/{connection_id}/resume', { params: { path } }))
+    case 'retry':
+      return unwrap(api.POST('/api/v1/connections/{connection_id}/retry', { params: { path } }))
+    case 'activate':
+      return unwrap(api.POST('/api/v1/connections/{connection_id}/activate', { params: { path } }))
+  }
+}
+
+export function syncConnection(connectionId: string, full: boolean) {
+  return unwrap(
+    api.POST('/api/v1/connections/{connection_id}/sync', {
+      params: { path: { connection_id: connectionId } },
+      body: { full },
+    }),
+  )
+}
+
+export function createConnection(workspaceId: string, body: ConnectionCreate) {
+  return unwrap(
+    api.POST('/api/v1/workspaces/{workspace_id}/connections', {
+      params: { path: { workspace_id: workspaceId } },
+      body,
+    }),
+  )
+}
+
+export function updateConnection(connectionId: string, body: ConnectionUpdate) {
+  return unwrap(
+    api.PATCH('/api/v1/connections/{connection_id}', {
+      params: { path: { connection_id: connectionId } },
+      body,
+    }),
+  )
+}
+
+export function deleteConnection(connectionId: string, items: 'keep' | 'purge') {
+  return unwrap(
+    api.DELETE('/api/v1/connections/{connection_id}', {
+      params: { path: { connection_id: connectionId }, query: { items } },
+    }),
+  )
+}
+
+export function checkConnection(connectionId: string) {
+  return unwrap(
+    api.POST('/api/v1/connections/{connection_id}/check', {
+      params: { path: { connection_id: connectionId } },
+    }),
+  )
+}
+
+export function discoverConnection(connectionId: string) {
+  return unwrap(
+    api.POST('/api/v1/connections/{connection_id}/discover', {
+      params: { path: { connection_id: connectionId } },
+    }),
+  )
+}
+
+export function estimateConnection(connectionId: string) {
+  return unwrap(
+    api.POST('/api/v1/connections/{connection_id}/estimate', {
+      params: { path: { connection_id: connectionId } },
+    }),
+  )
+}
+
+export function decideUnrestricted(
+  connectionId: string,
+  itemId: string,
+  decision: 'accept' | 'keep',
+) {
+  const path = { connection_id: connectionId, item_id: itemId }
+  return decision === 'accept'
+    ? unwrap(
+        api.POST('/api/v1/connections/{connection_id}/unrestricted/{item_id}/accept', {
+          params: { path },
+        }),
+      )
+    : unwrap(
+        api.POST('/api/v1/connections/{connection_id}/unrestricted/{item_id}/keep', {
+          params: { path },
+        }),
+      )
+}
+
+export function useConnectionActions(connectionId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: sourceKeys.actions(connectionId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/connections/{connection_id}/actions', {
+          params: { path: { connection_id: connectionId } },
+        }),
+      ),
+    enabled,
+  })
+}
+
+export function runAction(connectionId: string, action: string, input: Record<string, unknown>) {
+  return unwrap(
+    api.POST('/api/v1/connections/{connection_id}/actions/{action}', {
+      params: { path: { connection_id: connectionId, action } },
+      body: { input },
+    }),
+  )
+}

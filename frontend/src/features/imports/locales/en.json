@@ -1,0 +1,216 @@
+{
+  "title": "Import from Notion or Obsidian",
+  "lead": "Bring the pages you already have into {{project}}. You'll see exactly what will happen before anything is created.",
+  "back": "Back to {{project}}",
+  "format": {
+    "notion": "Notion export",
+    "obsidian": "Obsidian vault"
+  },
+  "steps": {
+    "label": "Steps of the import",
+    "source": "Source",
+    "review": "Review",
+    "import": "Import",
+    "done": "Done",
+    "completed": "(completed)"
+  },
+  "viewer": {
+    "title": "You can't import into this project",
+    "body": "Importing pages into {{project}} takes the editor role in it. Ask an editor or an admin of the project."
+  },
+  "source": {
+    "legend": "Where do your notes live?",
+    "notion": {
+      "name": "Notion",
+      "about": "Pages and databases exported from a Notion workspace.",
+      "step1": "In Notion, open Settings and choose Export.",
+      "step2": "Pick Markdown & CSV as the format and turn on Include subpages.",
+      "step3": "Export, then download the .zip file Notion gives you."
+    },
+    "obsidian": {
+      "name": "Obsidian",
+      "about": "A vault of Markdown notes, with its attachments.",
+      "step1": "Find your vault folder on your computer. The vault itself stays as it is.",
+      "step2": "Zip the whole folder: right-click it and choose Compress on a Mac, or Send to, Compressed folder on Windows.",
+      "step3": "Hidden folders such as .obsidian are left out on their own."
+    },
+    "howTitle": "How to export from {{source}}",
+    "dropTitle": "Drop the .zip file",
+    "drop": "Drop the .zip here, or choose it",
+    "dropNow": "Drop it now",
+    "dropHint": "Up to {{mb}} MB. Nothing is created yet: you review everything first.",
+    "notZip": "{{name}} isn't a .zip file. A {{source}} export comes as a .zip: export again, or zip the folder, then drop the archive.",
+    "tooLarge": "{{name}} is larger than {{mb}} MB. Split the export into smaller parts and import them one at a time.",
+    "several": "Archives are imported one at a time: {{name}} was taken, the others were left out.",
+    "cancel": "Cancel",
+    "uploading": "Uploading {{name}}",
+    "reading": "Reading the archive",
+    "readingHelp": "Looking through its pages, tables and attachments. Nothing is created yet."
+  },
+  "review": {
+    "title": "Review before importing",
+    "lead": "Here is what the archive holds and what will happen to it. Nothing is created until you confirm.",
+    "duplicateLabel": "Imported before.",
+    "duplicate": "You already imported this archive on {{date}}. Importing it again creates all its pages a second time.",
+    "duplicateOpen": "Open that import",
+    "destination": "Where it goes",
+    "parent": "Inside",
+    "change": "Change",
+    "levelFloor": "Not lower than the page it goes into.",
+    "audience_one": "{{formatted}} person in {{project}} will be able to read the imported pages.",
+    "audience_other": "{{formatted}} people in {{project}} will be able to read the imported pages.",
+    "audiencePersonal": "Only you will be able to read the imported pages.",
+    "start_one": "Import {{count}} page",
+    "start_other": "Import {{count}} pages",
+    "discard": "Discard this import",
+    "background": "It runs in the background: you can leave and come back.",
+    "nothing": "There are no pages to import in this archive."
+  },
+  "counts": {
+    "review": {
+      "pages": "Pages",
+      "databases": "Databases",
+      "attachments": "Attachments"
+    },
+    "report": {
+      "pages": "Pages created",
+      "databases": "Databases",
+      "attachments": "Attachments stored"
+    }
+  },
+  "issues": {
+    "skipped_one": "{{count}} item won't be imported",
+    "skipped_other": "{{count}} items won't be imported",
+    "skippedHelp": "These are left out entirely. Reasons are given for each.",
+    "degraded_one": "{{count}} item will be only partly kept",
+    "degraded_other": "{{count}} items will be only partly kept",
+    "degradedHelp": "These come across with a loss, such as a link kept as plain text or an embed shown as a link.",
+    "skippedDone_one": "{{count}} item was left out",
+    "skippedDone_other": "{{count}} items were left out",
+    "skippedHelpDone": "These were not imported. Reasons are given for each.",
+    "degradedDone_one": "{{count}} item was only partly kept",
+    "degradedDone_other": "{{count}} items were only partly kept",
+    "degradedHelpDone": "These came across with a loss, such as a link kept as plain text or an embed shown as a link.",
+    "none": "Everything in the archive can be imported as it is.",
+    "more_one": "And {{count}} more.",
+    "more_other": "And {{count}} more."
+  },
+  "parent": {
+    "title": "Where should the pages go?",
+    "lead": "Pick the page they go into, or the top level of the project. They land as a new page with the rest of the archive inside it.",
+    "label": "Destination",
+    "top": "Top level of {{project}}",
+    "untitled": "Untitled",
+    "loading": "Loading pages",
+    "loadFailed": "The pages couldn't be loaded.",
+    "retry": "Try again",
+    "expand": "Expand {{name}}",
+    "collapse": "Collapse {{name}}",
+    "cancel": "Cancel",
+    "choose": "Use this place"
+  },
+  "progress": {
+    "title": "Importing {{file}}",
+    "label": "Import progress",
+    "queued": "Waiting to start",
+    "queuedHelp": "The import is waiting for its turn. It starts by itself.",
+    "announce": "{{step}}, {{percent}}%",
+    "count": "{{done}} of {{total}}",
+    "steps": {
+      "reading": "Reading the archive",
+      "pages": "Creating the pages",
+      "attachments": "Storing attachments",
+      "content": "Filling in the pages"
+    },
+    "leave": "It's safe to leave this page. The import keeps running, and you'll find it at the bottom of the screen and in the import history of the project.",
+    "back": "Back to {{project}}"
+  },
+  "report": {
+    "title": "Import finished",
+    "done": "{{file}} is imported",
+    "finished": "Finished {{date}}",
+    "allKept": "Everything in the archive came across as it was.",
+    "hidden": "Some of what this import created is outside your reach, so its details are not shown. Pages you can open are still in the project.",
+    "created_one": "{{count}} page created",
+    "created_other": "{{count}} pages created",
+    "moreCreated_one": "And {{count}} more.",
+    "moreCreated_other": "And {{count}} more.",
+    "untitled": "Untitled",
+    "open": "Open imported pages",
+    "another": "Import another archive",
+    "failed": "The import didn't finish",
+    "failedHelp": "Something stopped it. You can try again, or discard it and start over with the same archive.",
+    "reason": "What happened.",
+    "retry": "Try again",
+    "discard": "Discard this import",
+    "undone": "Import undone",
+    "undoneHelp": "The pages {{file}} created are in the trash of {{project}}. You can restore them from there for 30 days.",
+    "cancelled": "Import discarded",
+    "cancelledHelp": "Nothing was created from {{file}}, and the uploaded archive was removed.",
+    "trash": "Open the trash"
+  },
+  "undo": {
+    "button": "Undo import",
+    "until": "You can undo it until {{date}}.",
+    "expired": "The time to undo this import has passed.",
+    "title": "Undo this import?",
+    "body_one": "“{{title}}” and the {{formatted}} page inside it go to the trash of {{project}}.",
+    "body_other": "“{{title}}” and the {{formatted}} pages inside it go to the trash of {{project}}.",
+    "bodyAlone": "“{{title}}” goes to the trash of {{project}}.",
+    "added": "Pages added inside them since the import go too.",
+    "restore": "Nothing is deleted: you can restore it all from the trash for 30 days.",
+    "confirm": "Move to trash",
+    "done": "“{{title}}” is in the trash"
+  },
+  "history": {
+    "title": "Earlier imports",
+    "loading": "Loading earlier imports",
+    "empty": "Nothing imported into this project yet.",
+    "hidden": "Details are not available to you",
+    "byYou": "by you",
+    "open": "Open report",
+    "continue": "Continue",
+    "follow": "Follow",
+    "pages_one": "{{formatted}} page",
+    "pages_other": "{{formatted}} pages",
+    "attachments_one": "{{formatted}} attachment",
+    "attachments_other": "{{formatted}} attachments"
+  },
+  "state": {
+    "analyzed": "Waiting for you",
+    "queued": "Waiting to start",
+    "running": "Running",
+    "done": "Done",
+    "failed": "Failed",
+    "undone": "Undone",
+    "cancelled": "Discarded"
+  },
+  "dock": {
+    "running_one": "Import in progress",
+    "running_other": "{{count}} imports in progress",
+    "finished_one": "Import finished",
+    "finished_other": "{{count}} imports finished",
+    "failed_one": "Import failed",
+    "failed_other": "{{count}} imports failed",
+    "from": "Import from {{source}}",
+    "into": "Into {{project}}",
+    "open": "Open",
+    "report": "Open report",
+    "dismiss": "Remove {{name}} from the list",
+    "pagesCreated_one": "{{count}} page created",
+    "pagesCreated_other": "{{count}} pages created",
+    "gone": "This import is no longer available.",
+    "label": "Imports"
+  },
+  "palette": {
+    "notion": "Import from Notion into {{project}}",
+    "obsidian": "Import from Obsidian into {{project}}"
+  },
+  "entry": {
+    "button": "Import",
+    "project": "Import from Notion or Obsidian",
+    "emptyAction": "Import from Notion or Obsidian",
+    "intoPage": "Import into this page…",
+    "intoProject": "Import from Notion or Obsidian…"
+  }
+}

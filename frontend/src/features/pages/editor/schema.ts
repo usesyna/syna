@@ -1,0 +1,53 @@
+import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs } from '@blocknote/core'
+import { commentAnchors } from '@/features/comments/anchor'
+import { livingBlockSpec } from '@/features/automations/living/LivingBlock'
+import { calloutBlock } from './CalloutBlock'
+import { memoryCitation, pageMention } from './ReferenceChips'
+
+// Images go to the project's attachments at the level of the page. Video, audio
+// and generic files are left out until pages have a place to show them.
+const {
+  paragraph,
+  heading,
+  quote,
+  bulletListItem,
+  numberedListItem,
+  checkListItem,
+  toggleListItem,
+  codeBlock,
+  table,
+  divider,
+  image,
+} = defaultBlockSpecs
+const textBlocks = {
+  paragraph,
+  heading,
+  quote,
+  bulletListItem,
+  numberedListItem,
+  checkListItem,
+  toggleListItem,
+  codeBlock,
+  table,
+  divider,
+  image,
+}
+
+/*
+ * The blocks and inline content a page can hold.
+ *
+ * `memoryCitation` and `pageMention` are the inline references the server
+ * reads (backend pages/document.py): they keep only an id, and show what the
+ * reader may see of their target (see ReferenceChips). The "@" menu that
+ * inserts them is ReferenceMenu.
+ */
+export const pageSchema = BlockNoteSchema.create({
+  blockSpecs: { ...textBlocks, callout: calloutBlock(), livingBlock: livingBlockSpec() },
+  inlineContentSpecs: { ...defaultInlineContentSpecs, memoryCitation, pageMention },
+})
+
+export type PageEditor = typeof pageSchema.BlockNoteEditor
+export type PageBlock = typeof pageSchema.PartialBlock
+
+/** Editor extensions every editor of a page needs, such as the marks of its shared document. */
+export const pageExtensions = [commentAnchors]

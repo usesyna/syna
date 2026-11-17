@@ -1,7 +1,634 @@
 {
   "title": "Fonti",
-  "lead": "Le fonti portano in Syna ticket, pull request, messaggi e documenti e li tengono aggiornati, ognuno con il suo progetto e il suo livello di riservatezza.",
-  "emptyTitle": "Nessuna fonte collegata",
-  "emptyBody": "Qui potrai collegare GitHub, Jira o un webhook in pochi passaggi guidati. Nel frattempo puoi raccogliere conoscenza scrivendo pagine.",
-  "page": "Scrivi una pagina"
+  "lead": "Gli strumenti che il tuo team usa già, collegati a Syna e tenuti sincronizzati. Ogni fonte importa in un solo progetto, a un solo livello di riservatezza.",
+  "home": {
+    "connect": "Collega una fonte"
+  },
+  "empty": {
+    "title": "Porta dentro quello che il tuo team già scrive",
+    "body": "Una fonte collega a Syna uno strumento come GitHub, Jira o Slack e ne tiene aggiornato il contenuto, così le risposte possono citarlo. Tu scegli cosa entra, dove va e chi può leggerlo.",
+    "askAdmin": "Le fonti vengono collegate dagli admin e dagli editor del workspace. Chiedi a uno di loro di collegare gli strumenti che usa il tuo team."
+  },
+  "overview": {
+    "label": "Panoramica delle fonti del workspace",
+    "shared": "Fonti condivise",
+    "attention": "Richiedono attenzione",
+    "failedRuns": "Importazioni fallite, ultime 24h",
+    "personal": "Fonti personali",
+    "personalNote": "Le fonti personali appartengono a chi le ha collegate: vedi quante sono, non cosa importano."
+  },
+  "groups": {
+    "shared": "Condivise",
+    "sharedHelp": "Configurate dagli admin per tutto il workspace.",
+    "personal": "Tue",
+    "personalHelp": "Collegate da te, gestite da te."
+  },
+  "meta": {
+    "lastSuccess": "Ultima importazione",
+    "nextRun": "Prossima",
+    "never": "Non ancora",
+    "items_one": "{{formatted}} elemento",
+    "items_other": "{{formatted}} elementi",
+    "itemsLabel": "Elementi"
+  },
+  "health": {
+    "short": {
+      "draft": "Configurazione incompleta",
+      "running": "Importazione in corso",
+      "stopped": "Ferma",
+      "failing": "Ultima importazione non riuscita",
+      "paused": "In pausa",
+      "removing": "In rimozione",
+      "waiting": "In attesa della prima importazione",
+      "live": "In ascolto",
+      "ok": "Aggiornata"
+    },
+    "sentence": {
+      "draft": "La configurazione non è finita: controlla la connessione, poi avviala.",
+      "running": "Importazione in corso.",
+      "stopped": "Ferma finché qualcuno non risolve il problema qui sotto e riprova.",
+      "failing": "L'ultima importazione non è riuscita. Syna riprova da sola.",
+      "paused": "In pausa: non viene importato nulla finché qualcuno non la riprende.",
+      "removing": "In rimozione, insieme a ciò che ha importato.",
+      "waiting": "In attesa della prima importazione.",
+      "live": "Pronta: le modifiche arrivano man mano che la fonte le invia.",
+      "ok": "Aggiornata."
+    }
+  },
+  "problems": {
+    "authentication_failed": "Accesso rifiutato.",
+    "permission_denied": "Accesso negato.",
+    "invalid_configuration": "Le impostazioni vanno corrette.",
+    "check_failed": "Il controllo non è andato a buon fine.",
+    "rate_limited": "La fonte ha chiesto a Syna di rallentare.",
+    "source_unavailable": "La fonte non è raggiungibile.",
+    "unsupported": "Non supportato.",
+    "webhook_rejected": "Una richiesta è stata rifiutata.",
+    "source_error": "La fonte ha restituito un errore.",
+    "connector_missing": "Questo connettore non è più installato.",
+    "secrets_unreadable": "Le credenziali salvate non si possono leggere.",
+    "invalid_input": "Alcuni dati inseriti non sono validi.",
+    "internal_error": "Qualcosa è andato storto in Syna."
+  },
+  "ops": {
+    "sync": "Sincronizza ora",
+    "full": "Importa di nuovo tutto…",
+    "pause": "Metti in pausa",
+    "resume": "Riprendi",
+    "retry": "Riprova",
+    "open": "Apri",
+    "continueSetup": "Continua la configurazione",
+    "more": "Altro per {{name}}",
+    "undo": "Annulla",
+    "done": {
+      "sync": "{{name}} si sta sincronizzando",
+      "full": "{{name}} sta importando di nuovo tutto",
+      "pause": "{{name}} è in pausa",
+      "resume": "{{name}} è di nuovo attiva",
+      "retry": "{{name}} sta riprovando"
+    },
+    "failed": {
+      "sync": "Impossibile avviare la sincronizzazione",
+      "full": "Impossibile avviare l'importazione completa",
+      "pause": "Impossibile mettere in pausa",
+      "resume": "Impossibile riprendere",
+      "retry": "Impossibile riprovare"
+    }
+  },
+  "full": {
+    "title": "Importare di nuovo tutto?",
+    "body": "Syna rilegge tutto da {{source}}, aggiorna ciò che è cambiato e rimuove ciò che lì non esiste più. Quello che hai scritto in Syna non viene toccato.",
+    "when": "Usalo quando qualcosa sembra mancare o non aggiornato. Richiede più tempo di una normale sincronizzazione.",
+    "confirm": "Importa di nuovo tutto"
+  },
+  "catalogue": {
+    "title": "Collega una fonte",
+    "lead": "Scegli lo strumento da collegare. Seguono pochi passaggi guidati e non viene importato nulla finché non lo decidi tu.",
+    "pick": "Scegli uno strumento per iniziare",
+    "search": "Cerca fonti",
+    "noMatch": "Nessun risultato per “{{query}}”.",
+    "imports": "Importa {{what}}.",
+    "realtime": "Aggiornamenti in tempo reale",
+    "pushOnly": "Riceve eventi",
+    "actions": "Può agire nello strumento",
+    "noAccessTitle": "Solo admin ed editor collegano le fonti",
+    "noAccessBody": "Il tuo ruolo in questo workspace ti permette di leggere ciò che le fonti importano. Chiedi a un admin di collegare lo strumento che ti serve."
+  },
+  "connectors": {
+    "github": {
+      "name": "GitHub",
+      "description": "Issue, pull request e le loro conversazioni, sempre aggiornate.",
+      "imports": "issue, pull request e commenti"
+    },
+    "jira": {
+      "name": "Jira",
+      "description": "Issue e commenti dei progetti Jira Cloud.",
+      "imports": "issue e commenti"
+    },
+    "confluence": {
+      "name": "Confluence",
+      "description": "Pagine, post del blog e commenti degli spazi Confluence Cloud.",
+      "imports": "pagine, post del blog e commenti"
+    },
+    "linear": {
+      "name": "Linear",
+      "description": "Issue e commenti dei team Linear.",
+      "imports": "issue e commenti"
+    },
+    "slack": {
+      "name": "Slack",
+      "description": "Le conversazioni dei canali che scegli, come thread e giornate leggibili.",
+      "imports": "thread dei canali e conversazioni giornaliere"
+    },
+    "gmail": {
+      "name": "Gmail",
+      "description": "Le conversazioni che etichetti per Syna, un elemento per ogni thread.",
+      "imports": "conversazioni email con etichetta"
+    },
+    "google_drive": {
+      "name": "Google Drive",
+      "description": "Documenti, Fogli, Presentazioni e file di testo di cartelle e drive condivisi.",
+      "imports": "documenti, fogli di calcolo, presentazioni e file di testo"
+    },
+    "transcripts": {
+      "name": "Trascrizioni delle riunioni",
+      "description": "Trascrizioni, riassunti e azioni da fare di Fathom, Fireflies o di un altro strumento.",
+      "imports": "riunioni con riassunto e azioni da fare"
+    },
+    "webhook": {
+      "name": "Webhook",
+      "description": "Tutto ciò che può inviare JSON: una pipeline, un modulo, uno script.",
+      "imports": "un elemento per ogni richiesta"
+    }
+  },
+  "steps": {
+    "basics": "Nome e destinazione",
+    "connect": "Collegamento",
+    "choose": "Scelta",
+    "review": "Riepilogo e avvio",
+    "done": "Fatto"
+  },
+  "setup": {
+    "title": "Collega una fonte",
+    "eyebrow": "Nuova fonte",
+    "progress": "Avanzamento della configurazione",
+    "stepOf": "Passaggio {{step}} di {{total}}: {{name}}",
+    "stepDone": "(completato)",
+    "allDone": "Tutto fatto",
+    "continue": "Continua",
+    "back": "Indietro",
+    "cancel": "Annulla",
+    "unknownTitle": "Questa fonte non è installata",
+    "unknownBody": "Su questa istanza di Syna non è installato nessun connettore chiamato “{{key}}”. Scegline uno dall'elenco.",
+    "backToCatalogue": "Vedi le fonti"
+  },
+  "basics": {
+    "title": "Dagli un nome e decidi dove va",
+    "lead": "Tutto ciò che questa fonte importa finisce in un solo progetto, a un solo livello di riservatezza. Puoi cambiare entrambi più avanti.",
+    "name": "Nome",
+    "nameHelp": "Come appare in Syna, ad esempio “Repo della piattaforma” o “Jira del supporto”.",
+    "scope": "Per chi è?",
+    "scopes": {
+      "shared": "Il workspace",
+      "sharedHelp": "La gestiscono gli admin; ciò che importa segue il progetto e il livello qui sotto.",
+      "personal": "Solo per me",
+      "personalHelp": "La gestisci tu con le tue credenziali. Si ferma se lasci il workspace."
+    },
+    "personalOnly": "Come editor puoi collegare fonti personali: le gestisci con le tue credenziali.",
+    "sensitive": "Le riunioni contengono spesso più di quanto qualcuno scriverebbe, quindi ti suggeriamo un livello più alto.",
+    "draftNote": "Salvata come bozza: puoi uscire e riprendere più tardi."
+  },
+  "target": {
+    "project": "Progetto",
+    "projectHelp": "Gli elementi importati appartengono a questo progetto, tra quelli che puoi modificare.",
+    "levelHelp": "Chi ha accesso a {{project}} e l'autorizzazione per {{level}} o superiore potrà leggere ciò che importa.",
+    "private": "Solo io posso leggere ciò che importa",
+    "privateSwitchHelp": "Disattivalo per condividere le importazioni con tutti quelli che possono leggere il progetto a questo livello.",
+    "privateHelp": "Solo tu potrai leggere ciò che importa, qualunque sia il livello.",
+    "onlyYou": "Solo tu",
+    "unknownProject": "Progetto sconosciuto"
+  },
+  "connect": {
+    "title": "Collegala",
+    "lead": "Aggiungi le credenziali e scegli le impostazioni di “{{name}}”. Syna le controlla prima di andare avanti.",
+    "credentials": "Credenziali",
+    "settings": "Impostazioni",
+    "saveAndCheck": "Salva e controlla",
+    "checkAgain": "Controlla di nuovo",
+    "checking": "Controllo con {{source}} in corso…",
+    "ok": "Funziona.",
+    "stale": "Hai cambiato qualcosa dopo l'ultimo controllo: ricontrolla per andare avanti.",
+    "correct": "Correggi i campi qui sopra, poi controlla di nuovo. Quello che hai scritto non va perso."
+  },
+  "secrets": {
+    "set": "Salvato",
+    "notSet": "Non impostato",
+    "replace": "Salvato. Scrivi per sostituirlo",
+    "clear": "Rimuovi",
+    "keep": "Mantieni"
+  },
+  "form": {
+    "more_one": "Altre impostazioni",
+    "more_other": "Altre impostazioni",
+    "example": "Ad esempio {{value}}",
+    "none": "Nessuno",
+    "onePerLine": "Uno per riga.",
+    "errors": {
+      "required": "Compila questo campo per andare avanti.",
+      "number": "Inserisci un numero.",
+      "min": "Inserisci {{min}} o più.",
+      "max": "Inserisci {{max}} o meno.",
+      "minLength_one": "Usa almeno {{count}} carattere.",
+      "minLength_other": "Usa almeno {{count}} caratteri.",
+      "pattern": "“{{value}}” non sembra corretto: controlla l'esempio."
+    }
+  },
+  "options": {
+    "skip": "Lasciali fuori",
+    "import": "Importali",
+    "service_account": "Account di servizio",
+    "oauth": "Account Google (OAuth)",
+    "signature": "Firma",
+    "bearer": "Segreto nell'intestazione",
+    "fathom": "Fathom",
+    "fireflies": "Fireflies",
+    "generic": "Un altro strumento"
+  },
+  "choose": {
+    "title": "Scegli cosa importare",
+    "lead": "Questo è ciò che le credenziali possono raggiungere in {{source}}. Scegli solo quello che serve al tuo team.",
+    "looking": "Cerco cosa è disponibile…",
+    "search": "Filtra l'elenco",
+    "all": "Seleziona tutto",
+    "allShown": "Seleziona quelli mostrati",
+    "none": "Deseleziona tutto",
+    "found_one": "Uno trovato",
+    "found_other": "{{count}} trovati",
+    "selected_one": "{{formatted}} selezionato",
+    "selected_other": "{{formatted}} selezionati",
+    "pickOne": "Scegline almeno uno",
+    "retry": "Cerca di nuovo",
+    "nothing": "Le credenziali funzionano, ma non raggiungono ancora nulla da importare. Scrivi qui sotto cosa importare, oppure dai accesso all'account e cerca di nuovo.",
+    "openIn": "Apri {{name}}"
+  },
+  "review": {
+    "title": "Riepilogo e avvio",
+    "lead": "Un ultimo sguardo prima della prima importazione. Non è stato ancora importato nulla.",
+    "what": "Cosa",
+    "where": "Dove",
+    "how": "Quanto",
+    "chosen_one": "{{formatted}} selezionato",
+    "chosen_other": "{{formatted}} selezionati",
+    "size_one": "Circa {{formatted}} elemento; la prima importazione dovrebbe richiedere {{minutes}}.",
+    "size_other": "Circa {{formatted}} elementi; la prima importazione dovrebbe richiedere {{minutes}}.",
+    "minutes_one": "circa un minuto",
+    "minutes_other": "circa {{count}} minuti",
+    "unknownSize": "La dimensione non si può sapere in anticipo; la prima importazione la mostra man mano.",
+    "estimateFailed": "Al momento non è stato possibile stimare la dimensione. La prima importazione la mostra man mano.",
+    "pushOnly": "Non viene importato nulla finché non arriva qualcosa al suo indirizzo.",
+    "audience": "Chi potrà leggerlo",
+    "change": "Cambia {{what}}",
+    "changeShort": "Cambia",
+    "start": "Avvia l'importazione",
+    "fix": "Torna alle impostazioni"
+  },
+  "audience": {
+    "total_one": "{{formatted}} persona potrà leggere ciò che questa fonte importa.",
+    "total_other": "{{formatted}} persone potranno leggere ciò che questa fonte importa.",
+    "nobody": "Per ora nessuno può leggere questo progetto a questo livello.",
+    "private": "Solo tu potrai leggere ciò che questa fonte importa.",
+    "privateNobody": "Nessuno potrà leggere ciò che importa: nemmeno tu puoi leggere questo progetto a questo livello.",
+    "wide": "Sono tutti, o quasi: assicurati che sia davvero pensata per tutto il workspace.",
+    "byRole": "Per ruolo",
+    "byClearance": "Per autorizzazione",
+    "unlimited": "Senza limiti",
+    "restricted_one": "Ciò che la fonte segna come riservato viene tenuto a {{level}}: {{formatted}} persona può leggerlo.",
+    "restricted_other": "Ciò che la fonte segna come riservato viene tenuto a {{level}}: {{formatted}} persone possono leggerlo."
+  },
+  "interval": {
+    "label": "Controlla le modifiche",
+    "help": "Ogni quanto Syna chiede alla fonte cosa è cambiato.",
+    "minutes_one": "Ogni minuto",
+    "minutes_other": "Ogni {{count}} minuti",
+    "hours_one": "Ogni ora",
+    "hours_other": "Ogni {{count}} ore",
+    "days_one": "Una volta al giorno",
+    "days_other": "Ogni {{count}} giorni",
+    "every_one": "Ogni minuto",
+    "every_other": "Ogni {{count}} min"
+  },
+  "done": {
+    "title": "{{source}} è collegata",
+    "pull": "La prima importazione è partita. Puoi lasciare questa pagina: va avanti da sola e lo stato qui sotto si aggiorna in automatico.",
+    "push": "Syna è pronta a ricevere ciò che {{source}} invia. Punta all'indirizzo qui sotto.",
+    "open": "Apri la fonte",
+    "back": "Torna alle fonti"
+  },
+  "webhook": {
+    "title": "Invia eventi a Syna",
+    "titleOptional": "Ricevi le modifiche in tempo reale",
+    "lead": "Punta il sistema che invia a questo indirizzo. Ogni richiesta viene verificata con il segreto prima di essere letta.",
+    "leadOptional": "Facoltativo: con un webhook le modifiche arrivano in pochi secondi invece che alla prossima sincronizzazione.",
+    "url": "Indirizzo a cui inviare",
+    "secret": "Firmata con: {{secret}}",
+    "secretMissing": "Salva prima nelle impostazioni un {{secret}}: le richieste che ne sono prive vengono rifiutate.",
+    "lastEvent": "Ultima richiesta ricevuta",
+    "waiting": "In attesa della prima richiesta…"
+  },
+  "guide": {
+    "title": "Dove lo trovo?",
+    "open": "Apri {{product}}",
+    "github": {
+      "default": [
+        "Su GitHub crea un fine-grained personal access token limitato ai repository che Syna deve importare.",
+        "Dagli accesso in lettura a Metadata, Issues e Pull requests. Aggiungi l'accesso in scrittura a Issues solo per creare issue e commenti da Syna.",
+        "Copia il token in Token di accesso. Funziona anche un token classic con lo scope `repo`.",
+        "Su GitHub Enterprise Server, imposta l'indirizzo API in Altre impostazioni su `https://HOST/api/v3`."
+      ],
+      "webhook": [
+        "Nelle impostazioni del repository o dell'organizzazione su GitHub, apri Webhooks e aggiungine uno.",
+        "Payload URL: l'indirizzo qui sopra. Content type: `application/json`.",
+        "Secret: lo stesso valore che hai salvato come Segreto del webhook.",
+        "Events: Issues, Issue comments e Pull requests."
+      ]
+    },
+    "jira": {
+      "default": [
+        "Accedi alla pagina di sicurezza del tuo account Atlassian con l'account che Syna deve usare. Un account dedicato rende chiaro cosa ha modificato Syna.",
+        "Scegli Create API token (non quello con scope), dagli un nome, scegli una data di scadenza e copialo.",
+        "Incolla qui l'email dell'account e il token, e l'indirizzo del tuo sito in Sito Jira, ad esempio `https://acme.atlassian.net`.",
+        "L'account deve avere Browse projects su ogni progetto da importare. Rinnova il token prima che scada."
+      ],
+      "webhook": [
+        "Un amministratore Jira apre Settings, System, WebHooks e crea un webhook.",
+        "URL: l'indirizzo qui sopra. Secret: il valore che hai salvato come Segreto del webhook.",
+        "Eventi: issue creata, aggiornata ed eliminata; commento creato, aggiornato ed eliminato.",
+        "Se vuoi, limitalo con un filtro JQL come `project in (DOCS, OPS)`."
+      ]
+    },
+    "confluence": {
+      "default": [
+        "Accedi alla pagina di sicurezza del tuo account Atlassian con l'account che Syna deve usare. Un account dedicato rende chiaro cosa ha modificato Syna.",
+        "Scegli Create API token (non quello con scope), dagli un nome, scegli una data di scadenza e copialo.",
+        "Incolla qui l'email dell'account e il token, e l'indirizzo del tuo sito in Sito Confluence, ad esempio `https://acme.atlassian.net`.",
+        "L'account deve avere View su ogni spazio da importare: le pagine che non può vedere non vengono importate."
+      ],
+      "webhook": [
+        "Confluence Cloud non ha impostazioni webhook proprie: gli eventi arrivano da un'app, da un relay o da una regola di automazione che controlli tu.",
+        "Con una regola di automazione, aggiungi l'azione Send web request: metodo POST, l'indirizzo qui sopra seguito da `?event=page_updated`.",
+        "Aggiungi l'intestazione `X-Syna-Webhook-Secret` impostata sul Segreto del webhook, e `X-Atlassian-Webhook-Identifier` con un valore che cambia a ogni esecuzione.",
+        "Nel corpo, invia l'id della pagina come `page.id`. Crea una regola per ogni evento."
+      ]
+    },
+    "linear": {
+      "default": [
+        "In Linear apri Settings, Account, Security & access e crea una chiave API personale.",
+        "Dalle accesso in lettura ai team da importare. Consenti di creare issue e commenti solo se ti servono quelle azioni.",
+        "L'account proprietario della chiave deve far parte di ogni team da importare, compresi quelli privati.",
+        "Incolla la chiave in Chiave API: Linear la mostra una volta sola."
+      ],
+      "webhook": [
+        "Un admin del workspace Linear apre Settings, API, Webhooks, New webhook.",
+        "URL: l'indirizzo qui sopra. Data change events: Issues e Comments.",
+        "Teams: tutti i team pubblici, oppure un solo team. Un team privato ha bisogno di un webhook tutto suo.",
+        "Salva il segreto di firma che Linear mostra come Segreto del webhook."
+      ]
+    },
+    "slack": {
+      "default": [
+        "Apri la pagina delle app di Slack, scegli Create New App, From scratch, dagli un nome (ad esempio Syna) e scegli il tuo workspace. Non distribuirla.",
+        "In OAuth & Permissions, Bot Token Scopes, aggiungi `channels:read`, `channels:history` e `users:read`. Aggiungi `groups:read` e `groups:history` per i canali privati, `chat:write` per pubblicare da Syna.",
+        "Scegli Install to Workspace e copia il Bot User OAuth Token (inizia con `xoxb-`) in Token del bot.",
+        "In ogni canale da importare scrivi `/invite` e aggiungi l'app: legge solo i canali di cui fa parte."
+      ],
+      "webhook": [
+        "Nella tua app Slack apri Event Subscriptions e attivale.",
+        "Request URL: l'indirizzo qui sopra. Slack lo verifica subito.",
+        "In Subscribe to bot events aggiungi `message.channels` e `channel_deleted`, più `message.groups` e `group_deleted` per i canali privati.",
+        "Copia il Signing Secret da Basic Information in Segreto di firma."
+      ]
+    },
+    "gmail": {
+      "oauth": [
+        "Nella console di Google Cloud scegli o crea un progetto, apri APIs & Services, Library e abilita la Gmail API.",
+        "Configura la schermata di consenso OAuth (Internal per un dominio Google Workspace) con gli scope `https://www.googleapis.com/auth/gmail.readonly` e `https://www.googleapis.com/auth/gmail.compose`.",
+        "Crea un client OAuth di tipo Web application, con `https://developers.google.com/oauthplayground` come indirizzo di reindirizzamento. Copia il suo ID e il suo segreto.",
+        "Nell'OAuth 2.0 Playground usa le tue credenziali, autorizza entrambi gli scope con la casella da importare e scambia il codice con un refresh token.",
+        "Qui scegli Account Google (OAuth) e compila l'ID client, il segreto del client e il refresh token.",
+        "Per impostazione predefinita vengono importate solo le conversazioni con l'etichetta `syna`: crea quell'etichetta in Gmail e applicala."
+      ],
+      "service_account": [
+        "Nella console di Google Cloud scegli o crea un progetto e abilita la Gmail API.",
+        "Apri IAM & Admin, Service accounts, creane uno, poi aggiungi una chiave JSON in Keys.",
+        "Un super admin di Google Workspace aggiunge l'ID client dell'account di servizio in Admin console, Security, API controls, Manage domain wide delegation, con i due scope di Gmail.",
+        "Qui scegli Account di servizio, incolla tutto il file della chiave e compila Agisci come utente con l'indirizzo della casella.",
+        "Per impostazione predefinita vengono importate solo le conversazioni con l'etichetta `syna`: crea quell'etichetta in Gmail e applicala."
+      ]
+    },
+    "google_drive": {
+      "service_account": [
+        "Nella console di Google Cloud scegli o crea un progetto e abilita la Google Drive API.",
+        "Apri IAM & Admin, Service accounts, creane uno (basta un nome come `syna-reader`), poi aggiungi una chiave JSON in Keys.",
+        "Qui scegli Account di servizio e incolla tutto il contenuto del file della chiave.",
+        "In Google Drive condividi ogni cartella da importare con l'email dell'account di servizio come Viewer. Per un drive condiviso, aggiungilo come membro."
+      ],
+      "oauth": [
+        "Nella console di Google Cloud scegli o crea un progetto e abilita la Google Drive API.",
+        "Configura la schermata di consenso OAuth (Internal per un dominio Google Workspace) con lo scope `https://www.googleapis.com/auth/drive.readonly`.",
+        "Crea un client OAuth di tipo Web application, con `https://developers.google.com/oauthplayground` come indirizzo di reindirizzamento. Copia il suo ID e il suo segreto.",
+        "Nell'OAuth 2.0 Playground usa le tue credenziali, autorizza lo scope con il tuo account Google e scambia il codice con un refresh token.",
+        "Qui scegli Account Google (OAuth) e compila l'ID client, il segreto del client e il refresh token."
+      ]
+    },
+    "transcripts": {
+      "fathom": [
+        "In Fathom apri Settings, API Access e crea una chiave API.",
+        "Incollala in Chiave API. Le riunioni vengono lette dalla data che scegli, oppure dall'inizio dell'account.",
+        "Le trascrizioni contengono tutto ciò che è stato detto: tieni il livello alto e il progetto piccolo."
+      ],
+      "fireflies": [
+        "In Fireflies apri Integrations, Fireflies API e copia la chiave API.",
+        "Incollala in Chiave API. Le riunioni vengono lette dalla data che scegli, oppure dall'inizio dell'account.",
+        "Le trascrizioni contengono tutto ciò che è stato detto: tieni il livello alto e il progetto piccolo."
+      ],
+      "generic": [
+        "Scegli un Segreto del webhook lungo e casuale, di almeno 16 caratteri, e condividilo con lo strumento che invia le riunioni.",
+        "Quando la fonte è pronta, Syna ti dà l'indirizzo a cui inviare le riunioni.",
+        "Le trascrizioni contengono tutto ciò che è stato detto: tieni il livello alto e il progetto piccolo."
+      ],
+      "webhook_fathom": [
+        "In Fathom, in API Access, aggiungi un webhook con l'indirizzo qui sopra.",
+        "Includi la trascrizione, il riassunto e le azioni da fare in ciò che invia.",
+        "Copia il segreto che Fathom mostra (inizia con `whsec_`) in Segreto del webhook."
+      ],
+      "webhook_fireflies": [
+        "Nella pagina dei webhook di Fireflies aggiungi l'indirizzo qui sopra.",
+        "Iscriviti alle riunioni trascritte e riassunte.",
+        "Inserisci lì un segreto di firma e salva lo stesso valore come Segreto del webhook."
+      ],
+      "webhook_generic": [
+        "Invia una POST con la riunione in JSON all'indirizzo qui sopra: `title`, `started_at`, e `segments` oppure `transcript`.",
+        "Con Firma, firma il corpo con HMAC-SHA256 usando il segreto e invia il risultato in `X-Syna-Signature`.",
+        "Con Segreto nell'intestazione, invia invece `Authorization: Bearer <secret>`."
+      ]
+    },
+    "webhook": {
+      "default": [
+        "Scegli un segreto lungo e casuale, di almeno 16 caratteri, e tienilo per il sistema che invierà gli eventi.",
+        "Quando la fonte è pronta, Syna ti dà l'indirizzo a cui inviare JSON.",
+        "Ogni richiesta diventa un elemento: invia un `title` e un `body`, e un `external_id` per aggiornare lo stesso elemento in seguito."
+      ],
+      "webhook": [
+        "Invia una POST con un corpo JSON all'indirizzo qui sopra.",
+        "Con Firma, firma il corpo con HMAC-SHA256 usando il segreto e invia il risultato in `X-Syna-Signature`.",
+        "Con Segreto nell'intestazione, invia invece `Authorization: Bearer <secret>`.",
+        "Campi: `title`, `body` e, facoltativi, `external_id`, `url`, `occurred_at` e `metadata`."
+      ]
+    }
+  },
+  "detail": {
+    "loading": "Fonte",
+    "health": "Stato",
+    "personal": "Personale",
+    "adminsManage": "Questa fonte è gestita dagli admin del workspace. Ne vedi lo stato perché modifichi il suo progetto.",
+    "ownerManages": "Solo il suo proprietario gestisce questa fonte.",
+    "connectorMissing": "Il connettore di questa fonte non è più installato, quindi le sue impostazioni non si possono mostrare.",
+    "notFoundTitle": "Questa fonte non c'è",
+    "notFoundBody": "È stata rimossa, oppure appartiene a qualcun altro. I risultati dipendono dai tuoi accessi.",
+    "openSettings": "Apri le impostazioni"
+  },
+  "tabs": {
+    "runs": "Importazioni",
+    "deliveries": "Webhook",
+    "review": "Da rivedere",
+    "actions": "Azioni",
+    "settings": "Impostazioni"
+  },
+  "runs": {
+    "title": "Importazioni",
+    "lead": "Ogni sincronizzazione, dalla più recente, con ciò che è cambiato.",
+    "empty": "Nessuna importazione per ora. La prima parte appena la fonte è attiva.",
+    "more": "Mostra le importazioni precedenti",
+    "full": "tutto di nuovo",
+    "took_one": "durata {{count}} secondo",
+    "took_other": "durata {{count}} secondi",
+    "seen_one": "{{formatted}} elemento letto",
+    "seen_other": "{{formatted}} elementi letti",
+    "starting": "Avvio…",
+    "nothing": "Niente di nuovo.",
+    "errors_one": "{{count}} elemento non è stato salvato",
+    "errors_other": "Primi {{count}} elementi non salvati",
+    "counts": {
+      "created_one": "{{formatted}} nuovo",
+      "created_other": "{{formatted}} nuovi",
+      "updated_one": "{{formatted}} aggiornato",
+      "updated_other": "{{formatted}} aggiornati",
+      "deleted_one": "{{formatted}} rimosso",
+      "deleted_other": "{{formatted}} rimossi",
+      "skipped_one": "{{formatted}} saltato",
+      "skipped_other": "{{formatted}} saltati",
+      "failed_one": "{{formatted}} non riuscito",
+      "failed_other": "{{formatted}} non riusciti"
+    },
+    "status": {
+      "running": "In corso",
+      "succeeded": "Completata",
+      "failed": "Non riuscita",
+      "interrupted": "Interrotta",
+      "cancelled": "Annullata"
+    },
+    "trigger": {
+      "schedule": "Pianificata",
+      "manual": "Richiesta da una persona",
+      "activate": "Prima importazione",
+      "retry": "Nuovo tentativo"
+    }
+  },
+  "deliveries": {
+    "title": "Richieste ricevute",
+    "lead": "Le ultime 50 richieste, con il loro esito. Il contenuto non viene mai conservato qui.",
+    "empty": "Nessuna richiesta ricevuta per ora.",
+    "events_one": "{{count}} evento",
+    "events_other": "{{count}} eventi",
+    "status": {
+      "pending": "In attesa",
+      "processed": "Importata",
+      "duplicate": "Già ricevuta",
+      "rejected": "Rifiutata",
+      "dropped": "Scartata"
+    }
+  },
+  "restricted": {
+    "title": "Non più riservati nella fonte",
+    "lead": "La fonte ha tolto la riservatezza a questi elementi. Syna li tiene a {{top}} finché non decidi: abbassarli a {{level}} come gli altri, oppure lasciarli dove sono.",
+    "empty": "Niente da decidere.",
+    "untitled": "Elemento senza titolo",
+    "lifted": "Restrizione rimossa",
+    "accept": "Abbassa a {{level}}",
+    "keep": "Mantieni a {{level}}",
+    "failed": "Impossibile salvare la decisione",
+    "done": {
+      "accept": "“{{title}}” abbassato",
+      "keep": "“{{title}}” resta riservato"
+    }
+  },
+  "actions": {
+    "title": "Azioni",
+    "lead": "Fai qualcosa in {{source}} da Syna. Succede subito, con l'account di questa fonte.",
+    "run": "Esegui",
+    "done": "Fatto."
+  },
+  "settings": {
+    "general": "Nome e destinazione",
+    "credentialsLead": "Le credenziali salvate non vengono mai mostrate. Scrivi un nuovo valore per sostituirne una.",
+    "configLead": "Se cambi queste impostazioni, la prossima importazione rilegge tutto.",
+    "retargetNote": "Una nuova destinazione vale per ciò che viene importato da ora in poi. Prima di salvare vedrai chi ottiene l'accesso.",
+    "save": "Salva le modifiche",
+    "reviewAndSave": "Rivedi e salva",
+    "discard": "Annulla le modifiche",
+    "upToDate": "Nessuna modifica",
+    "saved": "Modifiche salvate",
+    "failed": "Impossibile salvare",
+    "schedule": "Pianificazione"
+  },
+  "retarget": {
+    "title": "Cambiare chi può leggere le nuove importazioni?",
+    "lead": "D'ora in poi, ciò che questa fonte importa sarà leggibile da:",
+    "gained_one": "Una persona in più di oggi.",
+    "gained_other": "{{count}} persone in più di oggi.",
+    "lost_one": "Una persona in meno di oggi.",
+    "lost_other": "{{count}} persone in meno di oggi.",
+    "same": "Lo stesso numero di persone di oggi.",
+    "note": "Ciò che è già stato importato mantiene il suo progetto e il suo livello. La modifica viene registrata nel registro di audit.",
+    "confirm": "Salva la nuova destinazione"
+  },
+  "delete": {
+    "zone": "Rimuovi questa fonte",
+    "lead": "Smetti di importare per sempre. Scegli tu cosa succede a ciò che è già stato importato.",
+    "action": "Rimuovi la fonte…",
+    "title": "Rimuovere “{{name}}”?",
+    "body": "La connessione e le sue impostazioni vengono eliminate e non viene più importato nulla.",
+    "items_one": "E l'elemento che ha importato?",
+    "items_other": "E i {{formatted}} elementi che ha importato?",
+    "keep": "Tienili",
+    "keepHelp": "Restano ricercabili e citabili, così come sono ora.",
+    "purge": "Rimuovili insieme alla fonte",
+    "purgeHelp": "Vengono eliminati per sempre, in background. Non si può annullare.",
+    "running": "Un'importazione è in corso: metti prima in pausa la fonte, poi rimuovila.",
+    "confirmKeep": "Rimuovi la fonte",
+    "confirmPurge": "Rimuovi la fonte e gli elementi",
+    "done": "“{{name}}” rimossa"
+  },
+  "palette": {
+    "group": "Fonti",
+    "connect": "Collega una fonte",
+    "open": "Apri {{name}}",
+    "sync": "Sincronizza {{name}} ora"
+  },
+  "list": {
+    "count_one": "{{count}} fonte",
+    "count_other": "{{count}} fonti",
+    "level": "Livello",
+    "status": "Stato"
+  }
 }

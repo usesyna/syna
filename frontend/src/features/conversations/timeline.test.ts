@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest'
+import type { Message } from './api'
+import {
+  addOutgoing,
+  failOutgoing,
+  markDeleted,
+  mergeLatest,
+  prependOlder,
+  settleOutgoing,
+  upsert,
+  withReaction,
+} from './timeline'
+import type { Timeline, TimelineMessage } from './timeline'
+import { buildRows } from './view/rows'
+
+function message(seq: number, overrides: Partial<Message> = {}): Message {
+  return {
+    id: `m${seq}`,
+    conversation_id: 'c',
+    seq,
+    author_id: 'ada',
+    body: `message ${seq}`,
+    mentions: [],
+    thread_root_id: null,
+    broadcast: false,
+    reply_count: 0,
+    reply_user_ids: [],
+    last_reply_at: null,
+    reactions: [],
+    attachments: [],
+    created_at: `2026-11-17T09:${String(seq).padStart(2, '0')}:00Z`,
+    edited_at: null,
+    deleted_at: null,
+    pinned_at: null,
+    pinned_by_id: null,
+    ...overrides,
+  }
+}
+
+const timeline = (items: TimelineMessage[], extra: Partial<Timeline> = {}): Timeline => ({
+  items,
+  hasOlder: false,
+  hasNewer: false,
+  ...extra,
+})
+
+describe('timeline', () => {
+  it('inserts new messages in order and replaces known ones', () => {
+    let state = timeline([message(1), message(3)])
+    state = upsert(state, message(2))
+    expect(state.items.map((item) => item.seq)).toEqual([1, 2, 3])
+    state = upsert(state, message(2, { body: 'edited' }))
+    expect(state.items[1]!.body).toBe('edited')
+  })
+
+  it('leaves out what lies beyond the loaded window', () => {
+    const state = timeline([message(10), message(11)], { hasNewer: true, hasOlder: true })
+    expect(upsert(state, message(12))).toBe(state)
+    expect(upsert(state, message(2))).toBe(state)
+  })
+
+  it('keeps older pages in order', () => {
+    const state = prependOlder(timeline([message(5)], { hasOlder: true }), {
+      items: [message(3), message(4)],
+      has_older: false,
+      has_newer: false,
+    })
+    expect(state.items.map((item) => item.seq)).toEqual([3, 4, 5])
+    expect(state.hasOlder).toBe(false)
+  })
+
+  it('starts again from the newest page when it does not join what is loaded', () => {
+    const state = mergeLatest(timeline([message(1), message(2)]), {
+      items: [message(80), message(81)],
+      has_older: true,
+      has_newer: false,
+    })
+    expect(state.items.map((item) => item.seq)).toEqual([80, 81])
+    const joined = mergeLatest(timeline([message(1), message(2)]), {
+      items: [message(2), message(3)],
+      has_older: true,
+      has_newer: false,
+    })
+    expect(joined.items.map((item) => item.seq)).toEqual([1, 2, 3])
+  })
+
+  it('keeps a deleted message with a thread as a placeholder', () => {
+    const state = timeline([message(1, { reply_count: 2 }), message(2)])
+    const next = markDeleted(markDeleted(state, 'm1', 'now'), 'm2', 'now')
+    expect(next.items).toHaveLength(1)
+    expect(next.items[0]!.body).toBeNull()
+    expect(next.items[0]!.deleted_at).toBe('now')
+  })
+
+  it('counts a reaction once per person', () => {
+    let item = withReaction(message(1), '🎉', 'ada', true)
+    item = withReaction(item, '🎉', 'ada', true)
+    item = withReaction(item, '🎉', 'bob', true)
+    expect(item.reactions).toEqual([{ emoji: '🎉', count: 2, user_ids: ['ada', 'bob'] }])
+    item = withReaction(withReaction(item, '🎉', 'ada', false), '🎉', 'bob', false)
+    expect(item.reactions).toEqual([])
+  })
+
+  it('replaces the stand-in of a sent message in place, once', () => {
+    const stand: TimelineMessage = {
+      ...message(999, { id: 'local-1', body: 'hi' }),
+      outgoing: { clientId: 'local-1', state: 'sending', attachmentIds: [], broadcast: false },
+    }
+    let state = addOutgoing(timeline([message(1)]), stand)
+    // The event arrives before the answer: the stand-in keeps the place.
+    state = upsert(state, message(2, { body: 'hi' }))
+    expect(state.items.map((item) => item.id)).toEqual(['m1', 'local-1'])
+    state = settleOutgoing(state, 'local-1', message(2, { body: 'hi' }))
+    expect(state.items.map((item) => [item.id, item.localKey])).toEqual([
+      ['m1', undefined],
+      ['m2', 'local-1'],
+    ])
+    const failed = failOutgoing(
+      addOutgoing(state, {
+        ...stand,
+        id: 'local-2',
+        outgoing: { ...stand.outgoing!, clientId: 'local-2' },
+      }),
+      'local-2',
+      'boom',
+    )
+    expect(failed.items.at(-1)!.outgoing!.state).toBe('failed')
+  })
+})
+
+describe('rows', () => {
+  it('separates days, marks the first unread message and groups close messages', () => {
+    const rows = buildRows(
+      [
+        message(1, { created_at: '2026-11-16T09:00:00Z' }),
+        message(2, { created_at: '2026-11-17T09:00:00Z' }),
+        message(3, { created_at: '2026-11-17T09:01:00Z' }),
+        message(4, { created_at: '2026-11-17T09:02:00Z', author_id: 'bob' }),
+        message(5, { created_at: '2026-11-17T09:03:00Z', author_id: 'bob' }),
+      ],
+      {
+        complete: true,
+        unreadAfter: 3,
+        me: 'ada',
+        joins: [{ userId: 'bob', at: '2026-11-17T09:01:30Z' }],
+        dayOf: (iso) => iso.slice(0, 10),
+      },
+    )
+    expect(
+      rows.map((row) =>
+        row.kind === 'message' ? `${row.key}${row.grouped ? '+' : ''}` : row.kind,
+      ),
+    ).toEqual(['start', 'day', 'm1', 'day', 'm2', 'm3+', 'joined', 'new', 'm4', 'm5+'])
+  })
+})

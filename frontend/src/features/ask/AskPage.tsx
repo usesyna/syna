@@ -1,39 +1,475 @@
-import { MessageCircle } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { MessageSquareOff, PanelRight, Shield, SquarePen } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
-import { useDefaultProject } from '@/api/hooks'
-import { Page } from '@/components/Page'
+import { useMatch, useNavigate, useSearchParams } from 'react-router'
+import { isApiError } from '@/api/client'
+import { isAdminRole, useDefaultProject, useProjects, useWorkspaces } from '@/api/hooks'
+import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { modKeyLabel } from '@/components/ui/Kbd'
+import { Mark } from '@/components/ui/Mark'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { Tooltip } from '@/components/ui/Tooltip'
+import { iconSm } from '@/components/ui/icon'
+import { MemoryDetail } from '@/features/memories/MemoryDetail'
+import { canEdit } from '@/features/pages/roles'
+import { DockedPanel } from '@/features/shell/DockedPanel'
+import { useShell } from '@/features/shell/ShellContext'
+import { ToolPage } from '@/features/shell/ToolPage'
+import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { paths } from '@/lib/paths'
+import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
+import { askKeys, useConversation, usePreferences, useSuggestions } from './api'
+import type { AskRequest, AskSource, AskTurn, ConversationDetail } from './api'
+import { Composer, ScopeMenu } from './Composer'
+import { Conversations } from './Conversations'
+import { askPaths } from './paths'
+import { PrivacyDialog } from './PrivacyDialog'
+import {
+  logsUnanswered,
+  scopeFromParams,
+  scopeOfConversation,
+  scopeParams,
+  scopeRequest,
+} from './scope'
+import type { Scope } from './scope'
+import { useSourceTargets } from './sourceLinks'
+import { Thread, useFollowAnswer } from './Thread'
+import type { TurnContext, TurnView } from './Turn'
+import { useLiveAnswer } from './useLiveAnswer'
+import type { LiveTurn } from './useLiveAnswer'
 
 export function AskPage() {
   const { t } = useTranslation('ask')
+  const conversationId = useMatch('/w/:workspace/ask/:conversationId')?.params.conversationId
   const workspace = useCurrentWorkspace()
-  const project = useDefaultProject(workspace.id)
-  usePageTitle(t('title'))
+  const workspaceName = useWorkspaceLabel()(workspace)
+  const projects = useProjects(workspace.id).data
+  const workspaces = useWorkspaces()
+  const defaultProject = useDefaultProject(workspace.id)
+  const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const preferences = usePreferences().data
+  const narrow = useMediaQuery(NARROW_SCREEN)
+  const targets = useSourceTargets()
+  const conversation = useConversation(conversationId)
+  usePageTitle(
+    conversation.data?.title ? { label: t('title'), href: paths.ask(workspace.slug) } : t('title'),
+    ...(conversation.data?.title ? [conversation.data.title] : []),
+  )
+
+  const scope: Scope = conversation.data
+    ? scopeOfConversation(conversation.data, projects)
+    : scopeFromParams(params, projects)
+  const isAdmin = isAdminRole(workspace.role)
+  const editsProjects = (projects ?? []).some((project) => canEdit(project.role))
+  const seesHealth = isAdmin || editsProjects
+  const seesHealthHere =
+    isAdmin ||
+    (scope.kind === 'project' && canEdit(projects?.find((p) => p.id === scope.project.id)?.role))
+
+  const [draft, setDraft] = useState('')
+  const [sourcesOnly, setSourcesOnly] = useState(false)
+  // The conversations column: open beside the thread on wide screens unless hidden, on demand below.
+  const [listChoice, setListChoice] = useState<boolean | null>(null)
+  const [privacyOpen, setPrivacyOpen] = useState(false)
+  const [announcement, setAnnouncement] = useState('')
+  // Saved turns keep the key and the searched query of their live turn: no remount, no jump.
+  const [kept, setKept] = useState<Record<string, { key: string; query: string | null }>>({})
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  // The thread scrolls with the sheet; the composer stays pinned to its bottom edge.
+  const { scrollElement: scroller, panelMode } = useShell()
+  const scrollerRef = useRef(scroller)
+  useLayoutEffect(() => {
+    scrollerRef.current = scroller
+  })
+  const ownNavigation = useRef(false)
+  // Where the sheet was scrolled when an answer opened its new conversation.
+  const keptScroll = useRef<number | null>(null)
+
+  const focusComposer = useCallback((select = false) => {
+    requestAnimationFrame(() => {
+      const input = inputRef.current
+      if (!input || document.querySelector('[role="dialog"][data-state="open"]')) return
+      // The composer is pinned in view: focusing it must never scroll the sheet or the frame.
+      input.focus({ preventScroll: true })
+      if (select) input.select()
+    })
+  }, [])
+
+  const onResult = (turn: AskTurn, live: LiveTurn, request: AskRequest) => {
+    setKept((current) => ({ ...current, [turn.id]: { key: live.key, query: live.query } }))
+    const id = turn.conversation_id
+    queryClient.setQueryData<ConversationDetail>(askKeys.conversation(id), (detail) =>
+      detail
+        ? { ...detail, updated_at: turn.created_at, turns: [...detail.turns, turn] }
+        : {
+            id,
+            title: turn.question.slice(0, 120),
+            workspace_id: request.workspace_id ?? null,
+            project_id: request.project_id ?? null,
+            created_at: turn.created_at,
+            updated_at: turn.created_at,
+            turns: [turn],
+          },
+    )
+    void queryClient.invalidateQueries({ queryKey: askKeys.conversations })
+    if (id !== conversationId) {
+      ownNavigation.current = true
+      keptScroll.current = scrollerRef.current?.scrollTop ?? null
+      // Outside a transition: the next question must already see the new address.
+      void navigate(askPaths.conversation(workspace.slug, id), {
+        replace: !conversationId,
+        flushSync: true,
+      })
+    }
+    setAnnouncement(announce(turn, t))
+    focusComposer()
+  }
+
+  const live = useLiveAnswer({
+    onResult,
+    onRestore: (question) => {
+      setDraft(question)
+      focusComposer()
+    },
+  })
+  const { reset } = live
+
+  // Follows the answer while it is written, unless the person scrolled up to read.
+  const savedTurns = conversationId ? (conversation.data?.turns.length ?? 0) : 0
+  const followingRef = useFollowAnswer(
+    scroller,
+    `${savedTurns}:${live.live?.phase ?? ''}:${live.live?.sources?.length ?? -1}:${live.live?.text.length ?? 0}`,
+  )
+
+  // A conversation of another workspace opens there, where its sources and scope belong.
+  const elsewhere = workspaces.find(
+    (item) => item.id === conversation.data?.workspace_id && item.id !== workspace.id,
+  )
+  useEffect(() => {
+    if (elsewhere && conversationId) {
+      void navigate(askPaths.conversation(elsewhere.slug, conversationId), { replace: true })
+    }
+  }, [elsewhere, conversationId, navigate])
+
+  // Opening another conversation leaves the one being answered, and shows its newest answer.
+  // A new page starts at the top of the sheet (the shell scrolls it there before this runs):
+  // the conversation an answer just created keeps the place it was read at instead.
+  useEffect(() => {
+    const element = scrollerRef.current
+    if (ownNavigation.current) {
+      ownNavigation.current = false
+      if (element && keptScroll.current !== null) element.scrollTo({ top: keptScroll.current })
+      keptScroll.current = null
+      return
+    }
+    reset()
+    followingRef.current = true
+    element?.scrollTo({ top: element.scrollHeight })
+  }, [conversationId, reset, followingRef])
+
+  const ask = (text: string, options: { scope?: Scope; fresh?: boolean } = {}) => {
+    const question = text.trim()
+    if (!question || live.busy) return
+    const fresh = options.fresh || !conversationId
+    const target = options.scope ?? scope
+    if (fresh && conversationId) {
+      ownNavigation.current = true
+      void navigate(`${paths.ask(workspace.slug)}?${scopeParams(new URLSearchParams(), target)}`, {
+        flushSync: true,
+      })
+    }
+    followingRef.current = true
+    setDraft('')
+    setAnnouncement(t('live.asking'))
+    void live.ask({
+      question,
+      mode: sourcesOnly ? 'sources_only' : 'answer',
+      // A conversation keeps its own scope: only new ones say where to search.
+      ...(fresh ? scopeRequest(target, workspace) : { conversation_id: conversationId }),
+    })
+  }
+
+  // A question handed over by the command palette or another screen (?q=…).
+  const handed = params.get('q')
+  const handledHanded = useRef<string | null>(null)
+  useEffect(() => {
+    if (!handed || (params.get('project') && !projects)) return
+    // After mounting has settled, so that a remount does not stop the question.
+    const timer = window.setTimeout(() => {
+      if (handledHanded.current === handed) return
+      handledHanded.current = handed
+      const next = new URLSearchParams(params)
+      next.delete('q')
+      setParams(next, { replace: true })
+      ask(handed, { fresh: true })
+    })
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handed, projects])
+
+  const turns = conversationId ? (conversation.data?.turns ?? []) : []
+  const views: TurnView[] = turns.map((turn) => ({
+    key: kept[turn.id]?.key ?? turn.id,
+    question: turn.question,
+    query: kept[turn.id]?.query ?? null,
+    phase: 'done',
+    text: turn.answer ?? '',
+    sources: turn.sources,
+    mode: turn.mode,
+    turn,
+  }))
+  if (live.live) views.push({ ...live.live, turn: null })
+
+  const openSource = (source: AskSource) => {
+    const found = targets.target(source)
+    if (found.kind === 'link') void navigate(found.href)
+    else if (found.kind === 'panel') {
+      if (narrow) void navigate(paths.memory(workspace.slug, found.itemId))
+      else {
+        const next = new URLSearchParams(params)
+        next.set('item', found.itemId)
+        setParams(next)
+      }
+    }
+  }
+  const panelItem = params.get('item')
+  const closePanel = () => {
+    const next = new URLSearchParams(params)
+    next.delete('item')
+    setParams(next)
+  }
+
+  const startNew = () => {
+    if (panelMode !== 'docked') setListChoice(false)
+    setDraft('')
+    void navigate(`${paths.ask(workspace.slug)}?${scopeParams(new URLSearchParams(), scope)}`)
+    focusComposer()
+  }
+
+  const context: TurnContext = {
+    conversationId: conversationId ?? null,
+    canWiden: scope.kind !== 'all',
+    isAdmin,
+    seesHealth: seesHealthHere,
+    logs: logsUnanswered(scope, preferences?.log_questions),
+    onAskAgain: (question) => ask(question),
+    onRephrase: (question) => {
+      setDraft(question)
+      focusComposer(true)
+    },
+    onWiden: (question) => ask(question, { scope: { kind: 'all' }, fresh: true }),
+    onOpenSource: openSource,
+  }
+
+  const lastQuestion = views.at(-1)?.question
+  const notFound = conversationId && conversation.isError && isApiError(conversation.error, 404)
+
+  const list = (
+    <Conversations
+      currentId={conversationId}
+      onDeletedCurrent={startNew}
+      onPrivacy={() => {
+        if (panelMode !== 'docked') setListChoice(false)
+        setPrivacyOpen(true)
+      }}
+      seesHealth={seesHealth}
+      onClose={() => setListChoice(false)}
+    />
+  )
+
+  const listOpen = (listChoice ?? panelMode === 'docked') && !panelItem
+
   return (
-    <Page title={t('title')} lead={t('lead')}>
-      <EmptyState
-        icon={MessageCircle}
-        titleAs="h2"
-        title={t('emptyTitle')}
-        description={t('emptyBody')}
-        actions={
-          <>
-            <Button asChild variant="primary">
-              <Link to={paths.sources(workspace.slug)}>{t('source')}</Link>
-            </Button>
-            {project ? (
-              <Button asChild variant="secondary">
-                <Link to={paths.project(workspace.slug, project.slug)}>{t('page')}</Link>
+    <ToolPage mode="scroll" className="[overflow-anchor:none]">
+      <TopBarSlot slot="actions">
+        <Tooltip content={t('list.new')} shortcut={`${modKeyLabel()}J`}>
+          <Button variant="ghost" size="sm" onClick={startNew}>
+            <SquarePen aria-hidden />
+            <span className="max-sm:sr-only">{t('list.new')}</span>
+          </Button>
+        </Tooltip>
+        {listOpen ? null : (
+          <Button variant="ghost" size="sm" onClick={() => setListChoice(true)}>
+            <PanelRight aria-hidden />
+            <span className="max-sm:sr-only">{t('list.show')}</span>
+          </Button>
+        )}
+      </TopBarSlot>
+
+      <div className="mx-auto w-full max-w-[calc(var(--measure)+4rem)] flex-1 px-4 pt-6 pb-10 sm:px-8 sm:pt-10">
+        {notFound ? (
+          <EmptyState
+            icon={MessageSquareOff}
+            titleAs="h2"
+            title={t('notFound.title')}
+            description={t('notFound.body')}
+            actions={
+              <Button variant="primary" onClick={startNew}>
+                {t('list.new')}
               </Button>
-            ) : null}
-          </>
-        }
-        className="max-w-none rounded-lg border border-dashed border-border-strong p-6"
-      />
-    </Page>
+            }
+          />
+        ) : conversationId && conversation.isError ? (
+          <LoadError error={conversation.error} onRetry={() => void conversation.refetch()} />
+        ) : conversationId && conversation.isPending && !live.live ? (
+          <ThreadSkeleton />
+        ) : views.length ? (
+          <Thread views={views} context={context} />
+        ) : (
+          <Welcome
+            projectId={scope.kind === 'project' ? scope.project.id : defaultProject?.id}
+            onAsk={(question) => ask(question)}
+          />
+        )}
+      </div>
+
+      {/* Pinned to the bottom of the sheet: the thread scrolls under the glass. */}
+      <div className="sticky bottom-0 z-(--z-bar) px-2 pb-2 sm:px-6 sm:pb-4">
+        <div className="mx-auto w-full max-w-[calc(var(--measure)+2rem)]">
+          <Composer
+            inputRef={inputRef}
+            value={draft}
+            onChange={setDraft}
+            onSubmit={() => ask(draft)}
+            onStop={live.stop}
+            busy={live.busy}
+            onEditLast={lastQuestion ? () => setDraft(lastQuestion) : undefined}
+            sourcesOnly={sourcesOnly}
+            onSourcesOnly={setSourcesOnly}
+            notice={live.notice}
+            onNoticeDone={live.clearNotice}
+            placeholder={views.length ? t('composer.followUp') : t('composer.placeholder')}
+            scope={
+              <ScopeMenu
+                scope={scope}
+                locked={Boolean(conversationId)}
+                workspaceName={workspaceName}
+                projects={projects ?? []}
+                onChange={(next) => setParams(scopeParams(params, next), { replace: true })}
+              />
+            }
+          />
+        </div>
+      </div>
+
+      <DockedPanel
+        label={t('list.title')}
+        open={listOpen}
+        onOpenChange={(open) => setListChoice(open)}
+        className="overflow-hidden"
+      >
+        {list}
+      </DockedPanel>
+
+      {/* A source opens beside the answer, in place of the conversations. */}
+      <DockedPanel
+        label={t('sources.panel')}
+        open={Boolean(panelItem) && !narrow}
+        onOpenChange={(open) => {
+          if (!open) closePanel()
+        }}
+      >
+        {panelItem ? (
+          <MemoryDetail
+            key={panelItem}
+            itemId={panelItem}
+            variant="panel"
+            hrefFor={(itemId) => paths.memory(workspace.slug, itemId)}
+            onClose={closePanel}
+          />
+        ) : null}
+      </DockedPanel>
+
+      <PrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} />
+      <div aria-live="polite" className="sr-only">
+        {announcement}
+      </div>
+    </ToolPage>
+  )
+}
+
+/** What a screen reader hears when an answer is ready: the outcome, then the text. */
+function announce(turn: AskTurn, t: ReturnType<typeof useTranslation<'ask'>>['t']): string {
+  if (turn.outcome === 'answered' && turn.answer) {
+    return `${t('live.answered')} ${turn.answer.replace(/\s*\[[\d,\s;]+\]/g, '')}`
+  }
+  if (turn.outcome === 'not_covered') return t('notCovered.title')
+  if (turn.outcome === 'no_model') return t('noModel.title')
+  if (turn.outcome === 'sources_only') return t('sourcesOnly.lead')
+  return t('providerError.title')
+}
+
+function ThreadSkeleton() {
+  const { t } = useTranslation()
+  return (
+    <div aria-busy className="grid gap-4">
+      <span className="sr-only">{t('ui.loading')}</span>
+      <Skeleton className="h-6 w-2/3" />
+      <Skeleton className="mt-4 h-3 w-full" />
+      <Skeleton className="h-3 w-11/12" />
+      <Skeleton className="h-3 w-4/5" />
+    </div>
+  )
+}
+
+/** A new question: what Ask Syna does, what it can read, and a few places to start. */
+function Welcome({
+  projectId,
+  onAsk,
+}: {
+  projectId: string | undefined
+  onAsk: (question: string) => void
+}) {
+  const { t } = useTranslation('ask')
+  const suggestions = useSuggestions(projectId).data?.items ?? []
+  return (
+    <div className="pt-[6vh]">
+      <Mark size={28} className="text-fg" />
+      <h1 className="mt-5 font-display text-3xl leading-tight font-bold tracking-display">
+        {t('title')}
+      </h1>
+      <p className="mt-3 max-w-(--measure) text-lg leading-relaxed text-fg-muted">
+        {t('welcome.what')}
+      </p>
+      <p className="mt-4 flex max-w-(--measure) items-start gap-2 text-sm text-fg-subtle">
+        <Shield aria-hidden className={`${iconSm} mt-0.5 shrink-0`} />
+        {t('welcome.honest')}
+      </p>
+      {suggestions.length ? (
+        <section aria-labelledby="ask-suggestions" className="mt-10">
+          <h2 id="ask-suggestions" className="text-xs font-semibold text-fg-subtle">
+            {t('welcome.suggestions')}
+          </h2>
+          <ul className="mt-2 grid border-t border-border">
+            {suggestions.map((item) => {
+              const question = t('welcome.about', { title: item.title })
+              return (
+                <li key={item.item_id} className="border-b border-border">
+                  <button
+                    type="button"
+                    onClick={() => onAsk(question)}
+                    className="flex w-full cursor-pointer items-center gap-3 py-3 text-left text-md text-fg-muted transition-colors duration-(--duration-fast) ease-out hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
+                  >
+                    <span className="min-w-0 flex-1 truncate">{question}</span>
+                    <span aria-hidden className="text-fg-subtle">
+                      ↵
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      ) : null}
+      <p className="mt-10 text-xs text-fg-subtle">
+        {t('welcome.shortcut', { keys: `${modKeyLabel()}J` })}
+      </p>
+    </div>
   )
 }

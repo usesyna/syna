@@ -1,0 +1,60 @@
+import { useQueries } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
+import { api, unwrap } from '@/api/client'
+import { useLevels, useMe, useProjects } from '@/api/hooks'
+import type { Workspace } from '@/api/hooks'
+import { levelName } from '@/components/LevelTag'
+import { useSourceName } from '@/features/memories/marks'
+import { pageKeys } from '@/features/pages/api'
+import { useMembers } from '@/features/people/api'
+import { useConnections } from '@/features/sources/api'
+import type { RuleShape, SentenceContext } from './sentence'
+
+/** The pages a rule names by id. */
+function pageIds(rules: RuleShape[]): string[] {
+  const ids = new Set<string>()
+  for (const rule of rules) {
+    if (rule.trigger.type === 'page' && rule.trigger.page_id) ids.add(rule.trigger.page_id)
+    if ('page_id' in rule.action && rule.action.page_id) ids.add(rule.action.page_id)
+  }
+  return [...ids]
+}
+
+/** Everything the sentences of these rules name, resolved for the reader. */
+export function useSentenceContext(workspace: Workspace, rules: RuleShape[]): SentenceContext {
+  const { t, i18n } = useTranslation('automations')
+  const { t: tCommon } = useTranslation()
+  const { t: tPages } = useTranslation('pages')
+  const me = useMe().data
+  const projects = useProjects(workspace.id).data ?? []
+  const levels = useLevels(workspace.id).data ?? []
+  const members = useMembers(workspace.id, workspace.kind !== 'personal').data ?? []
+  const connections = useConnections(workspace.id).data ?? []
+  const sourceName = useSourceName()
+  const pages = useQueries({
+    queries: pageIds(rules).map((id) => ({
+      queryKey: pageKeys.page(id),
+      queryFn: () =>
+        unwrap(api.GET('/api/v1/pages/{page_id}', { params: { path: { page_id: id } } })),
+      retry: false,
+      staleTime: 60_000,
+    })),
+  })
+  return {
+    t,
+    language: i18n.resolvedLanguage ?? 'en',
+    projectName: (id) => projects.find((project) => project.id === id)?.name,
+    connectionName: (id) => connections.find((connection) => connection.id === id)?.name,
+    levelName: (rank) => {
+      const level = levels.find((item) => item.rank === rank)
+      return level ? levelName(level, tCommon) : String(rank)
+    },
+    personName: (id) =>
+      id === me?.user.id ? me.user.name : members.find((member) => member.user_id === id)?.name,
+    pageTitle: (id) => {
+      const page = pages.find((query) => query.data?.id === id)?.data
+      return page ? page.title || tPages('untitled') : undefined
+    },
+    sourceName,
+  }
+}

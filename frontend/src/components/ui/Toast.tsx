@@ -18,7 +18,7 @@ export function ToastViewport({
   return (
     <ToastPrimitive.Viewport
       className={cn(
-        'fixed right-4 bottom-4 z-[100] flex w-90 max-w-[calc(100vw-2rem)] flex-col gap-2 outline-none',
+        'fixed right-4 bottom-4 z-(--z-toast) flex w-90 max-w-[calc(100vw-2rem)] flex-col gap-2 outline-none',
         className,
       )}
       {...props}
@@ -49,16 +49,18 @@ export function Toast({
     <ToastPrimitive.Root
       type={tone === 'error' ? 'foreground' : 'background'}
       className={cn(
-        'flex w-full items-center gap-2.5 rounded-md border border-border-strong bg-raised py-2.5 pr-2 pl-3 text-sm shadow-pop',
+        'glass flex min-h-11 w-full items-center gap-2 rounded-lg py-1.5 pr-1.5 pl-3 text-sm font-medium',
+        'origin-bottom-right data-[state=open]:anim-pop data-[state=closed]:anim-exit',
+        'data-[swipe=move]:translate-x-(--radix-toast-swipe-move-x) data-[swipe=end]:anim-fade-out',
         className,
       )}
       {...props}
     >
-      <Icon aria-hidden className={tone === 'error' ? 'text-danger-text' : 'text-success'} />
+      <Icon aria-hidden className={tone === 'error' ? 'text-danger-text' : 'text-success-text'} />
       <div className="min-w-0 flex-1">
         <ToastPrimitive.Title className="font-medium">{title}</ToastPrimitive.Title>
         {description ? (
-          <ToastPrimitive.Description className="text-xs text-fg-subtle">
+          <ToastPrimitive.Description className="text-xs font-regular text-fg-muted">
             {description}
           </ToastPrimitive.Description>
         ) : null}
@@ -68,7 +70,7 @@ export function Toast({
           <button
             type="button"
             onClick={action.onClick}
-            className="cursor-pointer px-1 font-semibold text-secondary-text underline-offset-2 hover:underline"
+            className="h-(--control-sm) cursor-pointer rounded-md px-2 font-semibold text-secondary-text transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover"
           >
             {action.label}
           </button>

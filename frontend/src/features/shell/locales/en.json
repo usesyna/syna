@@ -22,13 +22,22 @@
     "home": "Go to home"
   },
   "palette": {
+    "create": "Create",
+    "writeNote": "Write a note",
     "workspaces": "Workspaces",
     "projects": "Projects",
     "account": "Account",
     "switchTo": "Switch to {{name}}",
     "accountSettings": "Account and preferences",
+    "security": "Security and two-step verification",
     "tokens": "Access tokens",
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "ask": "Ask Syna…",
+    "askAbout": "Ask Syna: “{{question}}”",
+    "askGroup": "Ask",
+    "viewGroup": "View",
+    "hideSidebar": "Hide the sidebar",
+    "showSidebar": "Show the sidebar"
   },
   "signOutFailed": "You couldn't be signed out. Try again."
 }

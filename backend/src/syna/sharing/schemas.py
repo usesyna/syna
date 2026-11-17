@@ -199,6 +199,9 @@ class PublicPage(BaseModel):
     id: uuid.UUID
     title: str
     kind: PageKind
+    full_width: bool = Field(
+        description="Whether the page is shown across the whole width of the window."
+    )
     content: dict[str, Any] | None = Field(
         description="ProseMirror JSON, limited to the node types and marks of the editor. "
         "Memory citations read `citationPlaceholder`, pages outside the link "

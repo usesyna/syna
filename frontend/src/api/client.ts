@@ -109,8 +109,26 @@ export function onUnauthorized(listener: UnauthorizedListener): () => void {
   return () => unauthorizedListeners.delete(listener)
 }
 
+const twoStepListeners = new Set<UnauthorizedListener>()
+
+/** Called whenever a workspace turns out to require two-step verification this person lacks. */
+export function onTwoStepRequired(listener: UnauthorizedListener): () => void {
+  twoStepListeners.add(listener)
+  return () => twoStepListeners.delete(listener)
+}
+
 api.use({
-  onResponse({ request, response }) {
+  async onResponse({ request, response }) {
+    if (response.status === 403 && twoStepListeners.size > 0) {
+      const body: unknown = await response
+        .clone()
+        .json()
+        .catch(() => null)
+      if (errorBody(body).code === 'workspace.two_step_required') {
+        for (const listener of twoStepListeners) listener()
+      }
+      return
+    }
     if (response.status !== 401) return
     const { pathname } = new URL(request.url, window.location.origin)
     if (SESSIONLESS.some((path) => pathname.startsWith(path))) return

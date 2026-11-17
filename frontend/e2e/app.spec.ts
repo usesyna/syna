@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
+import { watchConsole } from './support'
 
 // Must match e2e/stack.py.
 const SETUP_TOKEN = 'e2e-setup-token'
@@ -68,6 +69,7 @@ test('first run: setup creates the admin and lands in a personal workspace', asy
 })
 
 test('sign out, refused sign in, and sign in back to the page asked for', async () => {
+  const consoleProblems = watchConsole(page)
   await openUserMenu(page)
   await page.getByRole('menuitem', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
@@ -81,6 +83,8 @@ test('sign out, refused sign in, and sign in back to the page asked for', async 
   await signIn(page, ada)
   await expect(page).toHaveURL(/\/account\/tokens$/)
   await expect(page.getByRole('heading', { name: 'Access tokens' })).toBeVisible()
+  // Signing out and in again logs nothing the app did wrong.
+  expect(consoleProblems).toEqual([])
 })
 
 test('create a company workspace and a project in it', async () => {
@@ -196,6 +200,8 @@ test('create an access token, use it, and revoke it', async ({ request }) => {
 test('an expired session sends to sign in, and back to the same page', async () => {
   await page.goto('/w/acme-corp')
   await expect(page.getByRole('heading', { name: 'Welcome, Ada' })).toBeVisible()
+  // Let the home finish loading, so that the first request without a session is the click.
+  await page.waitForLoadState('networkidle')
   await context.clearCookies()
 
   await page.getByRole('link', { name: 'People', exact: true }).click()
@@ -379,6 +385,12 @@ test('model settings: the test button explains an unconfigured provider', async 
   await answers.getByRole('button', { name: 'Save' }).click()
   await expect(answers.getByText('The address must start with https://.')).toBeVisible()
 
+  // A private address the instance does not allow is refused by the server.
+  await answers.getByRole('textbox', { name: /Base URL/ }).fill('https://10.0.0.1/v1')
+  await answers.getByRole('button', { name: 'Save' }).click()
+  await expect(answers.getByText(/Syna can't connect to this address/)).toBeVisible()
+
+  // The e2e stack allows 127.0.0.1, where nothing answers.
   await answers.getByRole('textbox', { name: /Base URL/ }).fill('https://127.0.0.1:9/v1')
   await answers.getByRole('button', { name: 'Save' }).click()
   await expect(answers.getByText('Set for this workspace')).toBeVisible()
@@ -435,7 +447,8 @@ test('instance status says what needs attention', async () => {
     })
     .click()
   await expect(page.getByRole('heading', { name: 'Status', level: 1 })).toBeVisible()
-  // The end-to-end stack runs no worker.
-  await expect(page.getByText(/No worker is running/)).toBeVisible()
+  // The end-to-end stack runs one worker, for uploads and imports.
+  await expect(page.getByText(/1 worker running, last heard from/)).toBeVisible()
+  await expect(page.getByText(/No worker is running/)).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Database' })).toBeVisible()
 })

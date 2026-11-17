@@ -106,6 +106,10 @@ class DatabaseOut(BaseModel):
     views: list[DatabaseViewOut]
     templates: list[DatabaseTemplateOut]
     role: Role = Field(description="Role of the caller: viewers read only.")
+    full_width: bool = Field(
+        description="Whether the page uses the whole width of the window; editors change it "
+        "with `PATCH /pages/{page_id}`."
+    )
     breadcrumbs: list[PageBreadcrumb]
     created_at: datetime
     updated_at: datetime
