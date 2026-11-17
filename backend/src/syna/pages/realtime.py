@@ -25,16 +25,20 @@ channel that relays updates between processes; see the README.
 
 import asyncio
 import contextlib
+import json
 import logging
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import WebSocket, status
 from pycrdt import (
     Awareness,
+    Decoder,
     Doc,
+    Encoder,
     TransactionEvent,
     YMessageType,
     YSyncMessageType,
@@ -112,6 +116,8 @@ class Connection:
         self.outbox: asyncio.Queue[bytes] = asyncio.Queue(OUTBOX_LIMIT)
         # Awareness client ids announced through this connection, removed when it closes.
         self.awareness_clients: set[int] = set()
+        # Stamped into the awareness state of this client, when set: see `Room.receive`.
+        self.identity: dict[str, Any] | None = None
         self.close_code: int | None = None
         self.close_reason: str | None = None
         # Wakes the watcher: to close the connection, or to check access again now.
@@ -131,6 +137,16 @@ class Connection:
             self.close_code = code
             self.close_reason = reason
         self.wake.set()
+
+
+def _stamp(state: str, identity: dict[str, Any]) -> str:
+    """The awareness state (JSON) with ``identity`` merged into its ``user`` field."""
+    value = json.loads(state)
+    if not isinstance(value, dict):
+        return state
+    user = value.get("user")
+    value["user"] = {**(user if isinstance(user, dict) else {}), **identity}
+    return json.dumps(value)
 
 
 class Room:
@@ -191,9 +207,44 @@ class Room:
                 self._apply(connection, read_message(message[2:]))
             # Updates from a viewer are dropped: the document they see stays the shared one.
         elif kind == YMessageType.AWARENESS:
-            self.awareness.apply_awareness_update(read_message(message[1:]), connection)
+            update = self._awareness_update(connection, read_message(message[1:]))
+            if update is not None:
+                self.awareness.apply_awareness_update(update, connection)
         elif kind == _QUERY_AWARENESS:
             self._send_awareness(connection)
+
+    def _awareness_update(self, connection: Connection, update: bytes) -> bytes | None:
+        """What a client may announce: only its own awareness clients, with its identity.
+
+        A client cannot set, change or remove the state of an awareness client
+        another user announced: those entries are dropped (a second tab or a
+        reconnection of the same user is not another user). When the
+        connection has an ``identity`` it is merged into the ``user`` field of
+        every state, over what the client wrote, so nobody can present
+        themselves as someone else.
+        """
+        decoder = Decoder(update)
+        entries: list[tuple[int, int, str]] = []
+        for _ in range(decoder.read_var_uint()):
+            client_id, clock = decoder.read_var_uint(), decoder.read_var_uint()
+            state = decoder.read_var_string()
+            if any(
+                client_id in other.awareness_clients and other.user_id != connection.user_id
+                for other in self.connections
+            ):
+                continue
+            if connection.identity is not None:
+                state = _stamp(state, connection.identity)
+            entries.append((client_id, clock, state))
+        if not entries:
+            return None
+        encoder = Encoder()
+        encoder.write_var_uint(len(entries))
+        for client_id, clock, state in entries:
+            encoder.write_var_uint(client_id)
+            encoder.write_var_uint(clock)
+            encoder.write_var_string(state)
+        return encoder.to_bytes()
 
     def _apply(self, connection: Connection, update: bytes) -> None:
         if update == _EMPTY_UPDATE:
@@ -346,6 +397,10 @@ class RoomManager:
     def __init__(self) -> None:
         self._rooms: dict[uuid.UUID, Room] = {}
         self._lock = asyncio.Lock()
+
+    async def identify(self, user_id: uuid.UUID) -> dict[str, Any] | None:
+        """What the server stamps into the ``user`` of a client's awareness; None: nothing."""
+        return None
 
     @contextlib.asynccontextmanager
     async def open(self, page_id: uuid.UUID) -> AsyncIterator[Room]:
@@ -547,6 +602,7 @@ async def serve(
         await websocket.close(denied.code)
         return
     connection = Connection(websocket, user_id, can_write)
+    connection.identity = await manager.identify(user_id)
     try:
         async with manager.open(page_id) as room:
             room.join(connection)

@@ -286,6 +286,40 @@ async def test_awareness_is_relayed_and_removed_when_a_client_leaves(
     await carol.leave()
 
 
+async def test_a_client_cannot_speak_for_the_awareness_of_another_user(
+    world: World, server: Server
+) -> None:
+    page = await create(world.editor, world.general, "Shared")
+    alice = await Collaborator.join(server, world.editor, page)
+    bob = await Collaborator.join(server, world.admin, page)
+    await alice.announce({"user": {"name": "Alice"}})
+    await eventually(lambda: alice.doc.client_id in bob.others)
+
+    async def forge(state: dict | None, clock: int) -> None:
+        body = json.dumps(state).encode()
+        update = (
+            write_var_uint(1)
+            + write_var_uint(alice.doc.client_id)
+            + write_var_uint(clock)
+            + write_var_uint(len(body))
+            + body
+        )
+        await bob.socket.send(create_awareness_message(update))
+
+    await forge({"user": {"name": "Not Alice"}}, clock=1000)
+    await forge(None, clock=1001)
+    await bob.delivered()
+
+    # Neither the new state nor the removal of Alice's presence got through.
+    assert bob.others[alice.doc.client_id] == {"user": {"name": "Alice"}}
+    carol = await Collaborator.join(server, world.owner, page)
+    await carol.socket.send(bytes([QUERY_AWARENESS]))
+    await eventually(lambda: carol.others.get(alice.doc.client_id) == {"user": {"name": "Alice"}})
+    await carol.leave()
+    await alice.leave()
+    await bob.leave()
+
+
 async def test_other_kinds_of_page_are_stored_and_synchronized_as_they_are(
     world: World, server: Server, db: AsyncSession
 ) -> None:
