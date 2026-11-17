@@ -56,7 +56,9 @@ Audited, for channels: ``conversation.create``, ``conversation.update``,
 ``conversation.unarchive``, ``conversation_member.add``,
 ``conversation_member.remove``, ``conversation_member.change_role``. The target
 is the conversation; the metadata carries ``kind``, ``is_private``,
-``project_id`` and ``level_rank``, and never the name of a private channel.
+``project_id`` and ``level_rank``, and never the name of a channel: the
+workspace audit log lists the events of a conversation only to an admin who can
+read it.
 
 Not audited, for subscribers only: the same events of direct and group
 conversations, and ``message.create``, ``message.update``, ``message.delete``.

@@ -26,10 +26,11 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, status
-from sqlalchemy import Row, Select, and_, false, or_, select
+from sqlalchemy import ColumnElement, Row, Select, and_, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions, realtime
+from syna.audit import router as audit
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
@@ -198,6 +199,47 @@ def recipients(conversation: Conversation) -> realtime.Recipients:
     return realtime.to_recipients(
         "conversation", conversation.id, workspace_id=conversation.workspace_id
     )
+
+
+# --- The audit log ----------------------------------------------------------
+
+
+async def _audited_conversation(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    target_id: ColumnElement[str | None],
+) -> ColumnElement[bool]:
+    """The events of a conversation are listed to an admin who can read it now."""
+    readable = readable_conversations(principal, workspace_id=workspace_id)
+    ids = await session.scalars(readable.with_only_columns(Conversation.id))
+    return target_id.in_([str(conversation_id) for conversation_id in ids])
+
+
+async def _audited_audience(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    target_id: ColumnElement[str | None],
+) -> ColumnElement[bool]:
+    """The audience of a conversation is listed with the conversation."""
+    readable = (
+        readable_conversations(principal, workspace_id=workspace_id)
+        .with_only_columns(Conversation.id)
+        .subquery()
+    )
+    hidden = await session.scalars(
+        select(Conversation.audience_id).where(
+            Conversation.workspace_id == workspace_id,
+            Conversation.audience_id.is_not(None),
+            Conversation.id.not_in(select(readable.c.id)),
+        )
+    )
+    return target_id.not_in([str(audience_id) for audience_id in hidden])
+
+
+audit.restrict_to_readers("conversation", _audited_conversation)
+audit.restrict_to_readers("audience", _audited_audience)
 
 
 async def _resolve_recipients(

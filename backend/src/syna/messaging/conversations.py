@@ -446,14 +446,13 @@ async def create_channel(
     member = await _add_member(session, conversation, access.user_id, manager=True)
     if conversation.is_private:
         await _ensure_audience(session, conversation)
-    # The name of a private channel is content of its members: it stays out of the audit log.
-    name = {} if conversation.is_private else {"name": conversation.name}
+    # A name is content: the audit log keeps the id, and a reader who can read the
+    # channel gets its name from the API.
     await _emit(
         session,
         conversation,
         "conversation.create",
         exclude_from_memory=conversation.exclude_from_memory,
-        **name,
     )
     await realtime.publish(
         session,
@@ -621,7 +620,6 @@ async def update(
     # meanwhile (``syna.messaging.mirror``).
     await session.refresh(conversation, with_for_update=True)
     changed: list[str] = []
-    renamed: dict[str, Any] = {}
     readers_changed = False
     promoted: ConversationMember | None = None
 
@@ -629,8 +627,6 @@ async def update(
         await _ensure_name_free(
             session, principal, conversation.workspace_id, payload.name, except_id=conversation.id
         )
-        if not conversation.is_private:
-            renamed = {"name": {"from": conversation.name, "to": payload.name}}
         conversation.name = payload.name
         changed.append("name")
     if payload.topic is not None and payload.topic != conversation.topic:
@@ -640,8 +636,8 @@ async def update(
         conversation.description = payload.description
         changed.append("description")
     if changed:
-        # Topics and descriptions are content: the log records that they changed, not the text.
-        await _emit(session, conversation, "conversation.update", fields=changed, **renamed)
+        # Names, topics and descriptions are content: the log records that they changed.
+        await _emit(session, conversation, "conversation.update", fields=changed)
 
     exclude = payload.exclude_from_memory
     if exclude is not None and exclude != conversation.exclude_from_memory:

@@ -7,10 +7,12 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.audit.models import AuditEvent
 from syna.messaging.models import Conversation
 
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, join, my_conversations, open_direct
+from .migration_support import run_migration
 
 
 @pytest.fixture
@@ -72,7 +74,6 @@ async def test_an_editor_creates_a_channel_and_manages_it(api: Api, world: World
         "project_id": world.general,
         "level_rank": 10,
         "exclude_from_memory": False,
-        "name": "Launch",
     }
 
 
@@ -199,6 +200,8 @@ async def test_private_channels_grow_only_through_their_managers(
     third = await api.join(world.owner, world.acme, "third@example.com", clearance_rank=10)
     private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
     public = await create_channel(world.editor, world.general, "Lunch")
+    # An admin reads the events of a private channel in the audit log as one of its members.
+    await add_member(world.editor, private, world.admin)
     await add_member(world.editor, private, peer)
 
     assert (await add_member(peer, private, third)).status_code == 403
@@ -219,7 +222,7 @@ async def test_private_channels_grow_only_through_their_managers(
     assert missing.status_code == 404
     actions = [
         (event["action"], event["metadata"].get("user_id"), event["metadata"].get("via"))
-        for event in await api.audit(world.owner, world.acme, target_type="conversation")
+        for event in await api.audit(world.admin, world.acme, target_type="conversation")
         if event["target_id"] == private["id"] and "member" in event["action"]
     ]
     assert actions == [
@@ -227,6 +230,7 @@ async def test_private_channels_grow_only_through_their_managers(
         ("conversation_member.add", str(third.id), "add"),
         ("conversation_member.change_role", str(peer.id), None),
         ("conversation_member.add", str(peer.id), "add"),
+        ("conversation_member.add", str(world.admin.id), "add"),
     ]
 
 
@@ -248,7 +252,7 @@ async def test_a_private_channel_keeps_a_manager_while_it_has_members(
     assert (await world.editor.client.post(f"/conversations/{cid}/leave")).status_code == 204
     await assert_hidden(world.editor, world.acme, private)
     assert await managers() == {str(peer.id)}
-    [event] = await api.audit(world.owner, world.acme, action="conversation_member.change_role")
+    [event] = await api.audit(world.admin, world.acme, action="conversation_member.change_role")
     assert event["metadata"]["user_id"] == str(peer.id)
     assert event["metadata"]["via"] == "succession"
 
@@ -320,7 +324,7 @@ async def test_channel_settings_belong_to_its_managers_and_project_admins(
         for event in await api.audit(world.owner, world.acme, target_type="conversation")
     }
     assert events["conversation.update"]["fields"] == ["name", "topic", "description"]
-    assert events["conversation.update"]["name"] == {"from": "Launch", "to": "Launch Q3"}
+    assert "Launch Q3" not in str(events)
     assert "Everything launch" not in str(events)
     assert events["conversation.change_memory"]["exclude_from_memory"] is True
 
@@ -661,3 +665,52 @@ async def test_a_token_does_not_bring_a_returning_person_back_into_a_direct_conv
     reopened = await world.editor.client.post(url, json={"user_ids": [str(peer.id)]})
     assert (reopened.status_code, reopened.json()["id"]) == (200, direct["id"])
     assert (await peer.client.get(f"/conversations/{direct['id']}")).status_code == 200
+
+
+async def test_the_audit_log_shows_a_conversation_only_to_who_can_read_it(
+    api: Api, world: World, peer: Actor, db: AsyncSession
+) -> None:
+    board = await create_channel(world.owner, world.general, "Board", level_rank=30)
+    private = await create_channel(world.admin, world.general, "Reorg", is_private=True)
+    await add_member(world.admin, private, peer)
+    hidden = await create_channel(world.editor, world.general, "Hidden", is_private=True)
+    await add_member(world.editor, hidden, peer)
+    lobby = await create_channel(world.admin, world.general, "Lobby", level_rank=0)
+    renamed = await world.admin.client.patch(
+        f"/conversations/{lobby['id']}", json={"name": "Quiet room", "is_private": True}
+    )
+    assert renamed.status_code == 200, renamed.text
+
+    def about(events: list[dict], conversation: dict) -> list[str]:
+        return [e["action"] for e in events if e["target_id"] == conversation["id"]]
+
+    admin_log = await api.audit(world.admin, world.acme)
+    owner_log = await api.audit(world.owner, world.acme)
+    # Names are content: no event carries one, whoever reads the log.
+    for name in ("Board", "Reorg", "Hidden", "Lobby", "Quiet room"):
+        assert name not in str(admin_log + owner_log)
+    # The admin is cleared to 20 and is a member of their two private channels only.
+    assert about(admin_log, board) == []
+    assert about(admin_log, hidden) == []
+    assert about(admin_log, private) == ["conversation_member.add", "conversation.create"]
+    assert "conversation.change_visibility" in about(admin_log, lobby)
+    # The owner reads every public channel and no private one.
+    assert about(owner_log, board) == ["conversation.create"]
+    assert about(owner_log, private) == about(owner_log, hidden) == about(owner_log, lobby) == []
+    assert "conversation_member" not in str([e["action"] for e in owner_log])
+
+    # Names stored before are removed from the log.
+    db.add(
+        AuditEvent(
+            workspace_id=uuid.UUID(world.acme),
+            action="conversation.update",
+            target_type="conversation",
+            target_id=board["id"],
+            outcome="success",
+            details={"fields": ["name"], "name": {"from": "Board", "to": "Council"}},
+        )
+    )
+    await db.commit()
+    await run_migration("6de54ee98627")
+    [stored] = await api.audit(world.owner, world.acme, action="conversation.update")
+    assert stored["metadata"] == {"fields": ["name"]}
