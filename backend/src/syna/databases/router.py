@@ -1,11 +1,12 @@
 """Databases: schema, views, rows, queries, templates and CSV."""
 
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import ValidationError
+from sqlalchemy.exc import DBAPIError
 
 from syna.auth.principal import PrincipalDep
 from syna.databases import csvio, formula, rows, service, views
@@ -13,6 +14,7 @@ from syna.databases.access import (
     DatabaseAccess,
     Reader,
     RowAccess,
+    conflict,
     get_database,
     get_row,
     not_found,
@@ -66,7 +68,24 @@ from syna.permissions import (
 )
 from syna.workspaces.models import Role
 
-router = APIRouter(tags=["databases"])
+
+async def _conflict_on_deadlock() -> AsyncIterator[None]:
+    """A request Postgres aborts to end a deadlock with another one answers 409: retry it.
+
+    Two-way relations write rows of two databases, and changes of their types
+    lock both: two such requests can wait on each other.
+    """
+    try:
+        yield
+    except DBAPIError as error:
+        if getattr(error.orig, "sqlstate", None) != "40P01":
+            raise
+        raise conflict(
+            "Another change to these databases ran at the same time: try again"
+        ) from error
+
+
+router = APIRouter(tags=["databases"], dependencies=[Depends(_conflict_on_deadlock)])
 
 
 def _database(
