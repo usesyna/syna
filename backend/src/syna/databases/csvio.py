@@ -44,6 +44,15 @@ IMPORT_ROW_LIMIT = 5_000
 IMPORT_COLUMN_LIMIT = 100
 
 
+# A spreadsheet runs a cell that starts with one of these as a formula.
+_FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _inert(cell: str) -> str:
+    """The cell as text a spreadsheet does not evaluate (CSV formula injection)."""
+    return f"'{cell}" if cell.startswith(_FORMULA_STARTS) else cell
+
+
 async def export_csv(
     session: AsyncSession,
     principal: Principal,
@@ -69,9 +78,9 @@ async def export_csv(
     await computer.prepare(loaded, schema)
     output = io.StringIO()
     writer = csv.writer(output, lineterminator="\n")
-    writer.writerow([prop.name for prop in props])
+    writer.writerow([_inert(prop.name) for prop in props])
     for row in loaded:
-        writer.writerow([await computer.text(row, schema, prop) for prop in props])
+        writer.writerow([_inert(await computer.text(row, schema, prop)) for prop in props])
     await events.emit(
         session,
         "database.export",

@@ -11,6 +11,7 @@ from .database_support import (
     option_id,
     run_query,
     titles,
+    update_row,
 )
 
 
@@ -206,3 +207,26 @@ async def test_import_rejects_bad_files(world: World) -> None:
     ):
         response = await world.editor.client.post(url, json=body)
         assert response.status_code == 422, response.text
+
+
+async def test_export_never_writes_a_formula(world: World) -> None:
+    database = await create_database(world.editor, world.general, "=Ledger")
+    notes = await add_property(world.editor, database, "+Notes", "text")
+    for title, value in (
+        ('=HYPERLINK("https://evil.example")', "@SUM(A1)"),
+        ("-2+3", "\tcmd"),
+        ("Plain", "\rreturn"),
+    ):
+        row = await create_row(world.editor, database, title)
+        await update_row(world.editor, row, {notes["id"]: value})
+
+    response = await world.editor.client.get(f"/databases/{database['id']}/export")
+    records = parse(response.text)
+    assert records[0] == ["Name", "'+Notes"]
+    assert sorted(records[1:]) == sorted(
+        [
+            ['\'=HYPERLINK("https://evil.example")', "'@SUM(A1)"],
+            ["'-2+3", "'\tcmd"],
+            ["Plain", "'\rreturn"],
+        ]
+    )
