@@ -152,6 +152,9 @@ test('review: what is left out and why, who will read it, and where it goes', as
   await page.getByRole('button', { name: 'Change' }).click()
   await page.getByRole('dialog').getByRole('radio', { name: 'Top level of Atlas' }).click()
   await page.getByRole('button', { name: 'Use this place' }).click()
+  // Another parent never lowers the level on its own: lowering it is a choice.
+  await expect(page.getByLabel('Confidentiality level')).toHaveValue(String(RESTRICTED))
+  await page.getByLabel('Confidentiality level').selectOption('10')
   await expect(page.getByLabel('Confidentiality level')).toHaveValue('10')
 })
 
