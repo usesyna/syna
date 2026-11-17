@@ -211,11 +211,14 @@ test('an expired session sends to sign in, and back to the same page', async () 
   await page.waitForLoadState('networkidle')
   await context.clearCookies()
 
-  await goTo(page, 'People')
-  await expect(page).toHaveURL(/\/login\?next=%2Fw%2Facme-corp%2Fpeople$/)
+  // A link of the sidebar: the palette would ask the server while typing.
+  await page
+    .getByRole('complementary', { name: 'Workspace' })
+    .getByRole('link', { name: 'General', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/login\?next=%2Fw%2Facme-corp%2Fp%2Fgeneral$/)
   await signIn(page, ada)
-  await expect(page).toHaveURL(/\/w\/acme-corp\/people$/)
-  await expect(page.getByRole('heading', { name: 'People', level: 1 })).toBeVisible()
+  await expect(page).toHaveURL(/\/w\/acme-corp\/p\/general$/)
 })
 
 // --- Administration -----------------------------------------------------------

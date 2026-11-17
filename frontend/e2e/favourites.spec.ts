@@ -161,7 +161,9 @@ test('the menu of a favourite moves it and takes it out of the favourites', asyn
   await page.getByRole('menuitem', { name: 'Remove from favourites' }).click()
   await removed
   await expect.poll(() => favouriteNames(page)).toEqual(['Launch', 'Roadmap'])
-  await expect(page.getByText('Removed from favourites: “launch-room”')).toBeVisible()
+  await expect(
+    page.getByText('Removed from favourites: “launch-room”', { exact: true }),
+  ).toBeVisible()
   // Still in Conversations, where it always was.
   await expect(
     sidebarOf(page)
