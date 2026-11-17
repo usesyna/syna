@@ -88,7 +88,8 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 KEY_ADVICE = (
     "The backup does not contain SYNA_SECRET_KEY: keep the key separately and safely "
     "(a password manager, not next to the backups). A restore needs it: without it the "
-    "encrypted settings (model provider keys, connection secrets) cannot be read."
+    "encrypted settings cannot be read: model provider keys, connection secrets, single "
+    "sign-on client secrets, two-step verification of every member and public links."
 )
 
 
@@ -556,7 +557,9 @@ def _check_key(manifest: dict[str, Any]) -> None:
         "SYNA_SECRET_KEY is not the key this backup was made with (its fingerprint is "
         f"{manifest.get('secret_key_fingerprint')}, the current key's {key_fingerprint()}). "
         "With another key Syna refuses to start, and the encrypted settings could not be "
-        "read: model provider keys and connection secrets would have to be entered again. "
+        "read: model provider keys, connection secrets and single sign-on client secrets "
+        "would have to be entered again, every member would have to set up two-step "
+        "verification again and public links would stop working. "
         "Set SYNA_SECRET_KEY to the key of the backed-up instance and restore again. "
         "Nothing was changed."
     )

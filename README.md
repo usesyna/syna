@@ -272,7 +272,7 @@ The API runs as a single process (see Realtime): do not scale the `api` service.
 
 ### Backup and restore
 
-A backup is one archive with the database, every stored file and a manifest. It never contains `SYNA_SECRET_KEY`: keep the key separately (a password manager), because a restore needs it and encrypted settings (model provider keys, connection secrets) cannot be read without it. A backup can be taken while Syna runs. The commands run in a one-off container of the backend image, which has the PostgreSQL client tools; the containers run as user id 10001, so the host folder must be writable by it:
+A backup is one archive with the database, every stored file and a manifest. It never contains `SYNA_SECRET_KEY`: keep the key separately (a password manager), because a restore needs it and encrypted settings cannot be read without it (model provider keys, connection secrets, single sign-on client secrets, members' two-step verification, public links). A backup can be taken while Syna runs. The commands run in a one-off container of the backend image, which has the PostgreSQL client tools; the containers run as user id 10001, so the host folder must be writable by it:
 
 ```bash
 mkdir -p backups && sudo chown 10001:10001 backups   # once
