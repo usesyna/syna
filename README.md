@@ -145,6 +145,16 @@ Team conversations live next to the knowledge they are about.
 - Embeddings come from an OpenAI-compatible API and are computed in the background by the worker, only for content within the workspace's external processing ceiling. Every chunk records the model and the dimensions (`SYNA_EMBEDDING_DIMENSIONS`, default 1536) that produced its vector, and a query is only compared with vectors of the current model. Changing the model re-embeds the workspace in the background; until it is done, search uses full text and the vectors already made with the new model.
 - Syna works without any model key: pages and full-text search keep working, a search reports that it matched words only, and chat, automations and semantic search explain what is missing.
 
+### Ask Syna
+
+- A question targets one project, one workspace or every workspace of the asker. The answer is built only from passages retrieved under the asker's access and within the external processing ceiling, cites them by number, and is plain text: the only links are its sources. When nothing relevant is found, or the model finds the sources insufficient, the answer says that the workspace's knowledge does not cover the question; there is no general-knowledge fallback. An answer without a valid citation counts as not covered.
+- When readable sources were left out because of the ceiling, the answer says so without telling which. Without a chat model, Ask returns the best passages instead; a "sources only" mode does the same on request.
+- Follow-up questions are rewritten into a standalone question by the `fast` model, then retrieved again with the asker's current access.
+- Answers stream as server-sent events (`POST /api/v1/ask/stream`: `start`, `token`..., `result`) or come as one JSON response (`POST /api/v1/ask`).
+- Conversations are saved for the asker only. Reopening one checks every source again: what the asker can no longer read becomes a placeholder, and an answer that relied on it is withheld while the question stays.
+- Questions that ended as not covered, and answers voted down, feed the knowledge health of the workspace, without who asked: visible to workspace admins and the editors of the project, never logged for questions asked of every workspace, and each person can switch it off.
+- Other domains call `syna.ask.service.answer(...)`, or `answer_shared(...)` for an answer several people read, which uses only what all of them can access.
+
 ### LLM providers
 
 Each workspace selects a provider: `anthropic` or `openai_compatible` (base URL, model, key). There are two model slots: `chat` (answers) and `fast` (automations such as summaries and extraction). Instance defaults come from environment variables. Provider secrets are stored encrypted. The endpoint of a workspace must be an https URL on a public address unless the operator allows its host (`SYNA_LLM_ALLOWED_HOSTS`, for a model server on the same machine or the LAN); provider calls never follow redirects. Every outgoing request to a destination chosen by a user goes through `syna.net`.
