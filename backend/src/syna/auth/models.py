@@ -27,7 +27,8 @@ class User(UpdatedAtMixin, Base):
 
     email: Mapped[str] = mapped_column(String(320), unique=True)
     name: Mapped[str] = mapped_column(String(120))
-    password_hash: Mapped[str] = mapped_column(String(255))
+    # NULL for an account created through single sign-on until its owner sets a password.
+    password_hash: Mapped[str | None] = mapped_column(String(255))
     is_instance_admin: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # A deactivated account cannot sign in and is left out of every access scope.
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
@@ -43,6 +44,10 @@ class User(UpdatedAtMixin, Base):
     @property
     def two_step_enabled(self) -> bool:
         return self.two_step_enabled_at is not None
+
+    @property
+    def has_password(self) -> bool:
+        return self.password_hash is not None
 
 
 class UserSession(Base):

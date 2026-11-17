@@ -373,17 +373,27 @@ async def change_password(
     The current password is checked and throttled like a sign-in. With two-step
     verification on, a second step must have been confirmed recently
     (``POST /auth/two-step/confirm``).
+
+    An account created through single sign-on has no password: its owner sets
+    one without ``current_password``, from a session opened in the last ten
+    minutes (otherwise 403 ``auth.recent_sign_in_required``).
     """
-    await two_step.ensure_recently_confirmed(session, principal)
-    user = await _check_own_password(
-        session, principal, payload.current_password, "user.change_password"
-    )
+    user = await two_step.lock_user(session, principal.user_id)
+    if not user.has_password:
+        await service.ensure_recent_sign_in(session, principal)
+        action = "user.set_password"
+    else:
+        await two_step.ensure_recently_confirmed(session, principal)
+        user = await _check_own_password(
+            session, principal, payload.current_password or "", "user.change_password"
+        )
+        action = "user.change_password"
     ended = await service.set_password(
         session, user, payload.new_password, keep_token=request.cookies.get(SESSION_COOKIE)
     )
     await events.emit(
         session,
-        "user.change_password",
+        action,
         target_type="user",
         target_id=user.id,
         metadata={"ended_sessions": ended},
@@ -462,6 +472,14 @@ async def start_two_step_setup(
     Nothing changes for signing in until ``POST /auth/two-step/enable`` gets a
     valid code. Starting again replaces the secret.
     """
+    if not await session.scalar(
+        select(User.password_hash.is_not(None)).where(User.id == principal.user_id)
+    ):
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "two_step.password_required",
+            "Set a password first: two-step verification protects signing in with it",
+        )
     user = await _check_own_password(session, principal, payload.password, "two_step.start_setup")
     secret, uri = await two_step.start_setup(session, user)
     await events.emit(session, "two_step.start_setup", target_type="user", target_id=user.id)

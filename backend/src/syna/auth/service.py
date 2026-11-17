@@ -22,6 +22,9 @@ from syna.permissions import Principal
 from syna.security import PAT_PREFIX, hash_password, hash_token, new_token, verify_password
 from syna.workspaces.models import WorkspaceMember
 
+# How recent a sign-in must be for a change that needs one.
+RECENT_SIGN_IN = timedelta(minutes=10)
+
 
 async def get_user_by_email(session: AsyncSession, email: str) -> User | None:
     return await session.scalar(select(User).where(User.email == email))
@@ -66,6 +69,19 @@ async def set_password(
     ended = await end_sessions(session, user.id, keep_token=keep_token)
     await session.flush()
     return ended
+
+
+async def ensure_recent_sign_in(session: AsyncSession, principal: Principal) -> None:
+    """Refuse a sensitive change from a session opened too long ago."""
+    created_at = await session.scalar(
+        select(UserSession.created_at).where(UserSession.id == principal.session_id)
+    )
+    if created_at is None or datetime.now(UTC) - created_at > RECENT_SIGN_IN:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "auth.recent_sign_in_required",
+            "Sign out and sign in again, then retry within ten minutes",
+        )
 
 
 async def revoke_credentials(session: AsyncSession, user_id: uuid.UUID) -> dict[str, int]:

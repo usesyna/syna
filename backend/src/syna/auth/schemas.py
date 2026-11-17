@@ -38,6 +38,9 @@ class UserOut(BaseModel):
     is_instance_admin: bool
     language: Language | None = Field(description="Null: the language of the browser.")
     two_step_enabled: bool
+    has_password: bool = Field(
+        description="False for an account created through single sign-on that has no password."
+    )
 
 
 class ProfileUpdate(BaseModel):
@@ -50,7 +53,9 @@ class ProfileUpdate(BaseModel):
 
 
 class PasswordChange(BaseModel):
-    current_password: str
+    current_password: str | None = Field(
+        default=None, description="Required when the account has a password."
+    )
     new_password: Password
 
 

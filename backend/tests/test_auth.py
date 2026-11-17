@@ -53,7 +53,8 @@ async def test_setup_creates_the_instance_admin_and_logs_in(anonymous: AsyncClie
     body = response.json()
     assert body["user"]["email"] == "owner@example.com"
     assert body["user"]["is_instance_admin"] is True
-    assert "password" not in str(body)
+    assert "password_hash" not in str(body)
+    assert "argon2" not in str(body)
     # The personal workspace, owned by the new user.
     [personal] = body["workspaces"]
     assert (personal["kind"], personal["role"]) == ("personal", "owner")
@@ -215,6 +216,7 @@ async def test_invited_person_creates_an_account_and_joins(
         "is_instance_admin": False,
         "language": None,
         "two_step_enabled": False,
+        "has_password": True,
     }
     by_kind = {workspace["kind"]: workspace for workspace in body["workspaces"]}
     assert by_kind["personal"]["role"] == "owner"
@@ -589,6 +591,65 @@ async def test_changing_the_password_needs_the_current_one(api: Api) -> None:
         "/auth/me/password", json={"current_password": PASSWORD, "new_password": "short"}
     )
     assert weak.json()["code"] == "request.invalid"
+
+
+async def test_account_without_a_password_sets_one_from_a_recent_session(
+    api: Api, anonymous: AsyncClient, db: AsyncSession, world: World
+) -> None:
+    """Accounts created through single sign-on have no password until their owner sets one."""
+    await db.execute(update(User).where(User.id == world.editor.id).values(password_hash=None))
+    await db.commit()
+    me = (await world.editor.client.get("/auth/me")).json()
+    assert me["user"]["has_password"] is False
+
+    # Password sign-in fails exactly like an unknown account.
+    no_password = await anonymous.post(
+        "/auth/login", json={"email": world.editor.email, "password": PASSWORD}
+    )
+    unknown = await anonymous.post(
+        "/auth/login", json={"email": "nobody@example.com", "password": PASSWORD}
+    )
+    assert no_password.status_code == unknown.status_code == 401
+    assert no_password.json() == unknown.json()
+    two_step = await world.editor.client.post("/auth/two-step/setup", json={"password": ""})
+    assert (two_step.status_code, two_step.json()["code"]) == (409, "two_step.password_required")
+
+    # Only from a session opened in the last minutes.
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == world.editor.id)
+        .values(created_at=datetime.now(UTC) - timedelta(minutes=11))
+    )
+    await db.commit()
+    stale = await world.editor.client.post(
+        "/auth/me/password", json={"new_password": "a-first-password"}
+    )
+    assert (stale.status_code, stale.json()["code"]) == (403, "auth.recent_sign_in_required")
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == world.editor.id)
+        .values(created_at=datetime.now(UTC))
+    )
+    await db.commit()
+    token_client, _ = await api.token(world.editor)
+    by_token = await token_client.post("/auth/me/password", json={"new_password": "a-first-one"})
+    assert by_token.status_code == 403
+
+    created = await world.editor.client.post(
+        "/auth/me/password", json={"new_password": "a-first-password"}
+    )
+    assert created.status_code == 204
+    [event] = await api.audit(world.owner, action="user.set_password")
+    assert event["actor"]["user_id"] == str(world.editor.id)
+    signed_in = await anonymous.post(
+        "/auth/login", json={"email": world.editor.email, "password": "a-first-password"}
+    )
+    assert signed_in.status_code == 200
+    # From now on the current password is required.
+    again = await world.editor.client.post(
+        "/auth/me/password", json={"new_password": "another-password"}
+    )
+    assert (again.status_code, again.json()["code"]) == (422, "auth.wrong_password")
 
 
 async def test_sessions_can_be_listed_and_ended(api: Api, world: World) -> None:
