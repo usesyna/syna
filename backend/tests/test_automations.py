@@ -526,6 +526,50 @@ async def test_a_rule_whose_owner_lost_access_pauses_until_an_admin_takes_it(
     assert (await item_of(item.id)).summary is not None
 
 
+async def test_taking_over_a_rule_needs_what_creating_it_needs(
+    world: World, model: FakeModel, scenario: Scenario
+) -> None:
+    """The rule then runs with the new owner's access: they must reach all that it acts on."""
+    from .test_connections_api import activate
+    from .test_connections_api import create as create_connection
+    from .test_pages import create as create_page
+
+    await only_defaults(world.acme)
+    confidential = await activate(
+        world.owner, await create_connection(world.owner, world.acme, level_rank=30)
+    )
+    acting = await create_rule(
+        world.owner,
+        world.acme,
+        name="Follow up",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        action={
+            "type": "connection_action",
+            "connection_id": confidential["id"],
+            "action": "create_note",
+            "inputs": {"title": "{{item.title}}"},
+        },
+    )
+    board = await create_page(world.owner, world.general, "Board", level_rank=30)
+    block = await world.owner.client.post(
+        f"/pages/{board['id']}/living-blocks",
+        json={"instruction": "open risks", "trigger": {"type": "manual"}},
+    )
+    assert block.status_code == 201, block.text
+    summaries = await default_rule(world.owner, world.acme, "summarise_long_items")
+
+    # The admin (clearance 20) cannot see the connection nor edit the page.
+    for rule in (acting, block.json()):
+        url = f"/automation-rules/{rule['id']}"
+        refused = await world.admin.client.post(f"{url}/take-ownership")
+        assert refused.status_code in (403, 404), refused.text
+        assert (await load_rule(rule["id"])).owner_id == world.owner.id
+    taken = await world.admin.client.post(f"/automation-rules/{summaries['id']}/take-ownership")
+    assert taken.status_code == 200, taken.text
+    assert taken.json()["owner_id"] == str(world.admin.id)
+
+
 async def test_a_rule_pauses_while_its_owner_has_not_turned_on_a_required_two_step(
     world: World, model: FakeModel, db: AsyncSession
 ) -> None:
