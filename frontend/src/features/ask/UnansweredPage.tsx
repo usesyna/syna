@@ -283,7 +283,7 @@ function AddressedPicker({ onPick }: { onPick: (pageId: string | null) => void }
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="primary">
+        <Button size="sm">
           <CheckCheck aria-hidden />
           {t('health.markAddressed')}
         </Button>
