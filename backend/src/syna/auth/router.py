@@ -108,7 +108,7 @@ async def setup(payload: SetupRequest, response: Response, session: SessionDep) 
 async def login(payload: LoginRequest, response: Response, session: SessionDep) -> Me:
     """Sign in with email and password. Repeated failures are throttled (429)."""
     ip = events.request_context().ip
-    retry_after = login_throttle.retry_after(payload.email, ip)
+    retry_after = login_throttle.attempt(payload.email, ip)
     if retry_after is not None:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
@@ -129,7 +129,6 @@ async def login(payload: LoginRequest, response: Response, session: SessionDep) 
 
     user = await service.check_password(session, payload.email, payload.password)
     if user is None:
-        login_throttle.record_failure(payload.email, ip)
         raise await refuse(
             "invalid_credentials",
             HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password"),
@@ -139,7 +138,7 @@ async def login(payload: LoginRequest, response: Response, session: SessionDep) 
         await provision_user(session, _local_identity(user.email, user.name))
     except HTTPException as error:
         raise await refuse("deactivated", error, user) from None
-    login_throttle.record_success(payload.email)
+    login_throttle.record_success(payload.email, ip)
     await events.emit(session, "auth.sign_in", actor_user_id=user.id)
     return await _log_in(session, response, user.id)
 

@@ -3,7 +3,9 @@
 Failed sign-ins are counted over a sliding window, per email and per client IP
 address. Once a counter reaches its limit, further attempts are refused with
 429 and a ``Retry-After`` header until old failures leave the window; the
-password is not even checked. A successful sign-in clears the email counter.
+password is not even checked. Every admitted attempt counts as a failure until
+it succeeds, so concurrent attempts are limited too. A successful sign-in
+clears the email counter.
 
 The counters live in the memory of the API process: with several processes
 each one counts on its own, and a restart clears them. That is enough to make
@@ -62,8 +64,25 @@ class LoginThrottle:
         for key, _ in self._keys(email, ip):
             self._failures.setdefault(key, deque()).append(now)
 
-    def record_success(self, email: str) -> None:
+    def attempt(self, email: str, ip: str | None) -> int | None:
+        """Admit an attempt, or return the seconds to wait as :meth:`retry_after` does.
+
+        An admitted attempt counts as a failure right away, before the password
+        is checked, so concurrent attempts cannot all pass the limit. A successful
+        one takes it back with :meth:`record_success`.
+        """
+        wait = self.retry_after(email, ip)
+        if wait is None:
+            self.record_failure(email, ip)
+        return wait
+
+    def record_success(self, email: str, ip: str | None = None) -> None:
         self._failures.pop(("email", email), None)
+        if ip and (failures := self._failures.get(("ip", ip))):
+            # Take back the failure counted when the attempt was admitted.
+            failures.pop()
+            if not failures:
+                del self._failures[("ip", ip)]
 
     def clear(self) -> None:
         self._failures.clear()

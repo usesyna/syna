@@ -553,6 +553,22 @@ async def test_repeated_failed_sign_ins_are_throttled_per_email(
     assert (await owner.client.get("/auth/me")).status_code == 200
 
 
+async def test_concurrent_sign_ins_cannot_outrun_the_throttle(
+    api: Api, anonymous: AsyncClient
+) -> None:
+    owner = await api.setup()
+    wrong = {"email": owner.email, "password": "not-the-password"}
+    attempts = 3 * throttle.MAX_FAILURES_PER_EMAIL
+
+    responses = await asyncio.gather(
+        *(anonymous.post("/auth/login", json=wrong) for _ in range(attempts))
+    )
+
+    codes = [response.status_code for response in responses]
+    assert codes.count(401) == throttle.MAX_FAILURES_PER_EMAIL
+    assert codes.count(429) == attempts - throttle.MAX_FAILURES_PER_EMAIL
+
+
 async def test_successful_sign_in_clears_the_failures_of_the_email(
     api: Api, anonymous: AsyncClient
 ) -> None:
@@ -578,6 +594,18 @@ async def test_failed_sign_ins_are_throttled_per_address(
 
     blocked = await anonymous.post("/auth/login", json={"email": owner.email, "password": PASSWORD})
     assert blocked.status_code == 429
+
+
+def test_admitted_attempt_counts_as_a_failure_until_it_succeeds() -> None:
+    limiter = throttle.LoginThrottle()
+
+    assert limiter.attempt("a@example.com", "10.0.0.1") is None
+    assert limiter.attempt("b@example.com", "10.0.0.1") is None
+    limiter.record_success("b@example.com", "10.0.0.1")
+
+    assert len(limiter._failures[("ip", "10.0.0.1")]) == 1
+    assert len(limiter._failures[("email", "a@example.com")]) == 1
+    assert ("email", "b@example.com") not in limiter._failures
 
 
 def test_throttle_window_slides(monkeypatch: pytest.MonkeyPatch) -> None:
