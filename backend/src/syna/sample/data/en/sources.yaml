@@ -1,0 +1,267 @@
+# Connections of the sample company. Nothing here ever reaches a real service:
+# the helpdesk events are signed and delivered in-process, the GitHub API is a
+# fake served from this data, and every address ends in .example.
+
+helpdesk:
+  name: Helpdesk tickets
+  project: support
+  by: admin
+  host: https://help.larchwood.example
+  tickets:
+    - key: ticket-2291
+      id: 2291
+      days_ago: 53
+      at: "08:12"
+      subject: Same job shows up twice on technician phones
+      description: |
+        Since this morning several of our technicians see the same work order twice in their list. When one of them closes it, the copy stays open and the planner sees it as overdue.
+
+        It seems to happen to people who were in the basement plant rooms at Quay House, where there is no signal. Can you look at it today? We have 140 technicians on the pilot and the planners are starting to cancel jobs by hand.
+
+        Rachel Moss, Operations manager, Harbourline Facilities
+      details: {customer: Harbourline Facilities, status: solved, priority: high, requester: Rachel Moss, channel: email}
+    - key: ticket-2304
+      id: 2304
+      days_ago: 27
+      at: "10:40"
+      subject: Duplicates again after the update?
+      description: |
+        Two technicians reported duplicated jobs again yesterday, even though you told us the fix was in the new version. Both work nights at the hospital sites.
+
+        Tomás replied: both phones were still on 2.9.4 because automatic updates are off on the night shift devices. After updating to 3.0.0-rc2 the duplicates did not come back. We sent their IT team the steps to update the managed devices.
+      details: {customer: Harbourline Facilities, status: solved, priority: normal, requester: Rachel Moss, channel: email}
+    - key: ticket-2310
+      id: 2310
+      days_ago: 18
+      at: "14:05"
+      subject: Can't attach photos when the app is offline
+      description: |
+        Our technicians are supposed to take a photo of the meter before and after each visit. When they have no signal, the camera button is greyed out. They end up taking the photo with the phone camera and sending it by WhatsApp later, which we would rather avoid.
+
+        Is this expected in the new version?
+      details: {customer: Kestrel Estates, status: open, priority: normal, requester: Imran Shah, channel: web form}
+    - key: ticket-2316
+      id: 2316
+      days_ago: 11
+      at: "09:30"
+      subject: Single sign-on for planners
+      description: |
+        Before we add the two other regions we need our planners to sign in with our company accounts. Is single sign-on available, and is it part of the plan we are on?
+      details: {customer: Brightwell Property Services, status: pending, priority: normal, requester: Hannah Coleman, channel: email}
+    - key: ticket-2322
+      id: 2322
+      days_ago: 21
+      at: "16:47"
+      subject: Export link opened without logging in
+      description: |
+        One of our supervisors forwarded a work order export to a subcontractor. The subcontractor could open the download link without an account. We did not expect that: the export contains addresses and access codes for some sites.
+
+        Please confirm how long these links stay valid and who can open them.
+      details: {customer: Harbourline Facilities, status: solved, priority: urgent, requester: Rachel Moss, channel: phone}
+    - key: ticket-2330
+      id: 2330
+      days_ago: 8
+      at: "11:20"
+      subject: Route suggestion sent a technician across town
+      description: |
+        We switched on route suggestions for a week to try them. On Tuesday the suggested order sent our electrician from the north depot to a job on the south side and back again, while a plumber was already next door. The suggestion did not seem to know that the second job needed an electrician.
+      details: {customer: Kestrel Estates, status: open, priority: normal, requester: Imran Shah, channel: web form}
+    - key: ticket-2334
+      id: 2334
+      days_ago: 40
+      at: "15:02"
+      subject: Invoice shows the wrong number of seats
+      description: |
+        Our October invoice charges 62 seats but we only have 55 active users. I think the deactivated users are still counted.
+
+        Resolved: deactivated users were counted until the end of the billing period, as the contract says. Finance issued a credit note for 7 seats as a goodwill gesture.
+      details: {customer: Brightwell Property Services, status: solved, priority: low, requester: Accounts payable, channel: email}
+    - key: ticket-2341
+      id: 2341
+      days_ago: 5
+      at: "07:55"
+      subject: SLA timer kept running while the job was on hold
+      description: |
+        We put a job on hold because the tenant was not at home. The SLA timer kept counting and the job went red after four hours. Our contract with the hospital measures response time without the hours on hold, so the report we send them is wrong.
+      details: {customer: Calder Valley Health, status: open, priority: high, requester: Gareth Lloyd, channel: phone}
+    - key: ticket-2347
+      id: 2347
+      days_ago: 3
+      at: "13:15"
+      subject: "Feature request: reassign many jobs at once"
+      description: |
+        When a technician calls in sick, the planner has to reassign every job one by one. A way to select all the jobs of one person for the day and move them to someone else would save a lot of time.
+      details: {customer: Harbourline Facilities, status: open, priority: low, requester: Rachel Moss, channel: web form}
+
+github:
+  name: Dispatch repository
+  project: engineering
+  by: admin
+  host: https://git.larchwood.example
+  repository: larchwood/dispatch
+  repository_id: 48213377
+  items:
+    - key: gh-398
+      number: 398
+      kind: issue
+      title: Duplicate work orders after a technician reconnects
+      author: aiko-t
+      labels: [bug, offline, p1]
+      state: closed
+      days_ago: 52
+      at: "09:02"
+      updated_days_ago: 45
+      body: |
+        Reported by Harbourline (helpdesk 2291). When the app comes back online after a long offline period, some queued changes are sent twice and the API creates the work order twice.
+
+        Steps:
+        1. Put the phone in airplane mode.
+        2. Create a follow-up job from an existing work order.
+        3. Wait more than 30 seconds, then turn the network back on while the app is in the background.
+
+        Expected: one follow-up job. Actual: two, sometimes three.
+
+        The retry in `SyncQueue.flush()` fires when the first request times out on the client, but the server had already applied it.
+      comments:
+        - id: 7712401
+          author: jweber
+          days_ago: 51
+          body: |
+            Confirmed on staging. The server has no way to know the second request is a retry. I'd rather fix this properly with an idempotency key per queued change than tune the client timeout.
+        - id: 7712455
+          author: lena-brooks
+          days_ago: 51
+          body: Agreed. This blocks rc2. Aiko, can you pair with Jonas on it?
+    - key: gh-412
+      number: 412
+      kind: pull_request
+      title: Send an idempotency key with every queued offline change
+      author: jweber
+      assignees: [jweber, aiko-t]
+      labels: [offline, sync]
+      state: closed
+      merged: true
+      days_ago: 49
+      at: "17:30"
+      updated_days_ago: 45
+      body: |
+        Fixes #398.
+
+        - The app generates a key when a change is queued and sends it as `Idempotency-Key`.
+        - The sync API stores the key with the result for 72 hours and answers a repeated request with the stored result instead of applying it again.
+        - Keys are scoped to the account, so two customers can never collide.
+
+        Tested with the reconnect script from the issue: 500 runs, no duplicates. Old app versions keep working, they just don't get the protection.
+      comments:
+        - key: gh-412-review
+          id: 7713920
+          author: lena-brooks
+          days_ago: 46
+          body: |
+            Looks good. One thing for the release notes: technicians on 2.9 are still exposed until they update, so support should tell customers to update the app, not only the server.
+        - id: 7713988
+          author: jweber
+          days_ago: 45
+          body: Added a note to the rc2 checklist and pinged Tomás.
+    - key: gh-405
+      number: 405
+      kind: issue
+      title: Route suggestions ignore technician skills
+      author: dokafor
+      labels: [routes, beta]
+      state: open
+      days_ago: 47
+      updated_days_ago: 8
+      body: |
+        The route suggestion only looks at distance and time windows. It does not check whether the technician has the skill the job needs (electrical, gas, lifts), so it happily proposes swaps that a planner would never make.
+
+        Seen in the Harbourline pilot and now at Kestrel (helpdesk 2330). Not a launch blocker as long as route suggestions stay in beta and off by default.
+    - key: gh-419
+      number: 419
+      kind: pull_request
+      title: Show a sync status banner in the technician app
+      author: aiko-t
+      labels: [offline, mobile]
+      state: closed
+      merged: true
+      days_ago: 38
+      updated_days_ago: 35
+      body: |
+        Adds a small banner at the top of the job list: "3 changes waiting to sync" while offline, then "All changes synced" for a few seconds after reconnecting. Technicians in the pilot kept asking whether their notes had gone through.
+    - key: gh-421
+      number: 421
+      kind: issue
+      title: Export download links should expire and require a session
+      author: felix-novak
+      labels: [security, p0]
+      state: closed
+      days_ago: 21
+      at: "18:10"
+      updated_days_ago: 20
+      body: |
+        Export links are signed URLs that stay valid for 7 days and can be opened by anyone who has them. They need to require a signed-in session and expire quickly. Details of the customer report are in the incident review, not here.
+    - key: gh-423
+      number: 423
+      kind: pull_request
+      title: Shorten export link lifetime to 15 minutes and require a session
+      author: felix-novak
+      labels: [security]
+      state: closed
+      merged: true
+      days_ago: 21
+      at: "21:40"
+      updated_days_ago: 20
+      body: |
+        Fixes #421.
+
+        - Signed URLs now expire after 15 minutes.
+        - The download endpoint checks the session and the account of the export.
+        - All links issued before this change are revoked on deploy.
+      comments:
+        - id: 7715002
+          author: lena-brooks
+          days_ago: 20
+          body: Deployed at 08:05. Revocation job finished, 214 links invalidated.
+    - key: gh-427
+      number: 427
+      kind: issue
+      title: Planner board is slow with more than 500 open jobs
+      author: jweber
+      labels: [performance, planner]
+      state: open
+      days_ago: 12
+      updated_days_ago: 6
+      body: |
+        Harbourline's planners have about 650 open jobs on Monday mornings. The board takes 6 to 8 seconds to load and every drag and drop reloads everything. The query loads all open jobs with their full history.
+      comments:
+        - id: 7716230
+          author: aiko-t
+          days_ago: 10
+          body: The web app also renders every card even when the column is collapsed. Pagination on the API side plus virtualised columns should get us under a second.
+    - key: gh-430
+      number: 430
+      kind: pull_request
+      title: Paginate the planner board query
+      author: jweber
+      labels: [performance, planner]
+      state: open
+      days_ago: 6
+      updated_days_ago: 2
+      body: |
+        Work in progress for #427. Loads 100 jobs per column and the rest on scroll. Still missing: keeping the scroll position after a drag and drop.
+    - key: gh-431
+      number: 431
+      kind: issue
+      title: Release checklist for 3.0.0
+      author: lena-brooks
+      labels: [release]
+      state: open
+      days_ago: 9
+      updated_days_ago: 1
+      body: |
+        - [x] rc2 deployed to all pilot accounts
+        - [x] Export link fix deployed (#423)
+        - [ ] Planner board performance (#427), or a known issue entry if it slips
+        - [ ] Release notes reviewed by support
+        - [ ] Go/no-go meeting
+        - [ ] Mobile apps submitted to the stores three days before general availability

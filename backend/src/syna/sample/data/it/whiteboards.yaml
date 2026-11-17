@@ -1,0 +1,20 @@
+whiteboards:
+  - key: board-sync
+    project: engineering
+    by: writer
+    title: Come una modifica offline arriva al pianificatore
+    shapes:
+      - {id: app, x: 0, y: 0, color: blue, label: "App dei tecnici\n(coda offline)"}
+      - {id: api, x: 380, y: 0, color: green, label: API di sincronizzazione}
+      - {id: orders, x: 760, y: 0, color: green, label: Servizio interventi}
+      - {id: db, x: 760, y: 220, color: grey, label: Postgres}
+      - {id: planner, x: 380, y: 220, color: blue, label: Bacheca (web)}
+      - {id: push, x: 760, y: -220, color: yellow, label: Notifiche}
+    arrows:
+      - {from: app, to: api, label: "modifiche + chiave"}
+      - {from: api, to: orders, label: applicate una volta}
+      - {from: orders, to: db}
+      - {from: planner, to: api, label: modifiche in bacheca}
+      - {from: orders, to: push, label: assegnazioni}
+    notes:
+      - {x: 0, y: 160, text: "Un invio ripetuto porta la stessa\nchiave di idempotenza: l'API risponde\ncon il risultato salvato (PR 412)."}

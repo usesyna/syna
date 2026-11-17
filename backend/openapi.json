@@ -161,35 +161,867 @@
         "title": "ActionRunRequest",
         "type": "object"
       },
-      "AdminConfirmation": {
-        "description": "The acting admin proves again who they are.",
+      "AskConversationDetail": {
         "properties": {
-          "code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "With two-step verification on for the caller: a code from their authenticator app or a recovery code. Can be left out within ten minutes of `POST /auth/two-step/confirm`.",
-            "title": "Code"
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
           },
-          "password": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
             "anyOf": [
               {
+                "format": "uuid",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The caller's own password. An account without one needs a sign-in in the last ten minutes instead.",
-            "title": "Password"
+            "title": "Project Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/AskTurnOut"
+            },
+            "title": "Turns",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: every workspace of the asker.",
+            "title": "Workspace Id"
           }
         },
-        "title": "AdminConfirmation",
+        "required": [
+          "id",
+          "title",
+          "workspace_id",
+          "project_id",
+          "created_at",
+          "updated_at",
+          "turns"
+        ],
+        "title": "AskConversationDetail",
+        "type": "object"
+      },
+      "AskConversationOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: every workspace of the asker.",
+            "title": "Workspace Id"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "workspace_id",
+          "project_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AskConversationOut",
+        "type": "object"
+      },
+      "AskConversationPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AskConversationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "AskConversationPage",
+        "type": "object"
+      },
+      "AskConversationUpdate": {
+        "properties": {
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "AskConversationUpdate",
+        "type": "object"
+      },
+      "AskFeedbackIn": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "vote": {
+            "anyOf": [
+              {
+                "enum": [
+                  "up",
+                  "down"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null clears the vote.",
+            "title": "Vote"
+          }
+        },
+        "required": [
+          "vote"
+        ],
+        "title": "AskFeedbackIn",
+        "type": "object"
+      },
+      "AskFilters": {
+        "properties": {
+          "kind": {
+            "description": "Only these kinds.",
+            "items": {
+              "$ref": "#/components/schemas/MemoryKind"
+            },
+            "title": "Kind",
+            "type": "array"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Happened at or after.",
+            "title": "Since"
+          },
+          "source_type": {
+            "description": "Only these sources.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Type",
+            "type": "array"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Happened before.",
+            "title": "Until"
+          },
+          "verified": {
+            "description": "Only facts confirmed by a person.",
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "title": "AskFilters",
+        "type": "object"
+      },
+      "AskPreferences": {
+        "properties": {
+          "log_questions": {
+            "description": "Questions Ask Syna could not answer, and answers voted down, feed the knowledge health of the workspace, anonymously. Off: never.",
+            "title": "Log Questions",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "log_questions"
+        ],
+        "title": "AskPreferences",
+        "type": "object"
+      },
+      "AskRequest": {
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Continue a conversation: its scope applies (a different one is refused).",
+            "title": "Conversation Id"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/AskFilters"
+          },
+          "mode": {
+            "description": "`sources_only`: the best passages, without a model.",
+            "enum": [
+              "answer",
+              "sources_only"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ask one project.",
+            "title": "Project Id"
+          },
+          "question": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ask one workspace. Without it and `project_id`: every workspace.",
+            "title": "Workspace Id"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "AskRequest",
+        "type": "object"
+      },
+      "AskSourceOut": {
+        "description": "A source of an answer. Only `available` sources carry anything but their state:\nthe others are placeholders, with no title, number or count of what is hidden.",
+        "properties": {
+          "chunk_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Id"
+          },
+          "excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The passage the answer used.",
+            "title": "Excerpt"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Rank"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the answer cites, as [number].",
+            "title": "Number"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for a page: open it.",
+            "title": "Page Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type"
+          },
+          "state": {
+            "enum": [
+              "available",
+              "restricted",
+              "removed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Link to the item in its source.",
+            "title": "Url"
+          },
+          "verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          }
+        },
+        "required": [
+          "state",
+          "number",
+          "item_id",
+          "chunk_id",
+          "kind",
+          "workspace_id",
+          "project_id",
+          "title",
+          "url",
+          "page_id",
+          "source_type",
+          "level_rank",
+          "origin",
+          "verified",
+          "occurred_at",
+          "excerpt"
+        ],
+        "title": "AskSourceOut",
+        "type": "object"
+      },
+      "AskSuggestionOut": {
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "item_id",
+          "page_id"
+        ],
+        "title": "AskSuggestionOut",
+        "type": "object"
+      },
+      "AskSuggestions": {
+        "description": "Recently updated pages of the project, as topics to ask about. No model involved.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AskSuggestionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "AskSuggestions",
+        "type": "object"
+      },
+      "AskTurnOut": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plain text with citations like [1] that refer to `sources[].number`. Render it as text: it never contains links. Null when withheld or not applicable.",
+            "title": "Answer"
+          },
+          "ceiling_limited": {
+            "description": "Some readable sources could not be used because of their confidentiality level (the external processing ceiling).",
+            "title": "Ceiling Limited",
+            "type": "boolean"
+          },
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "enum": [
+                  "up",
+                  "down"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "answer",
+              "sources_only"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "outcome": {
+            "description": "`answered`, `not_covered` (the knowledge the asker can read does not answer it), `sources_only`, `no_model` (no chat model: the best passages instead), `provider_error` (see `retryable`).",
+            "enum": [
+              "answered",
+              "not_covered",
+              "sources_only",
+              "no_model",
+              "provider_error"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "retryable": {
+            "description": "`provider_error`: trying again may help.",
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/AskSourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "withheld": {
+            "description": "The answer relied on sources the asker can no longer access: only the question is shown.",
+            "title": "Withheld",
+            "type": "boolean"
+          },
+          "workspaces_left_out": {
+            "description": "Sources of other workspaces were left out: their workspace uses another model provider.",
+            "title": "Workspaces Left Out",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "conversation_id",
+          "question",
+          "mode",
+          "outcome",
+          "answer",
+          "withheld",
+          "sources",
+          "ceiling_limited",
+          "workspaces_left_out",
+          "retryable",
+          "model",
+          "feedback",
+          "created_at"
+        ],
+        "title": "AskTurnOut",
+        "type": "object"
+      },
+      "AskUnansweredOut": {
+        "description": "A question of the knowledge health feed. Who asked it is never recorded.",
+        "properties": {
+          "count": {
+            "description": "How many times it was asked (or voted down).",
+            "title": "Count",
+            "type": "integer"
+          },
+          "first_asked_at": {
+            "description": "To the hour.",
+            "format": "date-time",
+            "title": "First Asked At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "not_covered",
+              "answered_badly"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_asked_at": {
+            "description": "To the hour.",
+            "format": "date-time",
+            "title": "Last Asked At",
+            "type": "string"
+          },
+          "last_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reason"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page that now answers it, when the caller can open it.",
+            "title": "Page Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: asked of the whole workspace.",
+            "title": "Project Id"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "dismissed",
+              "addressed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "question",
+          "project_id",
+          "count",
+          "first_asked_at",
+          "last_asked_at",
+          "last_reason",
+          "status",
+          "page_id"
+        ],
+        "title": "AskUnansweredOut",
+        "type": "object"
+      },
+      "AskUnansweredPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AskUnansweredOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "AskUnansweredPage",
+        "type": "object"
+      },
+      "AskUnansweredUpdate": {
+        "properties": {
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `addressed`: the page that answers it.",
+            "title": "Page Id"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "dismissed",
+              "addressed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "AskUnansweredUpdate",
         "type": "object"
       },
       "AttachmentOut": {
@@ -291,29 +1123,6 @@
           "count"
         ],
         "title": "AudienceClearanceCount",
-        "type": "object"
-      },
-      "AudienceGain": {
-        "properties": {
-          "clearance_rank": {
-            "title": "Clearance Rank",
-            "type": "integer"
-          },
-          "count": {
-            "description": "Members with this role and clearance who gain access.",
-            "title": "Count",
-            "type": "integer"
-          },
-          "role": {
-            "$ref": "#/components/schemas/Role"
-          }
-        },
-        "required": [
-          "role",
-          "clearance_rank",
-          "count"
-        ],
-        "title": "AudienceGain",
         "type": "object"
       },
       "AudienceOut": {
@@ -648,6 +1457,1095 @@
           "user_id"
         ],
         "title": "AuthorOut",
+        "type": "object"
+      },
+      "AutomationBlockSource": {
+        "description": "A cited item as the reader may see it: no title when restricted or removed.",
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "available",
+              "restricted",
+              "removed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "item_id",
+          "state",
+          "title"
+        ],
+        "title": "AutomationBlockSource",
+        "type": "object"
+      },
+      "AutomationDryRun": {
+        "description": "What the rule would do, without saving anything.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "connection_inputs": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Inputs"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationDryRunFact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "model_calls": {
+            "default": 0,
+            "title": "Model Calls",
+            "type": "integer"
+          },
+          "recipient_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Recipient Ids",
+            "type": "array"
+          },
+          "skipped": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Skipped",
+            "type": "object"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationDryRunStatement"
+            },
+            "title": "Statements",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "would_write",
+              "nothing_to_do",
+              "skipped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "action",
+          "status",
+          "skipped",
+          "summary",
+          "facts",
+          "labels",
+          "recipient_ids",
+          "connection_inputs",
+          "statements",
+          "model_calls"
+        ],
+        "title": "AutomationDryRun",
+        "type": "object"
+      },
+      "AutomationDryRunFact": {
+        "properties": {
+          "evidence_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Evidence Ids",
+            "type": "array"
+          },
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "statement",
+          "evidence_ids"
+        ],
+        "title": "AutomationDryRunFact",
+        "type": "object"
+      },
+      "AutomationDryRunRequest": {
+        "properties": {
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The item to try an item rule on; page rules ignore it.",
+            "title": "Item Id"
+          }
+        },
+        "title": "AutomationDryRunRequest",
+        "type": "object"
+      },
+      "AutomationDryRunStatement": {
+        "properties": {
+          "source_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Source Ids",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "source_ids"
+        ],
+        "title": "AutomationDryRunStatement",
+        "type": "object"
+      },
+      "AutomationLivingBlockCreate": {
+        "properties": {
+          "instruction": {
+            "description": "The question or instruction the block answers.",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Instruction",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to the instruction.",
+            "title": "Name"
+          },
+          "project_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Project Ids",
+            "type": "array"
+          },
+          "trigger": {
+            "description": "A schedule, `memory_item` (when sources change) or `manual`.",
+            "discriminator": {
+              "mapping": {
+                "manual": "#/components/schemas/RuleManualTrigger",
+                "memory_item": "#/components/schemas/RuleMemoryTrigger",
+                "page": "#/components/schemas/RulePageTrigger",
+                "schedule": "#/components/schemas/RuleScheduleTrigger"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuleMemoryTriggerInput"
+              },
+              {
+                "$ref": "#/components/schemas/RulePageTriggerInput"
+              },
+              {
+                "$ref": "#/components/schemas/RuleScheduleTriggerInput"
+              },
+              {
+                "$ref": "#/components/schemas/RuleManualTriggerInput"
+              }
+            ],
+            "title": "Trigger"
+          }
+        },
+        "required": [
+          "instruction"
+        ],
+        "title": "AutomationLivingBlockCreate",
+        "type": "object"
+      },
+      "AutomationLivingBlockOut": {
+        "properties": {
+          "action": {
+            "enum": [
+              "living_block",
+              "digest"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "rule_id": {
+            "format": "uuid",
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationBlockSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "disabled",
+              "paused",
+              "waiting_for_model"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_id",
+          "page_id",
+          "name",
+          "instruction",
+          "action",
+          "state",
+          "generated_at",
+          "sources"
+        ],
+        "title": "AutomationLivingBlockOut",
+        "type": "object"
+      },
+      "AutomationOverview": {
+        "properties": {
+          "cost_usd_24h": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd 24H"
+          },
+          "model_call_budget": {
+            "title": "Model Call Budget",
+            "type": "integer"
+          },
+          "model_calls_24h": {
+            "title": "Model Calls 24H",
+            "type": "integer"
+          },
+          "model_configured": {
+            "title": "Model Configured",
+            "type": "boolean"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationOverviewRule"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "model_configured",
+          "model_calls_24h",
+          "model_call_budget",
+          "cost_usd_24h",
+          "rules"
+        ],
+        "title": "AutomationOverview",
+        "type": "object"
+      },
+      "AutomationOverviewRule": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "failures_24h": {
+            "title": "Failures 24H",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "last_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Status"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "runs_24h": {
+            "title": "Runs 24H",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "disabled",
+              "paused",
+              "waiting_for_model"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "project_id",
+          "action",
+          "trigger",
+          "state",
+          "is_default",
+          "last_run_at",
+          "last_status",
+          "failures_24h",
+          "runs_24h"
+        ],
+        "title": "AutomationOverviewRule",
+        "type": "object"
+      },
+      "AutomationRuleCreate": {
+        "properties": {
+          "action": {
+            "discriminator": {
+              "mapping": {
+                "classify": "#/components/schemas/RuleClassifyAction",
+                "connection_action": "#/components/schemas/RuleConnectionAction",
+                "digest": "#/components/schemas/RuleDigestAction",
+                "extract_facts": "#/components/schemas/RuleExtractFactsAction",
+                "living_block": "#/components/schemas/RuleLivingBlockAction",
+                "notify": "#/components/schemas/RuleNotifyAction",
+                "summarise": "#/components/schemas/RuleSummariseAction"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuleSummariseActionInput"
+              },
+              {
+                "$ref": "#/components/schemas/RuleExtractFactsActionInput"
+              },
+              {
+                "$ref": "#/components/schemas/RuleClassifyActionInput"
+              },
+              {
+                "$ref": "#/components/schemas/RuleDigestActionInput"
+              },
+              {
+                "$ref": "#/components/schemas/RuleNotifyActionInput"
+              },
+              {
+                "$ref": "#/components/schemas/RuleConnectionActionInput"
+              },
+              {
+                "$ref": "#/components/schemas/RuleLivingBlockActionInput"
+              }
+            ],
+            "title": "Action"
+          },
+          "conditions": {
+            "$ref": "#/components/schemas/RuleConditionsInput"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: a workspace-wide rule (admins only).",
+            "title": "Project Id"
+          },
+          "trigger": {
+            "discriminator": {
+              "mapping": {
+                "manual": "#/components/schemas/RuleManualTrigger",
+                "memory_item": "#/components/schemas/RuleMemoryTrigger",
+                "page": "#/components/schemas/RulePageTrigger",
+                "schedule": "#/components/schemas/RuleScheduleTrigger"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuleMemoryTriggerInput"
+              },
+              {
+                "$ref": "#/components/schemas/RulePageTriggerInput"
+              },
+              {
+                "$ref": "#/components/schemas/RuleScheduleTriggerInput"
+              },
+              {
+                "$ref": "#/components/schemas/RuleManualTriggerInput"
+              }
+            ],
+            "title": "Trigger"
+          }
+        },
+        "required": [
+          "name",
+          "trigger",
+          "action"
+        ],
+        "title": "AutomationRuleCreate",
+        "type": "object"
+      },
+      "AutomationRuleOut": {
+        "properties": {
+          "action": {
+            "discriminator": {
+              "mapping": {
+                "classify": "#/components/schemas/RuleClassifyAction",
+                "connection_action": "#/components/schemas/RuleConnectionAction",
+                "digest": "#/components/schemas/RuleDigestAction",
+                "extract_facts": "#/components/schemas/RuleExtractFactsAction",
+                "living_block": "#/components/schemas/RuleLivingBlockAction",
+                "notify": "#/components/schemas/RuleNotifyAction",
+                "summarise": "#/components/schemas/RuleSummariseAction"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuleSummariseAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleExtractFactsAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleClassifyAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleDigestAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleNotifyAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleConnectionAction"
+              },
+              {
+                "$ref": "#/components/schemas/RuleLivingBlockAction"
+              }
+            ],
+            "title": "Action"
+          },
+          "can_edit": {
+            "description": "Whether the caller may change this rule.",
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "conditions": {
+            "$ref": "#/components/schemas/RuleConditions"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "default_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for a rule shipped by default.",
+            "title": "Default Key"
+          },
+          "edited": {
+            "description": "A default rule that differs from its default.",
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "pause_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`owner_lost_access`, `two_step_required` (the workspace requires two-step verification and the owner has not turned it on), `repeated_failures` or `block_removed`.",
+            "title": "Pause Code"
+          },
+          "pause_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause Reason"
+          },
+          "paused_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused At"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "state": {
+            "description": "`waiting_for_model`: the rule needs a model and none is configured.",
+            "enum": [
+              "active",
+              "disabled",
+              "paused",
+              "waiting_for_model"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "trigger": {
+            "discriminator": {
+              "mapping": {
+                "manual": "#/components/schemas/RuleManualTrigger",
+                "memory_item": "#/components/schemas/RuleMemoryTrigger",
+                "page": "#/components/schemas/RulePageTrigger",
+                "schedule": "#/components/schemas/RuleScheduleTrigger"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuleMemoryTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RulePageTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleScheduleTrigger"
+              },
+              {
+                "$ref": "#/components/schemas/RuleManualTrigger"
+              }
+            ],
+            "title": "Trigger"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "project_id",
+          "name",
+          "enabled",
+          "trigger",
+          "conditions",
+          "action",
+          "owner_id",
+          "default_key",
+          "is_default",
+          "edited",
+          "state",
+          "paused_at",
+          "pause_code",
+          "pause_reason",
+          "next_run_at",
+          "created_at",
+          "updated_at",
+          "can_edit"
+        ],
+        "title": "AutomationRuleOut",
+        "type": "object"
+      },
+      "AutomationRuleUpdate": {
+        "description": "Fields to change; the others keep their value.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "classify": "#/components/schemas/RuleClassifyAction",
+                    "connection_action": "#/components/schemas/RuleConnectionAction",
+                    "digest": "#/components/schemas/RuleDigestAction",
+                    "extract_facts": "#/components/schemas/RuleExtractFactsAction",
+                    "living_block": "#/components/schemas/RuleLivingBlockAction",
+                    "notify": "#/components/schemas/RuleNotifyAction",
+                    "summarise": "#/components/schemas/RuleSummariseAction"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RuleSummariseActionInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleExtractFactsActionInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleClassifyActionInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleDigestActionInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleNotifyActionInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleConnectionActionInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleLivingBlockActionInput"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "conditions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuleConditionsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "manual": "#/components/schemas/RuleManualTrigger",
+                    "memory_item": "#/components/schemas/RuleMemoryTrigger",
+                    "page": "#/components/schemas/RulePageTrigger",
+                    "schedule": "#/components/schemas/RuleScheduleTrigger"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RuleMemoryTriggerInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RulePageTriggerInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleScheduleTriggerInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleManualTriggerInput"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger"
+          }
+        },
+        "title": "AutomationRuleUpdate",
+        "type": "object"
+      },
+      "AutomationRunOut": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "model_calls": {
+            "title": "Model Calls",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "read_count": {
+            "title": "Read Count",
+            "type": "integer"
+          },
+          "rule_id": {
+            "format": "uuid",
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "skipped": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Reason to count: confidentiality (above the external processing ceiling), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable.",
+            "title": "Skipped",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "succeeded",
+              "skipped",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          },
+          "target_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Type"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          },
+          "written_count": {
+            "title": "Written Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "rule_id",
+          "trigger",
+          "status",
+          "target_type",
+          "target_id",
+          "read_count",
+          "written_count",
+          "skipped",
+          "model_calls",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd",
+          "attempts",
+          "error",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "AutomationRunOut",
+        "type": "object"
+      },
+      "AutomationRunQueued": {
+        "properties": {
+          "queued": {
+            "description": "False when a run of this rule is already waiting.",
+            "title": "Queued",
+            "type": "boolean"
+          },
+          "rule_id": {
+            "format": "uuid",
+            "title": "Rule Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_id",
+          "queued"
+        ],
+        "title": "AutomationRunQueued",
         "type": "object"
       },
       "Body_create_import": {
@@ -1852,7 +3750,7 @@
             "type": "integer"
           },
           "item_count": {
-            "description": "Items imported that the caller can read, trash excluded.",
+            "description": "Items imported, trash excluded.",
             "title": "Item Count",
             "type": "integer"
           },
@@ -3716,7 +5614,7 @@
         "type": "object"
       },
       "DatabaseRowOut": {
-        "description": "A row with its cells, keyed by property id.\n\nCells: ``title``, ``text``, ``url``, ``email``, ``phone``: string or null;\n``number``: number or null; ``select``, ``status``: option id or null;\n``multi_select``: option ids; ``date``: ``{start, end}`` or null;\n``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,\ncontent_type, size_bytes}]``; ``relation``: ``[{id, title, icon}]``;\n``formula``, ``rollup``: ``{type, value}`` or ``{error}``, the error with\n``code: \"too_large\"`` when computing it would take too much; ``created_time``,\n``last_edited_time``: ISO instant; ``created_by``, ``last_edited_by``: user\nid; ``unique_id``: number. Relation and files cells only list what the\ncaller can read, and rollups only use it: a related row the caller cannot\nread counts as absent.",
+        "description": "A row with its cells, keyed by property id.\n\nCells: ``title``, ``text``, ``url``, ``email``, ``phone``: string or null;\n``number``: number or null; ``select``, ``status``: option id or null;\n``multi_select``: option ids; ``date``: ``{start, end}`` or null;\n``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,\ncontent_type, size_bytes}]``; ``relation``: ``[{id, title, icon}]``;\n``formula``: ``{type, value}`` or ``{error}``; ``rollup``: ``{type, value,\npartial}`` or ``{error}``; ``created_time``, ``last_edited_time``: ISO\ninstant; ``created_by``, ``last_edited_by``: user id; ``unique_id``: number.\nRelation and files cells only list what the caller can read.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -5825,6 +7723,18 @@
             "title": "Edition",
             "type": "string"
           },
+          "mcp_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where agents connect to the MCP server; null when it is switched off.",
+            "title": "Mcp Url"
+          },
           "services": {
             "anyOf": [
               {
@@ -5862,6 +7772,7 @@
           "setup_required",
           "auth_providers",
           "capabilities",
+          "mcp_url",
           "version",
           "services",
           "can_create_workspace"
@@ -5871,6 +7782,11 @@
       },
       "InstanceSettings": {
         "properties": {
+          "mcp_enabled": {
+            "default": true,
+            "title": "Mcp Enabled",
+            "type": "boolean"
+          },
           "workspace_creation": {
             "default": "everyone",
             "enum": [
@@ -5882,13 +7798,18 @@
           }
         },
         "required": [
-          "workspace_creation"
+          "workspace_creation",
+          "mcp_enabled"
         ],
         "title": "InstanceSettings",
         "type": "object"
       },
       "InstanceSettingsInput": {
         "properties": {
+          "mcp_enabled": {
+            "title": "Mcp Enabled",
+            "type": "boolean"
+          },
           "workspace_creation": {
             "enum": [
               "everyone",
@@ -6825,6 +8746,50 @@
           "password"
         ],
         "title": "LoginRequest",
+        "type": "object"
+      },
+      "McpClientConfig": {
+        "properties": {
+          "authorization": {
+            "description": "The header every request carries.",
+            "title": "Authorization",
+            "type": "string"
+          },
+          "config": {
+            "additionalProperties": true,
+            "description": "An `mcpServers` entry to paste into the configuration of an MCP client.",
+            "title": "Config",
+            "type": "object"
+          },
+          "enabled": {
+            "description": "Whether the MCP server is switched on for this instance.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "transport": {
+            "const": "streamable-http",
+            "title": "Transport",
+            "type": "string"
+          },
+          "url": {
+            "description": "The address agents connect to.",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "url",
+          "transport",
+          "authorization",
+          "note",
+          "config"
+        ],
+        "title": "McpClientConfig",
         "type": "object"
       },
       "Me": {
@@ -9393,11 +11358,6 @@
       },
       "ProjectUpdate": {
         "properties": {
-          "confirm_widening": {
-            "description": "Required to change the visibility from `private` to `workspace`: it gives every member of the workspace access. Preview it first with `dry_run`.",
-            "title": "Confirm Widening",
-            "type": "boolean"
-          },
           "default_level_rank": {
             "anyOf": [
               {
@@ -9408,11 +11368,6 @@
               }
             ],
             "title": "Default Level Rank"
-          },
-          "dry_run": {
-            "description": "Change nothing; return what the visibility change would do.",
-            "title": "Dry Run",
-            "type": "boolean"
           },
           "fact_review_mode": {
             "anyOf": [
@@ -9451,78 +11406,6 @@
         "title": "ProjectUpdate",
         "type": "object"
       },
-      "ProjectUpdated": {
-        "description": "The project after the change, or as it is for a ``dry_run``.",
-        "properties": {
-          "applied": {
-            "description": "False for a dry run: nothing changed.",
-            "title": "Applied",
-            "type": "boolean"
-          },
-          "default_level_rank": {
-            "title": "Default Level Rank",
-            "type": "integer"
-          },
-          "fact_review_mode": {
-            "$ref": "#/components/schemas/FactReviewMode"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "is_default": {
-            "title": "Is Default",
-            "type": "boolean"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "role": {
-            "$ref": "#/components/schemas/Role",
-            "description": "Role of the caller in the project."
-          },
-          "slug": {
-            "title": "Slug",
-            "type": "string"
-          },
-          "visibility": {
-            "$ref": "#/components/schemas/ProjectVisibility"
-          },
-          "visibility_change": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProjectVisibilityChange"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Present when the body changes the visibility."
-          },
-          "workspace_id": {
-            "format": "uuid",
-            "title": "Workspace Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "workspace_id",
-          "name",
-          "slug",
-          "visibility",
-          "default_level_rank",
-          "fact_review_mode",
-          "is_default",
-          "role",
-          "applied",
-          "visibility_change"
-        ],
-        "title": "ProjectUpdated",
-        "type": "object"
-      },
       "ProjectVisibility": {
         "enum": [
           "workspace",
@@ -9530,37 +11413,6 @@
         ],
         "title": "ProjectVisibility",
         "type": "string"
-      },
-      "ProjectVisibilityChange": {
-        "description": "Who gains access to the project with a visibility change (nobody when narrowing).",
-        "properties": {
-          "from_visibility": {
-            "$ref": "#/components/schemas/ProjectVisibility"
-          },
-          "gained_access": {
-            "description": "Members who reach the project only after the change, counted by their role and clearance, without names. They read its content up to their clearance.",
-            "items": {
-              "$ref": "#/components/schemas/AudienceGain"
-            },
-            "title": "Gained Access",
-            "type": "array"
-          },
-          "gained_total": {
-            "title": "Gained Total",
-            "type": "integer"
-          },
-          "to_visibility": {
-            "$ref": "#/components/schemas/ProjectVisibility"
-          }
-        },
-        "required": [
-          "from_visibility",
-          "to_visibility",
-          "gained_total",
-          "gained_access"
-        ],
-        "title": "ProjectVisibilityChange",
-        "type": "object"
       },
       "PropertyType": {
         "enum": [
@@ -9639,22 +11491,6 @@
       },
       "PublicLinkCreate": {
         "properties": {
-          "attachment_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The `attachment_ids` of the preview being confirmed; same rule.",
-            "title": "Attachment Ids"
-          },
           "confirm": {
             "description": "Must be true: the caller saw the preview of what becomes public.",
             "title": "Confirm",
@@ -9675,22 +11511,6 @@
           "include_subpages": {
             "title": "Include Subpages",
             "type": "boolean"
-          },
-          "page_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The `page_ids` of the preview being confirmed: pages not in it stay unpublished. Omitted: every page that qualifies at the time of the call.",
-            "title": "Page Ids"
           }
         },
         "title": "PublicLinkCreate",
@@ -9766,32 +11586,8 @@
             "title": "Level Rank",
             "type": "integer"
           },
-          "pending_attachments": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Files shown in the pages that are not public because nobody confirmed them yet; same rule as `pending_subpages`. Confirm both with a preview, then `PATCH` with `resume` and `confirm`.",
-            "title": "Pending Attachments"
-          },
-          "pending_subpages": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Sub-pages that would qualify but are not public because nobody confirmed them yet (created, moved or restored under the shared page after the confirmation). Only for people who can manage the link, and only while it is active; else null.",
-            "title": "Pending Subpages"
-          },
           "status": {
-            "description": "`active`: anyone with the link reads the page now. `suspended`: not served, see `suspended_reason`: stopped by a level raise, the trash, a move or the workspace setting, or (`cannot_publish`) whoever confirmed the link could not create it now (role, workspace rule, clearance, membership); someone who may publish resumes it with a new confirmation and becomes who confirmed it. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance).",
+            "description": "`active`: anyone with the link reads the page now. `suspended`: stopped by a level raise, the trash, a move or the workspace setting; resuming needs a new confirmation. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance, or whoever confirmed the link can no longer publish the page).",
             "enum": [
               "active",
               "suspended",
@@ -9854,8 +11650,6 @@
           "last_viewed_at",
           "view_count",
           "token",
-          "pending_subpages",
-          "pending_attachments",
           "url"
         ],
         "title": "PublicLinkInfo",
@@ -9881,17 +11675,8 @@
         "type": "object"
       },
       "PublicLinkPreview": {
-        "description": "Exactly what would become public, as of now, if the caller confirmed it.",
+        "description": "Exactly what would become public, as of now.",
         "properties": {
-          "attachment_ids": {
-            "description": "The files confirming makes downloadable; send them back the same way.",
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Attachment Ids",
-            "type": "array"
-          },
           "attachments": {
             "description": "Files shown in those pages that would be downloadable.",
             "title": "Attachments",
@@ -9909,39 +11694,6 @@
           "level_rank": {
             "title": "Level Rank",
             "type": "integer"
-          },
-          "new_attachments": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When the page already has a link: files of this preview that it does not serve yet. Null without a link.",
-            "title": "New Attachments"
-          },
-          "new_subpages": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When the page already has a link: sub-pages of this preview that it does not serve yet. Null without a link.",
-            "title": "New Subpages"
-          },
-          "page_ids": {
-            "description": "The pages confirming publishes, the shared page first: send them back with the confirmation so that nothing else is published.",
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Page Ids",
-            "type": "array"
           },
           "page_mentions": {
             "description": "Mentions of pages outside the link, as placeholders.",
@@ -9976,11 +11728,7 @@
           "citations",
           "page_mentions",
           "people",
-          "workspace_name_shown",
-          "page_ids",
-          "attachment_ids",
-          "new_subpages",
-          "new_attachments"
+          "workspace_name_shown"
         ],
         "title": "PublicLinkPreview",
         "type": "object"
@@ -9992,7 +11740,7 @@
             "type": "boolean"
           },
           "resume": {
-            "description": "Ignored: the preview always shows what confirming now would publish.",
+            "description": "Preview resuming the existing link: withdrawn sub-pages are counted again.",
             "title": "Resume",
             "type": "boolean"
           }
@@ -10054,24 +11802,8 @@
         "type": "object"
       },
       "PublicLinkUpdate": {
-        "description": "Fields absent keep their value. A change that shows more needs ``confirm``.\n\nResuming and turning sub-pages on confirm again what is published: the pages\nand files of the preview (``page_ids``, ``attachment_ids``), and nothing else.",
+        "description": "Fields absent keep their value. A change that shows more needs ``confirm``.",
         "properties": {
-          "attachment_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The `attachment_ids` of the preview being confirmed; same rule.",
-            "title": "Attachment Ids"
-          },
           "confirm": {
             "title": "Confirm",
             "type": "boolean"
@@ -10099,24 +11831,8 @@
             ],
             "title": "Include Subpages"
           },
-          "page_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The `page_ids` of the preview being confirmed: pages not in it stay unpublished. Omitted: every page that qualifies at the time of the call.",
-            "title": "Page Ids"
-          },
           "resume": {
-            "description": "Confirm the link again for the page as it is now: a suspended link serves again, pending sub-pages and files become public, and the caller becomes who confirmed it. Needs `confirm`.",
+            "description": "Serve a suspended link again, for the page as it is now (new confirmation).",
             "title": "Resume",
             "type": "boolean"
           }
@@ -10137,7 +11853,7 @@
                 "type": "null"
               }
             ],
-            "description": "ProseMirror JSON, limited to the node types and marks of the editor. Memory citations read `citationPlaceholder`, pages outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text (never an id); files point at /public/shares/{token}/attachments/{id}. A file the link does not serve (not confirmed, above the level, elsewhere) keeps its block with an empty `url`: show a neutral placeholder. Links and media addresses are http, https or mailto; a link mark carries only `href`.",
+            "description": "ProseMirror JSON. Memory citations read `citationPlaceholder`, pages outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text; files point at /public/shares/{token}/attachments/{id}.",
             "title": "Content"
           },
           "id": {
@@ -10925,6 +12641,1063 @@
         "title": "Role",
         "type": "string"
       },
+      "RuleClassifyAction": {
+        "additionalProperties": false,
+        "description": "Assign labels from a closed set; the model may answer that none applies.",
+        "properties": {
+          "labels": {
+            "items": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Labels",
+            "type": "array"
+          },
+          "multiple": {
+            "default": false,
+            "description": "Allow more than one label per item.",
+            "title": "Multiple",
+            "type": "boolean"
+          },
+          "type": {
+            "const": "classify",
+            "default": "classify",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "labels",
+          "multiple"
+        ],
+        "title": "RuleClassifyAction",
+        "type": "object"
+      },
+      "RuleClassifyActionInput": {
+        "additionalProperties": false,
+        "description": "Assign labels from a closed set; the model may answer that none applies.",
+        "properties": {
+          "labels": {
+            "items": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Labels",
+            "type": "array"
+          },
+          "multiple": {
+            "description": "Allow more than one label per item.",
+            "title": "Multiple",
+            "type": "boolean"
+          },
+          "type": {
+            "const": "classify",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "labels"
+        ],
+        "title": "RuleClassifyAction",
+        "type": "object"
+      },
+      "RuleConditions": {
+        "additionalProperties": false,
+        "description": "Typed filters on the item a rule acts on; empty lists match everything.",
+        "properties": {
+          "connection_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Connection Ids",
+            "type": "array"
+          },
+          "exclude_source_types": {
+            "items": {
+              "maxLength": 32,
+              "type": "string"
+            },
+            "title": "Exclude Source Types",
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "enum": [
+                "source",
+                "fact",
+                "page"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "labels": {
+            "description": "Any of these labels.",
+            "items": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "max_level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Level Rank"
+          },
+          "min_level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Level Rank"
+          },
+          "project_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Project Ids",
+            "type": "array"
+          },
+          "source_types": {
+            "items": {
+              "maxLength": 32,
+              "type": "string"
+            },
+            "title": "Source Types",
+            "type": "array"
+          },
+          "text_contains": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In the title or the text, ignoring case.",
+            "title": "Text Contains"
+          }
+        },
+        "required": [
+          "project_ids",
+          "kinds",
+          "source_types",
+          "exclude_source_types",
+          "connection_ids",
+          "min_level_rank",
+          "max_level_rank",
+          "labels",
+          "text_contains"
+        ],
+        "title": "RuleConditions",
+        "type": "object"
+      },
+      "RuleConditionsInput": {
+        "additionalProperties": false,
+        "description": "Typed filters on the item a rule acts on; empty lists match everything.",
+        "properties": {
+          "connection_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Connection Ids",
+            "type": "array"
+          },
+          "exclude_source_types": {
+            "items": {
+              "maxLength": 32,
+              "type": "string"
+            },
+            "title": "Exclude Source Types",
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "enum": [
+                "source",
+                "fact",
+                "page"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "labels": {
+            "description": "Any of these labels.",
+            "items": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "max_level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Level Rank"
+          },
+          "min_level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Level Rank"
+          },
+          "project_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Project Ids",
+            "type": "array"
+          },
+          "source_types": {
+            "items": {
+              "maxLength": 32,
+              "type": "string"
+            },
+            "title": "Source Types",
+            "type": "array"
+          },
+          "text_contains": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In the title or the text, ignoring case.",
+            "title": "Text Contains"
+          }
+        },
+        "title": "RuleConditions",
+        "type": "object"
+      },
+      "RuleConnectionAction": {
+        "additionalProperties": false,
+        "description": "Call a write-back action of a connection with inputs templated from the item.\n\nInputs are strings with ``{{item.title}}``-style placeholders, limited to\nwhitelisted fields. Text written by a model (``item.summary``, ``item.labels``)\nis interpolated only into the inputs listed in ``model_text_inputs``.",
+        "properties": {
+          "action": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Action",
+            "type": "string"
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 20,
+            "propertyNames": {
+              "maxLength": 64
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "model_text_inputs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Model Text Inputs",
+            "type": "array"
+          },
+          "type": {
+            "const": "connection_action",
+            "default": "connection_action",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "connection_id",
+          "action",
+          "inputs",
+          "model_text_inputs"
+        ],
+        "title": "RuleConnectionAction",
+        "type": "object"
+      },
+      "RuleConnectionActionInput": {
+        "additionalProperties": false,
+        "description": "Call a write-back action of a connection with inputs templated from the item.\n\nInputs are strings with ``{{item.title}}``-style placeholders, limited to\nwhitelisted fields. Text written by a model (``item.summary``, ``item.labels``)\nis interpolated only into the inputs listed in ``model_text_inputs``.",
+        "properties": {
+          "action": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Action",
+            "type": "string"
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 20,
+            "propertyNames": {
+              "maxLength": 64
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "model_text_inputs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Model Text Inputs",
+            "type": "array"
+          },
+          "type": {
+            "const": "connection_action",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_id",
+          "action",
+          "inputs"
+        ],
+        "title": "RuleConnectionAction",
+        "type": "object"
+      },
+      "RuleDigestAction": {
+        "additionalProperties": false,
+        "description": "Write what changed in the scope since the last run into a page, with citations.\n\n``target`` is ``page`` for now; posting to a conversation is a later target.\nWith ``per_project`` a workspace-wide rule keeps one page per project.",
+        "properties": {
+          "max_items": {
+            "default": 40,
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Max Items",
+            "type": "integer"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: the rule creates its page on the first run.",
+            "title": "Page Id"
+          },
+          "per_project": {
+            "default": false,
+            "title": "Per Project",
+            "type": "boolean"
+          },
+          "target": {
+            "const": "page",
+            "default": "page",
+            "title": "Target",
+            "type": "string"
+          },
+          "title": {
+            "default": "Weekly digest",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "digest",
+            "default": "digest",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "target",
+          "page_id",
+          "per_project",
+          "title",
+          "max_items"
+        ],
+        "title": "RuleDigestAction",
+        "type": "object"
+      },
+      "RuleDigestActionInput": {
+        "additionalProperties": false,
+        "description": "Write what changed in the scope since the last run into a page, with citations.\n\n``target`` is ``page`` for now; posting to a conversation is a later target.\nWith ``per_project`` a workspace-wide rule keeps one page per project.",
+        "properties": {
+          "max_items": {
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Max Items",
+            "type": "integer"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: the rule creates its page on the first run.",
+            "title": "Page Id"
+          },
+          "per_project": {
+            "title": "Per Project",
+            "type": "boolean"
+          },
+          "target": {
+            "const": "page",
+            "title": "Target",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "digest",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "RuleDigestAction",
+        "type": "object"
+      },
+      "RuleExtractFactsAction": {
+        "additionalProperties": false,
+        "description": "Propose atomic facts with the item as evidence; the project's review setting applies.",
+        "properties": {
+          "max_facts": {
+            "default": 8,
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Max Facts",
+            "type": "integer"
+          },
+          "min_chars": {
+            "default": 200,
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Min Chars",
+            "type": "integer"
+          },
+          "type": {
+            "const": "extract_facts",
+            "default": "extract_facts",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "min_chars",
+          "max_facts"
+        ],
+        "title": "RuleExtractFactsAction",
+        "type": "object"
+      },
+      "RuleExtractFactsActionInput": {
+        "additionalProperties": false,
+        "description": "Propose atomic facts with the item as evidence; the project's review setting applies.",
+        "properties": {
+          "max_facts": {
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Max Facts",
+            "type": "integer"
+          },
+          "min_chars": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Min Chars",
+            "type": "integer"
+          },
+          "type": {
+            "const": "extract_facts",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "RuleExtractFactsAction",
+        "type": "object"
+      },
+      "RuleLivingBlockAction": {
+        "additionalProperties": false,
+        "description": "Keep a block of a page answering an instruction, grounded with citations.",
+        "properties": {
+          "instruction": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Instruction",
+            "type": "string"
+          },
+          "max_statements": {
+            "default": 8,
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Max Statements",
+            "type": "integer"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "project_ids": {
+            "description": "Where to look; empty: every project the page allows.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Project Ids",
+            "type": "array"
+          },
+          "type": {
+            "const": "living_block",
+            "default": "living_block",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "page_id",
+          "instruction",
+          "project_ids",
+          "max_statements"
+        ],
+        "title": "RuleLivingBlockAction",
+        "type": "object"
+      },
+      "RuleLivingBlockActionInput": {
+        "additionalProperties": false,
+        "description": "Keep a block of a page answering an instruction, grounded with citations.",
+        "properties": {
+          "instruction": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Instruction",
+            "type": "string"
+          },
+          "max_statements": {
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Max Statements",
+            "type": "integer"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "project_ids": {
+            "description": "Where to look; empty: every project the page allows.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Project Ids",
+            "type": "array"
+          },
+          "type": {
+            "const": "living_block",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page_id",
+          "instruction"
+        ],
+        "title": "RuleLivingBlockAction",
+        "type": "object"
+      },
+      "RuleManualTrigger": {
+        "additionalProperties": false,
+        "description": "Only when someone asks: run now.",
+        "properties": {
+          "type": {
+            "const": "manual",
+            "default": "manual",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "RuleManualTrigger",
+        "type": "object"
+      },
+      "RuleManualTriggerInput": {
+        "additionalProperties": false,
+        "description": "Only when someone asks: run now.",
+        "properties": {
+          "type": {
+            "const": "manual",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "RuleManualTrigger",
+        "type": "object"
+      },
+      "RuleMemoryTrigger": {
+        "additionalProperties": false,
+        "description": "A memory item was created or its content changed (debounced).",
+        "properties": {
+          "debounce_seconds": {
+            "default": 30,
+            "maximum": 3600.0,
+            "minimum": 0.0,
+            "title": "Debounce Seconds",
+            "type": "integer"
+          },
+          "events": {
+            "items": {
+              "enum": [
+                "created",
+                "updated"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          },
+          "type": {
+            "const": "memory_item",
+            "default": "memory_item",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "events",
+          "debounce_seconds"
+        ],
+        "title": "RuleMemoryTrigger",
+        "type": "object"
+      },
+      "RuleMemoryTriggerInput": {
+        "additionalProperties": false,
+        "description": "A memory item was created or its content changed (debounced).",
+        "properties": {
+          "debounce_seconds": {
+            "maximum": 3600.0,
+            "minimum": 0.0,
+            "title": "Debounce Seconds",
+            "type": "integer"
+          },
+          "events": {
+            "items": {
+              "enum": [
+                "created",
+                "updated"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          },
+          "type": {
+            "const": "memory_item",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "RuleMemoryTrigger",
+        "type": "object"
+      },
+      "RuleNotifyAction": {
+        "additionalProperties": false,
+        "description": "Emit a notification for these people (those who can read the item) when the rule matches.",
+        "properties": {
+          "type": {
+            "const": "notify",
+            "default": "notify",
+            "title": "Type",
+            "type": "string"
+          },
+          "user_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "user_ids"
+        ],
+        "title": "RuleNotifyAction",
+        "type": "object"
+      },
+      "RuleNotifyActionInput": {
+        "additionalProperties": false,
+        "description": "Emit a notification for these people (those who can read the item) when the rule matches.",
+        "properties": {
+          "type": {
+            "const": "notify",
+            "title": "Type",
+            "type": "string"
+          },
+          "user_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "title": "RuleNotifyAction",
+        "type": "object"
+      },
+      "RulePageTrigger": {
+        "additionalProperties": false,
+        "description": "A page changed (debounced: edits are continuous). Changes made by rules do not count.",
+        "properties": {
+          "debounce_seconds": {
+            "default": 120,
+            "maximum": 86400.0,
+            "minimum": 10.0,
+            "title": "Debounce Seconds",
+            "type": "integer"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only this page; null: any page.",
+            "title": "Page Id"
+          },
+          "type": {
+            "const": "page",
+            "default": "page",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "page_id",
+          "debounce_seconds"
+        ],
+        "title": "RulePageTrigger",
+        "type": "object"
+      },
+      "RulePageTriggerInput": {
+        "additionalProperties": false,
+        "description": "A page changed (debounced: edits are continuous). Changes made by rules do not count.",
+        "properties": {
+          "debounce_seconds": {
+            "maximum": 86400.0,
+            "minimum": 10.0,
+            "title": "Debounce Seconds",
+            "type": "integer"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only this page; null: any page.",
+            "title": "Page Id"
+          },
+          "type": {
+            "const": "page",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "RulePageTrigger",
+        "type": "object"
+      },
+      "RuleScheduleTrigger": {
+        "additionalProperties": false,
+        "description": "Daily or weekly at a time of the workspace's time zone, or every few minutes.",
+        "properties": {
+          "every": {
+            "enum": [
+              "daily",
+              "weekly",
+              "interval"
+            ],
+            "title": "Every",
+            "type": "string"
+          },
+          "interval_minutes": {
+            "anyOf": [
+              {
+                "maximum": 10080.0,
+                "minimum": 15.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Minutes"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`HH:MM`, for daily and weekly.",
+            "title": "Time"
+          },
+          "type": {
+            "const": "schedule",
+            "default": "schedule",
+            "title": "Type",
+            "type": "string"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "enum": [
+                  "monday",
+                  "tuesday",
+                  "wednesday",
+                  "thursday",
+                  "friday",
+                  "saturday",
+                  "sunday"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekday"
+          }
+        },
+        "required": [
+          "type",
+          "every",
+          "time",
+          "weekday",
+          "interval_minutes"
+        ],
+        "title": "RuleScheduleTrigger",
+        "type": "object"
+      },
+      "RuleScheduleTriggerInput": {
+        "additionalProperties": false,
+        "description": "Daily or weekly at a time of the workspace's time zone, or every few minutes.",
+        "properties": {
+          "every": {
+            "enum": [
+              "daily",
+              "weekly",
+              "interval"
+            ],
+            "title": "Every",
+            "type": "string"
+          },
+          "interval_minutes": {
+            "anyOf": [
+              {
+                "maximum": 10080.0,
+                "minimum": 15.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Minutes"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`HH:MM`, for daily and weekly.",
+            "title": "Time"
+          },
+          "type": {
+            "const": "schedule",
+            "title": "Type",
+            "type": "string"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "enum": [
+                  "monday",
+                  "tuesday",
+                  "wednesday",
+                  "thursday",
+                  "friday",
+                  "saturday",
+                  "sunday"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekday"
+          }
+        },
+        "required": [
+          "every"
+        ],
+        "title": "RuleScheduleTrigger",
+        "type": "object"
+      },
+      "RuleSummariseAction": {
+        "additionalProperties": false,
+        "description": "Write a short summary on items longer than ``min_chars``.",
+        "properties": {
+          "max_words": {
+            "default": 60,
+            "maximum": 300.0,
+            "minimum": 10.0,
+            "title": "Max Words",
+            "type": "integer"
+          },
+          "min_chars": {
+            "default": 1500,
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Min Chars",
+            "type": "integer"
+          },
+          "type": {
+            "const": "summarise",
+            "default": "summarise",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "min_chars",
+          "max_words"
+        ],
+        "title": "RuleSummariseAction",
+        "type": "object"
+      },
+      "RuleSummariseActionInput": {
+        "additionalProperties": false,
+        "description": "Write a short summary on items longer than ``min_chars``.",
+        "properties": {
+          "max_words": {
+            "maximum": 300.0,
+            "minimum": 10.0,
+            "title": "Max Words",
+            "type": "integer"
+          },
+          "min_chars": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Min Chars",
+            "type": "integer"
+          },
+          "type": {
+            "const": "summarise",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "title": "RuleSummariseAction",
+        "type": "object"
+      },
       "RunProblem": {
         "properties": {
           "external_id": {
@@ -10971,6 +13744,92 @@
         ],
         "title": "RunTrigger",
         "type": "string"
+      },
+      "SampleState": {
+        "enum": [
+          "creating",
+          "ready",
+          "failed"
+        ],
+        "title": "SampleState",
+        "type": "string"
+      },
+      "SampleWorkspaceCreate": {
+        "properties": {
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "it"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Language of the sample content. Null: the caller's language, else English.",
+            "title": "Language"
+          }
+        },
+        "title": "SampleWorkspaceCreate",
+        "type": "object"
+      },
+      "SampleWorkspaceProgress": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/SampleState",
+            "description": "`creating` while the content is added (a few seconds), `ready`, or `failed`: then remove it and create it again."
+          },
+          "steps_done": {
+            "title": "Steps Done",
+            "type": "integer"
+          },
+          "steps_total": {
+            "title": "Steps Total",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "state",
+          "steps_done",
+          "steps_total"
+        ],
+        "title": "SampleWorkspaceProgress",
+        "type": "object"
+      },
+      "SampleWorkspaceStatus": {
+        "properties": {
+          "offered": {
+            "description": "Whether the caller can create a sample workspace now: they have none and may create workspaces on this instance.",
+            "title": "Offered",
+            "type": "boolean"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SampleWorkspaceProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sample workspace the caller created, while it exists."
+          }
+        },
+        "required": [
+          "sample",
+          "offered"
+        ],
+        "title": "SampleWorkspaceStatus",
+        "type": "object"
       },
       "SearchFacetsOut": {
         "description": "Results per kind, source, project and workspace, over all pages.",
@@ -11591,8 +14450,7 @@
           "level_raised",
           "trashed",
           "moved",
-          "setting_off",
-          "cannot_publish"
+          "setting_off"
         ],
         "title": "SuspendReason",
         "type": "string"
@@ -11728,6 +14586,11 @@
             "description": "Null: up to the clearance of the owner.",
             "title": "Max Level Rank"
           },
+          "mcp_calls": {
+            "description": "Tool calls made through the MCP server with this token.",
+            "title": "Mcp Calls",
+            "type": "integer"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -11781,6 +14644,7 @@
           "include_conversations",
           "expires_at",
           "last_used_at",
+          "mcp_calls",
           "created_at",
           "token"
         ],
@@ -11840,6 +14704,11 @@
             "description": "Null: up to the clearance of the owner.",
             "title": "Max Level Rank"
           },
+          "mcp_calls": {
+            "description": "Tool calls made through the MCP server with this token.",
+            "title": "Mcp Calls",
+            "type": "integer"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -11888,6 +14757,7 @@
           "include_conversations",
           "expires_at",
           "last_used_at",
+          "mcp_calls",
           "created_at"
         ],
         "title": "TokenOut",
@@ -12887,6 +15757,11 @@
             "title": "Id",
             "type": "string"
           },
+          "is_sample": {
+            "description": "Filled with sample content, to try Syna; it can be removed in one action.",
+            "title": "Is Sample",
+            "type": "boolean"
+          },
           "kind": {
             "$ref": "#/components/schemas/WorkspaceKind"
           },
@@ -12909,7 +15784,8 @@
           "slug",
           "kind",
           "role",
-          "clearance_rank"
+          "clearance_rank",
+          "is_sample"
         ],
         "title": "WorkspaceOut",
         "type": "object"
@@ -13001,7 +15877,7 @@
             "type": "string"
           },
           "status": {
-            "description": "`active`: anyone with the link reads the page now. `suspended`: not served, see `suspended_reason`: stopped by a level raise, the trash, a move or the workspace setting, or (`cannot_publish`) whoever confirmed the link could not create it now (role, workspace rule, clearance, membership); someone who may publish resumes it with a new confirmation and becomes who confirmed it. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance).",
+            "description": "`active`: anyone with the link reads the page now. `suspended`: stopped by a level raise, the trash, a move or the workspace setting; resuming needs a new confirmation. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance, or whoever confirmed the link can no longer publish the page).",
             "enum": [
               "active",
               "suspended",
@@ -13097,11 +15973,19 @@
             "description": "Members reach the workspace only with two-step verification on, or signed in through single sign-on. Turning it on requires the caller to satisfy it.",
             "title": "Require Two Step",
             "type": "boolean"
+          },
+          "time_zone": {
+            "default": "UTC",
+            "description": "IANA time zone of the workspace (`Europe/Rome`), used by scheduled rules.",
+            "maxLength": 64,
+            "title": "Time Zone",
+            "type": "string"
           }
         },
         "required": [
           "external_processing_max_rank",
           "require_two_step",
+          "time_zone",
           "models",
           "public_links",
           "public_links_show_workspace"
@@ -13158,6 +16042,12 @@
             "description": "Members reach the workspace only with two-step verification on, or signed in through single sign-on. Turning it on requires the caller to satisfy it.",
             "title": "Require Two Step",
             "type": "boolean"
+          },
+          "time_zone": {
+            "description": "IANA time zone of the workspace (`Europe/Rome`), used by scheduled rules.",
+            "maxLength": 64,
+            "title": "Time Zone",
+            "type": "string"
           }
         },
         "title": "WorkspaceSettings",
@@ -13258,6 +16148,713 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/ask": {
+      "post": {
+        "description": "Ask a question; the answer comes with the sources it cites, and is saved.\n\nThe answer uses only what the caller can read, says plainly when that\nknowledge does not cover the question, and never contains links: render it\nas text and its citations [n] as links to `sources`.",
+        "operationId": "ask_question",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskTurnOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Ask Question",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
+    "/api/v1/ask/conversations": {
+      "get": {
+        "description": "The caller's own conversations, most recent first. Nobody else can see them.",
+        "operationId": "list_ask_conversations",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskConversationPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Ask Conversations",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
+    "/api/v1/ask/conversations/{conversation_id}": {
+      "delete": {
+        "description": "Delete a conversation at once and completely (there is no trash).",
+        "operationId": "delete_ask_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Delete Ask Conversation",
+        "tags": [
+          "ask"
+        ]
+      },
+      "get": {
+        "description": "A conversation, checked again against the caller's current access.\n\nSources they can no longer read become placeholders; an answer that relied\non them is withheld (`withheld`), the question stays.",
+        "operationId": "get_ask_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskConversationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Ask Conversation",
+        "tags": [
+          "ask"
+        ]
+      },
+      "patch": {
+        "operationId": "rename_ask_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskConversationUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskConversationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Rename Ask Conversation",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
+    "/api/v1/ask/conversations/{conversation_id}/turns/{turn_id}/feedback": {
+      "put": {
+        "description": "Thumbs up or down on an answer. A down-vote on an answer of a workspace or a\nproject also feeds its knowledge health as \"answered badly\", anonymously.",
+        "operationId": "set_ask_feedback",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "turn_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Turn Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskFeedbackIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskTurnOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set Ask Feedback",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
+    "/api/v1/ask/preferences": {
+      "get": {
+        "operationId": "get_ask_preferences",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskPreferences"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Ask Preferences",
+        "tags": [
+          "ask"
+        ]
+      },
+      "put": {
+        "operationId": "update_ask_preferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskPreferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskPreferences"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Ask Preferences",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
+    "/api/v1/ask/stream": {
+      "post": {
+        "description": "Ask a question and receive the answer as it is written (server-sent events).\n\nEvents: `start` (the sources given to the model), `token` (pieces of the\nanswer), then `result`, the saved turn, which is authoritative: replace\nthe streamed text with its `answer`. `result` is also sent when the\nprovider fails mid-way.",
+        "operationId": "ask_question_stream",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent events: `start`, `token`..., `result` (see AskStartEvent, AskTokenEvent, AskTurnOut)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Ask Question Stream",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
     "/api/v1/attachments/{attachment_id}": {
       "delete": {
         "description": "Move to the trash; purged after 30 days.",
@@ -15030,6 +18627,796 @@
         "summary": "Start Two Step Setup",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/automation-rules/{rule_id}": {
+      "delete": {
+        "description": "Delete a rule (not a default one). The blocks it wrote become ordinary content.",
+        "operationId": "delete_automation_rule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Delete Automation Rule",
+        "tags": [
+          "automations"
+        ]
+      },
+      "get": {
+        "operationId": "get_automation_rule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Automation Rule",
+        "tags": [
+          "automations"
+        ]
+      },
+      "patch": {
+        "description": "Change a rule. Changing what it does makes it run with the caller's access.",
+        "operationId": "update_automation_rule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationRuleUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Automation Rule",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automation-rules/{rule_id}/dry-run": {
+      "post": {
+        "description": "Show what the rule would write, on an item for item rules, without saving anything.\n\nThe model is called (and its usage recorded); nothing else changes.",
+        "operationId": "dry_run_automation_rule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationDryRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationDryRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Dry Run Automation Rule",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automation-rules/{rule_id}/restore-default": {
+      "post": {
+        "operationId": "restore_automation_rule_default",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Restore Automation Rule Default",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automation-rules/{rule_id}/resume": {
+      "post": {
+        "operationId": "resume_automation_rule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Resume Automation Rule",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automation-rules/{rule_id}/run": {
+      "post": {
+        "description": "Run now: item rules process what changed since their last run, page rules refresh.",
+        "operationId": "run_automation_rule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRunQueued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Run Automation Rule",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automation-rules/{rule_id}/runs": {
+      "get": {
+        "description": "The latest runs of a rule, newest first: counts only, never content.",
+        "operationId": "list_automation_runs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AutomationRunOut"
+                  },
+                  "title": "Response List Automation Runs",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Automation Runs",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automation-rules/{rule_id}/take-ownership": {
+      "post": {
+        "description": "An admin makes the rule run with their access; a rule paused because its owner\nlost access resumes.",
+        "operationId": "take_automation_rule_ownership",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Take Automation Rule Ownership",
+        "tags": [
+          "automations"
         ]
       }
     },
@@ -21046,7 +25433,7 @@
         ]
       },
       "post": {
-        "description": "Add an OpenID Connect provider. Register its ``redirect_uri`` at the provider.\n\nA provider can sign people in: with two-step verification on, the admin must\nhave confirmed a second step recently (``POST /auth/two-step/confirm``).",
+        "description": "Add an OpenID Connect provider. Register its ``redirect_uri`` at the provider.",
         "operationId": "create_identity_provider",
         "requestBody": {
           "content": {
@@ -21189,7 +25576,7 @@
         ]
       },
       "patch": {
-        "description": "Change the fields present in the body. A new ``client_secret`` replaces the stored one.\n\nNeeds a recent second step, like creating a provider.",
+        "description": "Change the fields present in the body. A new ``client_secret`` replaces the stored one.",
         "operationId": "update_identity_provider",
         "parameters": [
           {
@@ -21864,7 +26251,7 @@
     },
     "/api/v1/instance/users/{user_id}/two-step/reset": {
       "post": {
-        "description": "Turn off two-step verification of a locked-out person, who then sets it up again.\n\nThe admin confirms with their own password, and their own code when they\nhave two-step verification on (403 ``auth.reconfirmation_required``,\n``auth.two_step_confirmation_required``). The person's sessions end. An\nadmin cannot reset their own (403 ``two_step.reset_own_account``): they turn\nit off from their account with their password and a code, or, locked out,\nwith ``syna admin reset-two-step``. Nothing is revealed: no secret, no\nrecovery code. Recorded in the audit log.",
+        "description": "Turn off two-step verification of a locked-out person, who then sets it up again.\n\nNothing is revealed: no secret, no recovery code. Recorded in the audit log.",
         "operationId": "reset_user_two_step",
         "parameters": [
           {
@@ -21878,16 +26265,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminConfirmation"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -21931,16 +26308,6 @@
               }
             },
             "description": "The request is not valid."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too many attempts: retry after `params.retry_after` seconds."
           }
         },
         "security": [
@@ -21954,6 +26321,46 @@
         "summary": "Reset User Two Step",
         "tags": [
           "instance"
+        ]
+      }
+    },
+    "/api/v1/mcp/client-config": {
+      "get": {
+        "description": "What an MCP client needs to connect: the server address and how to authenticate.",
+        "operationId": "get_mcp_client_config",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpClientConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Mcp Client Config",
+        "tags": [
+          "mcp"
         ]
       }
     },
@@ -24131,6 +28538,257 @@
         ]
       }
     },
+    "/api/v1/pages/{page_id}/living-blocks": {
+      "get": {
+        "description": "The blocks of the page kept up to date by rules: when and from what they were made.",
+        "operationId": "list_living_blocks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AutomationLivingBlockOut"
+                  },
+                  "title": "Response List Living Blocks",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Living Blocks",
+        "tags": [
+          "automations"
+        ]
+      },
+      "post": {
+        "description": "Add a block at the end of the page that a rule keeps answering, and fill it now.",
+        "operationId": "create_living_block",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationLivingBlockCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Living Block",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/pages/{page_id}/living-blocks/{rule_id}/detach": {
+      "post": {
+        "description": "The block becomes ordinary content of the page and the rule stops writing it.",
+        "operationId": "detach_living_block",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Detach Living Block",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
     "/api/v1/pages/{page_id}/move": {
       "post": {
         "description": "Move the page with its subtree, or reorder it among its siblings.\n\nThe target is in the same workspace; another project needs the editor role\nthere too. Under a more confidential parent the page is raised to its level.",
@@ -24348,7 +29006,7 @@
         ]
       },
       "patch": {
-        "description": "Change or confirm again the link. Including sub-pages, extending or removing the expiry\nand resuming need ``confirm: true``; resuming also publishes what is pending.",
+        "description": "Change or resume the link. Including sub-pages, extending or removing the expiry and\nresuming need ``confirm: true``.",
         "operationId": "update_public_link",
         "parameters": [
           {
@@ -24550,7 +29208,7 @@
     },
     "/api/v1/pages/{page_id}/public-link/preview": {
       "post": {
-        "description": "Exactly what confirming a link would make public now: show it before creating,\nresuming or turning sub-pages on, and send its ``page_ids`` and ``attachment_ids`` back\nwith the confirmation. With a link, also what it does not serve yet.",
+        "description": "Exactly what a link would make public now: show it before creating or resuming.",
         "operationId": "preview_public_link",
         "parameters": [
           {
@@ -25229,7 +29887,6 @@
         ]
       },
       "patch": {
-        "description": "Change the fields present in the body.\n\nChanging the visibility from ``private`` to ``workspace`` gives every member\nof the workspace access: preview it with ``dry_run`` (who gains access, by\nrole and clearance), then send ``confirm_widening: true``. Without it the\nanswer is 409 ``project.widening_confirmation_required`` with the preview in\n``params.visibility_change``. Narrowing needs no confirmation. Widening needs a\nbrowser session.",
         "operationId": "update_project",
         "parameters": [
           {
@@ -25258,7 +29915,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectUpdated"
+                  "$ref": "#/components/schemas/ProjectOut"
                 }
               }
             },
@@ -25294,16 +29951,6 @@
             },
             "description": "Not found, or out of the caller's reach."
           },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The request conflicts with the current state."
-          },
           "422": {
             "content": {
               "application/json": {
@@ -25326,6 +29973,88 @@
         "summary": "Update Project",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/ask/suggestions": {
+      "get": {
+        "description": "Recently updated pages of the project the caller can read, as topics to ask about.",
+        "operationId": "get_ask_suggestions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskSuggestions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Ask Suggestions",
+        "tags": [
+          "ask"
         ]
       }
     },
@@ -26061,7 +30790,7 @@
         ]
       },
       "post": {
-        "description": "Add a workspace member to the project, optionally with a role that replaces theirs.\n\nMaking them an admin of the project needs a browser session.",
+        "description": "Add a workspace member to the project, optionally with a role that replaces theirs.",
         "operationId": "add_project_member",
         "parameters": [
           {
@@ -26245,7 +30974,6 @@
         ]
       },
       "patch": {
-        "description": "Change the role of a project member; making them an admin needs a browser session.",
         "operationId": "update_project_member",
         "parameters": [
           {
@@ -27184,6 +31912,124 @@
         "summary": "Lookup Reference Targets",
         "tags": [
           "pages"
+        ]
+      }
+    },
+    "/api/v1/sample-workspace": {
+      "get": {
+        "description": "Whether to offer the sample workspace to the caller, or how far theirs is.",
+        "operationId": "get_sample_workspace",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleWorkspaceStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Sample Workspace",
+        "tags": [
+          "sample"
+        ]
+      },
+      "post": {
+        "description": "Create a company workspace with sample content, owned by the caller.\n\nIt shows projects, confidentiality levels, connected sources, facts and\npages with citations, so that Syna can be explored before connecting\nanything. The workspace exists at once, marked `is_sample`; its content is\nadded in the background in a few seconds: follow `GET /sample-workspace`\nuntil the state is `ready`. One per person.",
+        "operationId": "create_sample_workspace",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SampleWorkspaceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleWorkspaceStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Sample Workspace",
+        "tags": [
+          "sample"
         ]
       }
     },
@@ -28823,6 +33669,272 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/ask/unanswered": {
+      "get": {
+        "description": "Questions Ask Syna could not answer, and answers voted down, most asked first.\n\nFor workspace owners and admins (everything) and project editors (their\nprojects). Who asked is never recorded.",
+        "operationId": "list_ask_unanswered",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "dismissed",
+                    "addressed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": "open",
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "not_covered",
+                    "answered_badly"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskUnansweredPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Ask Unanswered",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/ask/unanswered/{entry_id}": {
+      "patch": {
+        "description": "Dismiss a question, mark it as addressed (optionally with the page that now\nanswers it) or open it again.",
+        "operationId": "review_ask_unanswered",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskUnansweredUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskUnansweredOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Review Ask Unanswered",
+        "tags": [
+          "ask"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/audit": {
       "get": {
         "description": "The audit log of the workspace, newest first.",
@@ -29006,6 +34118,224 @@
         "summary": "List Workspace Audit Events",
         "tags": [
           "audit"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/automation-overview": {
+      "get": {
+        "description": "Rules the caller can see with their last run and failures, and the model budget.",
+        "operationId": "get_automation_overview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Automation Overview",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/automation-rules": {
+      "get": {
+        "description": "The rules on content the caller can read; default rules first.\n\nThe default rules of a workspace created before automations existed are\ncreated on first use.",
+        "operationId": "list_automation_rules",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AutomationRuleOut"
+                  },
+                  "title": "Response List Automation Rules",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Automation Rules",
+        "tags": [
+          "automations"
+        ]
+      },
+      "post": {
+        "description": "Create a rule: editors for a project, admins for the whole workspace.\n\nThe rule runs with the caller's access, checked again on every run.",
+        "operationId": "create_automation_rule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationRuleCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationRuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Automation Rule",
+        "tags": [
+          "automations"
         ]
       }
     },
@@ -29389,7 +34719,7 @@
         ]
       },
       "post": {
-        "description": "Invite an email to the workspace. The response carries the invitation link, shown once.\n\nInviting an admin or owner, or above the lowest clearance, needs a browser session.",
+        "description": "Invite an email to the workspace. The response carries the invitation link, shown once.",
         "operationId": "create_invite",
         "parameters": [
           {
@@ -30243,7 +35573,7 @@
         ]
       },
       "patch": {
-        "description": "Change the role, the clearance or the status (active or suspended) of a member.\n\nMaking someone an admin or owner, or raising their clearance, needs a browser session.",
+        "description": "Change the role, the clearance or the status (active or suspended) of a member.",
         "operationId": "update_member",
         "parameters": [
           {
@@ -30930,7 +36260,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/public-links": {
       "get": {
-        "description": "The links of the workspace that are not revoked, with who created it and when.\n\nOnly links of pages the caller can open (project and level) are listed.",
+        "description": "Every link of the workspace that is not revoked, with who created it and when.\n\nPage titles are shown only for pages the caller can open.",
         "operationId": "list_workspace_public_links",
         "parameters": [
           {
@@ -31016,7 +36346,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/public-links/{link_id}": {
       "delete": {
-        "description": "Revoke a link of the workspace listing: only of a page the caller can open.",
+        "description": "Revoke any link of the workspace, also of a page above the admin's clearance.",
         "operationId": "revoke_workspace_public_link",
         "parameters": [
           {
@@ -31096,6 +36426,91 @@
         "summary": "Revoke Workspace Public Link",
         "tags": [
           "public links"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/sample": {
+      "delete": {
+        "description": "Delete a sample workspace with all its content, for good. Owners only.\n\nRefused for any workspace that is not a sample.",
+        "operationId": "remove_sample_workspace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Remove Sample Workspace",
+        "tags": [
+          "sample"
         ]
       }
     },
@@ -31627,7 +37042,7 @@
         ]
       },
       "patch": {
-        "description": "Change the settings present in the body; the others keep their value.\n\nTurning ``require_two_step`` off needs a browser session and, with two-step\nverification on for the caller, a second step confirmed recently\n(``POST /auth/two-step/confirm``). Widening ``public_links`` or raising\n``external_processing_max_rank`` needs a browser session too.",
+        "description": "Change the settings present in the body; the others keep their value.",
         "operationId": "update_workspace_settings",
         "parameters": [
           {

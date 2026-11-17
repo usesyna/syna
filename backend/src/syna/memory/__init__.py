@@ -52,6 +52,7 @@ Trusted callers (no principal: the caller decided the audience):
 * ``mirror_page(session, page_id=, project_id=, level_rank=, title=, body=, ...)``
   / ``remove_page_mirror(session, page_id, purge=False)``: the index mirror of a page.
 * ``set_summary(session, item_id, summary)``: store an automation's summary.
+* ``set_labels(session, item_id, add=, remove=)``: labels an automation assigns.
 * ``set_extracted_text(session, item_id, body, body_format=)``: store the text
   extracted from the file of an item (``syna.files``).
 * ``purge_item(session, item_id)`` / ``purge_expired(session, now=, limit=)``:

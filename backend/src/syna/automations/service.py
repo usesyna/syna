@@ -1,0 +1,689 @@
+"""Managing rules: who may see and change them, and the changes themselves.
+
+* Members see the rules of the workspace, of the projects they can reach and of
+  the pages they can open: a rule on content they can read.
+* Editors of a project create and change its rules; workspace-wide rules are
+  for admins. A rule runs with the access of its owner: whoever created it or
+  last changed what it does (its trigger, conditions or action).
+* Default rules are edited, disabled and restored, never deleted.
+
+Functions add and flush; the caller commits. Configuration changes are audited.
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from fastapi import status
+from pydantic import ValidationError
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, jobs, permissions
+from syna.automations import defaults, engine, living
+from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
+from syna.automations.schedule import next_run_at
+from syna.automations.schemas import (
+    MODEL_ACTIONS,
+    AutomationBlockSource,
+    AutomationLivingBlockCreate,
+    AutomationLivingBlockOut,
+    AutomationOverview,
+    AutomationOverviewRule,
+    AutomationRuleCreate,
+    AutomationRuleOut,
+    AutomationRuleUpdate,
+    RuleConditions,
+    RuleDefinition,
+    RuleLivingBlockAction,
+    RuleScheduleTrigger,
+)
+from syna.connections import service as connections
+from syna.errors import ApiError
+from syna.memory.access import ReferenceState, resolve_references
+from syna.pages import service as pages
+from syna.pages.models import PageKind
+from syna.permissions import Principal, Role, WorkspaceAccess
+from syna.workspaces.models import Workspace, WorkspaceMember
+from syna.workspaces.settings import get_settings
+
+
+def _not_found() -> ApiError:
+    return ApiError(status.HTTP_404_NOT_FOUND, "automation_rule.not_found", "Rule not found")
+
+
+def _invalid(code: str, detail: str, **params: Any) -> ApiError:
+    return ApiError(
+        status.HTTP_422_UNPROCESSABLE_CONTENT, f"automation_rule.{code}", detail, params=params
+    )
+
+
+def _conflict(code: str, detail: str) -> ApiError:
+    return ApiError(status.HTTP_409_CONFLICT, f"automation_rule.{code}", detail)
+
+
+def _page_of(rule: AutomationRule) -> uuid.UUID | None:
+    page_id = rule.action.get("page_id")
+    return uuid.UUID(page_id) if page_id else None
+
+
+# --- Seeing and changing ------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class RuleAccess:
+    rule: AutomationRule
+    can_edit: bool
+
+
+class _Reach:
+    """The caller's access in one workspace, read once for a list of rules."""
+
+    def __init__(self, workspace: WorkspaceAccess, projects: dict[uuid.UUID, Role]) -> None:
+        self.workspace = workspace
+        self.projects = projects
+
+    @classmethod
+    async def of(
+        cls, session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+    ) -> "_Reach":
+        workspace = await permissions.require_workspace_access(session, principal, workspace_id)
+        projects = {
+            access.project_id: access.role
+            for access in await permissions.list_project_access(
+                session, principal, workspace_id=workspace_id
+            )
+        }
+        return cls(workspace, projects)
+
+    async def sees(self, session: AsyncSession, principal: Principal, rule: AutomationRule) -> bool:
+        if rule.project_id is not None and rule.project_id not in self.projects:
+            return False
+        page_id = _page_of(rule)
+        return page_id is None or await pages.find_page(session, principal, page_id) is not None
+
+    def edits(self, rule: AutomationRule) -> bool:
+        if rule.project_id is None:
+            return self.workspace.role.at_least(Role.ADMIN)
+        role = self.projects.get(rule.project_id)
+        return role is not None and role.at_least(Role.EDITOR)
+
+
+async def get_rule(
+    session: AsyncSession, principal: Principal, rule_id: uuid.UUID, *, edit: bool = False
+) -> RuleAccess:
+    """A rule the caller can see (404 otherwise), and may change with ``edit`` (403 otherwise)."""
+    rule = await session.get(AutomationRule, rule_id, populate_existing=True)
+    if rule is None:
+        raise _not_found()
+    access = await permissions.get_workspace_access(session, principal, rule.workspace_id)
+    if access is None:
+        raise _not_found()
+    reach = await _Reach.of(session, principal, rule.workspace_id)
+    if not await reach.sees(session, principal, rule):
+        raise _not_found()
+    can_edit = reach.edits(rule)
+    if edit and not can_edit:
+        role = "admin" if rule.project_id is None else "editor"
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "permission.role_required",
+            f"Changing this rule requires the {role} role",
+            params={"role": role},
+        )
+    return RuleAccess(rule, can_edit)
+
+
+async def list_rules(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> list[RuleAccess]:
+    reach = await _Reach.of(session, principal, workspace_id)
+    rules = await session.scalars(
+        select(AutomationRule)
+        .where(AutomationRule.workspace_id == workspace_id)
+        .order_by(AutomationRule.default_key.is_(None), AutomationRule.created_at)
+    )
+    return [
+        RuleAccess(rule, reach.edits(rule))
+        for rule in rules
+        if await reach.sees(session, principal, rule)
+    ]
+
+
+async def model_configured(session: AsyncSession, workspace_id: uuid.UUID) -> bool:
+    workspace = await session.get(Workspace, workspace_id)
+    return workspace is not None and await engine.model_ready(session, workspace)
+
+
+def state_of(rule: AutomationRule, model_ready: bool) -> str:
+    if not rule.enabled:
+        return "disabled"
+    if rule.paused_at is not None:
+        return "paused"
+    if rule.action.get("type") in MODEL_ACTIONS and not model_ready:
+        return "waiting_for_model"
+    return "active"
+
+
+def rule_out(found: RuleAccess, model_ready: bool) -> AutomationRuleOut:
+    rule = found.rule
+    definition = engine.definition_of(rule)
+    return AutomationRuleOut(
+        id=rule.id,
+        workspace_id=rule.workspace_id,
+        project_id=rule.project_id,
+        name=rule.name,
+        enabled=rule.enabled,
+        trigger=definition.trigger,
+        conditions=definition.conditions,
+        action=definition.action,
+        owner_id=rule.owner_id,
+        default_key=rule.default_key,
+        is_default=rule.default_key is not None,
+        edited=defaults.is_edited(rule),
+        state=state_of(rule, model_ready),
+        paused_at=rule.paused_at,
+        pause_code=rule.pause_code,
+        pause_reason=rule.pause_reason,
+        next_run_at=rule.next_run_at,
+        created_at=rule.created_at,
+        updated_at=rule.updated_at,
+        can_edit=found.can_edit,
+    )
+
+
+# --- Validation -------------------------------------------------------------------
+
+
+def _definition(trigger: Any, conditions: Any, action: Any) -> RuleDefinition:
+    try:
+        return RuleDefinition.model_validate(
+            {"trigger": trigger, "conditions": conditions, "action": action}
+        )
+    except ValidationError as exc:
+        reasons = "; ".join(error["msg"] for error in exc.errors())
+        raise _invalid("invalid", f"The rule is not valid: {reasons}") from None
+
+
+async def _check_references(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID | None,
+    definition: RuleDefinition,
+) -> None:
+    """Everything the rule names exists in the workspace and is within the author's reach."""
+    for condition_project in definition.conditions.project_ids:
+        access = await permissions.get_project_access(session, principal, condition_project)
+        if access is None or access.workspace_id != workspace_id:
+            raise _invalid("unknown_project", "A project in the conditions is not reachable")
+    action = definition.action
+    if action.type == "living_block":
+        raise _invalid(
+            "living_block_endpoint",
+            "Living blocks are created from their page: /pages/{id}/living-blocks",
+        )
+    if action.type == "digest" and action.page_id is not None:
+        if action.per_project:
+            raise _invalid("digest_page", "A digest per project creates its own pages")
+        found = await pages.get_page(
+            session, principal, action.page_id, Role.EDITOR, in_trash=False
+        )
+        if found.page.workspace_id != workspace_id or found.page.kind is not PageKind.DOC:
+            raise _invalid("digest_page", "The digest page must be a doc page of this workspace")
+        if project_id is not None and found.page.project_id != project_id:
+            raise _invalid("digest_page", "The digest page must be in the rule's project")
+    if action.type == "notify":
+        members = set(
+            await session.scalars(
+                select(WorkspaceMember.user_id).where(
+                    WorkspaceMember.workspace_id == workspace_id,
+                    WorkspaceMember.user_id.in_(action.user_ids),
+                )
+            )
+        )
+        if members != set(action.user_ids):
+            raise _invalid("unknown_recipient", "Every recipient must be a member of the workspace")
+    if action.type == "connection_action":
+        connection = await connections.get_connection(session, principal, action.connection_id)
+        if connection.workspace_id != workspace_id:
+            raise _invalid("unknown_connection", "The connection must belong to this workspace")
+        await permissions.require_project_access(
+            session, principal, connection.project_id, Role.EDITOR
+        )
+        names = {
+            spec["name"]
+            for spec in await connections.list_actions(session, principal, connection.id)
+        }
+        if action.action not in names:
+            raise _invalid(
+                "unknown_action", "This connection has no such action", action=action.action
+            )
+
+
+async def _time_zone(session: AsyncSession, workspace_id: uuid.UUID) -> str:
+    workspace = await session.get(Workspace, workspace_id)
+    assert workspace is not None
+    return get_settings(workspace).time_zone
+
+
+async def _schedule(
+    session: AsyncSession, rule: AutomationRule, definition: RuleDefinition
+) -> None:
+    if isinstance(definition.trigger, RuleScheduleTrigger) and rule.enabled:
+        time_zone = await _time_zone(session, rule.workspace_id)
+        rule.next_run_at = next_run_at(definition.trigger, time_zone, datetime.now(UTC))
+    else:
+        rule.next_run_at = None
+
+
+async def _emit(session: AsyncSession, verb: str, rule: AutomationRule, **metadata: Any) -> None:
+    await events.emit(
+        session,
+        f"automation_rule.{verb}",
+        workspace_id=rule.workspace_id,
+        target_type="automation_rule",
+        target_id=rule.id,
+        metadata={
+            "project_id": rule.project_id,
+            "action": rule.action.get("type"),
+            "trigger": rule.trigger.get("type"),
+            **metadata,
+        },
+    )
+
+
+def _dump(definition: RuleDefinition) -> dict[str, Any]:
+    return definition.model_dump(mode="json")
+
+
+# --- Changes ------------------------------------------------------------------
+
+
+async def create_rule(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    payload: AutomationRuleCreate,
+) -> AutomationRule:
+    if payload.project_id is None:
+        await permissions.require_workspace_access(session, principal, workspace_id, Role.ADMIN)
+    else:
+        access = await permissions.require_project_access(
+            session, principal, payload.project_id, Role.EDITOR
+        )
+        if access.workspace_id != workspace_id:
+            raise ApiError(status.HTTP_404_NOT_FOUND, "project.not_found", "Project not found")
+    definition = _definition(
+        payload.trigger.model_dump(), payload.conditions.model_dump(), payload.action.model_dump()
+    )
+    await _check_references(session, principal, workspace_id, payload.project_id, definition)
+    values = _dump(definition)
+    rule = AutomationRule(
+        workspace_id=workspace_id,
+        project_id=payload.project_id,
+        name=payload.name,
+        enabled=payload.enabled,
+        trigger=values["trigger"],
+        conditions=values["conditions"],
+        action=values["action"],
+        owner_id=principal.user_id,
+    )
+    session.add(rule)
+    await session.flush()
+    await _schedule(session, rule, definition)
+    await _emit(session, "create", rule, name=rule.name)
+    return rule
+
+
+async def update_rule(
+    session: AsyncSession, principal: Principal, rule_id: uuid.UUID, payload: AutomationRuleUpdate
+) -> AutomationRule:
+    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
+    changes = payload.model_dump(exclude_unset=True)
+    current = engine.definition_of(rule)
+    definition = _definition(
+        changes.get("trigger", current.trigger.model_dump()),
+        changes.get("conditions", current.conditions.model_dump()),
+        changes.get("action", current.action.model_dump()),
+    )
+    behaviour = _dump(definition) != _dump(current)
+    if behaviour:
+        if current.action.type == "living_block":
+            if (
+                definition.action.type != "living_block"
+                or definition.action.page_id != current.action.page_id
+            ):
+                raise _invalid(
+                    "living_block_page", "A living block stays on its page: detach it instead"
+                )
+        else:
+            await _check_references(
+                session, principal, rule.workspace_id, rule.project_id, definition
+            )
+    changed = [
+        name
+        for name in ("name", "enabled", "trigger", "conditions", "action")
+        if name in changes and changes[name] is not None
+    ]
+    if payload.name is not None:
+        rule.name = payload.name
+    if payload.enabled is not None:
+        rule.enabled = payload.enabled
+    values = _dump(definition)
+    rule.trigger, rule.conditions, rule.action = (
+        values["trigger"],
+        values["conditions"],
+        values["action"],
+    )
+    if behaviour:
+        # The rule now does what this person configured: it runs with their access.
+        rule.owner_id = principal.user_id
+    await _schedule(session, rule, definition)
+    await session.flush()
+    await _emit(session, "update", rule, changed=changed)
+    return rule
+
+
+async def delete_rule(
+    session: AsyncSession, principal: Principal, rule_id: uuid.UUID
+) -> list[uuid.UUID]:
+    """Delete a rule; returns the pages whose blocks the caller must detach after the commit."""
+    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
+    if rule.default_key is not None:
+        raise _conflict("default_rule", "A default rule cannot be deleted: disable it instead")
+    page_ids = list(
+        await session.scalars(
+            select(AutomationPageBlock.page_id).where(AutomationPageBlock.rule_id == rule.id)
+        )
+    )
+    await _emit(session, "delete", rule, name=rule.name)
+    await session.delete(rule)
+    await session.flush()
+    return page_ids
+
+
+async def restore_default(
+    session: AsyncSession, principal: Principal, rule_id: uuid.UUID
+) -> AutomationRule:
+    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
+    if rule.default_key is None or rule.default_key not in defaults.DEFAULT_RULES:
+        raise _conflict("not_default", "This rule is not a default rule")
+    defaults.apply_default(rule, rule.default_key, await _time_zone(session, rule.workspace_id))
+    rule.owner_id = principal.user_id
+    await session.flush()
+    await _emit(session, "restore_default", rule)
+    return rule
+
+
+async def take_ownership(
+    session: AsyncSession, principal: Principal, rule_id: uuid.UUID
+) -> AutomationRule:
+    """An admin makes the rule run with their access, for instance when its owner left."""
+    rule = (await get_rule(session, principal, rule_id)).rule
+    await permissions.require_workspace_access(session, principal, rule.workspace_id, Role.ADMIN)
+    previous = rule.owner_id
+    rule.owner_id = principal.user_id
+    if rule.pause_code in (engine.PAUSE_OWNER, engine.PAUSE_TWO_STEP):
+        _unpause(rule)
+    await session.flush()
+    await _emit(session, "take_ownership", rule, previous_owner_id=previous)
+    return rule
+
+
+def _unpause(rule: AutomationRule) -> None:
+    rule.paused_at = None
+    rule.pause_code = None
+    rule.pause_reason = None
+    rule.consecutive_failures = 0
+
+
+async def resume(session: AsyncSession, principal: Principal, rule_id: uuid.UUID) -> AutomationRule:
+    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
+    if rule.paused_at is None:
+        return rule
+    owner, code, reason = await engine.owner_access(session, rule)
+    if owner is None:
+        raise _conflict(code, reason)
+    if rule.pause_code == engine.PAUSE_BLOCK:
+        raise _conflict(
+            "block_removed", "The block of this rule is gone: create a new living block"
+        )
+    _unpause(rule)
+    await _schedule(session, rule, engine.definition_of(rule))
+    await session.flush()
+    await _emit(session, "resume", rule)
+    return rule
+
+
+async def run_now(session: AsyncSession, principal: Principal, rule_id: uuid.UUID) -> bool:
+    """Queue a manual run; False when one is already waiting."""
+    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
+    if not rule.enabled:
+        raise _conflict("disabled", "This rule is disabled: enable it first")
+    if rule.paused_at is not None:
+        raise _conflict("paused", rule.pause_reason or "This rule is paused")
+    job = await jobs.enqueue(
+        session,
+        engine.RUN_TASK,
+        idempotency_key=engine.job_key(rule, "manual"),
+        rule_id=rule.id,
+        trigger="manual",
+        key=str(uuid.uuid4()),
+    )
+    return job is not None
+
+
+async def list_runs(
+    session: AsyncSession, principal: Principal, rule_id: uuid.UUID, *, limit: int
+) -> list[AutomationRun]:
+    rule = (await get_rule(session, principal, rule_id, edit=True)).rule
+    return list(
+        await session.scalars(
+            select(AutomationRun)
+            .where(AutomationRun.rule_id == rule.id)
+            .order_by(AutomationRun.created_at.desc())
+            .limit(limit)
+        )
+    )
+
+
+async def overview(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> AutomationOverview:
+    visible = await list_rules(session, principal, workspace_id)
+    ready = await model_configured(session, workspace_id)
+    since = datetime.now(UTC) - timedelta(days=1)
+    ids = [found.rule.id for found in visible]
+    stats: dict[uuid.UUID, Any] = {}
+    if ids:
+        rows = await session.execute(
+            select(
+                AutomationRun.rule_id,
+                func.count().label("runs"),
+                func.count().filter(AutomationRun.status == RunStatus.FAILED).label("failures"),
+            )
+            .where(AutomationRun.rule_id.in_(ids), AutomationRun.created_at >= since)
+            .group_by(AutomationRun.rule_id)
+        )
+        stats = {row.rule_id: row for row in rows}
+    last: dict[uuid.UUID, AutomationRun] = {}
+    if ids:
+        newest = (
+            select(AutomationRun.rule_id, func.max(AutomationRun.created_at).label("at"))
+            .where(AutomationRun.rule_id.in_(ids))
+            .group_by(AutomationRun.rule_id)
+            .subquery()
+        )
+        latest = select(AutomationRun).join(
+            newest,
+            (newest.c.rule_id == AutomationRun.rule_id) & (newest.c.at == AutomationRun.created_at),
+        )
+        last = {run.rule_id: run for run in await session.scalars(latest)}
+    totals = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(AutomationRun.model_calls), 0),
+                func.sum(AutomationRun.cost_usd),
+            ).where(AutomationRun.workspace_id == workspace_id, AutomationRun.created_at >= since)
+        )
+    ).one()
+    return AutomationOverview(
+        model_configured=ready,
+        model_calls_24h=int(totals[0]),
+        model_call_budget=engine.DAILY_MODEL_CALLS,
+        cost_usd_24h=Decimal(totals[1]) if totals[1] is not None else None,
+        rules=[
+            AutomationOverviewRule(
+                id=found.rule.id,
+                name=found.rule.name,
+                project_id=found.rule.project_id,
+                action=found.rule.action["type"],
+                trigger=found.rule.trigger["type"],
+                state=state_of(found.rule, ready),
+                is_default=found.rule.default_key is not None,
+                last_run_at=last[found.rule.id].created_at if found.rule.id in last else None,
+                last_status=last[found.rule.id].status.value if found.rule.id in last else None,
+                failures_24h=stats[found.rule.id].failures if found.rule.id in stats else 0,
+                runs_24h=stats[found.rule.id].runs if found.rule.id in stats else 0,
+            )
+            for found in visible
+        ],
+    )
+
+
+# --- Living blocks ----------------------------------------------------------------
+
+
+async def create_living_block(
+    session: AsyncSession,
+    principal: Principal,
+    page_id: uuid.UUID,
+    payload: AutomationLivingBlockCreate,
+) -> AutomationRule:
+    """A rule bound to a block of the page; the caller inserts the block after the commit."""
+    found = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
+    page = found.page
+    if page.kind is not PageKind.DOC:
+        raise _invalid("living_block_page", "Living blocks live in doc pages")
+    action = RuleLivingBlockAction(
+        page_id=page.id, instruction=payload.instruction, project_ids=payload.project_ids
+    )
+    definition = _definition(
+        payload.trigger.model_dump(), RuleConditions().model_dump(), action.model_dump()
+    )
+    for project_id in payload.project_ids:
+        access = await permissions.get_project_access(session, principal, project_id)
+        if access is None or access.workspace_id != page.workspace_id:
+            raise _invalid("unknown_project", "A project to look in is not reachable")
+    values = _dump(definition)
+    rule = AutomationRule(
+        workspace_id=page.workspace_id,
+        project_id=page.project_id,
+        name=payload.name or payload.instruction[:120],
+        enabled=True,
+        trigger=values["trigger"],
+        conditions=values["conditions"],
+        action=values["action"],
+        owner_id=principal.user_id,
+    )
+    session.add(rule)
+    await session.flush()
+    session.add(
+        AutomationPageBlock(rule_id=rule.id, workspace_id=page.workspace_id, page_id=page.id)
+    )
+    await _schedule(session, rule, definition)
+    await session.flush()
+    await _emit(session, "create", rule, name=rule.name, page_id=page.id)
+    return rule
+
+
+async def first_run(session: AsyncSession, rule: AutomationRule) -> None:
+    await jobs.enqueue(
+        session,
+        engine.RUN_TASK,
+        idempotency_key=engine.job_key(rule, "manual"),
+        rule_id=rule.id,
+        trigger="manual",
+        key=str(uuid.uuid4()),
+    )
+
+
+async def list_living_blocks(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID
+) -> list[AutomationLivingBlockOut]:
+    found = await pages.get_page(session, principal, page_id)
+    rows = (
+        await session.execute(
+            select(AutomationPageBlock, AutomationRule)
+            .join(AutomationRule, AutomationRule.id == AutomationPageBlock.rule_id)
+            .where(AutomationPageBlock.page_id == found.page.id)
+            .order_by(AutomationPageBlock.created_at)
+        )
+    ).all()
+    ready = await model_configured(session, found.page.workspace_id)
+    cited = {source for row in rows for source in row.AutomationPageBlock.source_ids}
+    references = await resolve_references(session, principal, cited)
+    blocks = []
+    for binding, rule in rows:
+        sources = []
+        for source in binding.source_ids:
+            reference = references[source]
+            title = None
+            if reference.state is ReferenceState.AVAILABLE and reference.item is not None:
+                # A fact has no title: its statement stands for it.
+                title = reference.item.title or reference.item.body[:200]
+            sources.append(
+                AutomationBlockSource(item_id=source, state=reference.state.value, title=title)
+            )
+        blocks.append(
+            AutomationLivingBlockOut(
+                rule_id=rule.id,
+                page_id=binding.page_id,
+                name=rule.name,
+                instruction=rule.action.get("instruction"),
+                action=rule.action["type"],
+                state=state_of(rule, ready),
+                generated_at=binding.generated_at,
+                sources=sources,
+            )
+        )
+    return blocks
+
+
+async def detach_living_block(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID, rule_id: uuid.UUID
+) -> AutomationRule:
+    """Stop a rule writing into a page; the caller detaches the block after the commit.
+
+    A living block's rule has nothing left to do and is deleted. A digest is
+    disabled, so that it does not create a new page for the project.
+    """
+    found = await pages.get_page(session, principal, page_id, Role.EDITOR, in_trash=False)
+    binding = await session.scalar(
+        select(AutomationPageBlock).where(
+            AutomationPageBlock.page_id == found.page.id, AutomationPageBlock.rule_id == rule_id
+        )
+    )
+    if binding is None:
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND, "living_block.not_found", "This page has no such block"
+        )
+    rule = await session.get(AutomationRule, rule_id)
+    assert rule is not None
+    await _emit(session, "detach_block", rule, page_id=page_id)
+    await session.delete(binding)
+    if rule.action.get("type") == "living_block":
+        await session.delete(rule)
+    else:
+        rule.enabled = False
+        rule.next_run_at = None
+    await session.flush()
+    return rule
+
+
+async def detach_blocks(rule_id: uuid.UUID, page_ids: list[uuid.UUID]) -> None:
+    for page_id in page_ids:
+        await living.detach_block(page_id, rule_id)

@@ -1,0 +1,78 @@
+# Lo spazio personale dell'account demo "solo": il secondo cervello di una
+# consulente freelance. Lo vede soltanto lei.
+
+notes:
+  - key: personal-note-clients
+    project: general
+    by: admin
+    title: Chiamate con i clienti di questa settimana
+    labels: [lavoro]
+    body: |
+      Lunedì: panificio Fornaro, tre punti vendita. Vogliono un cruscotto delle scorte entro fine mese. Mandare una proposta con due opzioni.
+      Mercoledì: risentire il gruppo ciclistico per il foglio dei soci. Ogni settimana esportano a mano dal sito.
+  - key: personal-note-book
+    project: general
+    by: admin
+    title: "Appunti di lettura: imparare in pubblico"
+    labels: [letture]
+    body: |
+      L'idea principale: scrivere quello che si impara mentre lo si impara, a pezzi piccoli, e collegare i pezzi. Meglio tante note brevi che si ritrovano di un documento lungo che non si riapre più.
+  - key: personal-note-invoice
+    project: general
+    by: admin
+    title: Promemoria fatture
+    labels: [amministrazione]
+    body: |
+      Le fatture partono l'ultimo giorno lavorativo del mese. Il panificio paga a 30 giorni, il gruppo ciclistico a fine trimestre. Ricordarsi la marca da bollo sulle fatture sopra i 77,47 euro.
+  - key: personal-note-ideas
+    project: general
+    by: admin
+    title: Idee per il notiziario del gruppo ciclistico
+    labels: [ciclismo]
+    body: |
+      - Il giro del mese, con l'altimetria
+      - Intervista al socio più anziano
+      - Come riparare una foratura in meno di dieci minuti
+
+pages:
+  - key: personal-projects
+    project: general
+    by: admin
+    title: Progetti in corso
+    body: |
+      # Progetti in corso
+
+      | Progetto | Cliente | Prossimo passo | Scadenza |
+      | --- | --- | --- | --- |
+      | Cruscotto scorte | Panificio Fornaro | Proposta con due opzioni | Venerdì |
+      | Foglio dei soci | Gruppo ciclistico | Automatizzare l'esportazione settimanale | Fine mese |
+
+      Appunti delle chiamate: {{cite:personal-note-clients}}
+  - key: personal-weekly-review
+    project: general
+    by: admin
+    title: Revisione settimanale
+    body: |
+      # Revisione settimanale
+
+      Ogni venerdì pomeriggio, mezz'ora.
+
+      - [ ] Svuotare la posta e archiviare quello che serve
+      - [ ] Rivedere {{page:personal-projects}} e aggiornare i prossimi passi
+      - [ ] Fatture, se è fine mese {{cite:personal-note-invoice}}
+      - [ ] Scegliere una cosa da imparare la settimana prossima
+  - key: personal-reading
+    project: general
+    by: admin
+    title: Da leggere
+    body: |
+      # Da leggere
+
+      ## In lettura
+
+      - Un libro sull'imparare in pubblico {{cite:personal-note-book}}
+
+      ## Dopo
+
+      - Qualcosa sulla progettazione di fogli di calcolo per chi non è tecnico
+      - Una storia della bicicletta

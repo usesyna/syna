@@ -13,7 +13,7 @@ Nothing is done for trash and purge: queries read ``trashed_at`` from the item,
 and a purge deletes the chunks with the item (``ON DELETE CASCADE``).
 
 The entry of an item (``search_indexed_items``) records the hash of what its
-chunks were built from (the item's content hash and its summary, see
+chunks were built from (the item's content hash, its summary and its labels, see
 :func:`source_hash`) and the ``INDEX_VERSION``. The body is chunked; the
 summary an automation wrote is one more chunk; the labels are part of every
 chunk's text vector. Whatever bypasses the events
@@ -58,10 +58,12 @@ from sqlalchemy import (
     ColumnElement,
     Select,
     and_,
+    case,
     delete,
     exists,
     func,
     insert,
+    literal,
     or_,
     select,
     update,
@@ -131,14 +133,30 @@ def _above(level_rank: int, ceiling: int | None) -> bool:
 # --- Text -------------------------------------------------------------------
 
 
+# Between the summary and the labels in :func:`source_hash`.
+_LABELS_MARK = "\x1f"
+
+
 def source_hash(item: MemoryItem) -> str:
-    """What the chunks are built from: the item's content hash and its summary."""
-    return hashlib.sha256(f"{item.content_hash}{item.summary or ''}".encode()).hexdigest()
+    """What the chunks are built from: the item's content hash, its summary and its labels.
+
+    Labels an automation assigns leave the content hash alone, so they count here
+    for the index to pick them up at once; without labels the hash is as before.
+    """
+    labels = f"{_LABELS_MARK}{' '.join(item.labels)}" if item.labels else ""
+    return hashlib.sha256(f"{item.content_hash}{item.summary or ''}{labels}".encode()).hexdigest()
 
 
 def _source_hash_sql() -> ColumnElement[str]:
     """:func:`source_hash` computed by the database, for the sweeper."""
-    text = MemoryItem.content_hash.concat(func.coalesce(MemoryItem.summary, ""))
+    labels = case(
+        (
+            func.cardinality(MemoryItem.labels) > 0,
+            literal(_LABELS_MARK).concat(func.array_to_string(MemoryItem.labels, " ")),
+        ),
+        else_="",
+    )
+    text = MemoryItem.content_hash.concat(func.coalesce(MemoryItem.summary, "")).concat(labels)
     return func.encode(func.sha256(func.convert_to(text, "UTF8")), "hex")
 
 

@@ -18,7 +18,8 @@ What other domains may use (automations, MCP, sample data):
   principal, found_row, values=, title=, icon=, base_version=)``,
   ``bulk_update``, ``bulk_trash``, ``duplicate_row``, ``read_row`` and
   ``row_text(session, row_id, principal=None)``: the row as plain text (title,
-  then ``Property: value`` lines) for search and the memory mirror.
+  then ``Property: value`` lines) for search and the memory mirror, and
+  ``row_values(...)``: the same as ``(title, [(property name, text)])``.
 * :mod:`syna.databases.query`: ``query(session, principal, found,
   QuerySpec(view_id=, filter=, sorts=, group_by=, group=, search=, cursor=,
   limit=))``.

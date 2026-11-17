@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     connector_allowed_hosts: Annotated[list[str], NoDecode] = []
     # Lets workspaces publish pages with public links; false forbids them on the instance.
     public_links_enabled: bool = True
+    # Requests one access token may send to the MCP server per minute.
+    mcp_rate_limit_per_minute: int = Field(default=120, gt=0)
 
     @field_validator(
         "cors_origins",

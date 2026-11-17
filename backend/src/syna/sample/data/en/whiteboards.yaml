@@ -1,0 +1,20 @@
+whiteboards:
+  - key: board-sync
+    project: engineering
+    by: writer
+    title: How offline changes reach the planner
+    shapes:
+      - {id: app, x: 0, y: 0, color: blue, label: "Technician app\n(offline queue)"}
+      - {id: api, x: 380, y: 0, color: green, label: Sync API}
+      - {id: orders, x: 760, y: 0, color: green, label: Work order service}
+      - {id: db, x: 760, y: 220, color: grey, label: Postgres}
+      - {id: planner, x: 380, y: 220, color: blue, label: Planner board (web)}
+      - {id: push, x: 760, y: -220, color: yellow, label: Notifications}
+    arrows:
+      - {from: app, to: api, label: "changes + key"}
+      - {from: api, to: orders, label: applied once}
+      - {from: orders, to: db}
+      - {from: planner, to: api, label: board edits}
+      - {from: orders, to: push, label: assignments}
+    notes:
+      - {x: 0, y: 160, text: "A retried change carries the same\nidempotency key: the API answers\nwith the stored result (PR 412)."}

@@ -110,6 +110,11 @@ async def _clean_state(
     async with engine.begin() as conn:
         await conn.execute(text(f"TRUNCATE {', '.join(_JOB_TABLES)} CASCADE"))
     yield
+    await clean_state()
+
+
+async def clean_state() -> None:
+    """Empty every table, for the next test."""
     login_throttle.clear()
     tables = ", ".join([table.name for table in Base.metadata.sorted_tables] + _JOB_TABLES)
     async with engine.begin() as conn:

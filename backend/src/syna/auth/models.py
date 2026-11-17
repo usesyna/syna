@@ -150,3 +150,5 @@ class PersonalAccessToken(Base):
     include_conversations: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Tool calls made through the MCP server with this token.
+    mcp_calls: Mapped[int] = mapped_column(Integer, server_default=text("0"))

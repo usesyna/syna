@@ -30,6 +30,9 @@ class WorkspaceOut(BaseModel):
     kind: WorkspaceKind
     role: Role = Field(description="Role of the caller in the workspace.")
     clearance_rank: ClearanceRank
+    is_sample: bool = Field(
+        description="Filled with sample content, to try Syna; it can be removed in one action."
+    )
 
 
 class WorkspaceCreate(BaseModel):
