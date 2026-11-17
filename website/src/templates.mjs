@@ -88,13 +88,13 @@ ${sprite()}
 ${body}
 <footer class="foot">
   <div class="foot__inner">
-    <div class="foot__brand"><span class="mark-tile">${mark()}</span><p>Syna is in early development. The licence of the project is not chosen yet.</p></div>
+    <div class="foot__brand"><span class="mark-tile">${mark()}</span><p>Syna is in early development. Its licence will be announced with the first public release.</p></div>
     <nav class="foot__nav" aria-label="Footer">
       <a href="/docs/quick-start/">Quick start</a>
       <a href="/docs/concepts/trust-rules/">Trust rules</a>
       <a href="/docs/operate/install/">Install</a>
       <a href="/docs/reference/configuration/">Configuration</a>
-      <a href="/docs/editions/">Editions</a>
+      <a href="/docs/editions/">Licence and editions</a>
     </nav>
     <p class="foot__fonts">Set in Bricolage Grotesque and Figtree, served from this site under the SIL Open Font License 1.1: <a href="/assets/fonts/LICENSE-bricolage-grotesque.txt">Bricolage Grotesque licence</a>, <a href="/assets/fonts/LICENSE-figtree.txt">Figtree licence</a>.</p>
   </div>

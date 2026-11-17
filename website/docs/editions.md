@@ -1,20 +1,22 @@
 ---
-title: Editions
-description: What is settled about editions and licensing today, and what is not.
+title: Licence and editions
+nav: Licence and editions
+description: What is true today about running Syna, and what will be announced with its first public release.
 ---
 
-## The community core
+## What is true today
 
-Everything this documentation describes is the community core of Syna. It is complete on its own and never checks a licence.
+- **Syna is self-hosted.** It runs on your own server with Docker: the database, the file store, the API, the worker and the web app. Your content and your accounts stay there.
+- **It sends nothing to its makers.** Syna contacts other services only for what you and your people set up or ask for: model providers, connected sources, your mail server, push services, the pages behind links people post or capture. See [What leaves the instance](concepts/what-leaves.md).
+- **It never checks a licence key.** Everything this documentation describes works without one.
+- **It is in early development.** Screens and APIs still change between versions.
 
-## What is not decided
+## What is not announced yet
 
-- **The licence.** The licence of the project is not chosen yet. Its dependencies are kept compatible with both permissive and copyleft licences in the meantime.
-- **Other editions.** A separate edition built on top of the core is possible. Whether there will be one, and what it would contain, is not decided.
-- **Pricing and a hosted offering.** Not decided.
+The licence of Syna, and whether there will be editions, will be announced with its first public release. This site makes no claim about either, and gives no dates.
 
-This page will change when these decisions are made.
+## Extension points
 
-## How the core stays open to extensions
+The core has a few extension points and nothing more. An extension is a Python package registered in the `syna.extensions` entry point group; at startup it can add routes, background jobs, sign-in providers, audit destinations, access policies and steps around model calls. Access policies can only narrow what the base rule allows. The core never imports extension code. `GET /api/v1/instance` reports the edition and the capabilities of a running instance, which is how the web app knows which screens to show.
 
-The core has a few extension points and nothing more. An extension is a Python package registered in the `syna.extensions` entry point group; at startup it can add routes, background jobs, sign-in providers, audit destinations, access policies and steps around model calls. Access policies can only narrow what the base rule allows. The core never imports extension code, and `GET /api/v1/instance` reports the edition and the capabilities of a running instance, which is how the web interface knows which screens to show.
+Connectors are extensions of their own kind: see [Writing a connector](develop/connectors.md).
