@@ -163,6 +163,11 @@ class AskTurnOut(BaseModel):
         description="The question was counted in the workspace's unanswered questions, "
         "anonymously.",
     )
+    stopped: bool = Field(
+        default=False,
+        description="The asker stopped the answer: `answer` is the text written until then, "
+        "`sources` those it cites so far.",
+    )
 
 
 class AskStartEvent(BaseModel):

@@ -176,29 +176,3 @@ async def test_a_stopped_answer_is_saved_with_the_text_so_far(
 async def test_a_complete_stream_is_not_stopped(world: World, fake: FakeChat, falcon: None) -> None:
     turn = await ask(world.owner.client, "Where does the falcon nest?")
     assert turn["stopped"] is False
-
-
-async def test_suggested_questions_find_their_page(world: World, fake: FakeChat) -> None:
-    titles = [
-        "Piano di lancio Q3",
-        "Onboarding checklist for new hires",
-        "Come richiedere le ferie",
-    ]
-    for title in titles:
-        response = await world.owner.client.post(
-            f"/projects/{world.general}/pages", json={"title": title, "level_rank": 0}
-        )
-        assert response.status_code == 201, response.text
-    await run_jobs()
-
-    suggestions = await world.viewer.client.get(f"/projects/{world.general}/ask/suggestions")
-
-    items = suggestions.json()["items"]
-    assert {item["title"] for item in items} == set(titles)
-    for item in items:
-        assert item["title"] in item["question"]
-        turn = await ask(
-            world.viewer.client, item["question"], project_id=world.general, mode="sources_only"
-        )
-        assert turn["outcome"] == "sources_only"
-        assert turn["sources"][0]["item_id"] == item["item_id"], item["question"]

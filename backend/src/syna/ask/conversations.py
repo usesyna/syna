@@ -188,6 +188,7 @@ async def record(
         retryable=result.retryable,
         model=result.model,
         query=result.query,
+        stopped=result.stopped,
     )
     session.add(turn)
     await session.flush()
@@ -275,6 +276,7 @@ async def turns_out(
                 created_at=turn.created_at,
                 query=turn.query,
                 logged_unanswered=turn.logged_unanswered,
+                stopped=turn.stopped,
             )
         )
     return shown

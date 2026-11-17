@@ -15,8 +15,13 @@ events, each ``event: <name>`` and one ``data:`` line of JSON:
   authoritative, so a client replaces the streamed text with ``answer``;
 * ``error`` instead of ``result``, only when Syna itself failed:
   :class:`AskStreamError`. Nothing was saved; the question can be asked again.
+
+When the client goes away after ``start`` and before ``result`` (the asker
+stopped the answer), the turn is saved with ``stopped`` and the text streamed
+until then.
 """
 
+import asyncio
 import logging
 import time
 import uuid
@@ -26,6 +31,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Annotated
 
+import anyio
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -237,6 +243,25 @@ async def ask_question(
     return shown
 
 
+async def _save_stopped(
+    session: AsyncSession,
+    principal: Principal,
+    payload: AskRequest,
+    ask: _Ask,
+    events: AsyncIterator[AskStart | str | AskResult],
+    result: AskResult,
+) -> None:
+    """Save a stopped answer, shielded from the cancellation that stopped it."""
+    with anyio.CancelScope(shield=True):
+        try:
+            await events.aclose()
+            await session.rollback()
+            await _save(session, principal, payload, ask, result)
+            await session.commit()
+        except Exception:
+            logger.exception("Saving a stopped answer failed")
+
+
 def _sse(event: str, data: BaseModel) -> bytes:
     return f"event: {event}\ndata: {data.model_dump_json()}\n\n".encode()
 
@@ -268,15 +293,18 @@ async def ask_question_stream(
 
     async def body() -> AsyncIterator[bytes]:
         async with SessionLocal() as stream_session:
+            events = _events(stream_session, principal, payload, ask)
+            start, written, result = None, [], None
             try:
-                result = None
-                async for event in _events(stream_session, principal, payload, ask):
+                async for event in events:
                     if isinstance(event, AskStart):
                         # Retrieval is over: no transaction stays open while the model writes.
                         await stream_session.rollback()
+                        start = event
                         sources = [AskSourceOut.of(source) for source in event.sources]
                         yield _sse("start", AskStartEvent(query=event.query, sources=sources))
                     elif isinstance(event, str):
+                        written.append(event)
                         yield _sse("token", AskTokenEvent(text=event))
                     else:
                         result = event
@@ -286,6 +314,12 @@ async def ask_question_stream(
                 logger.exception("Answering a question failed")
                 yield _sse("error", AskStreamError())
                 return
+            except (asyncio.CancelledError, GeneratorExit):
+                # The client went away: the asker stopped the answer.
+                if start is not None and result is None:
+                    stopped = service.stopped(start, payload.question, "".join(written))
+                    await _save_stopped(stream_session, principal, payload, ask, events, stopped)
+                raise
             yield _sse("result", shown)
 
     return StreamingResponse(
