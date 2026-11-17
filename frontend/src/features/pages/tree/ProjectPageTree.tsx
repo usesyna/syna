@@ -11,7 +11,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useState } from 'react'
-import type { DragEvent, KeyboardEvent } from 'react'
+import type { DragEvent, KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { errorMessage } from '@/api/errors'
@@ -47,16 +47,17 @@ const INDENT = 18
 // The page being dragged, shared by the trees of every project.
 let dragging: (DropRow & { title: string }) | null = null
 
-const rowClasses = cn(
+/** A row of the sidebar tree; other kinds of content in a project use it too. */
+export const rowClasses = cn(
   'group/row relative flex h-(--row-height) items-center gap-2 rounded-sm border border-transparent pr-1',
   'text-sm font-medium whitespace-nowrap text-fg-muted',
   'transition-colors duration-(--duration-fast) ease-out hover:bg-canvas-hover hover:text-fg',
   'has-[a[aria-current=page]]:border-border-canvas has-[a[aria-current=page]]:bg-surface has-[a[aria-current=page]]:font-semibold has-[a[aria-current=page]]:text-fg',
 )
 // Shown on hover and while the row has keyboard focus, so Tab reaches them.
-const hoverActions =
+export const hoverActions =
   'hidden items-center gap-px group-focus-within/row:flex group-hover/row:flex has-[[data-state=open]]:flex'
-const ghostOnCanvas = 'size-6 hover:not-disabled:bg-canvas-hover'
+export const ghostOnCanvas = 'size-6 hover:not-disabled:bg-canvas-hover'
 
 const dropClasses: Record<DropPosition, string> = {
   before:
@@ -79,15 +80,29 @@ interface TreeContext {
   openMoveDialog: (page: PageNode) => void
 }
 
+/** Something else to create from the "+" of a project, next to a page. */
+export interface NewItem {
+  id: string
+  label: string
+  icon: ReactNode
+  onSelect: () => void
+}
+
 /** A project in the sidebar with its pages: lazily loaded, editable and reorderable. */
 export function ProjectPageTree({
   workspace,
   project,
   pathname,
+  newItems = [],
+  children,
 }: {
   workspace: Workspace
   project: Project
   pathname: string
+  /** More things to create in the project: the "+" then opens a menu. */
+  newItems?: NewItem[]
+  /** More rows of the project, under its pages, while it is open. */
+  children?: ReactNode
 }) {
   const { t } = useTranslation('pages')
   const notify = useToast()
@@ -182,7 +197,44 @@ export function ProjectPageTree({
           <Avatar name={project.name} size="xs" shape="square" decorative />
           <span className="min-w-0 flex-1 truncate">{project.name}</span>
         </Link>
-        {canEdit ? (
+        {canEdit && newItems.length > 0 ? (
+          <span className={hoverActions}>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton
+                  size="xs"
+                  label={t('tree.addTo', { name: project.name })}
+                  icon={<Plus aria-hidden className={iconSm} />}
+                  className={ghostOnCanvas}
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem
+                  icon={<FilePlus aria-hidden />}
+                  disabled={actions.creating}
+                  onSelect={() => {
+                    setExpanded(true)
+                    actions.createPage(null)
+                  }}
+                >
+                  {t('project.newPage')}
+                </DropdownMenuItem>
+                {newItems.map((item) => (
+                  <DropdownMenuItem
+                    key={item.id}
+                    icon={item.icon}
+                    onSelect={() => {
+                      setExpanded(true)
+                      item.onSelect()
+                    }}
+                  >
+                    {item.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </span>
+        ) : canEdit ? (
           <span className={hoverActions}>
             <IconButton
               size="xs"
@@ -201,6 +253,7 @@ export function ProjectPageTree({
       {projectOpen ? (
         <div id={branchId}>
           <PageList context={context} parentId={null} depth={0} ancestorIds={[]} />
+          {children}
         </div>
       ) : null}
       {moving ? (

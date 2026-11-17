@@ -53,6 +53,8 @@ export function SyncIndicator({
         break
       case 'unauthenticated':
       case 'forbidden':
+      case 'tooLarge':
+      case 'rateLimited':
         icon = <Lock aria-hidden className={iconXs} />
         label = t('status.stopped')
         tone = 'text-danger-text'

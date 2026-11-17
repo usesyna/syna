@@ -1,0 +1,117 @@
+{
+  "untitled": "Senza titolo",
+  "kind": "Lavagna",
+  "create": {
+    "failed": "Non è stato possibile creare la lavagna"
+  },
+  "project": {
+    "title": "Lavagne",
+    "new": "Nuova lavagna",
+    "emptyTitle": "Ancora nessuna lavagna",
+    "emptyBody": "Abbozza un'idea, disegna un sistema o fai una retrospettiva insieme. Tutti nel progetto disegnano sulla stessa lavagna, in diretta.",
+    "previewAlt": "Anteprima di {{title}}",
+    "blank": "Ancora niente di disegnato",
+    "loading": "Caricamento delle lavagne",
+    "loadFailed": "Non è stato possibile caricare le lavagne."
+  },
+  "tree": {
+    "label": "Lavagne di {{project}}",
+    "actions": "Azioni per {{title}}",
+    "rename": "Rinomina",
+    "moveTo": "Sposta in…",
+    "trash": "Sposta nel cestino",
+    "new": "Nuova lavagna"
+  },
+  "rename": {
+    "label": "Titolo della lavagna",
+    "failed": "Non è stato possibile salvare il nuovo titolo"
+  },
+  "move": {
+    "title": "Sposta “{{title}}”",
+    "lead": "Scegli il progetto in cui spostarla. Le immagini la seguono e il livello di riservatezza resta lo stesso.",
+    "destination": "Progetto",
+    "current": "Qui ora",
+    "cancel": "Annulla",
+    "submit": "Sposta qui",
+    "moved": "“{{title}}” spostata in {{destination}}",
+    "failed": "Non è stato possibile spostare “{{title}}”"
+  },
+  "board": {
+    "titleLabel": "Titolo",
+    "edited": "Modificata {{time}}",
+    "loading": "Caricamento della lavagna",
+    "opening": "Apertura della lavagna",
+    "viewOnly": "Sola lettura",
+    "viewOnlyHelp": "Puoi guardarti intorno e seguire quello che disegnano gli altri. Per disegnare serve il ruolo di editor in questo progetto.",
+    "actions": "Azioni della lavagna",
+    "exportPng": "Scarica come PNG",
+    "exportSvg": "Scarica come SVG",
+    "exportFailed": "Non è stato possibile creare l'immagine",
+    "exportEmpty": "Non c'è ancora niente da scaricare",
+    "copyLink": "Copia link",
+    "linkCopied": "Link copiato",
+    "linkCopyFailed": "Non è stato possibile copiare il link",
+    "palette": "Lavagna",
+    "uploading": "Caricamento immagine, {{percent}}%"
+  },
+  "level": {
+    "title": "Livello di riservatezza",
+    "lead": "Si apre questa lavagna solo con un'autorizzazione che arriva al suo livello. Le immagini sulla lavagna hanno sempre il suo stesso livello.",
+    "choose": "Livello",
+    "current": "Attuale",
+    "change": "Cambia il livello",
+    "buttonLabel": "Livello di riservatezza: {{level}}. Cambialo",
+    "previewLoading": "Verifica di chi sarebbe coinvolto",
+    "gain_one": "{{count}} persona potrà aprire questa lavagna",
+    "gain_other": "{{count}} persone potranno aprire questa lavagna",
+    "gain_zero": "Nessuno in più potrà aprire questa lavagna",
+    "lose_one": "{{count}} persona non potrà più aprire questa lavagna",
+    "lose_other": "{{count}} persone non potranno più aprire questa lavagna",
+    "lose_zero": "Nessuno perde l'accesso a questa lavagna",
+    "namesAndMore_one": "{{names}} e un'altra persona",
+    "namesAndMore_other": "{{names}} e altre {{count}} persone",
+    "images_one": "Anche la sua immagine passa a questo livello.",
+    "images_other": "Anche le sue {{count}} immagini passano a questo livello.",
+    "confirm_one": "Ho capito che {{count}} persona in più potrà vedere questa lavagna",
+    "confirm_other": "Ho capito che {{count}} persone in più potranno vedere questa lavagna",
+    "confirmNobody": "Ho capito che questa lavagna diventa meno riservata",
+    "cancel": "Annulla",
+    "submit": "Cambia livello",
+    "changed": "Ora questa lavagna è {{level}}"
+  },
+  "notice": {
+    "noAccessTitle": "Non hai più accesso a questa lavagna",
+    "trashedTitle": "Questa lavagna è nel cestino",
+    "trashed": "Nel cestino non si può modificare. Verrà eliminata definitivamente il {{date}}, a meno che qualcuno non la ripristini.",
+    "restore": "Ripristina"
+  },
+  "gone": {
+    "title": "Questa lavagna non è disponibile",
+    "body": "È stata eliminata, oppure non hai accesso. Chiedi a chi ti ha mandato il link se pensi di doverla vedere.",
+    "back": "Torna al progetto"
+  },
+  "trash": {
+    "moved": "“{{title}}” spostata nel cestino",
+    "movedHelp": "Ci resta per 30 giorni.",
+    "undo": "Annulla",
+    "restored": "“{{title}}” ripristinata",
+    "failed": "Non è stato possibile spostare la lavagna nel cestino",
+    "restoreFailed": "Non è stato possibile ripristinare la lavagna",
+    "open": "Apri"
+  },
+  "purge": {
+    "title": "Eliminare “{{title}}” definitivamente?",
+    "body": "La lavagna viene eliminata insieme alle immagini caricate per lei.",
+    "final": "Non si può annullare: nessuno, nemmeno un amministratore, potrà recuperarla.",
+    "cancel": "Tienila",
+    "submit": "Elimina definitivamente",
+    "done": "“{{title}}” eliminata definitivamente"
+  },
+  "upload": {
+    "failed": "Non è stato possibile caricare “{{name}}”"
+  },
+  "palette": {
+    "group": "Lavagne",
+    "new": "Nuova lavagna in {{project}}"
+  }
+}

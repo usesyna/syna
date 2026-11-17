@@ -1,0 +1,470 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { Ellipsis, Eye, FileImage, FolderInput, Download, Link2, Trash2 } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
+import { Link, Navigate, useLocation, useParams } from 'react-router'
+import { isApiError } from '@/api/client'
+import { errorMessage } from '@/api/errors'
+import { useMe, useProjects } from '@/api/hooks'
+import type { Project, Workspace } from '@/api/hooks'
+import { LoadError } from '@/components/LoadError'
+import { Presence } from '@/components/ui/Avatar'
+import { Button, IconButton } from '@/components/ui/Button'
+import { DotSeparator } from '@/components/ui/Citation'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { Spinner } from '@/components/ui/Spinner'
+import { Tooltip } from '@/components/ui/Tooltip'
+import {
+  NoAccessNotice,
+  RefusedNotice,
+  SignedOutNotice,
+  TrashedNotice,
+} from '@/features/pages/page/PageNotices'
+import { SyncIndicator } from '@/features/pages/page/SyncIndicator'
+import { hasPendingWork, isStopped } from '@/features/pages/page/syncStatus'
+import type { SyncStatus } from '@/features/pages/page/syncStatus'
+import { canEdit as roleCanEdit } from '@/features/pages/roles'
+import { shortDate, timeAgo } from '@/features/pages/time'
+import { useMembers } from '@/features/people/api'
+import { NotFoundPage } from '@/features/shell/NotFoundPage'
+import { useShell } from '@/features/shell/ShellContext'
+import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
+import { paths } from '@/lib/paths'
+import { useToast } from '@/lib/toast'
+import { useRestoreWhiteboard, useWhiteboard, whiteboardKeys } from '../api'
+import type { Whiteboard } from '../api'
+import { MoveWhiteboardDialog } from '../MoveWhiteboardDialog'
+import { whiteboardPaths } from '../paths'
+import { useWhiteboardActions } from '../useWhiteboardActions'
+import type { BoardPerson } from './binding'
+import { BoardTitle } from './BoardTitle'
+import { download } from './download'
+import type { BoardControls } from './types'
+import { WhiteboardLevelControl } from './WhiteboardLevelControl'
+
+// Excalidraw and its fonts load with the first board opened, in their own chunk.
+const WhiteboardCanvas = lazy(() => import('./WhiteboardCanvas'))
+
+// Picks up renames, level changes and trashing by other people.
+const REFRESH_MS = 20_000
+const TRASH_DAYS = 30
+
+/** /w/:workspace/p/:project/whiteboards/:whiteboardId */
+export function WhiteboardRoute() {
+  const { t } = useTranslation('whiteboards')
+  const { project: slug, whiteboardId } = useParams()
+  const workspace = useCurrentWorkspace()
+  const projects = useProjects(workspace.id)
+  const project = projects.data?.find((item) => item.slug === slug)
+  const [signedOut, setSignedOut] = useState(false)
+  const board = useWhiteboard(whiteboardId, { refetchInterval: signedOut ? undefined : REFRESH_MS })
+
+  const projectHref = project ? paths.project(workspace.slug, project.slug) : undefined
+  usePageTitle(
+    ...(project && projectHref ? [{ label: project.name, href: projectHref }] : []),
+    board.data ? board.data.title || t('untitled') : '',
+  )
+
+  if (projects.isPending || board.isPending) return <BoardSkeleton />
+  if (projects.isError) return <LoadError error={projects.error} onRetry={projects.refetch} />
+  if (board.isError) {
+    if (isApiError(board.error, 404) || isApiError(board.error, 403)) {
+      return <BoardGone projectHref={projectHref} />
+    }
+    return <LoadError error={board.error} onRetry={board.refetch} />
+  }
+  // Moved to another project: follow it there.
+  const home = projects.data.find((item) => item.id === board.data.project_id)
+  if (!home) return <NotFoundPage />
+  if (home.slug !== slug) {
+    return <Navigate to={whiteboardPaths.board(workspace.slug, home.slug, board.data.id)} replace />
+  }
+
+  return (
+    <BoardView
+      key={board.data.id}
+      workspace={workspace}
+      project={home}
+      board={board.data}
+      onSignedOut={setSignedOut}
+    />
+  )
+}
+
+function BoardView({
+  workspace,
+  project,
+  board,
+  onSignedOut,
+}: {
+  workspace: Workspace
+  project: Project
+  board: Whiteboard
+  onSignedOut: (signedOut: boolean) => void
+}) {
+  const { t, i18n } = useTranslation('whiteboards')
+  const { openCommandPalette } = useShell()
+  const { t: tPages } = useTranslation('pages')
+  const { t: tCommon } = useTranslation()
+  const location = useLocation()
+  const notify = useToast()
+  const queryClient = useQueryClient()
+  const me = useMe().data!
+  const members = useMembers(workspace.id, workspace.kind !== 'personal')
+  const actions = useWhiteboardActions(workspace, project)
+  const restore = useRestoreWhiteboard()
+  const controlsRef = useRef<BoardControls | null>(null)
+  const canvasRef = useRef<HTMLDivElement>(null)
+  const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
+  const [people, setPeople] = useState<BoardPerson[]>([])
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null)
+  const [moving, setMoving] = useState(false)
+
+  const isPersonal = workspace.kind === 'personal'
+  const trashed = board.trashed_at !== null
+  const mayEdit = roleCanEdit(board.role)
+  const canEdit = mayEdit && !trashed
+  const stopped = isStopped(status)
+  const editable = canEdit && !stopped
+  const created = (location.state as { created?: boolean } | null)?.created === true
+  const title = board.title || t('untitled')
+
+  useEffect(() => onSignedOut(status.kind === 'unauthenticated'), [status.kind, onSignedOut])
+
+  // Leaving with changes on their way asks first.
+  const pending = hasPendingWork(status) || uploadProgress !== null
+  useEffect(() => {
+    if (!pending) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [pending])
+
+  // Every stroke reports a status: the chrome renders again only when what it says changes.
+  const onStatus = useCallback(
+    (next: SyncStatus) =>
+      setStatus((current) =>
+        current.kind === next.kind && JSON.stringify(current) === JSON.stringify(next)
+          ? current
+          : next,
+      ),
+    [],
+  )
+  const onPeople = useCallback((next: BoardPerson[]) => setPeople(next), [])
+  const onUploadFailed = useCallback(
+    () => notify({ tone: 'error', title: t('upload.failed', { name: t('kind') }) }),
+    [notify, t],
+  )
+  // The new preview shows in the lists, and the board says who edited it last.
+  const onPreviewSaved = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: whiteboardKeys.list(project.id) })
+    void queryClient.invalidateQueries({ queryKey: whiteboardKeys.board(board.id) })
+  }, [queryClient, project.id, board.id])
+  const onDownload = useCallback(
+    async (kind: 'png' | 'svg') => {
+      try {
+        const image = await controlsRef.current?.exportImage(kind)
+        if (!image) {
+          notify({ title: t('board.exportEmpty') })
+          return
+        }
+        download(image, `${(board.title || t('untitled')).replace(/[\\/:*?"<>|]+/g, ' ')}.${kind}`)
+      } catch (error) {
+        notify({ tone: 'error', title: t('board.exportFailed'), description: errorMessage(error) })
+      }
+    },
+    [board.title, notify, t],
+  )
+  const copyLink = () =>
+    void navigator.clipboard.writeText(window.location.href).then(
+      () => notify({ title: t('board.linkCopied') }),
+      () => notify({ tone: 'error', title: t('board.linkCopyFailed') }),
+    )
+  // Back to drawing after the title: the canvas takes the keyboard again.
+  const focusCanvas = () =>
+    canvasRef.current?.querySelector<HTMLElement>('.excalidraw-container, .excalidraw')?.focus()
+
+  const nameOf = (id: string | null) => {
+    if (!id) return null
+    if (id === me.user.id) return me.user.name
+    return members.data?.find((member) => member.user_id === id)?.name ?? null
+  }
+  const editedBy = nameOf(board.updated_by_id)
+  const editors = people.filter((person) => person.canEdit)
+  const presenceLabel =
+    editors.length === people.length
+      ? tCommon('presence.editing', { count: people.length })
+      : editors.length === 0
+        ? tCommon('presence.viewing', { count: people.length })
+        : tPages('presence.mixed', {
+            editing: editors.length,
+            viewing: people.length - editors.length,
+          })
+  const purgeDate = board.trashed_at
+    ? shortDate(
+        new Date(Date.parse(board.trashed_at) + TRASH_DAYS * 86_400_000).toISOString(),
+        i18n.language,
+      )
+    : ''
+  const projectHref = paths.project(workspace.slug, project.slug)
+
+  let notice = null
+  const floating = 'mx-auto w-full max-w-120 shadow-pop'
+  if (trashed) {
+    notice = (
+      <TrashedNotice
+        className={floating}
+        title={t('notice.trashedTitle')}
+        canRestore={mayEdit}
+        restoring={restore.isPending}
+        purgeDate={purgeDate}
+        onRestore={() =>
+          restore.mutate(board.id, {
+            onSuccess: () => notify({ title: t('trash.restored', { title }) }),
+            onError: (error) =>
+              notify({
+                tone: 'error',
+                title: t('trash.restoreFailed'),
+                description: errorMessage(error),
+              }),
+          })
+        }
+      />
+    )
+  } else if (status.kind === 'unauthenticated') {
+    notice = (
+      <SignedOutNotice
+        className={floating}
+        unsent={status.unsent}
+        onReconnect={() => controlsRef.current?.reconnect()}
+      />
+    )
+  } else if (status.kind === 'forbidden') {
+    notice = (
+      <NoAccessNotice
+        className={floating}
+        title={t('notice.noAccessTitle')}
+        unsent={status.unsent}
+        projectHref={projectHref}
+      />
+    )
+  } else if (status.kind === 'tooLarge' || status.kind === 'rateLimited') {
+    notice = (
+      <RefusedNotice
+        className={floating}
+        status={status}
+        onReconnect={() => controlsRef.current?.reconnect()}
+      />
+    )
+  }
+
+  return (
+    <>
+      {isPersonal ? null : (
+        <TopBarSlot slot="level">
+          <WhiteboardLevelControl workspace={workspace} board={board} canChange={canEdit} />
+        </TopBarSlot>
+      )}
+      {people.length > 0 ? (
+        <TopBarSlot slot="presence">
+          <Presence
+            people={people.map((person) => ({ name: person.name }))}
+            label={presenceLabel}
+            labelClassName="hidden min-[1240px]:inline"
+          />
+        </TopBarSlot>
+      ) : null}
+      <TopBarSlot slot="actions">
+        <IconButton label={t('board.copyLink')} icon={<Link2 aria-hidden />} onClick={copyLink} />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconButton label={t('board.actions')} icon={<Ellipsis aria-hidden />} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              icon={<FileImage aria-hidden />}
+              onSelect={() => void onDownload('png')}
+            >
+              {t('board.exportPng')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              icon={<Download aria-hidden />}
+              onSelect={() => void onDownload('svg')}
+            >
+              {t('board.exportSvg')}
+            </DropdownMenuItem>
+            {canEdit ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  icon={<FolderInput aria-hidden />}
+                  onSelect={() => setMoving(true)}
+                >
+                  {t('tree.moveTo')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  icon={<Trash2 aria-hidden />}
+                  onSelect={() => actions.trashWhiteboard(board)}
+                >
+                  {t('tree.trash')}
+                </DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </TopBarSlot>
+
+      <div className="flex h-full min-h-0 flex-col">
+        <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-border px-4 py-1.5 sm:px-5">
+          <BoardTitle
+            board={board}
+            editable={canEdit && !stopped}
+            autoFocus={created}
+            onDone={focusCanvas}
+          />
+          <p className="flex min-w-0 items-center text-xs text-fg-subtle [&_b]:font-medium [&_b]:text-fg-muted">
+            <span className="hidden truncate sm:inline">
+              {editedBy ? (
+                <Trans
+                  t={tCommon}
+                  i18nKey="page.edited"
+                  values={{ time: timeAgo(board.updated_at, i18n.language), name: editedBy }}
+                  components={{ b: <b /> }}
+                />
+              ) : (
+                t('board.edited', { time: timeAgo(board.updated_at, i18n.language) })
+              )}
+            </span>
+            <DotSeparator className="mx-1.5 hidden align-middle sm:inline-block" />
+            <SyncIndicator status={status} readOnly={!canEdit} uploadProgress={uploadProgress} />
+          </p>
+        </header>
+
+        {/* ⌘K opens the app's palette here too, rather than Excalidraw's link editor. */}
+        <div
+          ref={canvasRef}
+          className="relative min-h-0 flex-1"
+          onKeyDownCapture={(event) => {
+            const mod = event.metaKey || event.ctrlKey
+            if (!mod || event.altKey || event.key.toLowerCase() !== 'k') return
+            event.preventDefault()
+            event.stopPropagation()
+            openCommandPalette()
+          }}
+        >
+          <Suspense fallback={<CanvasLoading label={t('board.opening')} />}>
+            <WhiteboardCanvas
+              key={trashed ? 'snapshot' : 'live'}
+              whiteboardId={board.id}
+              snapshot={trashed}
+              autoFocus={!created}
+              user={{ id: me.user.id, name: me.user.name }}
+              canEdit={canEdit}
+              editable={editable}
+              onStatus={onStatus}
+              onPeople={onPeople}
+              onUploadProgress={setUploadProgress}
+              onUploadFailed={onUploadFailed}
+              onPreviewSaved={onPreviewSaved}
+              onDownload={onDownload}
+              controlsRef={controlsRef}
+            />
+          </Suspense>
+          <CanvasLoading label={t('board.opening')} hidden={status.kind !== 'loading'} />
+          {!canEdit && !trashed && !stopped ? <ViewOnlyPill /> : null}
+          {notice ? (
+            <div className="pointer-events-none absolute inset-x-0 top-16 z-10 px-4 [&>*]:pointer-events-auto">
+              {notice}
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {moving ? (
+        <MoveWhiteboardDialog
+          workspace={workspace}
+          project={project}
+          board={board}
+          onClose={() => setMoving(false)}
+        />
+      ) : null}
+    </>
+  )
+}
+
+/** A calm word for readers: they look, the others draw. */
+function ViewOnlyPill() {
+  const { t } = useTranslation('whiteboards')
+  return (
+    <Tooltip content={t('board.viewOnlyHelp')}>
+      <span
+        tabIndex={0}
+        className="absolute bottom-4 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-raised px-3 py-1.5 text-xs font-medium text-fg-muted shadow-pop"
+      >
+        <Eye aria-hidden className="size-3.5" />
+        {t('board.viewOnly')}
+      </span>
+    </Tooltip>
+  )
+}
+
+/** Over the canvas until the board has arrived, then fades away. */
+function CanvasLoading({ label, hidden = false }: { label: string; hidden?: boolean }) {
+  return (
+    <div
+      aria-hidden={hidden}
+      className={cn(
+        'absolute inset-0 z-20 grid place-items-center bg-surface transition-[opacity,visibility] duration-(--duration-base) ease-out motion-reduce:transition-none',
+        hidden && 'invisible opacity-0',
+      )}
+    >
+      <span className="inline-flex items-center gap-2 text-sm text-fg-subtle">
+        <Spinner className="size-3.5" />
+        {label}
+      </span>
+    </div>
+  )
+}
+
+function BoardSkeleton() {
+  const { t } = useTranslation('whiteboards')
+  return (
+    <div aria-busy className="flex h-full flex-col">
+      <span className="sr-only">{t('board.loading')}</span>
+      <div className="flex h-11 items-center gap-3 border-b border-border px-5">
+        <Skeleton className="h-5 w-48" />
+        <Skeleton className="w-24" />
+      </div>
+    </div>
+  )
+}
+
+/** The board is gone, or out of reach: says so without telling whether it exists. */
+function BoardGone({ projectHref }: { projectHref?: string }) {
+  const { t } = useTranslation('whiteboards')
+  return (
+    <div className="px-5 py-10 sm:px-12">
+      <EmptyState
+        titleAs="h2"
+        title={t('gone.title')}
+        description={t('gone.body')}
+        actions={
+          projectHref ? (
+            <Button asChild variant="primary">
+              <Link to={projectHref}>{t('gone.back')}</Link>
+            </Button>
+          ) : undefined
+        }
+      />
+    </div>
+  )
+}

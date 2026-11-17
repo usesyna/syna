@@ -7,8 +7,7 @@ import { SuggestionMenuController, useCreateBlockNote } from '@blocknote/react'
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { identityFor } from '@/components/ui/Avatar'
-import { initialSnapshot, SETTLE_MS, syncStatus } from '../page/syncStatus'
-import type { SyncSnapshot } from '../page/syncStatus'
+import { watchSync } from '../page/watchSync'
 import './editor.css'
 import { BlockSideMenu } from './BlockMenu'
 import { getSession, holdSession } from './realtimeSession'
@@ -21,8 +20,6 @@ import type { CollaborativeEditorProps, PagePerson } from './types'
 
 // The XML fragment of the Yjs document the server reads (backend pages/document.py).
 const FRAGMENT = 'document-store'
-const CLOSE_UNAUTHENTICATED = 4401
-const CLOSE_FORBIDDEN = 4403
 
 interface AwarenessUser {
   id?: string
@@ -78,52 +75,7 @@ function BoundEditor({
 
   // Connection, saving and presence, reported to the page around the editor.
   useEffect(() => {
-    const snapshot: SyncSnapshot = {
-      ...initialSnapshot,
-      connection: provider.wsconnected ? 'connected' : 'connecting',
-      synced: provider.synced,
-      everSynced: provider.synced,
-    }
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const report = () => {
-      onStatus(syncStatus(snapshot, Date.now()))
-      if (timer) clearTimeout(timer)
-      // Report again once the latest change had time to be stored.
-      if (snapshot.lastLocalChange !== null) {
-        const left = snapshot.lastLocalChange + SETTLE_MS - Date.now()
-        if (left > 0) timer = setTimeout(report, left + 50)
-      }
-    }
-    const onConnection = ({ status }: { status: SyncSnapshot['connection'] }) => {
-      snapshot.connection = status
-      if (status !== 'connected') snapshot.synced = false
-      report()
-    }
-    const onSync = (synced: boolean) => {
-      snapshot.synced = synced
-      if (synced) {
-        snapshot.everSynced = true
-        snapshot.closed = null
-        if (snapshot.unsent) {
-          // What was typed offline has just been sent: the server stores it shortly.
-          snapshot.unsent = false
-          snapshot.lastLocalChange = Date.now()
-        }
-      }
-      report()
-    }
-    const onClosed = ({ code }: { code: number }) => {
-      if (code === CLOSE_UNAUTHENTICATED) snapshot.closed = 'unauthenticated'
-      else if (code === CLOSE_FORBIDDEN) snapshot.closed = 'forbidden'
-      report()
-    }
-    const onUpdate = (_update: Uint8Array, origin: unknown) => {
-      // Updates coming from the server are not this person's work.
-      if (origin === provider) return
-      snapshot.lastLocalChange = Date.now()
-      if (snapshot.connection !== 'connected' || !snapshot.synced) snapshot.unsent = true
-      report()
-    }
+    const sync = watchSync(provider, doc, onStatus)
     const onAwareness = () => {
       const people = new Map<string, PagePerson>()
       for (const [clientId, state] of provider.awareness.getStates()) {
@@ -139,20 +91,11 @@ function BoundEditor({
       onPeople([...people.values()].sort((a, b) => a.name.localeCompare(b.name)))
     }
 
-    provider.on('status', onConnection)
-    provider.on('sync', onSync)
-    provider.on('closed', onClosed)
-    doc.on('update', onUpdate)
     provider.awareness.on('change', onAwareness)
-    report()
     onAwareness()
 
     controlsRef.current = {
-      reconnect: () => {
-        snapshot.closed = null
-        report()
-        provider.connect()
-      },
+      reconnect: sync.reconnect,
       focusStart: () => {
         // Focus moved before the first sync is lost while the document loads.
         const focus = () =>
@@ -168,11 +111,7 @@ function BoundEditor({
     onReady?.()
 
     return () => {
-      if (timer) clearTimeout(timer)
-      provider.off('status', onConnection)
-      provider.off('sync', onSync)
-      provider.off('closed', onClosed)
-      doc.off('update', onUpdate)
+      sync.stop()
       provider.awareness.off('change', onAwareness)
       controlsRef.current = null
     }

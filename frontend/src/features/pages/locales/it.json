@@ -12,6 +12,7 @@
     "expand": "Espandi {{name}}",
     "collapse": "Comprimi {{name}}",
     "newPageIn": "Nuova pagina in {{name}}",
+    "addTo": "Aggiungi a {{name}}",
     "newSubpage": "Nuova pagina dentro {{title}}",
     "actions": "Azioni per {{title}}",
     "addSubpage": "Nuova pagina dentro",
@@ -75,7 +76,13 @@
     "backToProject": "Torna al progetto",
     "trashedTitle": "Questa pagina è nel cestino",
     "trashed": "Nel cestino non si può modificare. Verrà eliminata definitivamente il {{date}}, a meno che qualcuno non la ripristini.",
-    "restore": "Ripristina"
+    "restore": "Ripristina",
+    "tooLargeTitle": "Questa modifica è troppo grande per essere salvata",
+    "tooLarge": "L'ultima modifica, spesso un'immagine o un blocco di contenuto molto grande incollato, supera quello che il server accetta in una volta. Annullala, poi riconnettiti: tutto il resto è ancora qui.",
+    "documentTooLargeTitle": "Questo documento ha raggiunto il limite di dimensione",
+    "documentTooLarge": "Le nuove modifiche non possono più essere salvate. Copia quello che ti serve e sposta parte del contenuto altrove.",
+    "rateLimitedTitle": "Troppe modifiche in un attimo",
+    "rateLimited": "La connessione ha inviato più di quanto il server accetti in un momento. Il tuo lavoro è ancora in questa scheda: riconnettiti per inviarlo."
   },
   "gone": {
     "title": "Questa pagina non è disponibile",
@@ -132,8 +139,8 @@
   },
   "trash": {
     "title": "Cestino",
-    "lead": "Le pagine spostate nel cestino restano qui per 30 giorni, poi vengono eliminate definitivamente. Ripristinando una pagina tornano anche le pagine che conteneva.",
-    "listLabel": "Pagine nel cestino, dalla più recente",
+    "lead": "Le pagine e le lavagne spostate nel cestino restano qui per 30 giorni, poi vengono eliminate definitivamente. Ripristinando una pagina tornano anche le pagine che conteneva.",
+    "listLabel": "Pagine e lavagne nel cestino, dalla più recente",
     "loading": "Caricamento del cestino",
     "emptyTitle": "Il cestino è vuoto",
     "emptyBody": "Le pagine che sposti nel cestino aspettano qui per 30 giorni, così puoi cambiare idea.",

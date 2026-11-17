@@ -12,6 +12,7 @@
     "expand": "Expand {{name}}",
     "collapse": "Collapse {{name}}",
     "newPageIn": "New page in {{name}}",
+    "addTo": "Add to {{name}}",
     "newSubpage": "New page inside {{title}}",
     "actions": "Actions for {{title}}",
     "addSubpage": "New page inside",
@@ -75,7 +76,13 @@
     "backToProject": "Back to the project",
     "trashedTitle": "This page is in the trash",
     "trashed": "It can't be edited there. It will be deleted for good on {{date}} unless someone restores it.",
-    "restore": "Restore"
+    "restore": "Restore",
+    "tooLargeTitle": "This change is too large to save",
+    "tooLarge": "The last change, often a very large pasted image or block of content, is over what the server accepts at once. Undo it, then reconnect: everything else is still here.",
+    "documentTooLargeTitle": "This document has reached its size limit",
+    "documentTooLarge": "New changes can't be saved any more. Copy what you still need, and move part of the content somewhere else.",
+    "rateLimitedTitle": "Too many changes at once",
+    "rateLimited": "The connection sent more than the server accepts in a moment. Your work is still in this tab: reconnect to send it."
   },
   "gone": {
     "title": "This page isn't available",
@@ -132,8 +139,8 @@
   },
   "trash": {
     "title": "Trash",
-    "lead": "Pages moved to the trash stay here for 30 days, then they are deleted for good. Restoring a page brings back the pages that were inside it too.",
-    "listLabel": "Pages in the trash, most recent first",
+    "lead": "Pages and whiteboards moved to the trash stay here for 30 days, then they are deleted for good. Restoring a page brings back the pages that were inside it too.",
+    "listLabel": "Pages and whiteboards in the trash, most recent first",
     "loading": "Loading the trash",
     "emptyTitle": "The trash is empty",
     "emptyBody": "Pages you move to the trash wait here for 30 days, so you can change your mind.",
