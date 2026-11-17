@@ -76,6 +76,7 @@ These rules hold for every feature, including background jobs, chat and MCP.
 - **Revocation is immediate.** Access is computed on every request. Removing or deactivating a member ends their sessions, revokes their tokens and pauses their personal connections. Saved chats re-check access before showing sources.
 - **Connections declare their audience.** A connection can only target a project its creator can edit and a level within their clearance; personal connections default to the owner's personal workspace. Content cannot be moved or copied across workspaces.
 - **Answers are grounded.** Chat answers only from memory the user can access, and says so when nothing relevant is found.
+- **Private audiences stay private.** Some content is restricted to an explicit set of people on top of project and level: private channels and direct conversations. That content, and anything derived from it, is visible only to that audience everywhere, including search, chat and MCP. Workspace owners and admins get no access to conversations they are not part of. A token reaches such content only when it was created with the conversations option.
 
 ### Authentication
 
@@ -97,6 +98,20 @@ These rules hold for every feature, including background jobs, chat and MCP.
 - Pages cite memory items through an inline memory mention. Backlinks are kept in `page_memory_refs`.
 
 Facts carry `origin` (`auto` or `manual`), `review_status` (`approved`, `pending`, `rejected`) and `verified` (confirmed by a human). Each project chooses its `fact_review_mode`: `auto` (extracted facts are saved as approved and flagged as auto-extracted) or `queue` (they wait in the review inbox until a human approves them). Only approved facts are visible to search, chat and MCP.
+
+### Messaging
+
+Team conversations live next to the knowledge they are about.
+
+- **Conversations:** channels, direct messages and group direct messages. A channel belongs to a project and has a confidentiality level: a public channel is open to everyone who can access that project up to that level, a private channel only to its members. Direct conversations belong to the workspace and are visible only to their participants.
+- **Messages:** threads, mentions of people, channels, pages and memories, reactions, attachments, edits with history, deletion, pins, saved messages, scheduled messages, link previews, custom emoji, unread tracking, notification preferences per conversation, presence and status, typing indicators. No audio or video calls.
+- **Memory:** messages are mirrored into memory as source items. Channel messages take the project and level of the channel; private channels and direct conversations are also restricted to their audience. A channel can be excluded from memory, and a workspace can switch off the indexing of direct messages.
+- **Realtime:** one WebSocket event stream per signed-in user carries messages, reactions, typing, presence, unread counts and notifications. PostgreSQL LISTEN/NOTIFY fans events out across processes.
+- **Bots and integrations:**
+  - _Syna in a conversation:_ mentioning @Syna gets an answer in the thread with cited sources. It uses only memory that every person able to read that conversation can access, so an answer never reveals restricted content.
+  - _Incoming webhooks:_ a URL and a secret per channel let external systems and connections post messages.
+  - _Bots:_ bot accounts with their own tokens join conversations, receive events (signed outgoing webhooks or the realtime stream), post, reply, react and register slash commands.
+  - _MCP:_ tokens created with the conversations option can list channels, read history and post.
 
 ### Lifecycle and storage
 
@@ -232,3 +247,5 @@ A schema change is a new revision: `uv run --directory backend alembic revision 
 6. Automation rules with the built-in defaults.
 7. Comments, notifications, public share links.
 8. More connectors: Confluence, Linear, Slack, Google Drive, Gmail, meeting transcripts.
+
+In parallel with the steps above: messaging (channels, direct messages, threads, bots and integrations).
