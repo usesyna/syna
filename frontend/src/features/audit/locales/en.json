@@ -77,6 +77,16 @@
     "pagePurgeAuto": "A page was deleted for good after 30 days in the trash",
     "revisionSave": "{{actor}} saved a version of a page",
     "revisionRestore": "{{actor}} restored an earlier version of a page",
+    "conversationCreate": "{{actor}} created {{name}}",
+    "conversationUpdate": "{{actor}} edited {{name}}",
+    "conversationArchive": "{{actor}} archived {{name}}",
+    "conversationArchiveAuto": "{{name}} was archived because nobody is left in it",
+    "conversationUnarchive": "{{actor}} brought {{name}} back from the archive",
+    "conversationLevel": "{{actor}} changed the level of {{name}} from {{from}} to {{to}}",
+    "conversationPrivate": "{{actor}} made {{name}} private",
+    "conversationPublic": "{{actor}} made {{name}} public",
+    "conversationOutOfMemory": "{{actor}} kept {{name}} out of the memory",
+    "conversationInMemory": "{{actor}} let the memory learn from {{name}}",
     "unknown": "{{actor}} made a change ({{action}})"
   },
   "actions": {
@@ -115,7 +125,11 @@
     "user_reset_password": "Password reset",
     "instance_setup": "Instance setup",
     "instance_change_settings": "Instance settings changed",
-    "job_retry": "Job retried"
+    "job_retry": "Job retried",
+    "conversation_create": "Channel created",
+    "conversation_change_level": "Channel level changed",
+    "conversation_change_visibility": "Channel made private or public",
+    "conversation_archive": "Channel archived"
   },
   "log": {
     "filters": "Filters",
@@ -139,5 +153,9 @@
     "page": "Page {{page}}",
     "pagination": "Pages of the activity log",
     "rangeInvalid": "The start date is after the end date."
+  },
+  "conversation": {
+    "loading": "a channel",
+    "unavailable": "a channel you can't open"
   }
 }

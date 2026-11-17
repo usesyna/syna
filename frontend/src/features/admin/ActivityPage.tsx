@@ -1,12 +1,12 @@
 import { useTranslation } from 'react-i18next'
 import { AuditLog } from '@/features/audit/AuditLog'
 import { INSTANCE_ACTIONS } from '@/features/audit/describe'
-import type { DescribeContext } from '@/features/audit/describe'
+import type { LogContext } from '@/features/audit/describe'
 import { AdminPage } from './AdminPage'
 import { useInstanceUsers } from './api'
 
 // Instance events name no levels or projects.
-const context: DescribeContext = {
+const context: LogContext = {
   levelName: (rank) => String(rank),
   projectName: () => undefined,
 }

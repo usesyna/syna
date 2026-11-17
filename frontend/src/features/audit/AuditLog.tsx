@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, History, SearchX } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,9 +10,10 @@ import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
+import { conversationKeys, fetchConversation } from '@/features/conversations/api'
 import { formatDateTime } from '@/lib/format'
 import { actionKey, describeEvent } from './describe'
-import type { AuditEvent, DescribeContext, FilterAction } from './describe'
+import type { AuditEvent, DescribeContext, FilterAction, LogContext } from './describe'
 
 const PAGE_SIZE = 25
 
@@ -58,7 +59,7 @@ interface AuditLogProps {
   actions: readonly FilterAction[]
   /** Who can be picked in the person filter. */
   people: { id: string; name: string }[]
-  context: DescribeContext
+  context: LogContext
 }
 
 /** An audit log as sentences, newest first, with filters and pages. */
@@ -77,6 +78,33 @@ export function AuditLog({ scope, actions, people, context }: AuditLogProps) {
     enabled: !rangeInvalid,
     placeholderData: keepPreviousData,
   })
+
+  // The log carries no conversation names: each one is asked for, and a conversation the
+  // reader cannot open any more (404) gets a placeholder.
+  const conversationIds = [
+    ...new Set(
+      (events.data?.items ?? [])
+        .filter((item) => item.target_type === 'conversation' && item.target_id)
+        .map((item) => item.target_id as string),
+    ),
+  ]
+  const conversations = useQueries({
+    queries: conversationIds.map((id) => ({
+      queryKey: conversationKeys.one(id),
+      queryFn: () => fetchConversation(id),
+      staleTime: 60_000,
+      retry: false,
+    })),
+  })
+  const names = new Map(conversationIds.map((id, index) => [id, conversations[index]] as const))
+  const described: DescribeContext = {
+    ...context,
+    conversationName: (id) => {
+      const found = names.get(id)
+      if (!found || found.isPending) return t('conversation.loading')
+      return found.data?.name ? `#${found.data.name}` : t('conversation.unavailable')
+    },
+  }
 
   function update(patch: Partial<Filters>) {
     setFilters((current) => ({ ...current, ...patch }))
@@ -155,7 +183,7 @@ export function AuditLog({ scope, actions, people, context }: AuditLogProps) {
             className="max-w-none rounded-lg border border-dashed border-border-strong p-6"
           />
         ) : (
-          <EventList items={events.data.items} context={context} />
+          <EventList items={events.data.items} context={described} />
         )}
       </div>
 

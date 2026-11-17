@@ -8,7 +8,15 @@ export interface DescribeContext {
   levelName: (rank: number) => string
   /** Undefined when the project is gone or out of reach. */
   projectName: (id: string) => string | undefined
+  /**
+   * The name of a conversation, which the log no longer carries: the screen asks for it.
+   * A placeholder while it loads or when the reader can no longer open the conversation.
+   */
+  conversationName: (id: string) => string
 }
+
+/** What the screen of a log knows; the names of conversations are added by the log itself. */
+export type LogContext = Omit<DescribeContext, 'conversationName'>
 
 type Meta = Record<string, unknown>
 type Change = { from?: unknown; to?: unknown }
@@ -63,6 +71,7 @@ export function describeEvent(
   const project = (id: unknown) =>
     (typeof id === 'string' && context.projectName(id)) || t('project.unknown')
   const targetProject = project(event.target_id)
+  const conversation = event.target_id ? context.conversationName(event.target_id) : ''
   const failed = event.outcome === 'failure'
 
   switch (event.action) {
@@ -191,6 +200,31 @@ export function describeEvent(
         : t('events.projectMemberRoleReset', { actor, email, project: targetProject })
     case 'project_member.remove':
       return t('events.projectMemberRemove', { actor, email, project: targetProject })
+    case 'conversation.create':
+      return t('events.conversationCreate', { actor, name: conversation })
+    case 'conversation.update':
+      return t('events.conversationUpdate', { actor, name: conversation })
+    case 'conversation.archive':
+      return event.actor
+        ? t('events.conversationArchive', { actor, name: conversation })
+        : t('events.conversationArchiveAuto', { name: conversation })
+    case 'conversation.unarchive':
+      return t('events.conversationUnarchive', { actor, name: conversation })
+    case 'conversation.change_level':
+      return t('events.conversationLevel', {
+        actor,
+        name: conversation,
+        from: level(meta.from),
+        to: level(meta.to),
+      })
+    case 'conversation.change_visibility':
+      return meta.to === 'private'
+        ? t('events.conversationPrivate', { actor, name: conversation })
+        : t('events.conversationPublic', { actor, name: conversation })
+    case 'conversation.change_memory':
+      return meta.exclude_from_memory
+        ? t('events.conversationOutOfMemory', { actor, name: conversation })
+        : t('events.conversationInMemory', { actor, name: conversation })
     case 'token.create':
       return t('events.tokenCreate', { actor, name: text(meta.name) })
     case 'token.revoke':
@@ -246,6 +280,10 @@ export const WORKSPACE_ACTIONS = [
   'workspace.change_models',
   'token.create',
   'token.revoke',
+  'conversation.create',
+  'conversation.change_level',
+  'conversation.change_visibility',
+  'conversation.archive',
   'page.change_level',
   'page.trash',
   'page.purge',
