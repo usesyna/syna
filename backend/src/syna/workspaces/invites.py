@@ -71,7 +71,13 @@ async def create_invites(
     Emails that already belong to a member are skipped. A new invite replaces
     the pending ones of the same email.
     """
-    workspace = await session.get_one(Workspace, actor.workspace_id)
+    # Invites of a workspace are created one transaction at a time, so a replaced
+    # pending invite is always seen and deleted by the next one.
+    workspace = await session.scalar(
+        select(Workspace).where(Workspace.id == actor.workspace_id).with_for_update(key_share=True)
+    )
+    if workspace is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workspace not found")
     if workspace.kind is WorkspaceKind.PERSONAL:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "A personal workspace cannot have other members"

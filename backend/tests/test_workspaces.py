@@ -1,10 +1,16 @@
 """Workspaces, members, levels, projects and project members."""
 
+import asyncio
+import uuid
+
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna.permissions import UNLIMITED_CLEARANCE
+from syna import permissions
+from syna.permissions import UNLIMITED_CLEARANCE, Role
+from syna.workspaces import invites
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 
 DEFAULT_LEVELS = [("Public", 0), ("Internal", 10), ("Restricted", 20), ("Confidential", 30)]
 
@@ -641,6 +647,32 @@ async def test_inviting_again_replaces_the_pending_invite(
     ]
     assert (await anonymous.get(f"/auth/invites/{first}")).status_code == 404
     assert (await anonymous.get(f"/auth/invites/{second}")).status_code == 200
+
+
+async def test_concurrent_invites_of_the_same_email_leave_one_pending(
+    db: AsyncSession, world: World
+) -> None:
+    owner = await permissions.require_workspace_access(
+        db, world.owner.principal, uuid.UUID(world.acme)
+    )
+    await invites.create_invites(
+        db, owner, emails=["new@example.com"], role=Role.OWNER, clearance_rank=0, projects=[]
+    )
+
+    replacement = asyncio.create_task(
+        world.owner.client.post(
+            f"/workspaces/{world.acme}/invites",
+            json={"email": "new@example.com", "role": "viewer", "clearance_rank": 0},
+        )
+    )
+    await wait_until_blocked(replacement)
+    await db.commit()
+
+    assert (await replacement).status_code == 201
+    pending = (await world.owner.client.get(f"/workspaces/{world.acme}/invites")).json()
+    assert [(invite["email"], invite["role"]) for invite in pending] == [
+        ("new@example.com", "viewer")
+    ]
 
 
 async def test_bulk_invite_skips_members_and_returns_a_token_each(world: World) -> None:
