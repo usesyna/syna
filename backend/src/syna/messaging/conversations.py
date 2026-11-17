@@ -23,7 +23,6 @@ from syna.messaging.access import (
     access_from_row,
     member_ids,
     reaches_direct,
-    reaches_private,
     readable_conversations,
     readers,
     recipients,
@@ -421,8 +420,8 @@ async def create_channel(
     session: AsyncSession, principal: Principal, access: ProjectAccess, payload: ChannelCreate
 ) -> ConversationAccess:
     """Create a channel in a project the caller can edit; they become its first manager."""
-    if payload.is_private and not reaches_private(principal):
-        raise _forbidden("token_not_allowed", "This access token cannot create private channels")
+    if not permissions.reaches_conversations(principal):
+        raise _forbidden("token_not_allowed", "This access token does not reach conversations")
     project = await session.get_one(Project, access.project_id)
     level = project.default_level_rank if payload.level_rank is None else payload.level_rank
     permissions.ensure_can_assign_level(access, level)
@@ -669,10 +668,6 @@ async def update(
         if private:
             if access.member is None:
                 raise _conflict("membership_required", "Join the channel before making it private")
-            if not reaches_private(principal):
-                raise _forbidden(
-                    "token_not_allowed", "This access token cannot make a channel private"
-                )
         else:
             _require_confirmation(payload, "visibility", "Making the channel public")
         conversation.is_private = private

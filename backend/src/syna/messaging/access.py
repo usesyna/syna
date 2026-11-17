@@ -8,10 +8,10 @@
 
 Nothing else opens a conversation: workspace owners and admins and instance
 admins read the private channels and direct conversations they are part of,
-like anyone else. A personal access token reaches private channels and direct
-conversations only when it was created with ``include_conversations``; one that
-is limited to some projects or capped to a level never reaches direct
-conversations, which have neither.
+like anyone else. A personal access token reaches conversations, public
+channels included, only when it was created with ``include_conversations``
+(``permissions.reaches_conversations``); one that is limited to some projects
+or capped to a level never reaches direct conversations, which have neither.
 
 Everyone who can read a conversation can post in it.
 
@@ -59,14 +59,9 @@ class ConversationAccess:
         return is_manager or (self.role is not None and self.role.at_least(Role.ADMIN))
 
 
-def reaches_private(principal: Principal) -> bool:
-    """A browser session always does; a token only with ``include_conversations``."""
-    return principal.token_id is None or principal.include_conversations
-
-
 def reaches_direct(principal: Principal) -> bool:
     return (
-        reaches_private(principal)
+        permissions.reaches_conversations(principal)
         and principal.project_ids is None
         and principal.max_level_rank is None
     )
@@ -82,7 +77,7 @@ def readable_conversations(
     channel = and_(
         Conversation.kind == ConversationKind.CHANNEL,
         scope.c.project_id.is_not(None),
-        or_(~Conversation.is_private, is_member if reaches_private(principal) else false()),
+        or_(~Conversation.is_private, is_member),
     )
     direct = false()
     if reaches_direct(principal):
@@ -111,6 +106,9 @@ def readable_conversations(
     )
     if workspace_id is not None:
         stmt = stmt.where(Conversation.workspace_id == workspace_id)
+    if not permissions.reaches_conversations(principal):
+        # A token without the conversations option: none, public channels included.
+        stmt = stmt.where(false())
     return stmt
 
 

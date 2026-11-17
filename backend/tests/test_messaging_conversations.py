@@ -521,7 +521,7 @@ async def test_a_deactivated_account_reaches_nothing(world: World, peer: Actor, 
 # --- Access tokens ----------------------------------------------------------
 
 
-async def test_a_token_reaches_private_conversations_only_with_the_conversations_option(
+async def test_a_token_reaches_conversations_only_with_the_conversations_option(
     api: Api, world: World, peer: Actor
 ) -> None:
     public = await create_channel(world.editor, world.general, "Launch")
@@ -540,19 +540,26 @@ async def test_a_token_reaches_private_conversations_only_with_the_conversations
         response = await client.get(f"/workspaces/{world.acme}/conversations")
         return {item["id"] for item in response.json()}
 
-    assert await statuses(plain) == [200, 404, 404]
-    assert await listed(plain) == {public["id"]}
+    assert await statuses(plain) == [404, 404, 404]
+    assert await listed(plain) == set()
+    channels = await plain.get(f"/workspaces/{world.acme}/channels")
+    assert (channels.status_code, channels.json()) == (200, [])
     assert await statuses(conversational) == [200, 200, 200]
     assert await listed(conversational) == {public["id"], private["id"], direct["id"]}
     # Without the option a token does not create what it could not read afterwards.
-    created = await plain.post(
-        f"/projects/{world.general}/channels", json={"name": "Mine", "is_private": True}
-    )
+    for is_private in (False, True):
+        created = await plain.post(
+            f"/projects/{world.general}/channels", json={"name": "Mine", "is_private": is_private}
+        )
+        assert (created.status_code, created.json()["code"]) == (
+            403,
+            "conversation.token_not_allowed",
+        )
     opened = await plain.post(
         f"/workspaces/{world.acme}/direct-conversations", json={"user_ids": [str(peer.id)]}
     )
     made_private = await plain.patch(f"/conversations/{public['id']}", json={"is_private": True})
-    assert (created.status_code, opened.status_code, made_private.status_code) == (403, 403, 403)
+    assert (opened.status_code, made_private.status_code) == (403, 404)
 
 
 async def test_token_limits_narrow_the_conversations_it_reaches(

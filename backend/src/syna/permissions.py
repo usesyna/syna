@@ -38,10 +38,11 @@ A content row can also carry an *audience* (``syna.audiences``): the
 participants of a private channel or of a direct conversation. Such a row is
 visible, on top of the checks above, only to the members of its audience. No
 role gives access to it: not workspace owner or admin, not instance admin. A
-token reaches it only when it was created with ``include_conversations``, and
-the audience of a direct conversation only when the token is also limited
-neither to some projects nor by a level: :func:`audiences_reached` is the one
-place where this is decided.
+token reaches it only when it was created with ``include_conversations``
+(:func:`reaches_conversations`: without it a token receives no conversation
+text at all), and the audience of a direct conversation only when the token is
+also limited neither to some projects nor by a level: :func:`audiences_reached`
+is the one place where this is decided.
 
 Public API
 ----------
@@ -180,6 +181,7 @@ __all__ = [
     "list_project_access",
     "list_workspace_access",
     "members_with_access",
+    "reaches_conversations",
     "readers_of",
     "require_instance_admin",
     "require_project_access",
@@ -350,11 +352,23 @@ def access_scope_cte(
     )
 
 
+def reaches_conversations(principal: Principal) -> bool:
+    """Whether the credential receives what people write to each other at all.
+
+    A browser session does. A personal access token only when it was created
+    with ``include_conversations``: without it, it gets no conversation, no
+    notification about one, nothing restricted to an audience and nothing a
+    conversation contributes to the memory, public channels included
+    (``syna.memory.access.reachable``).
+    """
+    return principal.token_id is None or principal.include_conversations
+
+
 def audiences_reached(principal: Principal) -> Select[tuple[uuid.UUID]]:
     """``SELECT audience_id`` of the audiences whose content the credential reaches.
 
-    A browser session reaches every audience its user is in. A token only with
-    ``include_conversations``, and then not the audiences of direct
+    A browser session reaches every audience its user is in. A token only when
+    it :func:`reaches_conversations`, and then not the audiences of direct
     conversations when it is limited to some projects or capped at a level:
     what people write to each other belongs to no project and has no level of
     its own, so no such limit can be said to include it.
@@ -362,7 +376,7 @@ def audiences_reached(principal: Principal) -> Select[tuple[uuid.UUID]]:
     reached = select(AudienceMember.audience_id).where(AudienceMember.user_id == principal.user_id)
     if principal.token_id is None:
         return reached
-    if not principal.include_conversations:
+    if not reaches_conversations(principal):
         return reached.where(false())
     if principal.project_ids is not None or principal.max_level_rank is not None:
         reached = reached.join(Audience, Audience.id == AudienceMember.audience_id).where(
@@ -381,7 +395,7 @@ def audience_visible(
     within :func:`audiences_reached`. It never replaces the project and level
     check: AND it with :func:`content_visible`.
     """
-    if principal.token_id is not None and not principal.include_conversations:
+    if not reaches_conversations(principal):
         return audience_id.is_(None)
     return or_(audience_id.is_(None), audience_id.in_(audiences_reached(principal)))
 
