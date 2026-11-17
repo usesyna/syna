@@ -12,6 +12,7 @@ import { FormField } from '@/components/ui/FormField'
 import { Input, Select } from '@/components/ui/Input'
 import { conversationKeys, fetchConversation } from '@/features/conversations/api'
 import { formatDateTime } from '@/lib/format'
+import { isStaleCursor } from './cursor'
 import { actionKey, describeEvent } from './describe'
 import type { AuditEvent, DescribeContext, FilterAction, LogContext } from './describe'
 
@@ -78,6 +79,9 @@ export function AuditLog({ scope, actions, people, context }: AuditLogProps) {
     enabled: !rangeInvalid,
     placeholderData: keepPreviousData,
   })
+  const stale = isStaleCursor(events.error)
+  // Adjusted while rendering, the way React suggests for state that follows another.
+  if (stale && cursors.length > 1) setCursors([null])
 
   // The log carries no conversation names: each one is asked for, and a conversation the
   // reader cannot open any more (404) gets a placeholder.
@@ -170,7 +174,7 @@ export function AuditLog({ scope, actions, people, context }: AuditLogProps) {
       ) : null}
 
       <div className="mt-6" aria-busy={events.isFetching || undefined}>
-        {rangeInvalid ? null : events.isPending ? (
+        {rangeInvalid ? null : events.isPending || stale ? (
           <ListLoading rows={4} />
         ) : events.isError ? (
           <LoadError error={events.error} onRetry={events.refetch} className="p-0 sm:p-0" />
