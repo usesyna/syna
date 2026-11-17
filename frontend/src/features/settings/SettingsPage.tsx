@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isAdminRole } from '@/api/hooks'
 import { Page } from '@/components/Page'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { SettingsNav } from './SettingsNav'
@@ -13,11 +14,22 @@ interface SettingsPageProps {
   children?: ReactNode
 }
 
-/** A page of the workspace settings: the section tabs, then the page itself. */
+/**
+ * A page of the workspace settings: the section tabs, then the page itself. For a member who
+ * manages nothing it is a plain page, as People is: two tabs would make a settings area of it.
+ */
 export function SettingsPage({ title, lead, actions, crumbs = [], children }: SettingsPageProps) {
   const { t } = useTranslation('settings')
   const workspace = useCurrentWorkspace()
-  usePageTitle(t('title'), ...crumbs, title)
+  const plain = !isAdminRole(workspace.role)
+  usePageTitle(...(plain ? [title] : [t('title'), ...crumbs, title]))
+  if (plain) {
+    return (
+      <Page title={title} lead={lead} actions={actions}>
+        {children}
+      </Page>
+    )
+  }
   return (
     <>
       <SettingsNav workspace={workspace} />

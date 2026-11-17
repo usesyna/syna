@@ -212,7 +212,8 @@ test('a member opens People and Connect an agent from the settings', async ({ br
   const settings = memberPage.getByRole('navigation', { name: 'Workspace settings' })
   await expect(settings).toHaveCount(0)
   await memberPage.goto(`/w/${WORKSPACE}/settings/agents`)
-  await expect(settings.getByRole('link')).toHaveText(['People', 'Agents'])
+  // Nor is connecting an agent: both are plain pages, without the tabs of the settings.
+  await expect(settings).toHaveCount(0)
   await expect(
     memberPage.getByRole('heading', { name: 'Connect an agent', level: 1 }),
   ).toBeVisible()
