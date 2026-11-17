@@ -98,7 +98,7 @@ Messages deleted in the last seven days are removed by the next sync, and by the
 
 | Action | Input |
 | --- | --- |
-| `post_message` | `channel` of the connection, given by its id or its name, `text`, and optionally `thread_ts` (the timestamp of the first message) to reply in a thread. |
+| `post_message` | `channel` of the connection, given by its id or its name, `text` (up to 4,000 characters), and optionally `thread_ts` (the timestamp of the first message) to reply in a thread. |
 
 The text is posted as plain text. Web addresses become links, but mentions and broadcasts such as `@channel` are not triggered. The action needs `chat:write`, and the app must be in the channel.
 

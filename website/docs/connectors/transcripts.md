@@ -60,7 +60,7 @@ A meeting whose transcript is not ready yet is not imported. It is picked up by 
 
 ## Restricted content
 
-The connector never marks items as restricted and does nothing special about meetings. The project and the confidentiality level of the connection are the only rule for who can read them, which is why you should choose them before the first import (see above).
+The connector never marks items as restricted. The project and the level of the connection are the only rule for who can read a meeting (see above).
 
 ## Fathom
 
@@ -124,4 +124,4 @@ Fathom and Fireflies meetings deleted in the provider are removed from Syna only
 - Fireflies and Fathom have their own rate limits. A sync that hits one stops and resumes by itself from the last saved stretch.
 - Speakers are the names the provider gives. Unrecognised speakers appear as the provider labels them.
 - The recording itself is never downloaded, only linked.
-- Generic requests are limited to the Size limit (5 MB by default). The Syna address itself accepts bodies up to 16 MiB.
+- Generic requests are limited to the Size limit (5 MB by default). The setting goes up to 32 MiB, but the Syna address itself refuses bodies over 16 MiB first, so any value above that has no effect.

@@ -85,7 +85,7 @@ The payload names the event and the content, in the usual shape of Confluence ev
 {"event": "page_updated", "timestamp": 1772323200000, "page": {"id": "30001", "spaceKey": "DOCS"}}
 ```
 
-Handled events are `page_created`, `page_updated`, `page_removed`, `page_trashed` and `page_restored`; the same for blog posts (`blog_created` and so on, with a `blog` object); and `comment_created`, `comment_updated` and `comment_removed` (with a `comment` object). Only identifiers are taken from the payload. The page or comment is read again from the API, so a webhook and a sync produce the same item. The event name can also travel in the address (`?event=page_updated`) when the sender cannot put it in the body.
+Handled events are `page_created`, `page_updated`, `page_removed`, `page_trashed` and `page_restored`; the same for blog posts (`blog_created` and so on, with a `blog` object); and `comment_created`, `comment_updated`, `comment_removed` and `comment_restored` (with a `comment` object). Only identifiers are taken from the payload. The page or comment is read again from the API, so a webhook and a sync produce the same item. The event name can also travel in the address (`?event=page_updated`) when the sender cannot put it in the body.
 
 ### Using an automation rule
 
