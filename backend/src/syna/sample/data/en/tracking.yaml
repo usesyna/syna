@@ -1,0 +1,116 @@
+# Databases a software company really keeps: the launch tasks, and the customers with their
+# renewals. Rows give their values by property name; a person is a persona, a date is a
+# number of days ago (negative: in that many days), a relation is the list of keys of the
+# rows of the other database.
+
+databases:
+  - key: launch-tasks
+    project: launch
+    parent: launch-plan
+    by: writer
+    title: Launch tasks
+    title_name: Task
+    description: Everything left to do to bring Dispatch 3.0 to every customer, who owns it and by when.
+    properties:
+      - {name: Status, type: select, options: [To do, In progress, In review, Done]}
+      - {name: Priority, type: select, options: [High, Medium, Low]}
+      - {name: Owner, type: person}
+      - {name: Due, type: date}
+      - {name: Estimate, type: number}
+      - name: Open
+        type: formula
+        expression: 'if(prop("Status") == "Done", 0, 1)'
+    table:
+      name: Table
+      config:
+        sorts: [{property: Due}]
+        calculations: {Task: count, Estimate: sum, Open: sum}
+    views:
+      - {name: By status, layout: board, group_by: Status}
+      - {name: Calendar, layout: calendar, config: {date_property: Due}}
+    rows:
+      - key: task-duplicates
+        title: Fix duplicated jobs after reconnecting
+        values: {Status: Done, Priority: High, Owner: writer, Due: 21, Estimate: 8}
+        body: |
+          The technician app retried queued changes without an idempotency key. Fixed in rc2.
+          No report from Harbourline's planners since; phones still on 2.9 behave as before.
+      - key: task-export-links
+        title: Export links that need a sign-in and expire after 15 minutes
+        values: {Status: Done, Priority: High, Owner: writer, Due: 24, Estimate: 6}
+      - {key: task-sync-banner, title: Sync status banner in the technician app, values: {Status: Done, Priority: Medium, Owner: writer, Due: 18, Estimate: 4}}
+      - {key: task-pilot-review, title: Final pilot review with Harbourline, values: {Status: Done, Priority: High, Owner: writer, Due: 34, Estimate: 3}}
+      - {key: task-pricing, title: Pricing for existing customers, values: {Status: Done, Priority: High, Owner: admin, Due: 12, Estimate: 2}}
+      - {key: task-help-center, title: Help center page on offline mode, values: {Status: Done, Priority: Medium, Owner: support, Due: 9, Estimate: 2}}
+      - {key: task-support-training, title: Support training on rc2, values: {Status: Done, Priority: Medium, Owner: support, Due: 14, Estimate: 1}}
+      - key: task-planner-speed
+        title: Planner board slow with more than 500 open jobs
+        values: {Status: In review, Priority: High, Owner: writer, Due: -2, Estimate: 5}
+        body: |
+          The fix (PR 430) is in review. It has to be measured on a copy of Harbourline's account: the go/no-go criterion is a load under 3 seconds.
+          If it is not merged by Wednesday it goes into the known issues and we launch anyway.
+      - {key: task-release-notes, title: Release notes for Dispatch 3.0, values: {Status: In review, Priority: Medium, Owner: writer, Due: -2, Estimate: 2}}
+      - {key: task-sales-faq, title: FAQ reviewed by sales and customer success, values: {Status: In review, Priority: Medium, Owner: reader, Due: -1, Estimate: 1}}
+      - {key: task-rc3, title: Release candidate 3 to the pilot accounts, values: {Status: In progress, Priority: High, Owner: writer, Due: -1, Estimate: 3}}
+      - {key: task-client-mail, title: Email to customers about moving to 3.0, values: {Status: In progress, Priority: High, Owner: support, Due: -3, Estimate: 2}}
+      - {key: task-measure-board, title: Measure the board on a copy of Harbourline's account, values: {Status: In progress, Priority: High, Owner: writer, Due: -2, Estimate: 2}}
+      - {key: task-device-list, title: List of managed devices at Harbourline's hospitals, values: {Status: In progress, Priority: Medium, Owner: reader, Due: -5, Estimate: 1}}
+      - {key: task-sla-answers, title: Support answers on the SLA timer, values: {Status: In progress, Priority: Medium, Owner: support, Due: -6, Estimate: 2}}
+      - {key: task-release-checklist, title: Security review in the release checklist, values: {Status: In progress, Priority: Medium, Owner: writer, Due: -9, Estimate: 3}}
+      - {key: task-go-no-go, title: Go/no-go meeting, values: {Status: To do, Priority: High, Owner: admin, Due: -3, Estimate: 1}}
+      - {key: task-ga, title: General availability of Dispatch 3.0, values: {Status: To do, Priority: High, Owner: writer, Due: -8, Estimate: 2}}
+      - {key: task-sso-notice, title: Tell Brightwell that single sign-on is not in 3.0, values: {Status: To do, Priority: Medium, Owner: reader, Due: -4, Estimate: 1}}
+      - {key: task-hospitals, title: Move Harbourline's hospital technicians to 3.0, values: {Status: To do, Priority: High, Owner: support, Due: -22, Estimate: 6}}
+      - {key: task-photos, title: Photos attached offline, estimate the work, values: {Status: To do, Priority: Medium, Owner: writer, Due: -14, Estimate: 3}}
+      - {key: task-skills, title: Route suggestions, skill matching, values: {Status: To do, Priority: Low, Owner: writer, Due: -40, Estimate: 15}}
+      - {key: task-survey, title: Technician survey in the second week of every pilot, values: {Status: To do, Priority: Low, Owner: reader, Due: -30, Estimate: 2}}
+      - {key: task-handbook, title: Support handbook with the known issues of 3.0, values: {Status: To do, Priority: Medium, Owner: support, Due: -7, Estimate: 1}}
+
+  - key: customers
+    project: support
+    by: writer
+    level: 20
+    needs: [launch-tasks]
+    title: Customers and renewals
+    title_name: Customer
+    description: The customers of Dispatch with their plan, monthly value and renewal date, and the launch tasks that concern them.
+    properties:
+      - {name: Plan, type: select, options: [Legacy price list, Standard, Pro]}
+      - {name: Seats, type: number}
+      - {name: Monthly value, type: number, format: euro}
+      - {name: Renewal, type: date}
+      - {name: Account owner, type: person}
+      - name: Tasks
+        type: relation
+        to: launch-tasks
+        two_way: true
+        related_property_name: Customer
+      - {name: Open tasks, type: rollup, relation: Tasks, target: Open, function: sum}
+      - name: Yearly value
+        type: formula
+        expression: 'prop("Monthly value") * 12'
+    table:
+      name: Table
+      config:
+        sorts: [{property: Renewal}]
+        calculations: {Customer: count, Seats: sum, Monthly value: sum, Open tasks: sum}
+    views:
+      - {name: By plan, layout: board, group_by: Plan}
+      - {name: Renewals, layout: calendar, config: {date_property: Renewal}}
+    rows:
+      - {title: Harbourline Facilities, values: {Plan: Legacy price list, Seats: 146, Monthly value: 3650, Renewal: -52, Account owner: reader, Tasks: [task-duplicates, task-export-links, task-pilot-review, task-planner-speed, task-measure-board, task-device-list, task-hospitals, task-client-mail]}}
+      - {title: Kestrel Estates, values: {Plan: Standard, Seats: 38, Monthly value: 722, Renewal: -140, Account owner: reader, Tasks: [task-photos, task-export-links]}}
+      - {title: Brightwell Property Services, values: {Plan: Legacy price list, Seats: 24, Monthly value: 384, Renewal: -95, Account owner: reader, Tasks: [task-sso-notice, task-pricing]}}
+      - {title: Calder Valley Health, values: {Plan: Pro, Seats: 31, Monthly value: 899, Renewal: -200, Account owner: support, Tasks: [task-sla-answers]}}
+      - {title: Ashdown Building Services, values: {Plan: Standard, Seats: 12, Monthly value: 228, Renewal: -75, Account owner: reader, Tasks: [task-client-mail]}}
+      - {title: Tideway Maintenance, values: {Plan: Pro, Seats: 54, Monthly value: 1566, Renewal: -260, Account owner: reader, Tasks: [task-client-mail, task-sync-banner]}}
+      - {title: Marlow & Finch Engineering, values: {Plan: Standard, Seats: 19, Monthly value: 361, Renewal: 20, Account owner: reader}}
+      - {title: Orchard Court Residences, values: {Plan: Legacy price list, Seats: 27, Monthly value: 459, Renewal: -33, Account owner: support, Tasks: [task-help-center]}}
+      - {title: Lowfield Technical Services, values: {Plan: Standard, Seats: 9, Monthly value: 171, Renewal: -310}}
+      - {title: Riverside Care Group, values: {Plan: Pro, Seats: 77, Monthly value: 2233, Renewal: -120, Account owner: support, Tasks: [task-sla-answers, task-hospitals]}}
+      - {title: Northgate Estates, values: {Plan: Standard, Seats: 15, Monthly value: 285, Renewal: -180, Account owner: reader}}
+      - {title: Fenwick Heating, values: {Plan: Legacy price list, Seats: 41, Monthly value: 697, Renewal: -60, Account owner: reader, Tasks: [task-client-mail]}}
+      - {title: Summit Plant Services, values: {Plan: Pro, Seats: 22, Monthly value: 638, Renewal: -230, Account owner: reader}}
+      - {title: Brook Lane Property, values: {Plan: Standard, Seats: 17, Monthly value: 323, Renewal: 45, Account owner: support, Tasks: [task-handbook]}}
+      - {title: Westbury Lifts, values: {Plan: Legacy price list, Seats: 8, Monthly value: 136, Renewal: -15, Account owner: reader}}
+      - {title: Granite Row Facilities, values: {Plan: Pro, Seats: 63, Monthly value: 1827, Renewal: -280, Account owner: reader, Tasks: [task-sync-banner]}}

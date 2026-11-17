@@ -452,17 +452,18 @@ async def test_seeding_again_changes_nothing(seeded: demo.DemoResult, db: AsyncS
 # --- What the newer domains add -----------------------------------------------
 
 
-async def _database(db: AsyncSession, workspace_id: uuid.UUID) -> Page:
+async def _database(db: AsyncSession, workspace_id: uuid.UUID, title: str) -> Page:
     return await db.scalar(
-        select(Page).where(Page.workspace_id == workspace_id, Page.kind == PageKind.DATABASE)
+        select(Page).where(
+            Page.workspace_id == workspace_id, Page.kind == PageKind.DATABASE, Page.title == title
+        )
     )
 
 
 async def test_the_launch_project_has_a_feedback_database(
     seeded: demo.DemoResult, db: AsyncSession, clients: dict[str, AsyncClient]
 ) -> None:
-    database = await _database(db, seeded.workspace_id)
-    assert database.title == "Pilot feedback tracker"
+    database = await _database(db, seeded.workspace_id, "Pilot feedback tracker")
     assert database.parent_id == (await _page(db, seeded.workspace_id, "launch-plan")).id
     described = (await clients["writer"].get(f"/databases/{database.id}")).json()
     types = {prop["name"]: prop["type"] for prop in described["properties"]}
@@ -581,3 +582,94 @@ async def test_the_sample_connections_never_queue_a_sync_of_their_own(
     for connection in connections:
         assert str(connection.id) not in queued_ids
         assert connection.next_sync_at is None
+
+
+# --- Databases of a software company -------------------------------------------
+
+
+def _plain(value):
+    """A computed cell is ``{"type", "value"}``; the others are the value itself."""
+    return value["value"] if isinstance(value, dict) and "type" in value else value
+
+
+async def _view_rows(client: AsyncClient, database: Page, view: str | None = None) -> list[dict]:
+    described = (await client.get(f"/databases/{database.id}")).json()
+    body = {"limit": 100}
+    if view:
+        body["view_id"] = next(v["id"] for v in described["views"] if v["name"] == view)
+    response = await client.post(f"/databases/{database.id}/query", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()["rows"]
+
+
+async def test_the_launch_tasks_have_a_board_a_calendar_and_calculations(
+    seeded: demo.DemoResult, db: AsyncSession, clients: dict[str, AsyncClient]
+) -> None:
+    tasks = await _database(db, seeded.workspace_id, "Launch tasks")
+    assert tasks.parent_id == (await _page(db, seeded.workspace_id, "launch-plan")).id
+    described = (await clients["writer"].get(f"/databases/{tasks.id}")).json()
+    properties = {prop["name"]: prop for prop in described["properties"]}
+    assert properties["Status"]["type"] == "select"
+    assert {"person", "date", "number", "formula", "relation"} <= {
+        prop["type"] for prop in properties.values()
+    }
+    views = {view["name"]: view for view in described["views"]}
+    assert {name: view["layout"] for name, view in views.items()} == {
+        "Table": "table",
+        "By status": "board",
+        "Calendar": "calendar",
+    }
+    assert views["By status"]["config"]["group_by"] == properties["Status"]["id"]
+    assert views["Calendar"]["config"]["date_property"] == properties["Due"]["id"]
+    assert set(views["Table"]["config"]["calculations"].values()) == {"count", "sum"}
+
+    rows = await _view_rows(clients["writer"], tasks)
+    assert 15 <= len(rows) <= 30
+    # A formula marks the open tasks, and the table sums it and the estimates.
+    opened = {row["title"]: _plain(row["values"][properties["Open"]["id"]]) for row in rows}
+    assert opened["Go/no-go meeting"] == 1
+    assert opened["Pricing for existing customers"] == 0
+    calculated = await clients["writer"].post(
+        f"/databases/{tasks.id}/calculations", json={"view_id": views["Table"]["id"]}
+    )
+    assert calculated.status_code == 200, calculated.text
+    sums = {entry["property"]: entry["value"] for entry in calculated.json()["results"]}
+    assert sums["title"] == len(rows)
+    assert sums[properties["Estimate"]["id"]] == sum(
+        row["values"].get(properties["Estimate"]["id"], 0) for row in rows
+    )
+    assert sums[properties["Open"]["id"]] == sum(opened.values())
+    row_pages = await db.scalars(
+        select(Page)
+        .where(Page.parent_id == tasks.id, Page.kind == PageKind.ROW)
+        .options(undefer(Page.content_text))
+    )
+    assert len([row for row in row_pages if row.content_text]) >= 2
+
+
+async def test_the_customers_relate_to_the_tasks_and_roll_up_what_is_open(
+    seeded: demo.DemoResult, db: AsyncSession, clients: dict[str, AsyncClient]
+) -> None:
+    customers = await _database(db, seeded.workspace_id, "Customers and renewals")
+    described = (await clients["writer"].get(f"/databases/{customers.id}")).json()
+    properties = {prop["name"]: prop for prop in described["properties"]}
+    assert properties["Tasks"]["type"] == "relation"
+    assert properties["Tasks"]["config"]["two_way"] is True
+    assert properties["Open tasks"]["config"]["function"] == "sum"
+    assert properties["Yearly value"]["type"] == "formula"
+    rows = {row["title"]: row for row in await _view_rows(clients["writer"], customers)}
+    assert 15 <= len(rows) <= 30
+    harbourline = rows["Harbourline Facilities"]["values"]
+    assert len(harbourline[properties["Tasks"]["id"]]) == 8
+    assert _plain(harbourline[properties["Open tasks"]["id"]]) == 5
+    assert _plain(harbourline[properties["Yearly value"]["id"]]) == 3650 * 12
+
+    # Commercial: above what customer success reads. The tasks stay readable, without the link.
+    assert customers.level_rank == 20
+    assert (await clients["reader"].get(f"/databases/{customers.id}")).status_code == 404
+    tasks = await _database(db, seeded.workspace_id, "Launch tasks")
+    seen = await _view_rows(clients["reader"], tasks)
+    assert len(seen) == len(await _view_rows(clients["writer"], tasks))
+    tasks_schema = (await clients["reader"].get(f"/databases/{tasks.id}")).json()["properties"]
+    back = next(prop for prop in tasks_schema if prop["type"] == "relation")
+    assert all(not row["values"].get(back["id"]) for row in seen)
