@@ -1,15 +1,19 @@
 """Live updates of database rows: who is told, what they are told, and when."""
 
+import json
 import uuid
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import realtime
+from syna.auth.principal import Principal
+from syna.realtime.hub import Connection, _write
 from syna.realtime.models import RealtimeEvent
 
 from .conftest import Actor, Stream, Streams, World
 from .database_support import add_property, create_database, create_row, get_row, update_row
+from .test_messaging_realtime import _Recorder, _waiting
 
 SKIPPED = {"presence.changed", "test.end"}
 ROW_EVENTS = (
@@ -194,3 +198,41 @@ async def test_a_change_that_is_not_made_announces_nothing(
     assert (await received(db, people))["editor"] == []
     stored = await db.scalars(select(RealtimeEvent.type).where(RealtimeEvent.type.in_(ROW_EVENTS)))
     assert [type for type in stored if type != "database_row.created"] == []
+
+
+async def test_a_row_event_waiting_for_a_slow_client_is_not_sent_after_a_removal(
+    world: World, db: AsyncSession
+) -> None:
+    """Row events are held to the rule of every event: a frame still waiting when its
+    reader loses the project is checked again and dropped."""
+    # Secret is private: the editor reads it only as a member, the admin as an admin.
+    members = f"/projects/{world.secret}/members"
+    added = await world.owner.client.post(members, json={"user_id": str(world.editor.id)})
+    assert added.status_code == 201, added.text
+    database = await create_database(world.owner, world.secret, "Deals", level_rank=10)
+    # Two clients that read nothing: what is sent to them waits in their queue.
+    removed = Connection(Principal(user_id=world.editor.id), "hash")
+    kept = Connection(Principal(user_id=world.admin.id), "hash")
+    for connection in (removed, kept):
+        await realtime.hub.attach(connection)
+    try:
+        await create_row(world.owner, database, "Acme")
+        for connection in (removed, kept):
+            await _waiting(connection, "database_row.created")
+
+        gone = await world.owner.client.delete(f"{members}/{world.editor.id}")
+        assert gone.status_code == 204, gone.text
+        people = [world.editor.id, world.admin.id]
+        await realtime.publish(db, "test.end", {}, realtime.to_users(people))
+        await db.commit()
+        for connection, expected in ((removed, []), (kept, ["database_row.created"])):
+            await _waiting(connection, "test.end")
+            connection.queue.put_nowait(None)
+            recorder = _Recorder()
+            await _write(recorder, connection)
+            sent = [json.loads(text)["type"] for text in recorder.sent]
+            assert [type for type in sent if type.startswith("database_row")] == expected
+            assert "test.end" in sent
+    finally:
+        for connection in (removed, kept):
+            await realtime.hub.detach(connection)
