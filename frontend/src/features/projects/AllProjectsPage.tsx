@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { DotSeparator } from '@/components/ui/Citation'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { iconSm } from '@/components/ui/icon'
+import { iconXs } from '@/components/ui/icon'
 import { canEditIn } from '@/features/pages/roles'
 import { reviewKeys } from '@/features/review/api'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
@@ -111,7 +111,7 @@ function ProjectRow({ project, waiting }: { project: Project; waiting: number | 
   const notes = [
     !isPersonal && project.visibility === 'private' ? (
       <span key="private" className="inline-flex items-center gap-1">
-        <Lock aria-hidden className={iconSm} />
+        <Lock aria-hidden className={iconXs} />
         {t('home.private')}
       </span>
     ) : null,
@@ -132,7 +132,7 @@ function ProjectRow({ project, waiting }: { project: Project; waiting: number | 
           {project.is_default ? <Badge>{t('all.default')}</Badge> : null}
         </p>
         {notes.length ? (
-          <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-subtle">
+          <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-none text-fg-subtle">
             {notes.flatMap((note, index) =>
               index === 0 ? [note] : [<DotSeparator key={`dot-${index}`} />, note],
             )}
