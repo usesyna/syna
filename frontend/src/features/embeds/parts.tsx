@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Lock, RotateCcw, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isApiError } from '@/api/client'
@@ -8,6 +9,28 @@ import { Button } from '@/components/ui/Button'
 import { iconSm } from '@/components/ui/icon'
 import { useReferences } from '@/features/pages/editor/references'
 import { cn } from '@/lib/cn'
+
+/** How far ahead of the viewport a block starts reading what it shows. */
+const NEAR = '600px 0px'
+
+/** Becomes true once the element comes near the viewport, and stays true. */
+export function useNear<T extends HTMLElement>(): [(element: T | null) => void, boolean] {
+  const [element, setElement] = useState<T | null>(null)
+  // Without an observer (tests, old browsers) everything loads at once.
+  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined')
+  useEffect(() => {
+    if (!element || near) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true)
+      },
+      { rootMargin: NEAR },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [element, near])
+  return [setElement, near]
+}
 
 /** The page the block is in, as the editor around it knows it. */
 export function useHost() {

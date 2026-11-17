@@ -59,11 +59,9 @@ import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { embedState } from './embedState'
-import { failureOf, LoadFailed, Removed, Restricted, useHost, useTarget } from './parts'
+import { failureOf, LoadFailed, Removed, Restricted, useHost, useNear, useTarget } from './parts'
 import { useBlockUi } from './state'
 
-/** How far ahead of the viewport a block starts reading its rows. */
-const NEAR = '600px 0px'
 const NOTE_SEEN = 'syna.embeds.viewNoteSeen'
 
 export const databaseViewBlockSpec = createReactBlockSpec(
@@ -97,25 +95,6 @@ export const databaseViewBlockSpec = createReactBlockSpec(
     },
   },
 )
-
-/** Becomes true once the element comes near the viewport, and stays true. */
-function useNear<T extends HTMLElement>(): [(element: T | null) => void, boolean] {
-  const [element, setElement] = useState<T | null>(null)
-  // Without an observer (tests, old browsers) everything loads at once.
-  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined')
-  useEffect(() => {
-    if (!element || near) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setNear(true)
-      },
-      { rootMargin: NEAR },
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [element, near])
-  return [setElement, near]
-}
 
 export function fetchDatabase(databaseId: string): Promise<Database> {
   return unwrap(
@@ -463,13 +442,20 @@ function EmbeddedView({
         <Announcer>
           <section aria-label={title} className="group/embed grid min-w-0">
             <div className="flex min-h-8 items-center gap-2">
-              <Link
-                to={href}
-                className="flex min-w-0 items-center gap-2 rounded-xs text-lg font-semibold text-fg hover:underline hover:decoration-border-strong hover:underline-offset-4 focus-visible:shadow-focus focus-visible:outline-none"
-              >
-                <PageIcon kind="database" icon={database.icon} className="text-fg-subtle" />
-                <span className={cn('truncate', !database.title && 'text-fg-subtle')}>{title}</span>
-              </Link>
+              <PageIcon kind="database" icon={database.icon} className="text-fg-subtle" />
+              {canEdit ? (
+                <EmbedTitle
+                  database={database}
+                  onSave={(next) => void actions.update({ title: next })}
+                />
+              ) : (
+                <Link
+                  to={href}
+                  className="min-w-0 truncate rounded-xs text-lg font-semibold text-fg decoration-border-strong underline-offset-4 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+                >
+                  {database.title || <span className="text-fg-subtle">{title}</span>}
+                </Link>
+              )}
               <span className="flex-1" />
               <Link
                 to={href}
@@ -508,6 +494,39 @@ function EmbeddedView({
         </Announcer>
       </ViewControlsContext.Provider>
     </DatabaseContext.Provider>
+  )
+}
+
+/** The database's title, renamed in place by those who may change it. */
+function EmbedTitle({ database, onSave }: { database: Database; onSave: (title: string) => void }) {
+  const { t } = useTranslation('databases')
+  const [value, setValue] = useState(database.title)
+  const [seen, setSeen] = useState(database.title)
+  if (seen !== database.title) {
+    setSeen(database.title)
+    setValue(database.title)
+  }
+  const save = () => {
+    const next = value.trim()
+    if (next !== database.title) onSave(next)
+  }
+  return (
+    <input
+      value={value}
+      maxLength={255}
+      aria-label={t('database.title')}
+      placeholder={t('untitled')}
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+        else if (event.key === 'Escape') {
+          setValue(database.title)
+          event.currentTarget.blur()
+        }
+      }}
+      className="field-sizing-content min-w-24 max-w-full truncate rounded-xs bg-transparent text-lg font-semibold text-fg outline-none placeholder:text-fg-subtle focus-visible:shadow-focus"
+    />
   )
 }
 

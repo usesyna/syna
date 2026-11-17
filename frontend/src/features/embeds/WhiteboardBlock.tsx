@@ -27,7 +27,7 @@ import { whiteboardPaths } from '@/features/whiteboards/paths'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { clampHeight, embedState } from './embedState'
-import { failureOf, LoadFailed, Removed, Restricted, useHost, useTarget } from './parts'
+import { failureOf, LoadFailed, Removed, Restricted, useHost, useNear, useTarget } from './parts'
 import { openBoard } from './state'
 
 export const BOARD_HEIGHT = { initial: 320, min: 160, max: 720 }
@@ -85,7 +85,13 @@ function WhiteboardEmbed(props: EmbedProps) {
   const notify = useToast()
   const restore = useRestoreWhiteboard()
   const { whiteboardId, height, editable } = props
-  const board = useTarget(whiteboardKeys.board(whiteboardId), () => fetchWhiteboard(whiteboardId))
+  // Many boards on one page are not all read at once: each waits until it comes near.
+  const [ref, near] = useNear<HTMLDivElement>()
+  const board = useTarget(
+    whiteboardKeys.board(whiteboardId),
+    () => fetchWhiteboard(whiteboardId),
+    near,
+  )
   const listed = host.references?.data?.whiteboards.find(
     (item) => item.whiteboard_id === whiteboardId,
   )?.state
@@ -96,7 +102,7 @@ function WhiteboardEmbed(props: EmbedProps) {
   })
 
   let body
-  if (state === 'loading') {
+  if (!near || state === 'loading') {
     body = <Skeleton className="w-full rounded-lg" style={{ height }} />
   } else if (state === 'restricted') {
     body = <Restricted />
@@ -136,6 +142,7 @@ function WhiteboardEmbed(props: EmbedProps) {
 
   return (
     <div
+      ref={ref}
       className="syna-embed w-full py-1"
       data-embed="whiteboard"
       contentEditable={false}
@@ -344,6 +351,7 @@ function Preview({ board, title }: { board: Whiteboard; title: string }) {
         src={src}
         alt={t('whiteboard.previewAlt', { title })}
         draggable={false}
+        loading="lazy"
         onLoad={() => setLoaded(src)}
         onError={() => setLoaded(src)}
         className={cn(
