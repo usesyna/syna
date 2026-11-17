@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from syna_connector_sdk import ConnectorError, InvalidConfigurationError
+from syna_connector_sdk.addresses import Network, is_public, parse_allowed
 
 ALLOWED_HOSTS_VARIABLE = "SYNA_CONNECTOR_ALLOWED_HOSTS"
 
@@ -27,7 +28,6 @@ _FORBIDDEN_CHARACTERS = re.compile(r"[\x00-\x20\x7f\\]")
 _HOST_NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*")
 
 type Address = ipaddress.IPv4Address | ipaddress.IPv6Address
-type Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 
 @dataclass(frozen=True)
@@ -118,7 +118,7 @@ async def resolve(remote: RemoteUrl) -> list[str]:
     for text in addresses:
         address = _ip(text)
         if address is None or not (
-            _public(address) or any(address in network for network in networks)
+            is_public(address) or any(address in network for network in networks)
         ):
             raise InvalidConfigurationError(
                 f"The server {remote.host} is on a private or local network ({text}), which "
@@ -140,19 +140,9 @@ def pin(remote: RemoteUrl, addresses: list[str]) -> str | None:
     return f"{remote.host}:{remote.port}:{listed}"
 
 
-def allowed_hosts() -> tuple[set[str], list[Network]]:
+def allowed_hosts() -> tuple[frozenset[str], tuple[Network, ...]]:
     """Server names and address ranges the operator allows despite being private."""
-    names: set[str] = set()
-    networks: list[Network] = []
-    for entry in os.environ.get(ALLOWED_HOSTS_VARIABLE, "").split(","):
-        entry = entry.strip().lower()
-        if not entry:
-            continue
-        try:
-            networks.append(ipaddress.ip_network(entry, strict=False))
-        except ValueError:
-            names.add(entry)
-    return names, networks
+    return parse_allowed(os.environ.get(ALLOWED_HOSTS_VARIABLE, "").split(","))
 
 
 def _ip(text: str) -> Address | None:
@@ -160,9 +150,3 @@ def _ip(text: str) -> Address | None:
         return ipaddress.ip_address(text)
     except ValueError:
         return None
-
-
-def _public(address: Address) -> bool:
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
-    return address.is_global and not address.is_multicast
