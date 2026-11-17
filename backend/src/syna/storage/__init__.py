@@ -9,7 +9,7 @@ Public API
 ----------
 * :func:`syna.storage.backend.get_storage`: the blob store, with ``write(key,
   chunks)``, ``open(key)`` (async iterator of chunks, raises ``BlobNotFound``),
-  ``delete(key)`` and ``disk_usage()``.
+  ``delete(key)``, ``list_keys()`` (every stored key, for backups) and ``disk_usage()``.
 * :mod:`syna.storage.service`: ``create_attachment`` (streams an upload into the
   store with the size limit, checks the level against the caller's clearance),
   ``get_visible`` / ``list_visible`` (through the access scope), ``trash``,

@@ -39,6 +39,12 @@ class WorkspaceSettings(BaseModel):
             "Null: no ceiling."
         ),
     )
+    stale_page_days: int = Field(
+        default=180,
+        ge=1,
+        le=3650,
+        description="Days without an edit or a review after which a page is listed as stale.",
+    )
     require_two_step: bool = Field(
         default=False,
         description=(

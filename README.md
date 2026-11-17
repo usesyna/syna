@@ -137,7 +137,7 @@ Team conversations live next to the knowledge they are about.
 - Files and attachments live in a blob store: a local volume by default, behind a small storage interface.
 - Request bodies are refused above `SYNA_REQUEST_MAX_MB` (uploads: `SYNA_UPLOAD_MAX_MB`) as they arrive, before anything parses them; a reverse proxy in front of the API should enforce the same ceiling.
 - A workspace can be exported (Markdown, JSON and attachments, with levels and citations).
-- A backup is the database dump, the blob store and the secret key. `syna backup` and `syna restore` handle it, and startup refuses to run with a secret key that cannot decrypt the stored secrets.
+- A backup is the database dump, the blob store and the secret key. `syna backup create` writes the first two into one archive with a manifest (versions, counts, checksums, a fingerprint of the key); the key is never in it and is kept separately. `syna backup verify` and `syna backup restore` read the archive (see "Backup and restore" under Install), and startup refuses to run with a secret key that cannot decrypt the stored secrets.
 
 ### Search and embeddings
 
@@ -269,9 +269,35 @@ make up
 
 - `make logs` follows the logs, `make down` stops everything (data is kept).
 - `make upgrade` fetches the latest version, rebuilds, migrates and restarts.
-- Back up three things: the database (`docker compose -f docker-compose.prod.yml --env-file .env.production exec -T db pg_dump -U syna syna > syna.sql`), the Docker volume `syna-prod_storage` (files and attachments) and `SYNA_SECRET_KEY`. Without the key, the stored credentials cannot be read.
+- Back up regularly (see below), and keep `SYNA_SECRET_KEY` somewhere safe apart from the backups: without it the stored credentials cannot be read.
 
 The API runs as a single process (see Realtime): do not scale the `api` service.
+
+### Backup and restore
+
+A backup is one archive with the database, every stored file and a manifest. It never contains `SYNA_SECRET_KEY`: keep the key separately (a password manager), because a restore needs it and encrypted settings cannot be read without it (model provider keys, connection secrets, single sign-on client secrets, members' two-step verification, public links). A backup can be taken while Syna runs. The commands run in a one-off container of the backend image, which has the PostgreSQL client tools; the containers run as user id 10001, so the host folder must be writable by it:
+
+```bash
+mkdir -p backups && sudo chown 10001:10001 backups   # once
+PROD="docker compose -f docker-compose.prod.yml --env-file .env.production"
+$PROD run --rm --no-deps -v "$PWD/backups:/backups" api syna backup create --output /backups
+$PROD run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup verify /backups/<archive>.tar
+```
+
+`create` writes `syna-backup-<date>-<time>.tar` (readable only by its owner) and prints the fingerprint of the key it was made with; `verify` checks the manifest, every checksum and that the dump is readable, without touching any database. Copy the archives off the server.
+
+A restore goes into an empty database and blob store, with the `.env.production` of the backed-up instance (the same `SYNA_SECRET_KEY`; the restore refuses another key, and an archive from a newer version of Syna). Start only the database, restore, then start everything:
+
+```bash
+$PROD build
+$PROD up -d --wait db
+$PROD run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup restore /backups/<archive>.tar
+make up
+```
+
+An older archive is migrated to the current version after the restore. To replace an instance that already holds data, stop it first (`$PROD stop api worker`) and add `--force`: the command says what it replaces, refuses while anything else is connected to the database, and never replaces a database of a newer version. It ends with what to check.
+
+Try a restore before you need one: on a spare machine, restore the latest archive with a copy of `.env.production`, sign in, open a few pages and attachments and run a sync of one connection, then remove the drill stack with `$PROD down -v`.
 
 ## Development
 

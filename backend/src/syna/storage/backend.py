@@ -37,6 +37,9 @@ class BlobStorage(Protocol):
     async def delete(self, key: str) -> None:
         """Remove the blob; no error when it does not exist."""
 
+    def list_keys(self) -> AsyncIterator[str]:
+        """Every stored key, in no particular order (backups enumerate the store with it)."""
+
     async def disk_usage(self) -> DiskUsage | None:
         """Capacity of the underlying volume, when the backend has one."""
 
@@ -86,6 +89,17 @@ class LocalStorage:
 
     async def delete(self, key: str) -> None:
         await asyncio.to_thread(self._path(key).unlink, missing_ok=True)
+
+    async def list_keys(self) -> AsyncIterator[str]:
+        for key in await asyncio.to_thread(self._keys):
+            yield key
+
+    def _keys(self) -> list[str]:
+        if not self.root.is_dir():
+            return []
+        # Files being written (".<name>.<id>.part") do not match the key pattern.
+        keys = (path.relative_to(self.root).as_posix() for path in self.root.rglob("*"))
+        return [key for key in keys if _KEY.fullmatch(key) and (self.root / key).is_file()]
 
     async def disk_usage(self) -> DiskUsage | None:
         if not self.root.exists():

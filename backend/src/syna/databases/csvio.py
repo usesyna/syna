@@ -62,6 +62,27 @@ async def export_csv(
     view_id: uuid.UUID | None = None,
 ) -> str:
     """The readable rows as CSV, filtered and sorted like the view when one is given."""
+    text, count = await rows_csv(session, principal, found, view_id=view_id)
+    await events.emit(
+        session,
+        "database.export",
+        workspace_id=found.page.workspace_id,
+        target_type="database",
+        target_id=found.id,
+        metadata={"rows": count, "view_id": view_id},
+    )
+    return text
+
+
+async def rows_csv(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    *,
+    view_id: uuid.UUID | None = None,
+) -> tuple[str, int]:
+    """:func:`export_csv` without its audit event, and the number of rows: for the
+    workspace export, which records itself."""
     compiled = await plan(session, principal, found, QuerySpec(view_id=view_id))
     schema, computer = compiled.schema, compiled.computer
     visible = compiled.config.get("visible_properties")
@@ -82,15 +103,7 @@ async def export_csv(
     writer.writerow([_inert(prop.name) for prop in props])
     for row in loaded:
         writer.writerow([_inert(await computer.text(row, schema, prop)) for prop in props])
-    await events.emit(
-        session,
-        "database.export",
-        workspace_id=found.page.workspace_id,
-        target_type="database",
-        target_id=found.id,
-        metadata={"rows": len(loaded), "view_id": view_id},
-    )
-    return output.getvalue()
+    return output.getvalue(), len(loaded)
 
 
 @dataclass
