@@ -1,3 +1,5 @@
+import { paths } from '@/lib/paths'
+
 /*
  * Where the rows of the Projects section lead, and when each is the current one.
  * The addresses are the agreed ones: "All projects" is `projects` and shares its
@@ -11,7 +13,7 @@ const ALL_PROJECTS_TABS = ['projects', 'review', 'memories', 'automations', 'hea
 const PROJECT_TABS = ['review', 'memories', 'automations', 'health', 'graph', 'settings']
 
 export const placePaths = {
-  allProjects: (workspace: string) => `/w/${workspace}/projects`,
+  allProjects: paths.projects,
 }
 
 function under(pathname: string, base: string): boolean {

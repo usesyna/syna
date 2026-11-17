@@ -173,7 +173,7 @@ export function usePlaceEntries(
       id: 'agents',
       label: tShell('agents'),
       icon: <Bot aria-hidden />,
-      href: paths.connectAgent(),
+      href: paths.connectAgent(ws),
       keywords: ['agent', 'mcp', 'agente'],
     },
     isAdminRole(workspace.role) && {
