@@ -428,10 +428,11 @@ async def test_a_token_expiring_while_the_send_waits_posts_nothing(
 async def test_a_send_that_loses_a_deadlock_stays_pending_and_is_sent_again(
     api: Api, db: AsyncSession, world: World
 ) -> None:
-    """Removing a member revokes the tokens bound to the workspace, then locks its private
-    channels; a send locks its conversation, then the token. When the two cross, the
-    database ends the send, which waited first: nothing is posted, the message stays
-    pending and the next attempt decides."""
+    """Whatever ends a send in a deadlock, nothing is posted, the message stays pending and
+    the next attempt decides. No change of a person's access crosses a send any more (a
+    removal takes the membership first, as the send does), so the crossing is built by
+    hand: a transaction that deletes the token, then takes the conversation, without the
+    membership."""
     channel = await create_channel(world.editor, world.general, "core", is_private=True)
     scheduled_id, token_id = await _scheduled_with_a_token(api, world, channel)
 

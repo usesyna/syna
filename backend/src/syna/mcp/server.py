@@ -242,9 +242,9 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
         except Exception as exc:
             await session.rollback()
             if getattr(getattr(exc, "orig", None), "sqlstate", None) == DEADLOCK:
-                # A call takes its content or its conversation, then what the person's
-                # access rests on; removing a member takes them the other way round.
-                # When the two cross, the database ends the call, which waited first.
+                # Calls and the changes of a person's access take their locks in one
+                # order, so none is expected to cross; whatever the database ended in a
+                # deadlock all the same wrote nothing and can be made again.
                 result = _error(
                     "server.busy",
                     "Another change ran at the same time: nothing was written, try again.",
