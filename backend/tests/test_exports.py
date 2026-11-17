@@ -16,6 +16,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
+from syna.auth.models import SessionMethod, UserSession
 from syna.config import get_settings
 from syna.exports import service, tasks
 from syna.exports.models import Export
@@ -544,3 +545,33 @@ async def test_a_workspace_that_requires_two_step_verification(
     assert (await status_of(world.owner, export))["status"] == "ready"
     archive = await download(world.owner, export)
     assert "pages/general/Policy.md" in archive.namelist()
+
+
+async def test_an_admin_signed_in_with_single_sign_on_exports_a_workspace_requiring_two_step(
+    db: AsyncSession, world: World
+) -> None:
+    """The admin has a password but no two-step verification: the identity provider
+    vouches for the second factor of this session, and so for the export it requests."""
+    await create(world.owner, world.general, "Policy", level_rank=0)
+    await require_two_step(world)
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == world.admin.id)
+        .values(method=SessionMethod.OIDC)
+    )
+    await db.commit()
+
+    export = await build(await request(world.admin, world.acme))
+
+    assert (await status_of(world.admin, export))["status"] == "ready"
+    assert "pages/general/Policy.md" in (await download(world.admin, export)).namelist()
+
+    # Only that requirement is taken from the request: the role is read again at build time.
+    stopped = await request(world.admin, world.acme, project_id=world.general)
+    demoted = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.admin.id}", json={"role": "editor"}
+    )
+    assert demoted.status_code == 200, demoted.text
+    await build(stopped)
+    stored = await db.get_one(Export, uuid.UUID(stopped["id"]), populate_existing=True)
+    assert (stored.status, stored.error_code) == ("failed", "no_access")

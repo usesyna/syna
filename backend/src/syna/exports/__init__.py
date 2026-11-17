@@ -24,7 +24,9 @@ Comments are not exported.
 Trust: the export holds what the requester can read when it is built,
 computed with the same functions as every read, as their background principal
 (``principal_of_user``: a workspace that requires two-step verification is
-included when their own tokens would reach it). Content of a private audience
+included when their own tokens would reach it, or when the request itself
+satisfied that requirement, as a session opened through single sign-on does:
+``Export.two_step_verified``, for that workspace only). Content of a private audience
 is only there for a member of that audience. Whether anything was left out is
 never said, since that would reveal that it exists: the manifest carries the
 same ``access_note`` for everyone. The file is downloaded only by the

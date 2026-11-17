@@ -4,6 +4,7 @@ Functions flush; the caller commits, except the build, which records its own
 progress so that the requester can follow it.
 """
 
+import dataclasses
 import json
 import posixpath
 import tempfile
@@ -143,7 +144,10 @@ async def request_export(
         )
     await _ensure_room_to_keep(session, principal, workspace_id)
     export = Export(
-        workspace_id=workspace_id, project_id=project_id, requested_by_id=principal.user_id
+        workspace_id=workspace_id,
+        project_id=project_id,
+        requested_by_id=principal.user_id,
+        two_step_verified=principal.two_step_verified,
     )
     session.add(export)
     await session.flush()
@@ -984,6 +988,13 @@ async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | N
     if export is None or export.status not in (ExportStatus.QUEUED, ExportStatus.RUNNING):
         return None
     principal = await principal_of_user(session, export.requested_by_id)
+    if export.two_step_verified and not principal.two_step_verified:
+        # The request satisfied the two-step requirement of this workspace (a session
+        # opened through single sign-on, for one): only that is taken from it, and only
+        # for this workspace. Role, clearance, projects and audiences are read now.
+        principal = dataclasses.replace(
+            principal, two_step_verified=True, workspace_id=export.workspace_id
+        )
     try:
         await ensure_can_export(session, principal, export.workspace_id, export.project_id)
     except ApiError:
