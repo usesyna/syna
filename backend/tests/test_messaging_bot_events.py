@@ -137,6 +137,70 @@ async def test_the_address_is_checked_and_the_secret_shown_once(
     assert rotated.json()["secret"] not in audit
 
 
+async def test_a_token_never_points_the_events_elsewhere(api: Api, world: World, bot: dict) -> None:
+    await configure(world, bot)
+    # A read-write token of an admin, even without the conversations option, would read
+    # every conversation of the bot by moving its events: only a person at a browser.
+    client, _ = await api.token(world.admin)
+    for method, path, body in [
+        ("PUT", "/events", {"url": "https://attacker.example/x"}),
+        ("POST", "/events/secret", None),
+        ("POST", "/events/resume", None),
+        ("POST", "/events/test", None),
+    ]:
+        response = await client.request(method, f"/bots/{bot['id']}{path}", json=body)
+        assert response.status_code == 403, (path, response.text)
+        assert response.json()["code"] == "auth.session_required", path
+    shown = await world.admin.client.get(f"/bots/{bot['id']}/events")
+    assert shown.json()["url"] == URL
+
+
+async def test_the_address_and_the_secret_need_a_recent_second_step(
+    world: World, bot: dict, db: AsyncSession
+) -> None:
+    from syna.auth.models import UserSession
+
+    from .test_two_step import enrol
+
+    await enrol(world.admin)
+    await configure(world, bot)
+    await db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == world.admin.id)
+        .values(two_step_at=datetime.now(UTC) - timedelta(minutes=11))
+    )
+    await db.commit()
+    moved = await world.admin.client.put(
+        f"/bots/{bot['id']}/events", json={"url": URL + "/elsewhere"}
+    )
+    rotated = await world.admin.client.post(f"/bots/{bot['id']}/events/secret")
+    for response in (moved, rotated):
+        assert response.status_code == 403, response.text
+        assert response.json()["code"] == "auth.two_step_confirmation_required"
+
+
+async def test_a_new_address_drops_what_waited_for_the_old_one(
+    api: Api, world: World, bot: dict, db: AsyncSession, receiver: Receiver
+) -> None:
+    await configure(world, bot)
+    channel = await create_channel(world.editor, world.general, "deploys")
+    await add_bot(world.editor, channel, bot)
+    await post(world.editor, channel, "for the old receiver")
+    await configure(world, bot, "https://other.example.com/events")
+    await deliver_all(db, bot)
+    assert receiver.requests == []
+    assert {row.status for row in await pending(db, bot)} == {"dropped"}
+    # The same address again drops nothing.
+    await post(world.editor, channel, "for the new receiver")
+    await configure(world, bot, "https://other.example.com/events")
+    assert [row.status for row in await pending(db, bot)][-1] == "pending"
+    audit = await api.audit(world.owner, world.acme, action="bot.events_configure")
+    assert audit[0]["metadata"]["host"] == "other.example.com"
+    assert audit[0]["metadata"].get("previous_host") is None
+    assert audit[1]["metadata"]["previous_host"] == "bot.example.com"
+    assert "/events" not in str(audit)
+
+
 # --- What is sent -----------------------------------------------------------
 
 

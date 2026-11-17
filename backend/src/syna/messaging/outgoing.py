@@ -54,7 +54,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import hmac_sha256
 
-from syna import crypto, events, jobs, net
+from syna import crypto, events, jobs, net, permissions
+from syna.auth import two_step
+from syna.auth.principal import Principal
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -173,8 +175,19 @@ async def _drop_pending(session: AsyncSession, bot: Bot, reason: str) -> None:
     )
 
 
-async def configure(session: AsyncSession, bot: Bot, url: str) -> str | None:
-    """Send the bot's events to ``url``. Returns the secret when one was just created."""
+async def _ensure_confirmed(session: AsyncSession, principal: Principal) -> None:
+    """Where the events go decides who reads the bot's conversations: a person at a browser
+    with, when they use two-step verification, a recent second step (as for a bot token)."""
+    permissions.ensure_browser_session(principal)
+    await two_step.ensure_recently_confirmed(session, principal)
+
+
+async def configure(session: AsyncSession, principal: Principal, bot: Bot, url: str) -> str | None:
+    """Send the bot's events to ``url``. Returns the secret when one was just created.
+
+    A new address drops the deliveries waiting for the previous one.
+    """
+    await _ensure_confirmed(session, principal)
     try:
         await net.check_destination(url, allow=allowlist())
     except net.BlockedDestination as exc:
@@ -187,14 +200,26 @@ async def configure(session: AsyncSession, bot: Bot, url: str) -> str | None:
     if bot.events_secret is None:
         secret = _new_secret()
         bot.events_secret = crypto.encrypt(secret)
+    previous = bot.events_url
+    changed = {}
+    if previous is not None and previous != url:
+        await _drop_pending(session, bot, "Not sent: the address of the events changed")
+        changed["previous_host"] = net.check_url(previous, allow=allowlist())
     bot.events_url = url
     await session.flush()
-    await _emit(session, "bot.events_configure", bot, host=net.check_url(url, allow=allowlist()))
+    await _emit(
+        session,
+        "bot.events_configure",
+        bot,
+        host=net.check_url(url, allow=allowlist()),
+        **changed,
+    )
     return secret
 
 
-async def rotate_secret(session: AsyncSession, bot: Bot) -> str:
+async def rotate_secret(session: AsyncSession, principal: Principal, bot: Bot) -> str:
     """A new events secret: requests are signed with it from now on."""
+    await _ensure_confirmed(session, principal)
     if bot.events_url is None:
         raise _not_configured()
     secret = _new_secret()
@@ -216,8 +241,9 @@ async def turn_off(session: AsyncSession, bot: Bot) -> None:
     await _emit(session, "bot.events_disable", bot)
 
 
-async def resume(session: AsyncSession, bot: Bot) -> None:
+async def resume(session: AsyncSession, principal: Principal, bot: Bot) -> None:
     """Send events again after a pause; what happened meanwhile is not sent."""
+    permissions.ensure_browser_session(principal)
     if bot.events_url is None:
         raise _not_configured()
     if bot.events_paused_at is None:
@@ -495,11 +521,12 @@ async def attempt(delivery_id: uuid.UUID) -> None:
         await session.commit()
 
 
-async def send_test(session: AsyncSession, bot: Bot) -> BotDelivery:
+async def send_test(session: AsyncSession, principal: Principal, bot: Bot) -> BotDelivery:
     """Send a ``ping`` event now, also while the events are paused, and record the outcome.
 
     It does not count towards pausing the events.
     """
+    permissions.ensure_browser_session(principal)
     if bot.events_url is None:
         raise _not_configured()
     delivery = await _record(
