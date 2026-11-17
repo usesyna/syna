@@ -203,6 +203,7 @@ async def page_out(session: AsyncSession, principal: Principal, page_id: uuid.UU
         trashed_at=page.trashed_at,
         breadcrumbs=await breadcrumbs(session, principal, page),
         role=found.access.role,
+        full_width=page.full_width,
     )
 
 
@@ -359,6 +360,7 @@ async def create_page(
     icon: str | None,
     parent_id: uuid.UUID | None,
     level_rank: int | None,
+    full_width: bool = False,
 ) -> Page:
     """Create a page. It takes the level of its parent, or of the project at the root.
 
@@ -395,6 +397,7 @@ async def create_page(
         kind=kind,
         title=title,
         icon=icon,
+        full_width=full_width,
         level_rank=level_rank,
         position=await _next_position(session, access.project_id, parent_id),
         created_by_id=access.user_id,
@@ -420,7 +423,7 @@ async def create_page(
 
 
 async def update_page(session: AsyncSession, found: PageAccess, changes: dict[str, Any]) -> None:
-    """Rename or change the icon. ``changes`` holds only the fields to change."""
+    """Rename, change the icon or the width. ``changes`` holds only the fields to change."""
     found = await lock_for_content(session, found)
     page = found.page
     title = changes.get("title")
@@ -429,6 +432,8 @@ async def update_page(session: AsyncSession, found: PageAccess, changes: dict[st
         page.title = title
     if "icon" in changes:
         page.icon = changes["icon"]
+    if changes.get("full_width") is not None:
+        page.full_width = changes["full_width"]
     if not session.is_modified(page):
         return
     page.updated_at = datetime.now(UTC)

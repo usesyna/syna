@@ -34,7 +34,10 @@
     "signOut": "Esci",
     "ask": "Chiedi a Syna…",
     "askAbout": "Chiedi a Syna: «{{question}}»",
-    "askGroup": "Chiedi"
+    "askGroup": "Chiedi",
+    "viewGroup": "Vista",
+    "hideSidebar": "Nascondi la barra laterale",
+    "showSidebar": "Mostra la barra laterale"
   },
   "signOutFailed": "Non è stato possibile uscire. Riprova."
 }

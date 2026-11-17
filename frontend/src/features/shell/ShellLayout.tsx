@@ -6,6 +6,8 @@ import {
   KeyRound,
   LogOut,
   MessageCircle,
+  PanelLeftClose,
+  PanelLeftOpen,
   PenLine,
   Search,
   ServerCog,
@@ -43,6 +45,7 @@ import { useWhiteboardCreator } from '@/features/whiteboards/useWhiteboardAction
 import { useWhiteboardCommands } from '@/features/whiteboards/useWhiteboardCommands'
 import { lastWorkspace, paths, rememberWorkspace } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
+import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { AppShell } from './AppShell'
 import type { PaletteCommand } from './CommandPalette'
 import { CreateWorkspaceDialog } from './CreateWorkspaceDialog'
@@ -52,6 +55,7 @@ import type { SidebarNavItem, SidebarProject } from './Sidebar'
 import { TopBar } from './TopBar'
 import type { Crumb } from './TopBar'
 import { useShell } from './ShellContext'
+import { useSidebarCollapsed, useSidebarShortcut } from './sidebarPreference'
 import { ShellPageContext } from './WorkspaceContext'
 import type { ShellPageValue, TopBarSlots } from './WorkspaceContext'
 import { useWorkspaceLabel } from './workspaceLabel'
@@ -121,6 +125,14 @@ export function ShellLayout() {
   const importCommands = useImportCommands(workspace, pathname)
   useAskShortcut(workspace?.slug)
   const automationShell = useAutomationShell(workspace, pathname)
+  // A personal preference: the column the sidebar takes can be given back to the page.
+  const phone = useMediaQuery(PHONE)
+  const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed(me.user.id)
+  const toggleSidebar = useCallback(
+    () => setSidebarCollapsed(!sidebarCollapsed),
+    [sidebarCollapsed, setSidebarCollapsed],
+  )
+  useSidebarShortcut(!phone, toggleSidebar)
 
   if (!workspace || !pageValue) {
     // Every account has a personal workspace; this only happens if it was removed.
@@ -235,6 +247,19 @@ export function ShellLayout() {
       onSelect: (search) =>
         void navigate(search ? `${paths.ask(ws)}?q=${encodeURIComponent(search)}` : paths.ask(ws)),
     },
+    ...(phone
+      ? []
+      : [
+          {
+            id: 'toggle-sidebar',
+            label: tShell(sidebarCollapsed ? 'palette.showSidebar' : 'palette.hideSidebar'),
+            group: tShell('palette.viewGroup'),
+            icon: sidebarCollapsed ? <PanelLeftOpen aria-hidden /> : <PanelLeftClose aria-hidden />,
+            keywords: ['sidebar', 'navigation', 'collapse', 'barra', 'laterale', 'menu'],
+            hint: <Kbd>{`${modKeyLabel()}\\`}</Kbd>,
+            onSelect: toggleSidebar,
+          },
+        ]),
     ...pageCommands,
     ...whiteboardCommands,
     ...importCommands,
@@ -321,6 +346,8 @@ export function ShellLayout() {
       <AppShell
         commands={commands}
         paletteSearch={PaletteSearch}
+        sidebarCollapsed={sidebarCollapsed}
+        onSidebarCollapsedChange={setSidebarCollapsed}
         sidebar={
           <Sidebar
             workspace={{ id: workspace.id, name: workspaceName }}

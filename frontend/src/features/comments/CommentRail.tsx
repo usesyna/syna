@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/ui/Avatar'
 import { cn } from '@/lib/cn'
 import { ANCHOR_ATTRIBUTE } from './anchor'
-import { RAIL_ARTICLE_CLASS, useComments } from './CommentsContext'
+import { RAIL_ARTICLE_CLASS, RAIL_WIDE_ARTICLE_CLASS, useComments } from './CommentsContext'
 import { Composer } from './Composer'
 import { stackCards } from './layout'
 import { ThreadView } from './Thread'
@@ -33,9 +33,12 @@ function railThreads(comments: Comments) {
  */
 export function CommentsColumn({
   className,
+  wide = false,
   children,
 }: {
   className: string
+  /** A full-width page: the room for the threads is kept, the width is not capped. */
+  wide?: boolean
   children: ReactNode
 }) {
   const comments = useComments()
@@ -44,10 +47,11 @@ export function CommentsColumn({
   )
   return (
     <article
+      data-wide={wide || undefined}
       className={cn(
         'relative transition-[max-width,padding] duration-(--duration-base) ease-out motion-reduce:transition-none',
         className,
-        railShown && RAIL_ARTICLE_CLASS,
+        railShown && (wide ? RAIL_WIDE_ARTICLE_CLASS : RAIL_ARTICLE_CLASS),
       )}
     >
       {children}

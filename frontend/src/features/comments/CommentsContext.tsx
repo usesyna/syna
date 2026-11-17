@@ -35,6 +35,8 @@ export const RAIL_QUERY = '(min-width: 84rem)'
 /** The page column while threads sit beside the text: room on the right for them. */
 export const RAIL_ARTICLE_CLASS =
   'min-[84rem]:max-w-[calc(var(--measure)+var(--space-16)*2+var(--space-6)+18rem)] min-[84rem]:pr-[calc(var(--space-16)+var(--space-6)+18rem)]'
+/** The same for a full-width page: it already spans the window, only the room on the right is kept. */
+export const RAIL_WIDE_ARTICLE_CLASS = 'min-[84rem]:pr-[calc(var(--space-16)+var(--space-6)+18rem)]'
 // Long enough to change one's mind, short enough not to linger.
 const UNDO_MS = 6_000
 // A thread nobody here knows yet appeared in the text: ask the server, at most this often.

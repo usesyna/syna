@@ -46,6 +46,10 @@ class PageOut(PageNode):
     trashed_at: datetime | None
     breadcrumbs: list[PageBreadcrumb] = Field(description="Ancestors, from the root down.")
     role: Role = Field(description="Role of the caller: viewers open the page read-only.")
+    full_width: bool = Field(
+        description="Whether the page uses the whole width of the window instead of the "
+        "reading column. Editors choose it; everyone who opens the page sees it."
+    )
 
 
 class PageCreate(BaseModel):
@@ -64,6 +68,7 @@ class PageUpdate(BaseModel):
 
     title: Title | None = None
     icon: Icon | None = None
+    full_width: bool | None = None
 
 
 class PageMove(BaseModel):

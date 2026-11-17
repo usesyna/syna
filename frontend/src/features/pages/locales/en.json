@@ -190,9 +190,15 @@
     "change": "Change icon",
     "remove": "Remove icon"
   },
+  "width": {
+    "full": "Full width",
+    "failed": "The width couldn't be changed. Try again."
+  },
   "palette": {
     "group": "Pages",
     "newPage": "New page in {{project}}",
+    "fullWidthOn": "Make this page full width",
+    "fullWidthOff": "Return this page to reading width",
     "recent": "Recent pages"
   },
   "references": {

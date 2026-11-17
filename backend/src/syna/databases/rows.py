@@ -441,6 +441,7 @@ async def create_row(
     body: str | None = None,
     before_id: uuid.UUID | None = None,
     after_id: uuid.UUID | None = None,
+    full_width: bool = False,
 ) -> uuid.UUID:
     """Create a row; returns its id.
 
@@ -484,6 +485,7 @@ async def create_row(
         icon=icon,
         parent_id=found.id,
         level_rank=level_rank,
+        full_width=full_width,
     )
     # After the page (the lock of the tree), before the row: see the module notes.
     database = await load_database(session, found.id, for_update=True)
@@ -650,6 +652,7 @@ async def duplicate_row(
         values=values,
         level_rank=level,
         after_id=found.id,
+        full_width=found.page.full_width,
     )
     # Creating the copy locked the tree: the source as it is now decides.
     now = await get_row(session, principal, found.id, Role.EDITOR)

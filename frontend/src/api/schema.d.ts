@@ -3137,7 +3137,7 @@ export interface paths {
     head?: never
     /**
      * Update Page
-     * @description Rename the page or change its icon.
+     * @description Rename the page, change its icon or whether it uses the full width of the window.
      */
     patch: operations['update_page']
     trace?: never
@@ -7106,6 +7106,11 @@ export interface components {
       deleted_properties: components['schemas']['DatabasePropertyOut'][]
       /** Description */
       description: string
+      /**
+       * Full Width
+       * @description Whether the page uses the whole width of the window; editors change it with `PATCH /pages/{page_id}`.
+       */
+      full_width: boolean
       /** Icon */
       icon: string | null
       /**
@@ -9747,6 +9752,11 @@ export interface components {
       /** Created By Id */
       created_by_id: string | null
       /**
+       * Full Width
+       * @description Whether the page uses the whole width of the window instead of the reading column. Editors choose it; everyone who opens the page sees it.
+       */
+      full_width: boolean
+      /**
        * Has Children
        * @description Whether the page has children the caller can open; load them lazily.
        */
@@ -9882,6 +9892,8 @@ export interface components {
      * @description Only the fields present in the body change. A null icon removes it.
      */
     PageUpdate: {
+      /** Full Width */
+      full_width?: boolean | null
       /** Icon */
       icon?: string | null
       /** Title */
@@ -10370,6 +10382,11 @@ export interface components {
       content: {
         [key: string]: unknown
       } | null
+      /**
+       * Full Width
+       * @description Whether the page is shown across the whole width of the window.
+       */
+      full_width: boolean
       /**
        * Id
        * Format: uuid

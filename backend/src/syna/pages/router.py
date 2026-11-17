@@ -118,7 +118,7 @@ async def list_page_children(
 async def update_page(
     payload: PageUpdate, found: Editable, principal: PrincipalDep, session: SessionDep
 ) -> PageOut:
-    """Rename the page or change its icon."""
+    """Rename the page, change its icon or whether it uses the full width of the window."""
     await service.update_page(session, found, payload.model_dump(exclude_unset=True))
     await session.commit()
     return await service.page_out(session, principal, found.page.id)

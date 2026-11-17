@@ -7,6 +7,11 @@ export interface ShellContextValue {
   /** True when the sidebar is a drawer instead of a column. */
   sidebarIsDrawer: boolean
   setSidebarOpen: (open: boolean) => void
+  /** True when this person can collapse the sidebar column (wide screens). */
+  canCollapseSidebar: boolean
+  /** True while the sidebar column is collapsed: it floats in only when asked. */
+  sidebarCollapsed: boolean
+  setSidebarCollapsed: (collapsed: boolean) => void
   /** True when the right panel floats over the page instead of docking. */
   panelIsOverlay: boolean
   hasPanel: boolean
@@ -28,6 +33,9 @@ const noop = () => {}
 const fallback: ShellContextValue = {
   sidebarIsDrawer: false,
   setSidebarOpen: noop,
+  canCollapseSidebar: false,
+  sidebarCollapsed: false,
+  setSidebarCollapsed: noop,
   panelIsOverlay: false,
   hasPanel: false,
   panelOpen: false,

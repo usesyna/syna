@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Ellipsis, FolderInput, History, SmilePlus, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -28,9 +29,11 @@ import { useMembers } from '@/features/people/api'
 import { ShareControl } from '@/features/sharing/ShareControl'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
-import { usePage, useRestorePage, useUpdatePage } from '../api'
+import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { pageKeys, usePage, useRestorePage, useUpdatePage } from '../api'
 import type { PageOut } from '../api'
 import { BacklinkList, usePageBacklinks } from '../Backlinks'
 import { PageReferencesProvider } from '../editor/references'
@@ -42,6 +45,7 @@ import { canEdit as roleCanEdit } from '../roles'
 import { shortDate, timeAgo } from '../time'
 import { MoveDialog } from '../tree/MoveDialog'
 import { usePageActions } from '../usePageActions'
+import { FullWidthItem } from './FullWidthItem'
 import { LevelControl } from './LevelControl'
 import { NoAccessNotice, RefusedNotice, SignedOutNotice, TrashedNotice } from './PageNotices'
 import { SyncIndicator } from './SyncIndicator'
@@ -147,6 +151,24 @@ function PageView({
           notify({ tone: 'error', title: t('rename.failed'), description: errorMessage(error) }),
       },
     )
+  const queryClient = useQueryClient()
+  // The width of the page is the editors' choice; on a phone there is nothing to choose.
+  const phone = useMediaQuery(PHONE)
+  const [widthFailed, setWidthFailed] = useState(false)
+  const setFullWidth = (next: boolean) => {
+    setWidthFailed(false)
+    update.mutate(
+      { pageId: page.id, full_width: next },
+      {
+        onError: () => {
+          queryClient.setQueryData<PageOut>(pageKeys.page(page.id), (current) =>
+            current ? { ...current, full_width: !next } : current,
+          )
+          setWidthFailed(true)
+        },
+      },
+    )
+  }
   const controlsRef = useRef<EditorControls | null>(null)
   // Enter in the title before the editor has loaded still lands in the text.
   const focusWhenReady = useRef(false)
@@ -277,11 +299,21 @@ function PageView({
           onClick={() => setVersionsOpen(true)}
         />
         {canEdit ? (
-          <DropdownMenu>
+          <DropdownMenu onOpenChange={() => setWidthFailed(false)}>
             <DropdownMenuTrigger asChild>
               <IconButton label={tCommon('page.actions')} icon={<Ellipsis aria-hidden />} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {phone ? null : (
+                <>
+                  <FullWidthItem
+                    checked={page.full_width}
+                    onCheckedChange={setFullWidth}
+                    failed={widthFailed}
+                  />
+                  <DropdownMenuSeparator />
+                </>
+              )}
               <DropdownMenuItem icon={<FolderInput aria-hidden />} onSelect={() => setMoving(true)}>
                 {t('tree.moveTo')}
               </DropdownMenuItem>
@@ -303,7 +335,15 @@ function PageView({
         ) : null}
       </TopBarSlot>
 
-      <CommentsColumn className="mx-auto max-w-[calc(var(--measure)+var(--space-16)*2)] px-5 pt-6 pb-40 text-lg leading-relaxed sm:px-16 sm:pt-12">
+      <CommentsColumn
+        wide={page.full_width}
+        className={cn(
+          'mx-auto px-5 pt-6 pb-40 text-lg leading-relaxed sm:px-16 sm:pt-12',
+          page.full_width
+            ? 'max-w-full xl:px-24'
+            : 'max-w-[calc(var(--measure)+var(--space-16)*2)]',
+        )}
+      >
         <div className="group/header relative">
           {page.icon ? (
             canEdit && !closed ? (

@@ -34,7 +34,10 @@
     "signOut": "Sign out",
     "ask": "Ask Syna…",
     "askAbout": "Ask Syna: “{{question}}”",
-    "askGroup": "Ask"
+    "askGroup": "Ask",
+    "viewGroup": "View",
+    "hideSidebar": "Hide the sidebar",
+    "showSidebar": "Show the sidebar"
   },
   "signOutFailed": "You couldn't be signed out. Try again."
 }
