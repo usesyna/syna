@@ -178,22 +178,39 @@ async def trash(session: AsyncSession, attachment: Attachment, role: Role) -> No
     )
 
 
-async def purge_trashed(session: AsyncSession, *, limit: int = 500) -> list[str]:
-    """Delete the rows of attachments trashed for longer than the retention.
+async def purge_trashed(session: AsyncSession, *, limit: int = 500) -> int:
+    """Delete for good the attachments trashed for longer than the retention, blob first.
 
-    Returns their storage keys: the caller deletes the blobs once the deletion is
-    committed, so a failure leaves an orphan blob rather than a row without content.
+    A row is deleted only once its blob is gone: when the store fails, the row
+    stays in the trash, hidden as before, for the next run (deleting a blob is
+    idempotent). The other attachments of the batch are deleted all the same,
+    then the error is raised. Commit in any case, also after an error. Returns
+    the number of attachments deleted.
     """
     expired = (
-        select(Attachment.id)
-        .where(Attachment.trashed_at < func.now() - TRASH_RETENTION)
-        .limit(limit)
-        .scalar_subquery()
-    )
-    keys = await session.scalars(
-        delete(Attachment).where(Attachment.id.in_(expired)).returning(Attachment.storage_key)
-    )
-    return list(keys)
+        await session.execute(
+            select(Attachment.id, Attachment.storage_key)
+            .where(Attachment.trashed_at < func.now() - TRASH_RETENTION)
+            .order_by(Attachment.trashed_at)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+    ).all()
+    storage = get_storage()
+    deleted: list[uuid.UUID] = []
+    failure: Exception | None = None
+    for attachment_id, storage_key in expired:
+        try:
+            await storage.delete(storage_key)
+        except Exception as exc:
+            failure = exc
+            continue
+        deleted.append(attachment_id)
+    if deleted:
+        await session.execute(delete(Attachment).where(Attachment.id.in_(deleted)))
+    if failure is not None:
+        raise failure
+    return len(deleted)
 
 
 async def usage(session: AsyncSession) -> StorageUsage:

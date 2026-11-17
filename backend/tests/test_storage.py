@@ -218,6 +218,37 @@ async def test_trash_requires_edit_rights_and_purge_removes_rows_and_blobs(
     assert _files(storage_dir) == []
 
 
+async def test_a_blob_that_cannot_be_deleted_keeps_its_row_for_the_next_run(
+    world: World, db: AsyncSession, storage_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for content in (b"first", b"second"):
+        attachment = (await upload(world.editor, world.general, content)).json()
+        await world.editor.client.delete(f"/attachments/{attachment['id']}")
+    await db.execute(
+        update(Attachment).values(trashed_at=Attachment.trashed_at - service.TRASH_RETENTION)
+    )
+    await db.commit()
+    delete = LocalStorage.delete
+    failing = (await db.scalars(select(Attachment.storage_key).limit(1))).one()
+
+    async def unreliable(self: LocalStorage, key: str) -> None:
+        if key == failing:
+            raise OSError("storage unavailable")
+        await delete(self, key)
+
+    monkeypatch.setattr(LocalStorage, "delete", unreliable)
+    with pytest.raises(OSError, match="storage unavailable"):
+        await tasks.purge_trash.func()
+
+    # What could be deleted is gone; the rest waits, still in the trash, for the next run.
+    assert (await db.scalars(select(Attachment.storage_key))).all() == [failing]
+    assert len(_files(storage_dir)) == 1
+    monkeypatch.setattr(LocalStorage, "delete", delete)
+    await tasks.purge_trash.func()
+    assert (await db.scalars(select(Attachment))).all() == []
+    assert _files(storage_dir) == []
+
+
 async def test_uploads_are_audited_without_their_name(api: Api, world: World) -> None:
     attachment = (await upload(world.editor, world.general, name="salaries.xlsx")).json()
 
