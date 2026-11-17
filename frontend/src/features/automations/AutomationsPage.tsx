@@ -138,11 +138,11 @@ function RowsLoading() {
 function OverviewStrip({ overview }: { overview: Overview }) {
   const { t, i18n } = useTranslation('automations')
   const workspace = useCurrentWorkspace()
-  const runs = overview.rules.reduce((sum, rule) => sum + rule.runs_24h, 0)
-  const failures = overview.rules.reduce((sum, rule) => sum + rule.failures_24h, 0)
+  const runs = overview.rules.reduce((sum, rule) => sum + (rule.runs_24h ?? 0), 0)
+  const failures = overview.rules.reduce((sum, rule) => sum + (rule.failures_24h ?? 0), 0)
   const used = overview.model_calls_24h
   const budget = overview.model_call_budget
-  const share = budget > 0 ? Math.min(1, used / budget) : 0
+  const share = budget > 0 && used !== null ? Math.min(1, used / budget) : 0
   const cost = overview.cost_usd_24h === null ? null : Number(overview.cost_usd_24h)
   return (
     <section aria-label={t('overview.label')} className={cn(gutter, 'grid gap-3')}>
@@ -164,31 +164,33 @@ function OverviewStrip({ overview }: { overview: Overview }) {
             {formatNumber(failures, i18n.language)}
           </dd>
         </div>
-        <div className="grid min-w-40 gap-0.5">
-          <dt className="text-xs font-semibold text-fg-subtle">{t('overview.modelCalls')}</dt>
-          <dd>
-            <span className="font-display text-xl leading-tight font-semibold tabular-nums">
-              {formatNumber(used, i18n.language)}
-            </span>
-            <span className="ml-1 text-sm text-fg-subtle tabular-nums">
-              {t('overview.ofBudget', { budget: formatNumber(budget, i18n.language) })}
-            </span>
-            <span aria-hidden className="mt-2 block h-1 overflow-hidden rounded-full bg-muted">
-              <span
-                className={cn(
-                  'block h-full rounded-full transition-[width] duration-(--duration-base) ease-out',
-                  share > 0.9 ? 'bg-danger' : 'bg-secondary',
-                )}
-                style={{ width: `${Math.max(share * 100, used > 0 ? 2 : 0)}%` }}
-              />
-            </span>
-            {cost !== null ? (
-              <span className="mt-1.5 block text-xs text-fg-subtle tabular-nums">
-                {t('overview.cost', { cost: formatCost(cost, i18n.language) })}
+        {used === null ? null : (
+          <div className="grid min-w-40 gap-0.5">
+            <dt className="text-xs font-semibold text-fg-subtle">{t('overview.modelCalls')}</dt>
+            <dd>
+              <span className="font-display text-xl leading-tight font-semibold tabular-nums">
+                {formatNumber(used, i18n.language)}
               </span>
-            ) : null}
-          </dd>
-        </div>
+              <span className="ml-1 text-sm text-fg-subtle tabular-nums">
+                {t('overview.ofBudget', { budget: formatNumber(budget, i18n.language) })}
+              </span>
+              <span aria-hidden className="mt-2 block h-1 overflow-hidden rounded-full bg-muted">
+                <span
+                  className={cn(
+                    'block h-full rounded-full transition-[width] duration-(--duration-base) ease-out',
+                    share > 0.9 ? 'bg-danger' : 'bg-secondary',
+                  )}
+                  style={{ width: `${Math.max(share * 100, used > 0 ? 2 : 0)}%` }}
+                />
+              </span>
+              {cost !== null ? (
+                <span className="mt-1.5 block text-xs text-fg-subtle tabular-nums">
+                  {t('overview.cost', { cost: formatCost(cost, i18n.language) })}
+                </span>
+              ) : null}
+            </dd>
+          </div>
+        )}
       </dl>
       {!overview.model_configured ? (
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-fg-muted">
@@ -409,9 +411,9 @@ function RuleRow({
               {t('meta.nextRun')} <When value={rule.next_run_at} now={now} />
             </span>
           ) : null}
-          {stat && stat.failures_24h > 0 ? (
+          {stat && (stat.failures_24h ?? 0) > 0 ? (
             <span className="text-danger-text">
-              {t('meta.failures', { count: stat.failures_24h })}
+              {t('meta.failures', { count: stat.failures_24h ?? 0 })}
             </span>
           ) : null}
         </div>
