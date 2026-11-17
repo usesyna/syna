@@ -205,9 +205,15 @@ async def update_bot(session: AsyncSession, bot: Bot, payload: BotUpdate) -> Non
     await _emit(session, "bot.update", bot, changed=changed)
 
 
-async def set_active(session: AsyncSession, bot: Bot, active: bool) -> None:
+async def set_active(session: AsyncSession, principal: Principal, bot: Bot, active: bool) -> None:
     """Deactivate a bot (its tokens stop working and its streams close at once) or bring
-    it back. Its conversations and tokens are kept."""
+    it back. Its conversations and tokens are kept.
+
+    Bringing it back gives it its conversations again, private ones included: a browser
+    session only.
+    """
+    if active:
+        permissions.ensure_browser_session(principal)
     if (bot.deactivated_at is None) == active:
         return
     account = await session.get_one(User, bot.user_id, with_for_update=True)

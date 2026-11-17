@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from syna.auth.principal import SessionPrincipalDep
+from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import responses
 from syna.messaging import outgoing
@@ -24,7 +24,7 @@ async def get_bot_events(bot: AdministeredBot) -> BotEventsOut:
 async def configure_bot_events(
     payload: BotEventsUpdate,
     bot: AdministeredBot,
-    principal: SessionPrincipalDep,
+    principal: PrincipalDep,
     session: SessionDep,
 ) -> BotEventsOut:
     """Send the events of the bot's conversations to this address, signed with a secret.
@@ -52,7 +52,7 @@ async def turn_off_bot_events(bot: AdministeredBot, session: SessionDep) -> BotE
 
 @router.post("/bots/{bot_id}/events/secret", responses=responses(409))
 async def rotate_bot_events_secret(
-    bot: AdministeredBot, principal: SessionPrincipalDep, session: SessionDep
+    bot: AdministeredBot, principal: PrincipalDep, session: SessionDep
 ) -> BotEventsOut:
     """A new signing secret, shown once: requests are signed with it from now on. Needs a
     browser session and a recent second step, as setting the address does."""
@@ -63,7 +63,7 @@ async def rotate_bot_events_secret(
 
 @router.post("/bots/{bot_id}/events/resume", responses=responses(409))
 async def resume_bot_events(
-    bot: AdministeredBot, principal: SessionPrincipalDep, session: SessionDep
+    bot: AdministeredBot, principal: PrincipalDep, session: SessionDep
 ) -> BotEventsOut:
     """Send events again after an automatic pause. What happened meanwhile is not sent.
     Needs a browser session."""
@@ -74,7 +74,7 @@ async def resume_bot_events(
 
 @router.post("/bots/{bot_id}/events/test", responses=responses(409))
 async def send_bot_test_event(
-    bot: AdministeredBot, principal: SessionPrincipalDep, session: SessionDep
+    bot: AdministeredBot, principal: PrincipalDep, session: SessionDep
 ) -> BotDeliveryOut:
     """Send a `ping` event now (`data`: `{"bot_id"}`), also while paused, and tell how it went.
     Needs a browser session."""

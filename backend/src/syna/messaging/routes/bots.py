@@ -6,7 +6,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 
-from syna import permissions
 from syna.auth import two_step
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep, allow_bots
 from syna.db import SessionDep
@@ -115,10 +114,12 @@ async def update_bot(payload: BotUpdate, bot: AdministeredBot, session: SessionD
 
 
 @router.post("/bots/{bot_id}/deactivate")
-async def deactivate_bot(bot: AdministeredBot, session: SessionDep) -> BotOut:
+async def deactivate_bot(
+    bot: AdministeredBot, principal: PrincipalDep, session: SessionDep
+) -> BotOut:
     """Stop the bot at once: its tokens are refused and its event streams closed. It stays in
     its conversations and keeps its tokens, so it can be reactivated."""
-    await bots.set_active(session, bot, False)
+    await bots.set_active(session, principal, bot, False)
     await session.commit()
     return bots.bot_out(bot)
 
@@ -129,8 +130,7 @@ async def reactivate_bot(
 ) -> BotOut:
     """Bring the bot back with its conversations, private ones included: it takes a browser
     session (403 ``auth.session_required`` for a token)."""
-    permissions.ensure_browser_session(principal)
-    await bots.set_active(session, bot, True)
+    await bots.set_active(session, principal, bot, True)
     await session.commit()
     return bots.bot_out(bot)
 
