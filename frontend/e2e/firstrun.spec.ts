@@ -39,6 +39,8 @@ test('a fresh workspace says what Syna is and offers three ways to begin', async
   const checklist = page.getByRole('region', { name: 'Set up Syna' })
   await expect(checklist.getByRole('heading', { name: 'Add a model provider' })).toBeVisible()
   await expect(checklist.getByRole('heading', { name: 'Invite your team' })).toBeVisible()
+  // The source card already offers a source, and only the sample card has a filled button.
+  await expect(checklist.getByRole('heading', { name: 'Connect a source' })).toHaveCount(0)
   await expect(checklist.getByRole('link', { name: 'Choose a provider' })).toHaveAttribute(
     'href',
     '/w/first-run/settings/models',

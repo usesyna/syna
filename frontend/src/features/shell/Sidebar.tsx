@@ -201,7 +201,11 @@ export function Sidebar({
   const available = conversationsOnly
     ? (['conversations'] as SectionKey[])
     : SECTION_KEYS.filter(
-        (key) => (key !== 'conversations' || conversations) && (key !== 'favourites' || favourites),
+        (key) =>
+          (key !== 'conversations' || conversations) &&
+          (key !== 'favourites' || favourites) &&
+          // Nothing to show and nothing they may connect: no Sources at all.
+          (key !== 'sources' || sources.length > 0 || onAddSource),
       )
   const sections = arranging
     ? arranging.arrangement.sections.visible.filter((key) => available.includes(key))
@@ -463,6 +467,7 @@ function SectionBlock({
         hideAs="section"
         section
         placement="header"
+        touch={false}
       />
     ) : null
   return (
@@ -564,6 +569,7 @@ function NavRow({ item }: { item: SidebarNavItem }) {
           name={item.label}
           hideAs="tool"
           sectionOf={{ key: 'tools', name: t('sections.tools') }}
+          touch={false}
         />
       ) : null}
     </div>

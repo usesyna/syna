@@ -168,9 +168,15 @@ test('create a page, write in it, and find the text after a reload', async () =>
   await expect(title).toHaveValue('Onboarding guide')
   await expect(editor(page)).toContainText('Every newcomer gets a buddy for the first two weeks.')
 
-  // The home knows a page was written: it no longer offers the three ways to begin.
+  // The home knows a page was written: no more three ways to begin. While the setup
+  // checklist is there it is the one thing to do; hidden, the home lists what changed.
   await page.goto(`/w/${workspaceSlug}`)
-  await expect(page.getByRole('heading', { name: 'Jump in' })).toBeVisible()
+  const recent = page.getByRole('region', { name: 'Recently updated' })
+  const checklist = page.getByRole('region', { name: 'Set up Syna' })
+  await expect(checklist).toBeVisible()
+  await expect(recent).toHaveCount(0)
+  await checklist.getByRole('button', { name: 'Hide' }).click()
+  await expect(recent.getByRole('link', { name: /Onboarding guide/ })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Three ways to begin' })).toHaveCount(0)
 })
 

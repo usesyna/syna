@@ -8,7 +8,6 @@ import type { Level, Project, Workspace } from '@/api/hooks'
 import { LevelTag } from '@/components/LevelTag'
 import { LoadError } from '@/components/LoadError'
 import { Button } from '@/components/ui/Button'
-import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { canEditIn } from '@/features/pages/roles'
@@ -48,8 +47,7 @@ export function ProjectBoards({ workspace, project }: { workspace: Workspace; pr
         >
           {t('project.title')}
         </h2>
-        {/* An empty project offers the first board in its empty state instead. */}
-        {canEdit && !empty ? newButton() : null}
+        {canEdit ? newButton() : null}
       </div>
       {boards.isPending ? (
         <div aria-busy className={grid}>
@@ -60,13 +58,9 @@ export function ProjectBoards({ workspace, project }: { workspace: Workspace; pr
       ) : boards.isError ? (
         <LoadError error={boards.error} onRetry={boards.refetch} className="p-0" />
       ) : empty ? (
-        <div className="border-t border-border pt-5">
-          <EmptyState
-            title={t('project.emptyTitle')}
-            description={t('project.emptyBody')}
-            actions={newButton()}
-          />
-        </div>
+        <p className="border-t border-border pt-4 text-sm text-fg-muted">
+          {t('project.emptyTitle')}
+        </p>
       ) : (
         <ul className={grid}>
           {boards.data.map((board) => (

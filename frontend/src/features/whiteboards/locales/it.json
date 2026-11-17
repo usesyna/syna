@@ -7,8 +7,7 @@
   "project": {
     "title": "Lavagne",
     "new": "Nuova lavagna",
-    "emptyTitle": "Ancora nessuna lavagna",
-    "emptyBody": "Abbozza un'idea, disegna un sistema o fai una retrospettiva insieme. Tutti nel progetto disegnano sulla stessa lavagna, in diretta.",
+    "emptyTitle": "Ancora nessuna lavagna.",
     "previewAlt": "Anteprima di {{title}}",
     "blank": "Ancora niente di disegnato",
     "noPreview": "Ancora nessuna anteprima",

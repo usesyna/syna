@@ -1,9 +1,10 @@
 import { useTranslation } from 'react-i18next'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, useLocation } from 'react-router'
 import { hasCapability, isAdminRole, useInstance } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { navTabClasses } from '@/components/ui/Tabs'
+import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import type { SettingsSection } from '@/lib/paths'
 
@@ -70,18 +71,37 @@ export function SettingsNav({ workspace }: { workspace: Workspace }) {
   const { pathname } = useLocation()
   const bar = useRef<HTMLElement>(null)
   const sections = useSettingsSections(workspace)
-  // With a dozen tabs the bar scrolls on a phone: the current one stays in view.
+  const [more, setMore] = useState(false)
+  // With a dozen tabs the bar scrolls: the current one stays in view.
   useEffect(() => {
     bar.current
       ?.querySelector('[aria-current=page]')
       ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }, [pathname])
+  // While tabs hide past the right edge, the edge fades to say so.
+  useEffect(() => {
+    const element = bar.current
+    if (!element) return
+    const measure = () =>
+      setMore(element.scrollLeft + element.clientWidth < element.scrollWidth - 1)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    element.addEventListener('scroll', measure, { passive: true })
+    return () => {
+      observer.disconnect()
+      element.removeEventListener('scroll', measure)
+    }
+  }, [sections.length])
   return (
     <div className="mx-auto w-full max-w-200 px-5 pt-4 sm:px-10 sm:pt-6">
       <nav
         ref={bar}
         aria-label={t('nav.label')}
-        className="flex gap-4 overflow-x-auto border-b border-border"
+        className={cn(
+          'flex gap-4 overflow-x-auto border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+          more && '[mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]',
+        )}
       >
         {sections.map((section) => (
           <NavLink

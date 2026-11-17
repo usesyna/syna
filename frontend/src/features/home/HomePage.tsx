@@ -1,14 +1,20 @@
+import { useQueries } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { isAdminRole, useDefaultProject, useMe } from '@/api/hooks'
-import type { Project, Workspace } from '@/api/hooks'
+import { isAdminRole, useDefaultProject, useLevels, useMe, useProjects } from '@/api/hooks'
+import type { Workspace } from '@/api/hooks'
+import { LevelTag } from '@/components/LevelTag'
 import { Page } from '@/components/Page'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { fetchChildren, isPageNode, pageKeys } from '@/features/pages/api'
+import { PageIcon } from '@/features/pages/PageIcon'
+import { pagePaths } from '@/features/pages/paths'
 import { useHasPages } from '@/features/pages/ProjectPages'
+import { timeAgo } from '@/features/pages/time'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { useConnections } from '@/features/sources/api'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
-import { paths } from '@/lib/paths'
 import { FirstRun } from './FirstRun'
 import { SampleBanner } from './SampleBanner'
 import { SetupChecklist } from './SetupChecklist'
@@ -25,6 +31,9 @@ export function HomePage() {
   const hasPages = useHasPages(workspace.id)
   const connections = useConnections(workspace.id)
   usePageTitle(t('title'))
+  const checklist = isAdmin && !workspace.is_sample
+  // Assumed on screen until the checklist says otherwise, so the list never flashes in first.
+  const [checklistShown, setChecklistShown] = useState(true)
 
   const firstName = me?.user.name.split(/\s+/)[0] ?? ''
   // Brand new: nothing to read yet, so the home says what Syna is and how to begin.
@@ -49,57 +58,77 @@ export function HomePage() {
         ) : fresh ? (
           <FirstRun workspace={workspace} project={project} canWrite={canWrite} />
         ) : null}
-        {isAdmin && !workspace.is_sample ? <SetupChecklist workspace={workspace} /> : null}
-        {!unknown && !fresh ? <JumpIn workspace={workspace} project={project} /> : null}
+        {checklist ? (
+          <SetupChecklist workspace={workspace} quiet={fresh} onShownChange={setChecklistShown} />
+        ) : null}
+        {/* One thing to do at a time: what changed waits until the setup is done or hidden. */}
+        {!unknown && !fresh && !(checklist && checklistShown) ? (
+          <RecentlyUpdated workspace={workspace} />
+        ) : null}
       </div>
     </Page>
   )
 }
 
-/** Where to go once there is something to read: ask, search, or open the project. */
-function JumpIn({ workspace, project }: { workspace: Workspace; project: Project | undefined }) {
-  const { t } = useTranslation('home')
-  const items = [
-    {
-      id: 'ask',
-      href: paths.ask(workspace.slug),
-      title: t('jump.ask.title'),
-      body: t('jump.ask.body'),
-    },
-    {
-      id: 'search',
-      href: paths.search(workspace.slug),
-      title: t('jump.search.title'),
-      body: t('jump.search.body'),
-    },
-    ...(project
-      ? [
-          {
-            id: 'project',
-            href: paths.project(workspace.slug, project.slug),
-            title: t('jump.project.title', { project: project.name }),
-            body: t('jump.project.body'),
-          },
-        ]
-      : []),
-  ]
+/** How many pages the home lists. */
+const RECENT = 8
+
+/** The pages at the top of every project, most recently updated first: what moved lately. */
+function RecentlyUpdated({ workspace }: { workspace: Workspace }) {
+  const { t, i18n } = useTranslation('home')
+  const projects = useProjects(workspace.id)
+  const levels = useLevels(workspace.id)
+  const roots = useQueries({
+    queries: (projects.data ?? []).map((project) => ({
+      queryKey: pageKeys.children(project.id, null),
+      queryFn: () => fetchChildren(project.id, null),
+      staleTime: 30_000,
+    })),
+  })
+  const pages = (projects.data ?? [])
+    .flatMap((project, index) =>
+      (roots[index]?.data ?? []).filter(isPageNode).map((page) => ({ page, project })),
+    )
+    .sort((a, b) => b.page.updated_at.localeCompare(a.page.updated_at))
+    .slice(0, RECENT)
+  if (pages.length === 0) return null
+  const showLevels = workspace.kind !== 'personal'
+
   return (
-    <section aria-labelledby="jump-title">
-      <h2 id="jump-title" className="font-display text-xl font-semibold tracking-heading">
-        {t('jump.title')}
+    <section aria-labelledby="recent-title" className="min-w-0">
+      <h2 id="recent-title" className="font-display text-xl font-semibold tracking-heading">
+        {t('recent.title')}
       </h2>
-      <ul className="mt-4 grid gap-3 sm:grid-cols-3">
-        {items.map((item) => (
-          <li key={item.id}>
-            <Link
-              to={item.href}
-              className="press flex h-full flex-col gap-1 rounded-lg border border-border p-4 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:shadow-focus focus-visible:outline-none"
-            >
-              <span className="font-semibold">{item.title}</span>
-              <span className="text-sm text-fg-muted">{item.body}</span>
-            </Link>
-          </li>
-        ))}
+      <ul className="mt-3 border-y border-border">
+        {pages.map(({ page, project }) => {
+          const level = levels.data?.find((item) => item.rank === page.level_rank)
+          return (
+            <li key={page.id} className="border-t border-border first:border-t-0">
+              <Link
+                to={pagePaths.page(workspace.slug, project.slug, page.id)}
+                className="flex items-center gap-3 rounded-sm px-2 py-2.5 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:shadow-focus focus-visible:outline-none"
+              >
+                <PageIcon kind={page.kind} icon={page.icon} className="text-fg-subtle" />
+                <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
+                  <span
+                    className={
+                      page.title ? 'min-w-0 flex-1 truncate font-medium' : 'flex-1 text-fg-subtle'
+                    }
+                  >
+                    {page.title || t('recent.untitled')}
+                  </span>
+                  <span className="truncate text-xs text-fg-subtle sm:max-w-[40%] sm:text-sm">
+                    {project.name}
+                  </span>
+                </span>
+                {showLevels && level ? <LevelTag level={level} /> : null}
+                <span className="hidden text-xs whitespace-nowrap text-fg-subtle sm:inline">
+                  {timeAgo(page.updated_at, i18n.language)}
+                </span>
+              </Link>
+            </li>
+          )
+        })}
       </ul>
     </section>
   )

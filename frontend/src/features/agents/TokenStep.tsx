@@ -75,7 +75,7 @@ export function TokenStep({ choice, onChange, tokens, workspaceId }: TokenStepPr
       ) : null}
 
       {choice.mode === 'new' || usable.length === 0 ? (
-        <div className="rounded-lg border border-border p-4 sm:p-5">
+        <div>
           <TokenForm
             layout="page"
             workspaceId={workspaceId}

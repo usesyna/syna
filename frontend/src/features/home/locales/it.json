@@ -34,20 +34,9 @@
       "action": "Apri {{project}}"
     }
   },
-  "jump": {
-    "title": "Parti da qui",
-    "ask": {
-      "title": "Fai una domanda",
-      "body": "Ottieni una risposta breve, con le fonti da cui arriva."
-    },
-    "search": {
-      "title": "Cerca",
-      "body": "Trova una pagina, un fatto o un messaggio in tutto lo spazio."
-    },
-    "project": {
-      "title": "Apri {{project}}",
-      "body": "Riparti da dove sono le pagine."
-    }
+  "recent": {
+    "title": "Aggiornate di recente",
+    "untitled": "Senza titolo"
   },
   "checklist": {
     "title": "Configura Syna",

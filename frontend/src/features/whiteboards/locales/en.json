@@ -7,8 +7,7 @@
   "project": {
     "title": "Whiteboards",
     "new": "New whiteboard",
-    "emptyTitle": "No whiteboards yet",
-    "emptyBody": "Sketch an idea, map a system or run a retro together. Everyone in the project draws on the same board, live.",
+    "emptyTitle": "No whiteboards yet.",
     "previewAlt": "Preview of {{title}}",
     "blank": "Nothing drawn yet",
     "noPreview": "No preview yet",

@@ -19,7 +19,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 import type { Level, Project, Workspace } from '@/api/hooks'
 import { useLevels, useProjects } from '@/api/hooks'
-import { LevelTag } from '@/components/LevelTag'
+import { defaultLevelKey, levelName } from '@/components/LevelTag'
 import { Avatar } from '@/components/ui/Avatar'
 import { Count } from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/Button'
@@ -111,6 +111,8 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
     label: string,
     group: ConversationGroup,
     trailing?: ReactNode,
+    /** Right after the name, where hovering does not cover it (the level dot). */
+    badge?: ReactNode,
   ) => {
     const { unread, count } = unreadOf(conversation)
     const muted = conversation.membership?.muted
@@ -142,7 +144,14 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
             )}
           >
             {icon}
-            <span className="min-w-0 flex-1 truncate">{label}</span>
+            {badge ? (
+              <span className="flex min-w-0 flex-1 items-center gap-1">
+                <span className="min-w-0 truncate">{label}</span>
+                {badge}
+              </span>
+            ) : (
+              <span className="min-w-0 flex-1 truncate">{label}</span>
+            )}
             <span className={cn('inline-flex items-center gap-2', yields)}>
               {trailing}
               {hasDraft && !current ? (
@@ -161,7 +170,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
   const projectTag = (channel: Conversation, project: Project) => {
     if (channel.level_rank === project.default_level_rank) return null
     const level = levels?.find((item: Level) => item.rank === channel.level_rank)
-    return level ? <LevelTag level={level} plain className="shrink-0 text-2xs" /> : null
+    return level ? <LevelDot level={level} /> : null
   }
 
   const directRow = (conversation: Conversation, group: ConversationGroup) => {
@@ -308,6 +317,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
                       ),
                       conversation.name ?? '',
                       group,
+                      undefined,
                       group.project ? projectTag(conversation, group.project) : undefined,
                     )
                   : directRow(conversation, group),
@@ -395,6 +405,7 @@ function Group({
             list={list}
             id={groupKey}
             name={label}
+            touch={false}
             className="top-[calc(50%+2px)]"
           />
         ) : null}
@@ -455,5 +466,31 @@ function ArrangedRow({
         <FavouriteMenuItem target={{ kind: 'conversation', target_id: id }} name={name} />
       </ArrangeMenu>
     </div>
+  )
+}
+
+const LEVEL_DOT: Record<string, string> = {
+  public: 'bg-level-public',
+  internal: 'bg-level-internal',
+  restricted: 'bg-level-restricted',
+  confidential: 'bg-level-confidential',
+}
+
+/** A channel's level when it differs from its project's: a dot, named in a tooltip. */
+function LevelDot({ level }: { level: Level }) {
+  const { t } = useTranslation()
+  const name = levelName(level, t)
+  const key = defaultLevelKey(level)
+  return (
+    <Tooltip content={name}>
+      <span className="inline-grid size-4 shrink-0 place-items-center">
+        <i
+          aria-hidden
+          className={cn('size-1.5 rounded-full', key && LEVEL_DOT[key])}
+          style={key ? undefined : { backgroundColor: level.color }}
+        />
+        <span className="sr-only">{name}</span>
+      </span>
+    </Tooltip>
   )
 }
