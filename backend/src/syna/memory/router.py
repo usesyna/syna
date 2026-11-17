@@ -165,12 +165,15 @@ async def _search_items(
         cursor=filters.cursor,
     )
     scope = permissions.access_scope_cte(principal)
-    readable = await session.scalars(
+    stmt = (
         select(MemoryItem)
         .join(scope, access.readable(principal, scope))
         .where(MemoryItem.id.in_([hit.item_id for hit in found.hits]))
     )
-    by_id = {item.id: item for item in readable}
+    if filters.label is not None:
+        # The search knows no labels: a page of what it found can come back shorter.
+        stmt = stmt.where(MemoryItem.labels.contains([filters.label]))
+    by_id = {item.id: item for item in await session.scalars(stmt)}
     items = [by_id[hit.item_id] for hit in found.hits if hit.item_id in by_id]
     return MemoryPage(
         items=await _items_out(session, principal, items), next_cursor=found.next_cursor

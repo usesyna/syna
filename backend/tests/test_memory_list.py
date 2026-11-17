@@ -6,8 +6,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.memory.models import MemoryItem, MemoryKind
+from syna.messaging import tasks as messaging_tasks
 
 from .conftest import Actor, Api, World
+from .messaging import create_channel, post
 from .search_support import imported, search
 from .test_memory_api import fact, note
 
@@ -75,6 +77,36 @@ async def test_text_search_inside_the_list_follows_the_access_rules_of_search(
     assert (await listed(world.editor, q="basil parsley"))["items"] == []
 
 
+async def test_text_search_follows_the_conversations_option_of_a_token(
+    world: World, api: Api, library: dict
+) -> None:
+    """The search of the list is the search: a token without the conversations option gets
+    nothing a conversation contributed, and a fact resting only on one neither."""
+    channel = await create_channel(world.editor, world.general, "kitchen")
+    await post(world.editor, channel, "Parsley is out of stock until Friday")
+    await messaging_tasks.sync_memory.func(conversation_id=channel["id"])
+    session = await listed(world.editor, q="parsley")
+    [mirrored] = [item for item in session["items"] if item["source_type"] == "messaging"]
+    said = await fact(
+        world.editor, "Parsley is short this week", evidence_ids=[mirrored["id"]], title="Said"
+    )
+    from_conversations = {mirrored["id"], said["id"]}
+    session = await listed(world.editor, q="parsley")
+    assert from_conversations <= {item["id"] for item in session["items"]}
+
+    without, _ = await api.token(world.editor)
+    opted, _ = await api.token(world.editor, include_conversations=True)
+    plain = await without.get("/memory/items", params={"q": "parsley"})
+    assert plain.status_code == 200, plain.text
+    assert {item["id"] for item in plain.json()["items"]} == {
+        item["id"] for item in session["items"]
+    } - from_conversations
+    assert "out of stock" not in plain.text
+    assert "short this week" not in plain.text
+    everything = await listed(opted, q="parsley")
+    assert from_conversations <= {item["id"] for item in everything["items"]}
+
+
 async def test_text_search_combines_with_the_filters_of_the_list(
     world: World, library: dict
 ) -> None:
@@ -108,6 +140,13 @@ async def test_text_search_combines_with_the_filters_of_the_list(
     # Only the readable items are ever found, whatever the filter asks for.
     assert (await listed(world.viewer, q="parsley", level_rank=20))["items"] == []
     assert (await listed(world.viewer, q="parsley", project_id=world.secret))["items"] == []
+
+
+async def test_text_search_combines_with_the_label_filter(world: World, library: dict) -> None:
+    await note(world.editor, world.general, "Parsley order", labels=["urgent"])
+    assert names(await listed(world.editor, q="parsley", label="urgent")) == ["Parsley order"]
+    assert names(await listed(world.editor, q="parsley", label="nothing")) == []
+    assert "Parsley order" in names(await listed(world.editor, q="parsley"))
 
 
 async def test_text_search_has_pages_and_leaves_the_trash_out(world: World, library: dict) -> None:
