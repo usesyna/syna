@@ -663,5 +663,16 @@
     "labels": "le etichette che scegli",
     "people": "le persone che scegli",
     "connection": "esegui un'azione in uno strumento collegato"
+  },
+  "matches": {
+    "none": "Nessuno degli ultimi elementi corrisponde ancora. Allarga una condizione, o controlla le altre.",
+    "count_one": "1 degli ultimi elementi corrisponderebbe",
+    "count_other": "{{count}} degli ultimi elementi corrisponderebbero",
+    "atLeast_one": "Almeno {{count}} degli ultimi elementi corrisponderebbe",
+    "atLeast_other": "Almeno {{count}} degli ultimi elementi corrisponderebbero",
+    "list": "Esempi di elementi su cui agirebbe",
+    "more_one": "e altri {{count}}",
+    "more_other": "e altri {{count}}",
+    "note": "Sono elencati solo gli elementi che tu e chi possiede la regola potete leggere."
   }
 }

@@ -663,5 +663,16 @@
     "labels": "the labels you choose",
     "people": "the people you choose",
     "connection": "run an action in a connected tool"
+  },
+  "matches": {
+    "none": "None of the latest items match yet. Loosen a condition, or check the others.",
+    "count_one": "1 of the latest items would match",
+    "count_other": "{{count}} of the latest items would match",
+    "atLeast_one": "At least {{count}} of the latest items would match",
+    "atLeast_other": "At least {{count}} of the latest items would match",
+    "list": "Examples of items it would act on",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
+    "note": "Only items you and the rule's owner can read are listed."
   }
 }

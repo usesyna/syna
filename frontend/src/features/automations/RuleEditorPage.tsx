@@ -40,6 +40,7 @@ import { ruleScopes } from './parts'
 import { automationPaths } from './paths'
 import type { Part, SentenceContext } from './sentence'
 import { describeRule, modeOf, ruleName, usesConditions } from './sentence'
+import { MatchPreview } from './MatchPreview'
 import { TestPanel } from './TestPanel'
 import './automations.css'
 import { useSentenceContext } from './useSentence'
@@ -324,6 +325,7 @@ function Editor({
               ) : null
             })}
           </div>
+          {usesConditions(draft) ? <MatchPreview workspace={workspace} draft={draft} /> : null}
           <p className="text-sm text-fg-muted">
             {!rule
               ? t('editor.owner.new')
