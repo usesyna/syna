@@ -187,5 +187,27 @@
     "group": "Pages",
     "newPage": "New page in {{project}}",
     "recent": "Recent pages"
+  },
+  "references": {
+    "group": "References",
+    "label": "Insert a link or a citation",
+    "cite": "Cite a memory",
+    "citeHelp": "An issue, a fact or a note, shown to each reader as they may see it",
+    "link": "Link a page",
+    "linkHelp": "Another page of this workspace",
+    "pages": "Pages",
+    "memories": "Memories",
+    "recent": "Recent pages",
+    "type": "Type to find a page or a memory",
+    "typeMemory": "Type the title of an issue, a fact or a note",
+    "empty": "Nothing with that title. Try another word.",
+    "searching": "Searching",
+    "insert": "to insert",
+    "loading": "Finding the reference",
+    "open": "Open",
+    "fewerReaders_zero": "None of the {{total}} readers of this page can see this: they see a restricted reference.",
+    "fewerReaders_one": "Only 1 of the {{total}} readers of this page can see this; the others see a restricted reference.",
+    "fewerReaders_other": "Only {{readers}} of the {{total}} readers of this page can see this; the others see a restricted reference.",
+    "linkedFrom": "Linked from"
   }
 }

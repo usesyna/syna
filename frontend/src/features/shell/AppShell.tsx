@@ -1,11 +1,11 @@
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useCallback, useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { CommandPalette } from './CommandPalette'
-import type { PaletteCommand } from './CommandPalette'
+import type { PaletteCommand, PaletteSearchProps } from './CommandPalette'
 import { ShellContext } from './ShellContext'
 import type { ShellContextValue } from './ShellContext'
 
@@ -28,6 +28,8 @@ interface AppShellProps {
   defaultPanelOpen?: boolean
   /** Commands listed in the palette (⌘K / Ctrl+K). */
   commands?: PaletteCommand[]
+  /** Looks up what is typed in the palette, such as pages and memories. */
+  paletteSearch?: ComponentType<PaletteSearchProps>
 }
 
 export function AppShell({
@@ -38,6 +40,7 @@ export function AppShell({
   panelLabel = '',
   defaultPanelOpen = true,
   commands = [],
+  paletteSearch,
 }: AppShellProps) {
   const { t } = useTranslation()
   const sidebarDocked = useMediaQuery(SIDEBAR_DOCKED)
@@ -132,7 +135,12 @@ export function AppShell({
         </DialogPrimitive.Root>
       ) : null}
 
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} commands={commands} />
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        commands={commands}
+        search={paletteSearch}
+      />
     </ShellContext.Provider>
   )
 }

@@ -20,15 +20,17 @@ import { KIND_FILTERS, hasFilters } from './filters'
 import type { MemoryFilters } from './filters'
 import { useSourceName } from './marks'
 
-interface Option {
+export interface FilterOption {
   value: string
   label: string
+  /** How many results have it, among the ones the person can see. */
+  count?: number
 }
 
 const ALL = '__all'
 
 /** A chip that shows the chosen value, or the name of the filter while none is chosen. */
-function FilterMenu({
+export function FilterMenu({
   label,
   value,
   options,
@@ -36,7 +38,7 @@ function FilterMenu({
 }: {
   label: string
   value: string | undefined
-  options: Option[]
+  options: FilterOption[]
   onChange: (value: string | undefined) => void
 }) {
   const { t } = useTranslation('memories')
@@ -87,7 +89,14 @@ function FilterMenu({
           <DropdownMenuRadioItem value={ALL}>{t('filters.any')}</DropdownMenuRadioItem>
           {options.map((option) => (
             <DropdownMenuRadioItem key={option.value} value={option.value}>
-              {option.label}
+              {option.count === undefined ? (
+                option.label
+              ) : (
+                <span className="flex items-baseline gap-4">
+                  <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                  <span className="text-xs text-fg-subtle tabular-nums">{option.count}</span>
+                </span>
+              )}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

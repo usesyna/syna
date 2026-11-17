@@ -1,4 +1,5 @@
-import { ArrowUpRight, Shield } from 'lucide-react'
+import { ArrowUpRight, Shield, Trash2 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { HoverCard } from 'radix-ui'
 import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +23,8 @@ interface CitationChipProps extends Omit<ComponentProps<'a'>, 'title'> {
   /** The short handle of the memory: an issue key, a PR number, a file name. */
   citeKey: string
   title?: string
+  /** In place of the glyph of the source, such as the one of a fact or a page. */
+  icon?: LucideIcon
   /** Draws the open state with its connector, for a preview shown below. */
   open?: boolean
   /** Length of the connector in pixels when open. */
@@ -33,13 +36,15 @@ export function CitationChip({
   source,
   citeKey,
   title,
+  icon,
   open,
   linkLength,
   className,
   style,
   ...props
 }: CitationChipProps) {
-  const { icon: Icon, vars } = SOURCE_STYLES[source]
+  const { icon: sourceIcon, vars } = SOURCE_STYLES[source]
+  const Icon = icon ?? sourceIcon
   return (
     <a
       data-state={open ? 'open' : undefined}
@@ -69,8 +74,17 @@ export function CitationChip({
   )
 }
 
-/** A citation the reader is not cleared to open. Says so without revealing what it is. */
-export function CitationUnavailable({ className }: { className?: string }) {
+/**
+ * A citation the reader is not cleared to open, or one whose memory was removed.
+ * Says so without revealing what it is.
+ */
+export function CitationUnavailable({
+  removed = false,
+  className,
+}: {
+  removed?: boolean
+  className?: string
+}) {
   const { t } = useTranslation()
   return (
     <span
@@ -80,8 +94,10 @@ export function CitationUnavailable({ className }: { className?: string }) {
         className,
       )}
     >
-      <Shield aria-hidden />
-      <span className="font-medium">{t('citation.noAccess')}</span>
+      {removed ? <Trash2 aria-hidden /> : <Shield aria-hidden />}
+      <span className="font-medium">
+        {removed ? t('citation.removed') : t('citation.noAccess')}
+      </span>
     </span>
   )
 }

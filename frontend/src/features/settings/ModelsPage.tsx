@@ -22,6 +22,7 @@ import { useToast } from '@/lib/toast'
 import { settingsKeys, useModels, useWorkspaceSettings } from './api'
 import type { ModelSlot } from './api'
 import { testProblem } from './models'
+import { SearchIndexSection } from './SearchIndexSection'
 import { SettingsPage } from './SettingsPage'
 import { UsageSection } from './UsageSection'
 
@@ -68,6 +69,7 @@ export function ModelsPage() {
         </div>
       </section>
       {workspace.kind === 'company' ? <CeilingSection /> : null}
+      <SearchIndexSection />
       <UsageSection />
     </SettingsPage>
   )

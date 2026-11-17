@@ -1,13 +1,19 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { CommandPalette } from './CommandPalette'
-import type { PaletteCommand } from './CommandPalette'
+import type { PaletteCommand, PaletteSearchProps } from './CommandPalette'
 
-function Harness({ commands }: { commands: PaletteCommand[] }) {
+function Harness({
+  commands,
+  search,
+}: {
+  commands: PaletteCommand[]
+  search?: (props: PaletteSearchProps) => null
+}) {
   const [open, setOpen] = useState(false)
-  return <CommandPalette open={open} onOpenChange={setOpen} commands={commands} />
+  return <CommandPalette open={open} onOpenChange={setOpen} commands={commands} search={search} />
 }
 
 describe('CommandPalette', () => {
@@ -49,5 +55,55 @@ describe('CommandPalette', () => {
     await user.keyboard('{Enter}')
     expect(openRoadmap).toHaveBeenCalledOnce()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('lists what a search source finds first, its footer last, and opens a new tab with ⌘↵', async () => {
+    const user = userEvent.setup()
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const openPage = vi.fn()
+    function Source({ query, onResults }: PaletteSearchProps) {
+      useEffect(() => {
+        onResults(
+          query
+            ? {
+                loading: false,
+                commands: [
+                  {
+                    id: 'page-1',
+                    label: 'Roadmap 2027',
+                    group: 'Pages',
+                    href: '/w/acme/p/x/pages/1',
+                    onSelect: openPage,
+                  },
+                ],
+                footer: {
+                  id: 'all',
+                  label: `Search everywhere for ${query}`,
+                  group: 'Search',
+                  onSelect: () => {},
+                },
+              }
+            : { loading: false, commands: [] },
+        )
+      }, [query, onResults])
+      return null
+    }
+    render(
+      <Harness
+        search={Source}
+        commands={[
+          { id: 'home', label: 'Home', group: 'Go to', onSelect: () => {} },
+          { id: 'page-1', label: 'Roadmap 2027', group: 'Recent', onSelect: () => {} },
+        ]}
+      />,
+    )
+    await user.keyboard('{Control>}k{/Control}')
+    await user.keyboard('road')
+    const options = screen.getAllByRole('option').map((option) => option.textContent)
+    expect(options).toEqual(['Roadmap 2027', 'Search everywhere for road'])
+    await user.keyboard('{Control>}{Enter}{/Control}')
+    expect(open).toHaveBeenCalledWith('/w/acme/p/x/pages/1', '_blank', 'noopener')
+    expect(openPage).not.toHaveBeenCalled()
+    open.mockRestore()
   })
 })

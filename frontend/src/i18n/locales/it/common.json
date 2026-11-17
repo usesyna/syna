@@ -53,6 +53,7 @@
   },
   "citation": {
     "noAccess": "Fuori dal tuo livello di accesso",
+    "removed": "Non più disponibile",
     "openIn": "Apri in {{source}}",
     "autoExtracted": "Estratto in automatico",
     "preview": "Anteprima del ricordo"
@@ -119,6 +120,7 @@
     "empty": "Nessun risultato. Prova con un'altra parola.",
     "move": "per spostarti",
     "open": "per aprire",
+    "newTab": "nuova scheda",
     "goTo": "Vai a",
     "pages": "Pagine",
     "sources": "Fonti"

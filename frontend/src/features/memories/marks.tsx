@@ -13,16 +13,19 @@ import { itemIcon, itemTypeKey, sourceInfo, sourceVars } from './describe'
 export function ItemLevel({
   rank,
   plain = false,
+  workspaceId,
   className,
 }: {
   rank: number
   /** Without the fill, for dense rows where every item shows its level. */
   plain?: boolean
+  /** The workspace the item lives in, when it is not the current one. */
+  workspaceId?: string
   className?: string
 }) {
   const { t } = useTranslation()
   const workspace = useCurrentWorkspace()
-  const level = useLevels(workspace.id).data?.find((item) => item.rank === rank)
+  const level = useLevels(workspaceId ?? workspace.id).data?.find((item) => item.rank === rank)
   if (!level) {
     return (
       <Badge icon={<Shield aria-hidden className={iconXs} />} className={className}>

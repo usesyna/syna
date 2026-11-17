@@ -13,6 +13,7 @@ import './editor.css'
 import { BlockSideMenu } from './BlockMenu'
 import { getSession, holdSession } from './realtimeSession'
 import type { RealtimeSession } from './realtimeSession'
+import { ReferenceMenu } from './ReferenceMenu'
 import { pageSchema } from './schema'
 import { slashMenuItems, suggestionMenus } from './suggestionMenus'
 import { editorTheme } from './theme'
@@ -191,6 +192,7 @@ function BoundEditor({
         triggerCharacter="/"
         getItems={async (query) => filterSuggestionItems(slashMenuItems(editor, t), query)}
       />
+      <ReferenceMenu />
       {suggestionMenus.map((menu) => (
         <SuggestionMenuController
           key={menu.triggerCharacter}

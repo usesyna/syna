@@ -27,6 +27,8 @@ import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { usePage, useRestorePage, useUpdatePage } from '../api'
 import type { PageOut } from '../api'
+import { BacklinkList, usePageBacklinks } from '../Backlinks'
+import { PageReferencesProvider } from '../editor/references'
 import type { EditorControls, PagePerson } from '../editor/types'
 import { IconPicker } from '../IconPicker'
 import { pagePaths } from '../paths'
@@ -367,21 +369,24 @@ function PageView({
           />
         ) : null}
 
-        <div className="mt-6">
-          <Suspense fallback={<EditorSkeleton />}>
-            <CollaborativeEditor
-              pageId={page.id}
-              user={{ id: me.user.id, name: me.user.name }}
-              canEdit={canEdit}
-              editable={canEdit && !closed}
-              onStatus={onStatus}
-              onPeople={onPeople}
-              controlsRef={controlsRef}
-              onReady={onReady}
-              uploadFile={uploadFile}
-            />
-          </Suspense>
-        </div>
+        <PageReferencesProvider pageId={page.id} workspace={workspace} canEdit={canEdit}>
+          <div className="mt-6">
+            <Suspense fallback={<EditorSkeleton />}>
+              <CollaborativeEditor
+                pageId={page.id}
+                user={{ id: me.user.id, name: me.user.name }}
+                canEdit={canEdit}
+                editable={canEdit && !closed}
+                onStatus={onStatus}
+                onPeople={onPeople}
+                controlsRef={controlsRef}
+                onReady={onReady}
+                uploadFile={uploadFile}
+              />
+            </Suspense>
+          </div>
+        </PageReferencesProvider>
+        <PageBacklinks workspace={workspace} pageId={page.id} />
       </article>
 
       <VersionsPanel
@@ -399,6 +404,21 @@ function PageView({
         />
       ) : null}
     </>
+  )
+}
+
+/** The pages that link here, under the text: only when there are some the reader can open. */
+function PageBacklinks({ workspace, pageId }: { workspace: Workspace; pageId: string }) {
+  const { t } = useTranslation('pages')
+  const backlinks = usePageBacklinks(pageId)
+  if (!backlinks.data?.length) return null
+  return (
+    <section aria-labelledby="page-backlinks" className="mt-16 border-t border-border pt-4">
+      <h2 id="page-backlinks" className="mb-2 text-xs font-semibold text-fg-subtle">
+        {t('references.linkedFrom')}
+      </h2>
+      <BacklinkList workspace={workspace} backlinks={backlinks} />
+    </section>
   )
 }
 

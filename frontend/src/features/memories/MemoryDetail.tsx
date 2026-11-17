@@ -3,7 +3,6 @@ import {
   ArrowUpRight,
   BadgeCheck,
   Ellipsis,
-  FileText,
   Inbox,
   Flag,
   Maximize2,
@@ -22,7 +21,6 @@ import { Link } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { useMe, useProjects } from '@/api/hooks'
-import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Button, IconButton, buttonVariants } from '@/components/ui/Button'
 import { Tooltip } from '@/components/ui/Tooltip'
@@ -34,6 +32,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
 import { iconSm } from '@/components/ui/icon'
+import { BacklinkList } from '@/features/pages/Backlinks'
 import { useCurrentWorkspace, useIsPersonal } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatDate, formatDateTime, formatRelative } from '@/lib/format'
@@ -608,39 +607,10 @@ export function RelatedList({
 function Backlinks({ itemId }: { itemId: string }) {
   const { t } = useTranslation('memories')
   const workspace = useCurrentWorkspace()
-  const projects = useProjects(workspace.id).data ?? []
   const backlinks = useBacklinks(itemId)
   return (
     <Section title={t('detail.citedIn')}>
-      {backlinks.isPending ? (
-        <ListLoading rows={1} className="py-0" />
-      ) : backlinks.isError ? (
-        <p className="text-fg-subtle">{errorMessage(backlinks.error)}</p>
-      ) : backlinks.data.length ? (
-        <ul className="grid gap-1">
-          {backlinks.data.map((page) => {
-            const project = projects.find((entry) => entry.id === page.project_id)
-            const title = page.title || t('detail.untitledPage')
-            return (
-              <li key={page.id} className="flex items-center gap-2">
-                <FileText aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
-                {project ? (
-                  <Link
-                    to={`${paths.project(workspace.slug, project.slug)}/pages/${page.id}`}
-                    className="truncate font-medium text-secondary-text hover:underline"
-                  >
-                    {title}
-                  </Link>
-                ) : (
-                  <span className="truncate">{title}</span>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      ) : (
-        <p className="text-fg-subtle">{t('detail.noBacklinks')}</p>
-      )}
+      <BacklinkList workspace={workspace} backlinks={backlinks} empty={t('detail.noBacklinks')} />
     </Section>
   )
 }

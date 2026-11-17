@@ -1,0 +1,632 @@
+import { Dialog as DialogPrimitive } from 'radix-ui'
+import { History, Search, SearchX, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { isAdminRole, useWorkspaces } from '@/api/hooks'
+import { LoadError } from '@/components/LoadError'
+import { Chip } from '@/components/ui/Badge'
+import { Button, IconButton } from '@/components/ui/Button'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { iconSm, iconXs } from '@/components/ui/icon'
+import { Kbd } from '@/components/ui/Kbd'
+import { SegmentedControl } from '@/components/ui/SegmentedControl'
+import { Spinner } from '@/components/ui/Spinner'
+import { FilterMenu } from '@/features/memories/FilterBar'
+import { useSourceName } from '@/features/memories/marks'
+import { MemoryDetail } from '@/features/memories/MemoryDetail'
+import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
+import { paths } from '@/lib/paths'
+import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
+import { useSearch } from './api'
+import type { SearchFacet, SearchHit, SearchResults } from './api'
+import { useTargetLinks } from './links'
+import {
+  DATE_RANGES,
+  KINDS,
+  activeFilters,
+  readSearch,
+  toQuery,
+  withoutFilters,
+  writeSearch,
+} from './params'
+import type { FilterName, SearchState } from './params'
+import { forgetSearch, recentSearches, rememberSearch } from './recent'
+import { focusResult, ResultList, ResultSkeleton } from './ResultList'
+import { queryWords } from './Snippet'
+
+// The detail docks beside the results from this width, and floats over them below.
+const PANEL_DOCKED = '(min-width: 80rem)'
+// Long enough to skip the keystrokes in between, short enough to feel immediate.
+const TYPING_MS = 180
+
+export function SearchPage() {
+  const { t } = useTranslation('search')
+  const workspace = useCurrentWorkspace()
+  const workspaces = useWorkspaces()
+  const [params, setParams] = useSearchParams()
+  const state = readSearch(params)
+  const selectedId = params.get('item')
+  const narrow = useMediaQuery(NARROW_SCREEN)
+  const docked = useMediaQuery(PANEL_DOCKED)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLOListElement>(null)
+  const [recent, setRecent] = useState(() => recentSearches(workspace.id))
+  usePageTitle(state.q ? t('titleFor', { query: state.q }) : t('title'))
+
+  // The field answers every keystroke; the URL, and the search, follow once typing pauses.
+  // `synced` is the last query the field and the URL agreed on: a URL that moves
+  // away from it was changed elsewhere (back button, palette) and refills the field.
+  const [draft, setDraft] = useState(state.q)
+  const [synced, setSynced] = useState(state.q)
+  if (state.q !== synced) {
+    setSynced(state.q)
+    setDraft(state.q)
+  }
+  const update = useCallback(
+    (change: Partial<SearchState>, options: { push?: boolean } = {}) => {
+      if (change.q !== undefined) setSynced(change.q)
+      setParams((current) => writeSearch(current, { ...readSearch(current), ...change }), {
+        replace: !options.push,
+      })
+    },
+    [setParams],
+  )
+  const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(typingTimer.current), [])
+  const type = (value: string) => {
+    setDraft(value)
+    clearTimeout(typingTimer.current)
+    typingTimer.current = setTimeout(() => update({ q: value.trim() }), TYPING_MS)
+  }
+  /** Searches for a value at once: Enter, a recent search, an example, clearing. */
+  const commit = (value: string) => {
+    clearTimeout(typingTimer.current)
+    setDraft(value)
+    update({ q: value.trim() }, { push: true })
+    if (value.trim()) setRecent(rememberSearch(workspace.id, value))
+  }
+
+  const query = toQuery(state, workspace.id)
+  const search = useSearch(query)
+  const hits = useMemo(() => search.data?.pages.flatMap((page) => page.hits) ?? [], [search.data])
+  const first: SearchResults | undefined = search.data?.pages[0]
+  const typing = draft.trim() !== state.q
+  const stale = search.isPlaceholderData || typing
+  const hrefLinks = useTargetLinks(hits.map((hit) => hit.workspace_id))
+  const words = useMemo(() => queryWords(state.q), [state.q])
+
+  const remember = () => setRecent(rememberSearch(workspace.id, state.q))
+
+  const panelHref = (itemId: string) => {
+    const next = new URLSearchParams(params)
+    next.set('item', itemId)
+    return `?${next.toString()}`
+  }
+  const hrefFor = (hit: SearchHit) => {
+    if (!hit.page_id && hit.workspace_id === workspace.id && !narrow) return panelHref(hit.item_id)
+    return hrefLinks(hit)
+  }
+  const closePanel = useCallback(() => {
+    const id = params.get('item')
+    const next = new URLSearchParams(params)
+    next.delete('item')
+    setParams(next)
+    requestAnimationFrame(() => {
+      const index = hits.findIndex((hit) => hit.item_id === id)
+      focusResult(listRef.current, Math.max(0, index))
+    })
+  }, [params, setParams, hits])
+
+  // Infinite scroll: the next page loads as the end of the list comes into view.
+  const sentinel = useRef<HTMLDivElement>(null)
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = search
+  useEffect(() => {
+    const target = sentinel.current
+    if (!target || !hasNextPage) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && !isFetchingNextPage) {
+          void fetchNextPage()
+        }
+      },
+      { rootMargin: '400px 0px' },
+    )
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, hits.length])
+
+  // "/" puts the keyboard back in the field from anywhere on the page.
+  useEffect(() => {
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) {
+        return
+      }
+      event.preventDefault()
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  function onInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'ArrowDown' && hits.length) {
+      event.preventDefault()
+      focusResult(listRef.current, 0)
+    } else if (event.key === 'Enter') {
+      event.preventDefault()
+      commit(draft)
+    } else if (event.key === 'Escape' && draft) {
+      event.preventDefault()
+      commit('')
+    }
+  }
+
+  const multipleWorkspaces = workspaces.length > 1
+  const filters = activeFilters(state)
+  const total = first ? first.facets.kinds.reduce((sum, facet) => sum + facet.count, 0) : 0
+
+  const showPanel = Boolean(selectedId) && !narrow
+  const detail = selectedId ? (
+    <MemoryDetail
+      key={selectedId}
+      itemId={selectedId}
+      variant="panel"
+      hrefFor={panelHref}
+      onClose={closePanel}
+      onTrashed={closePanel}
+    />
+  ) : null
+
+  return (
+    <div className="flex h-full min-h-0">
+      <div className="relative min-w-0 flex-1 overflow-y-auto">
+        <header className="z-2 border-b border-border bg-surface px-5 pt-6 pb-3 sm:sticky sm:top-0 sm:px-8 sm:pt-8">
+          <div className="flex items-center gap-3">
+            <label className="relative flex min-w-0 flex-1 items-center gap-3">
+              <span className="sr-only">{t('field.label')}</span>
+              {search.isFetching && !search.isFetchingNextPage ? (
+                <Spinner className="size-5 shrink-0 text-fg-subtle" />
+              ) : (
+                <Search aria-hidden className="size-5 shrink-0 text-fg-subtle" />
+              )}
+              <input
+                ref={inputRef}
+                type="search"
+                autoFocus
+                enterKeyHint="search"
+                autoComplete="off"
+                spellCheck={false}
+                value={draft}
+                placeholder={t('field.placeholder')}
+                onChange={(event) => type(event.target.value)}
+                onKeyDown={onInputKeyDown}
+                aria-describedby="search-help"
+                className="h-11 min-w-0 flex-1 bg-transparent font-display text-2xl font-semibold tracking-heading text-fg caret-accent outline-none placeholder:font-normal placeholder:text-fg-subtle [&::-webkit-search-cancel-button]:appearance-none"
+              />
+            </label>
+            {draft ? (
+              <IconButton
+                label={t('field.clear')}
+                size="sm"
+                icon={<X aria-hidden />}
+                onClick={() => {
+                  commit('')
+                  inputRef.current?.focus()
+                }}
+              />
+            ) : (
+              <Kbd className="hidden sm:inline-flex">/</Kbd>
+            )}
+          </div>
+          <p id="search-help" className="sr-only">
+            {t('field.help')}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {multipleWorkspaces ? (
+              <SegmentedControl
+                label={t('scope.label')}
+                value={state.all ? 'all' : 'here'}
+                onValueChange={(scope) =>
+                  update({ all: scope === 'all', workspace: undefined, project: undefined })
+                }
+                options={[
+                  { value: 'here', label: t('scope.here') },
+                  { value: 'all', label: t('scope.all') },
+                ]}
+              />
+            ) : null}
+            {state.q ? (
+              <FilterChips state={state} facets={first?.facets} onChange={update} />
+            ) : null}
+          </div>
+        </header>
+
+        <div aria-live="polite" className="sr-only">
+          {first && !stale
+            ? hits.length
+              ? t('results.announce', { count: total })
+              : t('empty.announce')
+            : ''}
+        </div>
+
+        {!state.q && !draft.trim() ? (
+          <FirstUse
+            recent={recent}
+            onPick={commit}
+            onForget={(value) => setRecent(forgetSearch(workspace.id, value))}
+          />
+        ) : search.isError && !hits.length ? (
+          <LoadError error={search.error} onRetry={() => void search.refetch()} />
+        ) : !first ? (
+          <ResultSkeleton />
+        ) : (
+          <div
+            className={cn(
+              'transition-opacity duration-(--duration-base) ease-out motion-reduce:transition-none',
+              stale && 'opacity-60',
+            )}
+          >
+            <StatusLine
+              results={first}
+              total={hits.length ? total : 0}
+              canManage={isAdminRole(workspace.role)}
+              settingsHref={paths.settings(workspace.slug, 'models')}
+            />
+            {hits.length ? (
+              <>
+                <ResultList
+                  hits={hits}
+                  words={words}
+                  hrefFor={hrefFor}
+                  selectedId={selectedId}
+                  showWorkspace={state.all}
+                  onOpen={remember}
+                  inputRef={inputRef}
+                  listRef={listRef}
+                />
+                <div
+                  ref={sentinel}
+                  className="flex h-16 items-center justify-center gap-2 px-5 text-xs text-fg-subtle"
+                >
+                  {isFetchingNextPage ? (
+                    <>
+                      <Spinner /> {t('results.loadingMore')}
+                    </>
+                  ) : hasNextPage ? (
+                    <Button size="sm" variant="ghost" onClick={() => void fetchNextPage()}>
+                      {t('results.loadMore')}
+                    </Button>
+                  ) : (
+                    t('results.end')
+                  )}
+                </div>
+              </>
+            ) : (
+              <NoResults
+                state={state}
+                filters={filters}
+                multipleWorkspaces={multipleWorkspaces}
+                onChange={update}
+              />
+            )}
+          </div>
+        )}
+      </div>
+
+      {showPanel && docked ? (
+        <aside
+          aria-label={t('detail')}
+          className="w-120 shrink-0 overflow-y-auto border-l border-border bg-panel transition-[opacity,translate] duration-(--duration-base) ease-out starting:translate-x-3 starting:opacity-0 motion-reduce:transition-none"
+        >
+          {detail}
+        </aside>
+      ) : null}
+      {!docked && !narrow ? (
+        <DialogPrimitive.Root
+          open={showPanel}
+          onOpenChange={(open) => {
+            if (!open) closePanel()
+          }}
+        >
+          <DialogPrimitive.Portal>
+            <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-overlay" />
+            <DialogPrimitive.Content
+              data-memory-sheet
+              aria-describedby={undefined}
+              className="fixed inset-y-0 right-0 z-40 w-120 max-w-full overflow-y-auto bg-panel shadow-dialog outline-none transition-[opacity,translate] duration-(--duration-base) ease-out starting:translate-x-4 starting:opacity-0 motion-reduce:transition-none"
+            >
+              <DialogPrimitive.Title className="sr-only">{t('detail')}</DialogPrimitive.Title>
+              {detail}
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
+      ) : null}
+      {selectedId && narrow ? (
+        <NarrowRedirect to={paths.memory(workspace.slug, selectedId)} />
+      ) : null}
+    </div>
+  )
+}
+
+/** A shared link with ?item= opened on a phone: the memory gets a page of its own there. */
+function NarrowRedirect({ to }: { to: string }) {
+  const navigate = useNavigate()
+  useEffect(() => {
+    void navigate(to, { replace: true })
+  }, [to, navigate])
+  return null
+}
+
+function FilterChips({
+  state,
+  facets,
+  onChange,
+}: {
+  state: SearchState
+  facets: SearchResults['facets'] | undefined
+  onChange: (change: Partial<SearchState>) => void
+}) {
+  const { t } = useTranslation('search')
+  const { t: tMemories } = useTranslation('memories')
+  const sourceName = useSourceName()
+
+  // The chosen value stays offered even when the results no longer carry it.
+  const options = (
+    values: SearchFacet[] | undefined,
+    chosen: string | undefined,
+    label: (value: string, facet?: SearchFacet) => string,
+  ) => {
+    const list = (values ?? []).map((facet) => ({
+      value: facet.value,
+      label: label(facet.value, facet),
+      count: facet.count,
+    }))
+    if (chosen && !list.some((option) => option.value === chosen)) {
+      list.unshift({ value: chosen, label: label(chosen), count: 0 })
+    }
+    return list
+  }
+  const kinds = new Map(facets?.kinds.map((facet) => [facet.value, facet]))
+
+  return (
+    <div role="group" aria-label={t('filters.label')} className="flex flex-wrap gap-1.5">
+      <FilterMenu
+        label={t('filters.kind')}
+        value={state.kind}
+        options={KINDS.map((kind) => ({
+          value: kind,
+          label: t(`kinds.${kind}`),
+          count: kinds.get(kind)?.count ?? 0,
+        }))}
+        onChange={(kind) => onChange({ kind: kind as SearchState['kind'] })}
+      />
+      <FilterMenu
+        label={t('filters.source')}
+        value={state.source}
+        options={options(facets?.source_types, state.source, (value) => sourceName(value))}
+        onChange={(source) => onChange({ source })}
+      />
+      {state.all && ((facets?.workspaces.length ?? 0) > 1 || state.workspace) ? (
+        <FilterMenu
+          label={t('filters.workspace')}
+          value={state.workspace}
+          options={options(
+            facets?.workspaces,
+            state.workspace,
+            (_value, facet) => facet?.label ?? t('filters.thisOne'),
+          )}
+          onChange={(workspace) => onChange({ workspace, project: undefined })}
+        />
+      ) : null}
+      {(facets?.projects.length ?? 0) > 1 || state.project ? (
+        <FilterMenu
+          label={t('filters.project')}
+          value={state.project}
+          options={options(
+            facets?.projects,
+            state.project,
+            (_value, facet) => facet?.label ?? t('filters.thisOne'),
+          )}
+          onChange={(project) => onChange({ project })}
+        />
+      ) : null}
+      <FilterMenu
+        label={t('filters.date')}
+        value={state.date}
+        options={DATE_RANGES.map((range) => ({ value: range, label: t(`dates.${range}`) }))}
+        onChange={(date) => onChange({ date: date as SearchState['date'] })}
+      />
+      <Chip pressed={state.verified} onClick={() => onChange({ verified: !state.verified })}>
+        {tMemories('trust.verified')}
+      </Chip>
+    </div>
+  )
+}
+
+/** Words only, and that results depend on access: said once, quietly, above the results. */
+function StatusLine({
+  results,
+  total,
+  canManage,
+  settingsHref,
+}: {
+  results: SearchResults
+  total: number
+  canManage: boolean
+  settingsHref: string
+}) {
+  const { t } = useTranslation('search')
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 pt-3 pb-2 text-xs text-fg-subtle sm:px-8">
+      {total ? (
+        <span className="font-semibold text-fg-muted tabular-nums">
+          {t('results.count', { count: total })}
+        </span>
+      ) : null}
+      <span>{t('results.access')}</span>
+      {results.mode === 'text' ? (
+        <span className="basis-full sm:basis-auto">
+          {results.notice === 'provider_error' ? t('notice.providerError') : t('notice.noModel')}
+          {canManage ? (
+            <>
+              {' '}
+              <Link to={settingsHref} className="font-semibold text-secondary-text hover:underline">
+                {results.notice === 'provider_error'
+                  ? t('notice.checkModel')
+                  : t('notice.setUpModel')}
+              </Link>
+            </>
+          ) : null}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+const EXAMPLES = ['example1', 'example2', 'example3'] as const
+
+/** Before the first word: what search is for, how to use it, and where the person left off. */
+function FirstUse({
+  recent,
+  onPick,
+  onForget,
+}: {
+  recent: string[]
+  onPick: (value: string) => void
+  onForget: (value: string) => void
+}) {
+  const { t } = useTranslation('search')
+  return (
+    <div className="grid max-w-(--measure) gap-10 px-5 py-10 sm:px-8">
+      {recent.length ? (
+        <section aria-labelledby="recent-searches">
+          <h2 id="recent-searches" className="text-xs font-semibold text-fg-subtle">
+            {t('first.recent')}
+          </h2>
+          <ul className="mt-2 grid">
+            {recent.map((value) => (
+              <li key={value} className="group/recent flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onPick(value)}
+                  className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-sm px-2 -ml-2 text-left text-fg transition-colors duration-(--duration-fast) hover:bg-subtle focus-visible:bg-subtle focus-visible:outline-none"
+                >
+                  <History aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
+                  <span className="truncate">{value}</span>
+                </button>
+                <IconButton
+                  label={t('first.forget', { query: value })}
+                  size="xs"
+                  icon={<X aria-hidden className={iconXs} />}
+                  onClick={() => onForget(value)}
+                  className="opacity-0 group-hover/recent:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      <section aria-labelledby="search-intro">
+        <h2
+          id="search-intro"
+          className="font-display text-xl leading-snug font-semibold tracking-heading"
+        >
+          {t('first.title')}
+        </h2>
+        <p className="mt-1 text-fg-muted">{t('first.body')}</p>
+        <ul className="mt-4 flex flex-wrap gap-1.5">
+          {EXAMPLES.map((key) => (
+            <li key={key}>
+              <Chip onClick={() => onPick(t(`first.${key}`))}>{t(`first.${key}`)}</Chip>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section aria-labelledby="search-tips">
+        <h2 id="search-tips" className="text-xs font-semibold text-fg-subtle">
+          {t('first.tips')}
+        </h2>
+        <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+          {(['phrase', 'exclude', 'either'] as const).map((tip) => (
+            <div key={tip} className="contents">
+              <dt>
+                <code className="rounded-xs bg-muted px-1.5 py-0.5 font-mono text-xs text-fg">
+                  {t(`tips.${tip}Example`)}
+                </code>
+              </dt>
+              <dd className="text-fg-muted">{t(`tips.${tip}`)}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </div>
+  )
+}
+
+/** Nothing matched: what was searched, which filters narrowed it, and how to widen it. */
+function NoResults({
+  state,
+  filters,
+  multipleWorkspaces,
+  onChange,
+}: {
+  state: SearchState
+  filters: FilterName[]
+  multipleWorkspaces: boolean
+  onChange: (change: Partial<SearchState>) => void
+}) {
+  const { t } = useTranslation('search')
+  return (
+    <div className="px-5 py-10 sm:px-8">
+      <EmptyState
+        icon={SearchX}
+        titleAs="h2"
+        title={
+          <Trans
+            t={t}
+            i18nKey="empty.title"
+            values={{ query: state.q }}
+            components={{ q: <q className="text-fg" /> }}
+          />
+        }
+        description={
+          filters.length ? t('empty.withFilters', { count: filters.length }) : t('empty.body')
+        }
+        actions={
+          <>
+            {filters.length ? (
+              <Button variant="primary" onClick={() => onChange(withoutFilters(state))}>
+                {t('empty.clearFilters')}
+              </Button>
+            ) : null}
+            {multipleWorkspaces && !state.all ? (
+              <Button onClick={() => onChange({ all: true, project: undefined })}>
+                {t('empty.searchAll')}
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+      {filters.length ? (
+        <ul className="mt-4 flex flex-wrap gap-1.5" aria-label={t('empty.activeFilters')}>
+          {filters.map((name) => (
+            <li key={name}>
+              <Chip onClick={() => onChange({ [name]: name === 'verified' ? false : undefined })}>
+                {t(`filters.${name}`)}
+                <X aria-hidden className={iconXs} />
+                <span className="sr-only">{t('empty.removeFilter')}</span>
+              </Chip>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="mt-6 text-sm text-fg-subtle">{t('results.access')}</p>
+    </div>
+  )
+}

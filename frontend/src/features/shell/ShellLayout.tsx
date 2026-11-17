@@ -23,6 +23,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
+import { PaletteSearch } from '@/features/search/PaletteSearch'
 import { useSourceShell } from '@/features/sources/useSourceShell'
 import { lastWorkspace, paths, rememberWorkspace } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -182,6 +183,7 @@ export function ShellLayout() {
       label: item.label,
       group: t('palette.goTo'),
       icon: item.icon,
+      href: item.href,
       onSelect: () => void navigate(item.href),
     })),
     ...(workspace.role === 'viewer'
@@ -201,6 +203,7 @@ export function ShellLayout() {
       label: project.name,
       group: tShell('palette.projects'),
       icon: <FolderClosed aria-hidden />,
+      href: project.href,
       onSelect: () => void navigate(project.href!),
     })),
     ...workspaces
@@ -241,6 +244,7 @@ export function ShellLayout() {
     <ShellPageContext.Provider value={pageValue}>
       <AppShell
         commands={commands}
+        paletteSearch={PaletteSearch}
         sidebar={
           <Sidebar
             workspace={{ id: workspace.id, name: workspaceName }}

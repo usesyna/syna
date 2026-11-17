@@ -77,6 +77,7 @@ export function usePageCommands(
       icon: <PageIcon kind={page.kind} icon={page.icon} />,
       keywords: [project.name, ...page.breadcrumbs.map((crumb) => crumb.title)],
       hint: project.name,
+      href: pagePaths.page(workspace.slug, project.slug, page.id),
       onSelect: () => void navigate(pagePaths.page(workspace.slug, project.slug, page.id)),
     })
   }
