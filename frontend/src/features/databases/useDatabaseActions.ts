@@ -96,7 +96,15 @@ export function useDatabaseActions(database: Database) {
       prop: Property,
       body: Schemas['DatabasePropertyUpdate'],
     ): Promise<Property | null> {
-      setProperty({ ...prop, name: body.name ?? prop.name, config: body.config ?? prop.config })
+      // New options get their ids from the server: until then the property keeps its own.
+      const settled = !(body.config as { options?: { id?: string }[] } | undefined)?.options?.some(
+        (option) => !option.id,
+      )
+      setProperty({
+        ...prop,
+        name: body.name ?? prop.name,
+        config: body.config && settled ? body.config : prop.config,
+      })
       try {
         const saved = await unwrap(
           api.PATCH('/api/v1/databases/{database_id}/properties/{property_id}', {

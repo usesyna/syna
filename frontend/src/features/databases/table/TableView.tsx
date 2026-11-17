@@ -502,13 +502,19 @@ export function TableView({ scroller }: { scroller: HTMLElement | null }) {
       const values = { ...valuesForFilter(config.filter, database.properties, me.id), ...extra }
       const row = await actions.createRow({ title: '', values })
       if (!row || !focus) return
-      requestAnimationFrame(() => {
+      // The row shows once the lists re-render: wait for it, a frame at a time.
+      let frames = 0
+      const focusNew = () => {
         const index = rowsRef.current.findIndex((item) => item.id === row.id)
-        if (index === -1) return
+        if (index === -1) {
+          if ((frames += 1) < 120) requestAnimationFrame(focusNew)
+          return
+        }
         const pos = { row: index, col: 0 }
         scrollToCell(pos)
         startEdit(pos)
-      })
+      }
+      requestAnimationFrame(focusNew)
       announce(t('announce.rowAdded'))
     },
     [config.filter, database.properties, me.id, actions, scrollToCell, startEdit, announce, t],

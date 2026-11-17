@@ -47,6 +47,17 @@ export function RowPeek({ rowId, onClose }: { rowId: string; onClose: () => void
   const page = usePage(rowId)
   const updatePage = useUpdatePage()
   const controlsRef = useRef<EditorControls | null>(null)
+  // Enter in the title before the editor has loaded still lands in the text.
+  const focusWhenReady = useRef(false)
+  const onReady = useCallback(() => {
+    if (!focusWhenReady.current) return
+    focusWhenReady.current = false
+    controlsRef.current?.focusStart()
+  }, [])
+  const focusText = () => {
+    if (controlsRef.current) controlsRef.current.focusStart()
+    else focusWhenReady.current = true
+  }
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const [, setTitlePending] = useState(false)
   const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
@@ -206,7 +217,7 @@ export function RowPeek({ rowId, onClose }: { rowId: string; onClose: () => void
                   <TitleField
                     page={page.data}
                     editable={editable}
-                    onEnter={() => controlsRef.current?.focusStart()}
+                    onEnter={focusText}
                     onPendingChange={setTitlePending}
                   />
                 </div>
@@ -227,6 +238,7 @@ export function RowPeek({ rowId, onClose }: { rowId: string; onClose: () => void
                         onStatus={onStatus}
                         onPeople={onPeople}
                         controlsRef={controlsRef}
+                        onReady={onReady}
                         uploadFile={uploadFile}
                       />
                     </div>
