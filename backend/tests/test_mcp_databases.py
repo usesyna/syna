@@ -997,3 +997,55 @@ async def test_import_csv_reports_then_creates_rows(api: Api, world: World, task
     [event] = await mcp_writes(api, world, "import_csv")
     assert (event["target_type"], event["target_id"]) == ("database", database_id)
     assert event["metadata"]["rows"] == 2
+
+
+async def test_database_tools_stay_within_the_token(
+    api: Api, world: World, tasks: dict, suppliers: dict
+) -> None:
+    database_id = tasks["database"]["id"]
+    absent = str(uuid.uuid4())
+    # The owner reads everything, but this token only the private project.
+    async with connect(await token(api, world.owner, project_ids=[world.secret])) as client:
+        missing = [
+            await call(client, "get_database", database_id=absent),
+            await call(client, "query_database", database_id=absent),
+            await call(client, "calculate_database", database_id=absent),
+            await call(client, "create_rows", database_id=absent, rows=[{}]),
+            await call(client, "add_property", database_id=absent, name="x", type="text"),
+        ]
+        outside = [
+            await call(client, "get_database", database_id=database_id),
+            await call(client, "query_database", database_id=database_id),
+            await call(client, "calculate_database", database_id=database_id),
+            await call(client, "create_rows", database_id=database_id, rows=[{}]),
+            await call(client, "add_property", database_id=database_id, name="x", type="text"),
+        ]
+        row = await call(client, "get_row", row_id=tasks["spec"]["id"])
+        no_row = await call(client, "get_row", row_id=absent)
+    async with connect(await token(api, world.owner, max_level_rank=0)) as client:
+        capped = await ok(client, "query_database", database_id=database_id)
+        capped_sum = await ok(
+            client, "calculate_database", database_id=database_id, calculations={"Points": "sum"}
+        )
+        written = await ok(client, "create_rows", database_id=database_id, rows=[{"title": "Q"}])
+    async with connect(await token(api, world.editor)) as client:
+        supplier = await ok(client, "get_row", row_id=suppliers["row_id"])
+        listed = await ok(
+            client, "query_database", database_id=suppliers["database"]["id"], limit=100
+        )
+
+    for refused, nonexistent in zip(outside, missing, strict=True):
+        same_refusal(refused, nonexistent)
+    same_refusal(row, no_row)
+    assert capped.data["total"] == 2
+    assert "Acquisition plan" not in capped.dump()
+    assert capped_sum.data["results"][0]["value"] == 8
+    assert written.data["untrusted_content"] is True
+    assert written.text.startswith(content.UNTRUSTED_PREFACE)
+    # The related row lives in a private project the editor cannot open: nothing of it shows.
+    asset = next(
+        cell for cell in supplier.data["row"]["values"].values() if cell["name"] == "Asset"
+    )
+    assert asset["value"] == []
+    assert "Gold bars" not in supplier.dump() + listed.dump()
+    assert suppliers["gold"]["id"] not in supplier.dump() + listed.dump()
