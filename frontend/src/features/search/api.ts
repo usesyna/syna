@@ -58,6 +58,19 @@ export function useSearch(query: SearchQuery | null) {
   })
 }
 
+/**
+ * Where a suggestion lives, for lists that mix places: its project, and its
+ * workspace too when it is not the one the person is in. Empty when the server
+ * names neither.
+ */
+export function suggestionPlace(
+  item: Pick<Suggestion, 'workspace_id' | 'workspace_name' | 'project_name'>,
+  currentWorkspaceId?: string,
+): string {
+  const elsewhere = currentWorkspaceId !== undefined && item.workspace_id !== currentWorkspaceId
+  return [elsewhere ? item.workspace_name : null, item.project_name].filter(Boolean).join(' / ')
+}
+
 export interface SuggestQuery {
   q: string
   workspaceId?: string

@@ -8,7 +8,7 @@ import { SearchField } from '@/components/ui/Input'
 import { Spinner } from '@/components/ui/Spinner'
 import { ItemIcon } from '@/features/memories/marks'
 import { usePage } from '@/features/pages/api'
-import { useDebouncedValue, useSuggestions } from '@/features/search/api'
+import { suggestionPlace, useDebouncedValue, useSuggestions } from '@/features/search/api'
 import type { MemoryKind, Suggestion } from '@/features/search/api'
 import { cn } from '@/lib/cn'
 
@@ -74,6 +74,11 @@ function TitlePicker({
                   >
                     <ItemIcon item={item} className={cn(iconSm, 'shrink-0')} />
                     <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                    {projectId ? null : (
+                      <span className="max-w-[40%] shrink-0 truncate text-xs text-fg-subtle">
+                        {suggestionPlace(item, workspace.id)}
+                      </span>
+                    )}
                   </button>
                 </li>
               ))}

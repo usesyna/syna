@@ -11,7 +11,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { iconSm } from '@/components/ui/icon'
 import { ItemIcon, ItemLevel, useTypeName } from '@/features/memories/marks'
 import { useReferences } from '@/features/pages/editor/references'
-import { suggest } from '@/features/search/api'
+import { suggest, suggestionPlace } from '@/features/search/api'
 import { cn } from '@/lib/cn'
 import type { Conversation } from '../api'
 import { searchEmoji, useEmojiSections } from '../emoji/data'
@@ -225,7 +225,7 @@ export function ComposerMenus({ editor, people, conversation, channels, onCount 
             ),
             subtitle: [
               page ? null : typeName({ kind: item.kind, item_type: item.item_type }),
-              projectName(item.project_id),
+              suggestionPlace(item, people.workspaceId),
             ]
               .filter(Boolean)
               .join(' · '),
@@ -250,7 +250,7 @@ export function ComposerMenus({ editor, people, conversation, channels, onCount 
       }
       return found
     },
-    [people, conversation.kind, references, insert, t, typeName, projectName],
+    [people, conversation.kind, references, insert, t, typeName],
   )
 
   const getChannels = useCallback(

@@ -11,7 +11,7 @@ import { Kbd } from '@/components/ui/Kbd'
 import { Spinner } from '@/components/ui/Spinner'
 import { iconSm } from '@/components/ui/icon'
 import { ItemIcon, ItemLevel, useTypeName } from '@/features/memories/marks'
-import { suggest } from '@/features/search/api'
+import { suggest, suggestionPlace } from '@/features/search/api'
 import type { MemoryKind } from '@/features/search/api'
 import { cn } from '@/lib/cn'
 import { pageKeys } from '../api'
@@ -48,6 +48,8 @@ interface ReferenceItem extends DefaultReactSuggestionItem {
   sourceType?: string
   itemType?: string
   projectId?: string
+  /** Where the server says it lives, for results; recent pages use the project list. */
+  place?: string
   levelRank?: number
 }
 
@@ -124,6 +126,7 @@ export function ReferenceMenu() {
                   title: item.title,
                   group: t('references.pages'),
                   projectId: item.project_id,
+                  place: suggestionPlace(item, workspace.id),
                   levelRank: item.level_rank,
                   onItemClick: () => {},
                 }
@@ -137,6 +140,7 @@ export function ReferenceMenu() {
                   sourceType: item.source_type,
                   itemType: item.item_type,
                   projectId: item.project_id,
+                  place: suggestionPlace(item, workspace.id),
                   levelRank: item.level_rank,
                   onItemClick: () => {},
                 },
@@ -255,7 +259,7 @@ function ReferenceList({
                       item.target === 'memory'
                         ? typeName({ kind: item.kind, item_type: item.itemType })
                         : null,
-                      item.projectId ? projectName.get(item.projectId) : null,
+                      item.place ?? (item.projectId ? projectName.get(item.projectId) : null),
                     ]
                       .filter(Boolean)
                       .join(' · ')}
