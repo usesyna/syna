@@ -87,7 +87,9 @@ async def respond_to_command(
     await session.commit()
     return CommandResponseOut(
         visibility=payload.visibility,
-        message=await messages.serialize_one(session, message) if message is not None else None,
+        message=await messages.serialize_one(session, message, principal)
+        if message is not None
+        else None,
     )
 
 

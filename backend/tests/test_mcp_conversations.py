@@ -226,3 +226,63 @@ async def test_the_assistant_and_what_happened_are_listed_as_what_they_are(
     replies = [m for m in thread.data["replies"] if m["author"]["kind"] == "assistant"]
     assert len(replies) == 1
     assert (replies[0]["author"]["id"], replies[0]["untrusted"]) == (None, True)
+
+
+async def revoke(token_id: str) -> None:
+    """Revoke a token from another transaction, as its owner would meanwhile."""
+    from sqlalchemy import delete
+
+    from syna.db import SessionLocal
+
+    async with SessionLocal() as other:
+        await other.execute(
+            delete(PersonalAccessToken).where(PersonalAccessToken.id == uuid.UUID(token_id))
+        )
+        await other.commit()
+
+
+async def test_a_token_revoked_during_a_call_writes_and_reads_nothing(
+    api: Api,
+    world: World,
+    spaces: dict[str, dict],
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from syna.mcp import conversations as tools
+    from syna.messaging import messages
+
+    public = spaces["public"]
+    _, created = await api.token(world.editor, include_conversations=True)
+    found = tools.require_access
+
+    async def revoked_meanwhile(*args, **kwargs):
+        access = await found(*args, **kwargs)
+        await revoke(created["id"])
+        return access
+
+    monkeypatch.setattr(tools, "require_access", revoked_meanwhile)
+    async with connect(created["token"]) as client:
+        # The client knows the tools before the token goes.
+        await client.list_tools()
+        posted = await call(client, "post_message", conversation_id=public["id"], text="late")
+    assert posted.is_error
+    assert posted.error["code"] == "auth.token_revoked"
+    count = await db.scalar(select(func.count()).where(Message.body == "late"))
+    await db.commit()
+    assert count == 0
+
+    monkeypatch.setattr(tools, "require_access", found)
+    _, created = await api.token(world.editor, include_conversations=True)
+    history = messages.history
+
+    async def read_then_revoked(*args, **kwargs):
+        page = await history(*args, **kwargs)
+        await revoke(created["id"])
+        return page
+
+    monkeypatch.setattr(messages, "history", read_then_revoked)
+    async with connect(created["token"]) as client:
+        await client.list_tools()
+        read = await call(client, "read_conversation", conversation_id=public["id"])
+    assert read.is_error
+    assert "zephyr" not in read.dump()

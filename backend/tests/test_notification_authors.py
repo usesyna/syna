@@ -162,3 +162,15 @@ async def test_a_link_preview_update_creates_no_notification(
     assert after == created
     assert await kinds(world.viewer) == ["mention"]
     assert await kinds(world.admin) == ["message"]
+
+
+async def test_a_bot_never_notifies_everyone(api: Api, world: World, channel: dict) -> None:
+    bot = await install_bot(world.admin, world.acme)
+    client, _ = await bot_token(api, world.admin, bot)
+    assert (await add_bot(world.editor, channel, bot)).status_code == 200
+
+    said = await bot_post(client, channel, f"[[everyone]] [[here]] {mention(world.viewer)} deploy")
+    assert {m["type"] for m in said["mentions"]} == {"user"}
+    assert "everyone" in said["body"]
+    assert await kinds(world.editor) == []
+    assert await kinds(world.viewer) == ["mention"]

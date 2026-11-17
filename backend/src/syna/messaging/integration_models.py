@@ -273,8 +273,8 @@ class IntegrationThread(Base):
 class AssistantRequest(Base):
     """A question asked to the assistant by mentioning it, and the answer it got.
 
-    The readers of the conversation when it was answered, and its level and
-    visibility then, are kept to tell whether the readership widened since
+    The readers of the conversation when it was answered, its level and
+    visibility then, and every item the answer was written from are kept
     (``syna.messaging.assistant``).
     """
 
@@ -305,6 +305,10 @@ class AssistantRequest(Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column()
     level_rank: Mapped[int | None] = mapped_column(Integer)
     is_private: Mapped[bool | None] = mapped_column()
+    # Every item an answer was written from (``AskResult.item_ids``): it is shown only to
+    # a reader who can read all of them now. Null for answers written before they were
+    # recorded, which are withheld.
+    item_ids: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

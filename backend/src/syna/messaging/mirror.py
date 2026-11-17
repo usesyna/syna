@@ -33,11 +33,11 @@ metadata ``untrusted_authors: true``.
 What automation rules post (``syna.messaging.models.RULE_SOURCE_PREFIX``) is left
 out: it comes from the memory already, and so it never triggers a rule.
 
-Answers of the assistant are part of the item of their thread; one is left
-out once the conversation is read by more people than the answer was computed
-for (``syna.messaging.assistant.widened_answers``). A write that only its
-answers caused says so (:func:`writing_answers_alone`): they come from the
-memory already and are not news for automation rules.
+Answers of the assistant are left out too: they come from the memory already,
+and their text belongs where its sources are, which the conversation is not.
+The question a person asked stays, as their message. A write that only
+answers caused (a question that got its first reply) says so
+(:func:`writing_answers_alone`): it is not news for automation rules.
 
 The mirror follows the conversation in two ways:
 
@@ -293,8 +293,6 @@ def _author(line: _Line, names: dict[uuid.UUID, str]) -> str:
     name = names.get(line.author_id, "Someone") if line.author_id else "Someone"
     if line.author_kind is AuthorKind.BOT:
         return f"{name} (bot)"
-    if line.author_kind is AuthorKind.ASSISTANT:
-        return "Syna (assistant)"
     if line.author_kind is AuthorKind.INTEGRATION:
         return f"{(line.integration or {}).get('name') or 'Integration'} (integration)"
     return name
@@ -357,10 +355,12 @@ def _live(conversation_id: uuid.UUID):
             Message.conversation_id == conversation_id,
             Message.deleted_at.is_(None),
             Message.body != "",
-            # What automation rules post comes from the memory: it is not mirrored back.
+            # What automation rules post and what the assistant answers come from the
+            # memory: they are not mirrored back.
             func.coalesce(Message.integration["source"].astext, "").not_like(
                 f"{RULE_SOURCE_PREFIX}%"
             ),
+            Message.author_kind != AuthorKind.ASSISTANT,
         )
         .order_by(Message.seq)
     )
@@ -384,11 +384,6 @@ async def _write(
     *,
     author: bool = False,
 ) -> None:
-    if any(line.author_kind is AuthorKind.ASSISTANT for line in lines):
-        from syna.messaging.assistant import widened_answers
-
-        skipped = await widened_answers(session, conversation, [line.id for line in lines])
-        lines = [line for line in lines if line.id not in skipped]
     if not lines:
         await memory.delete_source_item(
             session, connection_id=conversation.id, external_id=external_id, purge=True

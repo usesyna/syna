@@ -425,9 +425,12 @@ class _Query:
     items: tuple[uuid.UUID, ...] = ()
     workspace_id: uuid.UUID | None = None
     level_rank: int = 0
+    # The question itself carries ``level_rank`` of ``workspace_id``: it was asked
+    # where content of that level is read (``@Syna`` in a conversation).
+    classified: bool = False
 
     def rewritten(self, question: str) -> search.Rewritten | None:
-        if not self.items or self.workspace_id is None:
+        if not (self.items or self.classified) or self.workspace_id is None:
             return None
         return search.Rewritten(question, self.workspace_id, self.level_rank)
 
@@ -592,8 +595,11 @@ async def _generate(
     sources = _numbered(answerer.passages)
     level_rank = max(source.passage.level_rank for source in sources)
     # The answer was searched with the query: it takes its level even when the model
-    # is given the question in the asker's own words.
-    sent_rank = max(level_rank, query.level_rank) if shown != question else level_rank
+    # is given the question in the asker's own words. A classified question is sent
+    # with its own level.
+    sent_rank = level_rank
+    if shown != question or query.classified:
+        sent_rank = max(level_rank, query.level_rank)
     base = {
         "question": question,
         "query": query.text,
@@ -686,9 +692,14 @@ async def _run(
     history: Sequence[HistoryTurn],
     mode: Mode,
     user_id: uuid.UUID | None,
+    question_rank: int | None = None,
 ) -> AsyncIterator[AskStart | str | AskResult]:
     question = question.strip()[:MAX_QUESTION_LENGTH]
     query = _Query(question)
+    if question_rank is not None and workspaces:
+        # Embedded and answered only within the ceiling of its level, like a follow-up
+        # written from earlier answers.
+        query = _Query(question, (), workspaces[0].id, question_rank, classified=True)
     if mode == "answer" and history:
         rewriter = _rewrite_workspace(workspaces, history)
         query = await _standalone(session, question, history, rewriter, user_id, recheck)
@@ -884,13 +895,16 @@ async def stream_shared(
     *,
     workspace_id: uuid.UUID,
     audience_id: uuid.UUID | None = None,
+    question_rank: int | None = None,
 ) -> AsyncIterator[AskStart | str | AskResult]:
     """Like :func:`stream`, from what every one of ``principals`` can read.
 
     For an answer posted where several people read it (``@Syna`` in a
     conversation): pass every reader and, for a private conversation, its
     ``audience_id`` (``syna.search.service.retrieve_shared``). The usage is
-    recorded for the workspace, without a user.
+    recorded for the workspace, without a user. ``question_rank`` is the level
+    of the question (the conversation's): it is embedded and sent to a model
+    only within the workspace's ceiling, and the answer takes that level.
     """
     workspace = await session.get(Workspace, workspace_id)
     workspaces = [workspace] if workspace is not None and principals else []
@@ -898,7 +912,7 @@ async def stream_shared(
     async def retriever(
         query: str, within_ceiling: bool, rewritten: search.Rewritten | None
     ) -> list[RetrievedChunk]:
-        # Never a follow-up (no history): the query is the question.
+        # Never a follow-up (no history): the query is the question, with its level.
         return await search.retrieve_shared(
             session,
             principals,
@@ -907,6 +921,7 @@ async def stream_shared(
             audience_id=audience_id,
             k=PASSAGES,
             within_ceiling=within_ceiling,
+            rewritten=rewritten,
         )
 
     async def recheck(item_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, Readable] | None:
@@ -928,6 +943,7 @@ async def stream_shared(
         history=(),
         mode="answer",
         user_id=None,
+        question_rank=question_rank,
     ):
         yield event
 
@@ -939,10 +955,16 @@ async def answer_shared(
     *,
     workspace_id: uuid.UUID,
     audience_id: uuid.UUID | None = None,
+    question_rank: int | None = None,
 ) -> AskResult:
     """:func:`stream_shared` without the stream: the final result."""
     return await last_result(
         stream_shared(
-            session, principals, question, workspace_id=workspace_id, audience_id=audience_id
+            session,
+            principals,
+            question,
+            workspace_id=workspace_id,
+            audience_id=audience_id,
+            question_rank=question_rank,
         )
     )

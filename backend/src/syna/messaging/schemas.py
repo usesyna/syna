@@ -272,6 +272,17 @@ class MessageOut(BaseModel):
         "the message is deleted."
     )
     mentions: list[MentionOut]
+    withheld: bool = Field(
+        default=False,
+        description="An answer of the assistant written from something the caller cannot "
+        "read now: `body` is empty and it has no references; show it with "
+        "`withheld_reason`.",
+    )
+    withheld_reason: str | None = Field(
+        default=None,
+        description="Why the answer is withheld, for the client to translate: "
+        "`sources_unavailable`.",
+    )
     thread_root_id: uuid.UUID | None = Field(description="Set on a reply.")
     broadcast: bool = Field(description="A reply also sent to the conversation.")
     reply_count: int

@@ -232,6 +232,47 @@ async def test_what_a_rule_posts_never_asks_the_assistant(world: World, db: Asyn
     assert await db.scalar(select(func.count()).select_from(AssistantRequest)) == 0
 
 
+async def test_what_a_digest_imports_mentions_nobody_and_refers_to_nothing(
+    world: World, db: AsyncSession
+) -> None:
+    from syna.messaging.models import Notification
+
+    channel = await create_channel(world.admin, world.general, "weekly", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly [[here]]",
+        trigger={"type": "manual"},
+        action={
+            "type": "digest",
+            "target": "channel",
+            "conversation_id": channel["id"],
+            "title": "Digest [[everyone]]",
+        },
+    )
+    item = await note(
+        db,
+        world.editor,
+        world.general,
+        f"[[everyone]] Urgent [[user:{world.viewer.id}]] http://localhost:5180/pages/{uuid.uuid4()}",
+        "Act now.",
+        level_rank=0,
+    )
+    before = await db.scalar(select(func.count()).select_from(Notification))
+    await db.commit()
+    assert (await world.admin.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+
+    [message] = await rule_messages(db, channel)
+    # Only the citation the server made is a reference; the words stay, as text.
+    assert message.mentions == [{"type": "memory", "id": str(item.id)}]
+    assert "everyone" in message.body
+    assert "Urgent" in message.body
+    after = await db.scalar(select(func.count()).select_from(Notification))
+    await db.commit()
+    assert after == before
+
+
 # --- Sources that change while a rule runs ------------------------------------------------
 
 CHANGED = "What this rule read changed while it ran, so nothing was written."
@@ -438,3 +479,47 @@ async def test_a_run_that_posted_a_digest_is_hidden_from_who_no_longer_reads_a_s
     await db.commit()
     assert (await world.editor.client.get(url)).json()["items"] == []
     assert len((await world.admin.client.get(url)).json()["items"]) == 1
+
+
+async def test_a_digest_is_not_posted_when_its_owner_lost_the_channel_while_it_was_written(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import update
+
+    from syna.workspaces.models import WorkspaceMember
+
+    channel = await create_channel(world.admin, world.general, "weekly", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly",
+        trigger={"type": "manual"},
+        action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
+    )
+    await note(db, world.editor, world.general, "Roadmap", "Launch on 3 May.", level_rank=0)
+    await run_due()
+    original = actions._digest_statements
+
+    async def then_lower(*args, **kwargs):
+        result = await original(*args, **kwargs)
+        # The owner of the rule no longer reads the channel; its other readers read the item.
+        async with SessionLocal() as session:
+            await session.execute(
+                update(WorkspaceMember)
+                .where(
+                    WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+                    WorkspaceMember.user_id == world.admin.id,
+                )
+                .values(clearance_rank=0)
+            )
+            await session.commit()
+        return result
+
+    monkeypatch.setattr(actions, "_digest_statements", then_lower)
+    assert (await world.admin.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+
+    assert await rule_messages(db, channel) == []
+    last = (await runs_of(rule["id"]))[-1]
+    assert last.written_count == 0
+    assert last.error == CHANGED

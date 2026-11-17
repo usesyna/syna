@@ -59,8 +59,8 @@ from syna.memory.models import FactEvidence, FactOrigin, MemoryItem, MemoryKind
 from syna.messaging import access as conversation_access
 from syna.messaging import assistant as conversation_assistant
 from syna.messaging import hooks as conversation_hooks
-from syna.messaging.conversations import ROW_LOCK
 from syna.messaging.models import RULE_SOURCE_PREFIX, Conversation, ConversationKind
+from syna.messaging.references import literal
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.permissions import Principal, Role
@@ -277,18 +277,24 @@ async def current_levels(
     or shown (``search.readable_now``, as answers do): every item must still be
     readable by the rule's owner, and by the caller of a dry run, and for a page
     in the scope of its readers, and for a ``channel`` by everyone who reads it
-    now (:func:`channel_reads`). With
+    now (:func:`channel_reads`), the owner and the caller among them. With
     ``lock`` the items and their projects are share-locked until the
     transaction ends, so no level, audience, trash or visibility change runs
-    between this check and the write; the channel is locked before them, as a
-    post and a change of its level take it.
+    between this check and the write; the channel is locked before them, for
+    update: a change of its settings and a member (or a guest) added to it wait
+    for the post.
     """
     ids = set(item_ids)
     if not ids:
         return {}
     if channel is not None:
         # As the channel is now: its level, its audience, archived or not.
-        await ctx.session.refresh(channel, with_for_update=ROW_LOCK if lock else None)
+        await ctx.session.refresh(channel, with_for_update=True if lock else None)
+        for reader in (ctx.principal, ctx.caller):
+            if reader is not None and (
+                await conversation_access.get_access(ctx.session, reader, channel.id) is None
+            ):
+                return None
     if lock:
         await ctx.session.execute(
             select(MemoryItem.id)
@@ -1354,12 +1360,14 @@ async def _digest_channel(ctx: RunContext, since: datetime) -> None:
         ctx.skip("unchanged")
         return
     if not ctx.dry_run:
+        # Titles, snippets and statements are untrusted: written literally, never parsed.
+        # The only references are the citations of the items read above.
         lines = [
-            f"- {text} " + " ".join(f"[[memory:{item_id}]]" for item_id in item_ids)
+            f"- {literal(text)} " + " ".join(f"[[memory:{item_id}]]" for item_id in item_ids)
             for text, item_ids in statements
         ]
         with rule_writes():
-            await _post(ctx, channel, f"**{action.title}**\n\n" + "\n".join(lines))
+            await _post(ctx, channel, f"**{literal(action.title)}**\n\n" + "\n".join(lines))
     ctx.written += 1
 
 

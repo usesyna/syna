@@ -355,6 +355,9 @@ async def _forward(
         # What happened to the conversation is not something a bot is told.
         return
     conversation_id = None
+    if recipients.kind == "conversation" and recipients.user_ids:
+        # Addressed to some people of the conversation (an answer of the assistant).
+        return
     if recipients.kind == "conversation":
         conversation_id = recipients.id
         stmt = (

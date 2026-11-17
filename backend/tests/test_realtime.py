@@ -631,3 +631,64 @@ async def test_presence_changes_of_a_stream_are_coalesced(
     await asyncio.sleep(limits.STREAM_PRESENCE_INTERVAL + 0.2)
     assert stored == [False, True]
     assert await presence_now("online") == "online"
+
+
+async def test_a_replay_checks_access_again_once_it_changes_during_the_replay(
+    world: World, db: AsyncSession
+) -> None:
+    from syna.realtime.hub import _greet
+    from syna.workspaces.models import MembershipStatus, WorkspaceMember
+
+    acme = realtime.to_workspace(uuid.UUID(world.acme))
+    cursor = await publish(db, "test.start", realtime.to_users([world.viewer.id]))
+    await publish(db, "test.first", acme)
+    await publish(db, "test.second", acme)
+    connection = Connection(Principal(user_id=world.viewer.id), "hash")
+
+    class Socket:
+        def __init__(self) -> None:
+            self.types: list[str] = []
+
+        async def send_text(self, text: str) -> None:
+            self.types.append(json.loads(text)["type"])
+            if self.types[-1] == "test.first":
+                # Suspended while the replay runs: the change is announced to the stream.
+                async with SessionLocal() as session:
+                    await session.execute(
+                        update(WorkspaceMember)
+                        .where(
+                            WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+                            WorkspaceMember.user_id == world.viewer.id,
+                        )
+                        .values(status=MembershipStatus.SUSPENDED)
+                    )
+                    await session.commit()
+                connection.revoke()
+
+    socket = Socket()
+    await _greet(socket, connection, cursor)
+    assert socket.types == ["hello", "test.first"]
+
+
+def test_every_change_that_can_end_access_to_an_event_rechecks_the_streams() -> None:
+    from syna.realtime.hub import _REVOKING
+
+    assert {
+        "page.change_level",
+        "page.trash",
+        "page.move",
+        "whiteboard.change_level",
+        "whiteboard.trash",
+        "whiteboard.move",
+        "whiteboard.purge",
+        "database_row.move",
+        "memory_item.change_audience",
+        "audience.change_members",
+        "audience.delete",
+        "project_member.remove",
+        "member.change_clearance",
+        "conversation_member.remove",
+        "bot.deactivate",
+        "bot_token.revoke",
+        "token.revoke",
+    } <= _REVOKING
