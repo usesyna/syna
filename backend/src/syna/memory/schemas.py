@@ -14,6 +14,7 @@ from pydantic import (
 )
 
 from syna.config import get_settings
+from syna.limits import REVIEW_COUNT_MAX
 from syna.memory.access import EvidenceReference, Reference, ReferenceState
 from syna.memory.content import excerpt
 from syna.memory.models import (
@@ -461,6 +462,15 @@ class ReviewEntry(BaseModel):
 class ReviewPage(BaseModel):
     items: list[ReviewEntry]
     next_cursor: str | None
+
+
+class ScopeFilters(BaseModel):
+    workspace_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = None
+
+
+class ReviewCount(BaseModel):
+    count: int = Field(description=f"Entries waiting in the inbox, at most {REVIEW_COUNT_MAX}.")
 
 
 class ReviewRequest(BaseModel):
