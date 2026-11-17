@@ -32,6 +32,7 @@ import { peopleKeys, useInvites, useMembers } from './api'
 import type { Invite, Member } from './api'
 import { InviteDialog } from './InviteDialog'
 import { MemberActions } from './MemberActions'
+import { RegenerateDialog } from './RegenerateDialog'
 
 export function PeoplePage() {
   const { t } = useTranslation('people')
@@ -258,6 +259,7 @@ function InvitesSection() {
   const invites = useInvites(workspace.id)
   const narrow = useMediaQuery(NARROW_SCREEN)
   const [withdrawing, setWithdrawing] = useState<Invite | null>(null)
+  const [regenerating, setRegenerating] = useState<Invite | null>(null)
 
   return (
     <section aria-labelledby="invites-title" className="mt-10">
@@ -277,7 +279,12 @@ function InvitesSection() {
             <StackedItem
               key={invite.id}
               title={<span className="font-medium text-fg">{invite.email}</span>}
-              actions={<WithdrawButton invite={invite} onClick={() => setWithdrawing(invite)} />}
+              actions={
+                <>
+                  <RegenerateButton invite={invite} onClick={() => setRegenerating(invite)} />
+                  <WithdrawButton invite={invite} onClick={() => setWithdrawing(invite)} />
+                </>
+              }
             >
               <StackedField label={t('role')}>
                 <InviteAccess invite={invite} />
@@ -313,7 +320,8 @@ function InvitesSection() {
                   <TableCell>
                     <Expiry invite={invite} />
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right whitespace-nowrap">
+                    <RegenerateButton invite={invite} onClick={() => setRegenerating(invite)} />
                     <WithdrawButton invite={invite} onClick={() => setWithdrawing(invite)} />
                   </TableCell>
                 </TableRow>
@@ -323,6 +331,7 @@ function InvitesSection() {
         </div>
       )}
       <WithdrawDialog invite={withdrawing} onClose={() => setWithdrawing(null)} />
+      <RegenerateDialog invite={regenerating} onClose={() => setRegenerating(null)} />
     </section>
   )
 }
@@ -360,6 +369,20 @@ function Expiry({ invite }: { invite: Invite }) {
     >
       {formatRelative(invite.expires_at, i18n.language, now)}
     </time>
+  )
+}
+
+function RegenerateButton({ invite, onClick }: { invite: Invite; onClick: () => void }) {
+  const { t } = useTranslation('people')
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      aria-label={t('regenerate.label', { email: invite.email })}
+      onClick={onClick}
+    >
+      {t('regenerate.button')}
+    </Button>
   )
 }
 
