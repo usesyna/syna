@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blocks, citedNumbers, plainAnswer, segments } from './answer'
+import { blocks, citedNumbers, plainAnswer, segments, sourceTitle } from './answer'
 import type { AskSource } from './api'
 
 describe('segments', () => {
@@ -49,5 +49,33 @@ describe('plainAnswer', () => {
       { sources: 'Sources', untitled: 'Untitled' },
     )
     expect(text).toBe('Tuesdays [1].\n\nSources\n[1] Release process https://syna.example/x')
+  })
+})
+
+describe('sourceTitle', () => {
+  const fact = {
+    state: 'available',
+    number: 2,
+    kind: 'fact',
+    title: null,
+    excerpt: 'The **Dispatch 3.0** launch is on 14 October.',
+  } as AskSource
+  it('calls a fact by its own statement, shortened', () => {
+    expect(sourceTitle(fact)).toBe('The Dispatch 3.0 launch is on 14 October.')
+    const long = { ...fact, excerpt: `Pilots ${'renew '.repeat(30)}yearly.` }
+    expect(sourceTitle(long).length).toBeLessThanOrEqual(80)
+    expect(sourceTitle(long).endsWith('…')).toBe(true)
+    expect(sourceTitle({ ...fact, title: 'Launch plan' })).toBe('Launch plan')
+    expect(sourceTitle({ ...fact, excerpt: null })).toBe('')
+  })
+
+  it('lists a fact by its statement in the text to paste', () => {
+    const text = plainAnswer('On 14 October [2].', [fact], () => null, {
+      sources: 'Sources',
+      untitled: 'Untitled',
+    })
+    expect(text).toBe(
+      'On 14 October [2].\n\nSources\n[2] The Dispatch 3.0 launch is on 14 October.',
+    )
   })
 })

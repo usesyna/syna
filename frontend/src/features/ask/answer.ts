@@ -1,4 +1,5 @@
 /** Reading an answer: plain text whose citations, like [1] or [2, 3], name its sources. */
+import { itemLabel } from '@/features/memories/describe'
 import type { AskSource } from './api'
 
 export type Segment = { text: string } | { cite: number[] }
@@ -66,6 +67,14 @@ export function citedNumbers(answer: string): number[] {
 }
 
 /**
+ * What to call a source: its title, or for one without (a fact) the start of its own
+ * text. Empty when there is neither: the caller says "Untitled".
+ */
+export function sourceTitle(source: Pick<AskSource, 'title' | 'excerpt'>): string {
+  return itemLabel(source)
+}
+
+/**
  * The answer as plain text to paste elsewhere: the text with its citations,
  * then the numbered sources with a link to each when there is one.
  */
@@ -79,7 +88,7 @@ export function plainAnswer(
     .filter((source) => source.state === 'available' && source.number !== null)
     .map((source) => {
       const link = linkOf(source)
-      return `[${source.number}] ${source.title || labels.untitled}${link ? ` ${link}` : ''}`
+      return `[${source.number}] ${sourceTitle(source) || labels.untitled}${link ? ` ${link}` : ''}`
     })
   return listed.length
     ? `${answer.trim()}\n\n${labels.sources}\n${listed.join('\n')}`
