@@ -1,0 +1,30 @@
+# The sample company: Larchwood makes Dispatch, a scheduling and work order app
+# for facility maintenance teams (technicians in the field, planners at a desk).
+
+name: Larchwood
+
+# The people behind the personas of the demo accounts.
+people:
+  admin: {name: Maya Lindqvist, title: Chief operating officer}
+  writer: {name: Daniel Okafor, title: Product manager}
+  reader: {name: Priya Raman, title: Customer success manager}
+  support: {name: Tomás Ferreira, title: Support lead}
+  solo: {name: Sam Whitaker, title: Freelance consultant}
+  operator: {name: Instance operator, title: Runs this Syna instance}
+
+projects:
+  - key: launch
+    name: Dispatch 3.0 launch
+    default_level: 10
+  - key: support
+    name: Customer support
+    default_level: 10
+    # Facts extracted from tickets wait for a person before anyone can rely on them.
+    fact_review: queue
+  - key: engineering
+    name: Engineering
+    default_level: 10
+  - key: people
+    name: People and operations
+    visibility: private
+    default_level: 10

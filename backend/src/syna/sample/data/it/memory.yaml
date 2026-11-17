@@ -1,0 +1,448 @@
+# Memoria scritta a mano, caricata o inviata dalle integrazioni dell'azienda.
+# Livelli: 0 Pubblico, 10 Interno, 20 Riservato, 30 Confidenziale. Senza livello,
+# un elemento prende quello predefinito del progetto (Interno).
+
+notes:
+  - key: note-harbourline-call
+    project: launch
+    by: writer
+    title: "Chiamata con Lagunare: ordine del passaggio alla 3.0"
+    labels: [lagunare, rilascio]
+    body: |
+      Roberta e due dei suoi pianificatori. Vogliono la 3.0 sul contratto degli ospedali per ultima, dopo gli uffici, perché i dispositivi del turno di notte li gestisce l'IT dell'ospedale e ogni aggiornamento richiede una settimana di approvazioni.
+
+      - Prima gli uffici, circa 90 tecnici.
+      - Gli ospedali due settimane dopo, circa 50 tecnici.
+      - Ci mandano l'elenco dei dispositivi gestiti, così l'assistenza può controllare le versioni dell'app.
+
+      Roberta è stata chiara: gli interventi doppi sono l'unica cosa che ha fatto dubitare i pianificatori durante il pilota. La fascia di sincronizzazione le è piaciuta.
+  - key: note-pricing-idea
+    project: launch
+    by: writer
+    level: 20
+    title: "Prezzi: mantenere il prezzo attuale ai clienti esistenti"
+    labels: [prezzi]
+    body: |
+      Da discutere con Giulia e l'amministrazione: i clienti esistenti mantengono il prezzo attuale per licenza per 12 mesi dopo il passaggio alla 3.0, poi passano al nuovo prezzo Standard. Percorsi suggeriti solo nel piano Pro.
+
+      Rischio: Brentella paga già un prezzo scontato, più basso del nuovo Standard. Davide verifica quanti account sono nella stessa situazione.
+  - key: note-sla-timer
+    project: support
+    by: support
+    title: Conteggio SLA e interventi sospesi
+    labels: [sla]
+    body: |
+      Verificato con Stefano: il conteggio SLA si ferma solo quando l'intervento viene chiuso o annullato. "Sospeso" è uno stato per i pianificatori, il conteggio lo ignora. Villa Ortensia e almeno altri due clienti hanno contratti che escludono il tempo di sospensione.
+
+      Soluzione provvisoria: esportare la storia dell'intervento e togliere a mano i periodi di sospensione. Non il massimo per una struttura sanitaria che fa report mensili.
+  - key: note-sync-workers
+    project: engineering
+    by: writer
+    title: Come riavviare i worker di sincronizzazione
+    labels: [sync, operativo]
+    body: |
+      Da Stefano, dopo l'ultima settimana di reperibilità: riavviare i worker di sincronizzazione uno alla volta e aspettare che la coda torni sotto 100 prima di passare al successivo. Riavviarli tutti insieme fa ripartire nello stesso momento i tentativi di tutti i telefoni.
+
+      Dalla #412 i tentativi ripetuti non fanno danni, ma il carico resta alto.
+  - key: note-onboarding-feedback
+    project: general
+    by: admin
+    title: Cosa ci hanno detto gli ultimi due arrivati
+    labels: [inserimento]
+    body: |
+      Tutti e due hanno detto che la prima settimana è andata bene, ma non sapevano dove fossero scritte le decisioni. Uno ha trovato le schede delle decisioni solo alla terza settimana.
+
+      Da fare: collegare le schede delle decisioni dalla guida per i nuovi arrivati e citarle nella chiamata di benvenuto.
+  - key: note-salary-review
+    project: people
+    by: admin
+    level: 30
+    title: Dati per la revisione degli stipendi
+    labels: [retribuzioni]
+    body: |
+      Budget concordato con il CdA: 4,5% del monte stipendi per la revisione annuale, più un fondo a parte per i due sviluppatori che dopo l'aggiornamento di mercato sono sotto la fascia.
+
+      Non condividere prima della sessione di calibrazione con i responsabili.
+  - key: note-brightwell-sso
+    project: support
+    by: support
+    title: Brentella e l'accesso unico
+    labels: [brentella, sso]
+    body: |
+      Valentina di Brentella ha chiesto di nuovo dell'accesso unico. Hanno altre due sedi pronte a firmare se i pianificatori possono usare le credenziali aziendali. Passato a Marco per la roadmap; Chiara segue l'account.
+  - key: note-launch-date-guess
+    project: launch
+    by: writer
+    title: Prima ipotesi sulla data di lancio
+    body: |
+      Se la rc2 è stabile, il rilascio generale potrebbe essere quattro settimane dopo. Da confermare dopo la revisione del pilota.
+
+files:
+  - key: file-support-macros
+    project: support
+    by: support
+    name: risposte-pronte-assistenza.md
+    content: |
+      # Risposte pronte per Squadra 3.0
+
+      ## Interventi doppi dopo la riconnessione
+
+      Grazie della segnalazione. Gli interventi doppi dopo la riconnessione sono stati corretti nella versione 3.0.0-rc2 dell'app dei tecnici. Controllate la versione da Impostazioni, Informazioni: se è la 2.9 o precedente, aggiornate l'app dallo store o chiedete a chi gestisce i dispositivi di distribuire l'aggiornamento.
+
+      ## Foto senza campo
+
+      Nelle release candidate della 3.0 le foto si possono allegare solo con l'app online. Stiamo lavorando per salvarle sul telefono e inviarle dopo. Nel frattempo il tecnico può allegare la foto dalla storia dell'intervento appena torna il campo.
+
+      ## Percorsi suggeriti
+
+      I percorsi suggeriti sono una funzione in beta, disattivata per default. Non tengono ancora conto delle competenze dei tecnici: vi chiediamo di controllare ogni suggerimento prima di applicarlo.
+
+      ## Link di esportazione
+
+      I link di download delle esportazioni ora scadono dopo 15 minuti e si aprono solo dopo aver fatto l'accesso al vostro account Squadra.
+  - key: file-pilot-survey
+    project: launch
+    by: writer
+    name: questionario-pilota-lagunare.csv
+    content_type: text/csv
+    content: |
+      domanda,molto soddisfatto,soddisfatto,neutrale,insoddisfatto
+      L'app funziona senza campo,41,52,9,4
+      Sono sicuro che le modifiche vengono salvate,22,47,18,19
+      Trovo subito il prossimo intervento,38,49,15,4
+      I percorsi suggeriti sono utili,9,24,40,33
+      Continuerei a usare Squadra,48,45,10,3
+
+ingested:
+  - key: chat-duplicates
+    project: engineering
+    by: writer
+    client: chat-export
+    type: message
+    title: "#sviluppo-squadra: interventi doppi dopo la riconnessione"
+    url: https://chat.larice.example/canali/sviluppo-squadra/1693
+    author: Sara Colombo
+    days_ago: 52
+    at: "09:40"
+    metadata: {channel: sviluppo-squadra, replies: 6}
+    body: |
+      Sara Colombo: Lagunare vede interventi doppi. Riesco a riprodurlo: modalità aereo, creo un intervento successivo, riconnetto con l'app in background. Due interventi.
+      Stefano Zanetti: Il client va in timeout dopo 30 secondi e riprova. La prima richiesta era passata, il server ha solo risposto tardi.
+      Elisa Fontana: Quindi ogni risposta lenta può creare un doppione. Da quanto è possibile?
+      Stefano Zanetti: Da quando esiste la coda offline. Nessuno se n'era accorto perché prima del pilota i periodi senza rete erano brevi.
+      Marco Bellotti: Blocca il lancio?
+      Elisa Fontana: Sì. Chiavi di idempotenza, non un timeout più lungo. La issue è la #398.
+  - key: chat-launch-date
+    project: launch
+    by: writer
+    client: chat-export
+    type: message
+    title: "#lancio-squadra-3: data del go/no-go"
+    url: https://chat.larice.example/canali/lancio-squadra-3/412
+    author: Marco Bellotti
+    days_ago: 9
+    at: "16:20"
+    metadata: {channel: lancio-squadra-3, replies: 5}
+    body: |
+      Marco Bellotti: Proposta: go/no-go giovedì prossimo, rilascio generale il martedì dopo se diciamo sì. Sono tre settimane da quando la rc2 è arrivata a tutti gli account del pilota.
+      Giulia Ferraresi: Per me va bene. Cosa ci farebbe dire di no?
+      Marco Bellotti: Una nuova segnalazione di doppioni sulla rc2, oppure la bacheca ancora sopra i 3 secondi per Lagunare.
+      Elisa Fontana: La correzione della bacheca potrebbe slittare. Preferisco metterla tra i problemi noti piuttosto che spostare la data.
+      Paolo Rinaldi: Il commerciale ha bisogno dei piani definitivi una settimana prima. Possiamo chiudere i prezzi entro lunedì?
+  - key: chat-routes-feedback
+    project: launch
+    by: writer
+    client: chat-export
+    type: message
+    title: "#prodotto: i percorsi suggeriti nel pilota"
+    url: https://chat.larice.example/canali/prodotto/877
+    author: Marco Bellotti
+    days_ago: 33
+    at: "11:05"
+    metadata: {channel: prodotto, replies: 4}
+    body: |
+      Marco Bellotti: Sono arrivati i risultati del questionario. Solo un terzo dei tecnici trova utili i percorsi suggeriti, e i pianificatori dicono che li spengono quando un intervento richiede una competenza precisa.
+      Irene De Santis: La scheda del suggerimento poi non spiega perché propone il cambio. La gente non si fida di quello che non capisce.
+      Elisa Fontana: L'abbinamento delle competenze è almeno un mese di lavoro. Non prima della 3.0.
+      Marco Bellotti: Allora lo scrivo come decisione: i percorsi restano in beta, disattivati per default.
+  - key: chat-support-rollout
+    project: support
+    by: support
+    client: chat-export
+    type: message
+    title: "#assistenza: avviso per il rilascio della rc2"
+    url: https://chat.larice.example/canali/assistenza/2310
+    author: Luca Moretti
+    days_ago: 30
+    at: "08:45"
+    metadata: {channel: assistenza, replies: 2}
+    body: |
+      Luca Moretti: Oggi la rc2 va su tutti gli account del pilota. Se qualcuno segnala interventi doppi, la prima domanda è la versione dell'app. La risposta pronta è nel file delle risposte.
+      Chiara Russo: Lo dico a Lagunare e a Gestioni Euganee nelle chiamate settimanali. I telefoni del turno di notte di Lagunare sono dispositivi gestiti, potrebbero restare indietro.
+  - key: chat-private-escalation
+    project: support
+    by: writer
+    client: chat-export
+    type: message
+    title: "Messaggio diretto: Marco e Luca"
+    url: https://chat.larice.example/messaggi/m-bellotti-l-moretti
+    author: Luca Moretti
+    days_ago: 26
+    at: "19:10"
+    metadata: {conversation: diretta}
+    audience: [writer, support]
+    body: |
+      Luca Moretti: Detto tra noi: Roberta mi ha raccontato che il loro direttore operativo le ha chiesto di guardare altri due software se i doppioni tornano dopo l'aggiornamento.
+      Marco Bellotti: Grazie di avermelo detto. Per ora non scriviamolo nelle note dell'account. Domani riesci a chiamarla per la questione dei dispositivi?
+      Luca Moretti: Sì. Lo teniamo tra noi fino alla trattativa del rinnovo.
+  - key: transcript-pilot-review
+    project: launch
+    by: writer
+    client: meeting-recorder
+    type: transcript
+    title: Revisione del pilota con Lagunare
+    url: https://riunioni.larice.example/registrazioni/revisione-pilota-lagunare
+    author: Marco Bellotti
+    days_ago: 34
+    at: "14:00"
+    metadata: {duration_minutes: 48, participants: [Marco Bellotti, Giulia Ferraresi, Elisa Fontana, Chiara Russo, Roberta Marin]}
+    summary: |
+      Lagunare è soddisfatta della modalità offline: il 96% delle modifiche fatte senza rete è arrivato entro due minuti dalla riconnessione e dalla rc2 non ci sono più doppioni. Dei percorsi suggeriti nessuno si fida: restano in beta. Lagunare chiede di passare per ultimi i tecnici degli ospedali e vorrebbe la riassegnazione di più interventi insieme.
+    body: |
+      Marco: Grazie del tempo. Oggi vorremmo ripercorrere le sei settimane del pilota e decidere cosa entra nella 3.0.
+      Roberta: In generale ai tecnici piace. I siti interrati prima erano il problema più grosso, adesso funzionano e basta.
+      Elisa: Dal nostro lato, il 96 per cento delle modifiche fatte offline è arrivato entro due minuti dalla riconnessione del telefono. Il resto erano telefoni rimasti spenti tutta la notte.
+      Roberta: I doppioni delle prime settimane ci hanno fatto male. I miei pianificatori hanno annullato a mano una quarantina di interventi.
+      Marco: Dalla rc2 è corretto. Dagli account con la nuova versione non abbiamo più avuto segnalazioni.
+      Roberta: Bene. I percorsi suggeriti, sinceramente, non li usa nessuno. Non sanno chi è elettricista.
+      Giulia: Torna con il questionario. Li teniamo in beta, spenti a meno che un cliente non li chieda.
+      Chiara: Roberta, accennavi al contratto degli ospedali.
+      Roberta: Sì, per favore fate prima gli uffici. I telefoni degli ospedali li gestisce il loro IT e ogni aggiornamento richiede una settimana.
+      Marco: Segnato. Vi manca qualcosa?
+      Roberta: Riassegnare gli interventi quando qualcuno è in malattia. Oggi si fa uno per uno.
+      Marco: Capito. Non nella 3.0, ma è in lista.
+  - key: transcript-incident-call
+    project: engineering
+    by: writer
+    level: 20
+    client: meeting-recorder
+    type: transcript
+    title: "Chiamata d'incidente: link di esportazione"
+    url: https://riunioni.larice.example/registrazioni/incidente-link-esportazione
+    author: Elisa Fontana
+    days_ago: 21
+    at: "17:30"
+    metadata: {duration_minutes: 35, participants: [Elisa Fontana, Federico Mazza, Giulia Ferraresi, Marco Bellotti, Luca Moretti]}
+    summary: |
+      I link di esportazione restavano validi 7 giorni senza bisogno di accedere. L'ha scoperto Lagunare quando un subappaltatore ne ha aperto uno. Correzione: link da 15 minuti con sessione obbligatoria e revoca di tutti i link vecchi. I log mostrano tre account con link aperti da indirizzi sconosciuti; quei clienti vengono avvisati uno per uno.
+    body: |
+      Elisa: Luca, cosa sappiamo dal cliente?
+      Luca: Lagunare ha inoltrato un'esportazione a un subappaltatore, che l'ha aperta senza account. Nel file ci sono indirizzi dei siti e codici delle cassette delle chiavi.
+      Federico: Confermo. I link delle esportazioni sono URL firmati validi sette giorni e il download non controlla la sessione. È così da quando esistono le esportazioni.
+      Giulia: Quanti link validi ci sono in giro adesso?
+      Federico: Duecentoquattordici, su tutti gli account.
+      Elisa: Piano: i link scadono dopo quindici minuti e richiedono l'accesso, e al rilascio revochiamo tutti quelli esistenti. Federico scrive la correzione stasera.
+      Giulia: E sappiamo se qualcun altro ha aperto link che non doveva?
+      Federico: Posso controllare nei log i download da indirizzi che non hanno mai fatto accesso a quell'account. Domattina ho il risultato.
+      Giulia: Allora domani decidiamo chi avvisare. Marco, niente su questo nel canale del lancio finché non sappiamo.
+  - key: email-harbourline-renewal
+    project: support
+    by: writer
+    level: 20
+    client: mail-archive
+    type: email
+    title: "R: Rinnovo e passaggio alla 3.0"
+    url: https://posta.larice.example/conversazioni/lagunare-rinnovo
+    author: Roberta Marin
+    days_ago: 15
+    at: "10:12"
+    metadata: {participants: [Roberta Marin, Marco Bellotti, Giulia Ferraresi, Giorgio Pavan]}
+    summary: |
+      Lagunare rinnova per 24 mesi al prezzo attuale per licenza se la modalità offline è attiva per tutti i suoi tecnici entro la fine del trimestre. Chiede un referente per il passaggio negli ospedali e la conferma nel nuovo contratto delle penali di servizio.
+    body: |
+      Da: Giorgio Pavan (Ufficio acquisti, Lagunare Facility)
+      A: Giulia Ferraresi, Marco Bellotti
+      Cc: Roberta Marin
+
+      Gentile Giulia, gentile Marco,
+
+      come anticipato al telefono, siamo disposti a rinnovare per 24 mesi al prezzo attuale per licenza, a condizione che la modalità offline sia attiva per tutti i nostri tecnici, ospedali compresi, entro la fine del trimestre.
+
+      Chiediamo inoltre un referente per il passaggio negli ospedali e che nel nuovo contratto siano confermate le penali di servizio attuali (5% del canone mensile per ogni ora intera di indisponibilità, fino a un massimo del 30%).
+
+      Cordiali saluti,
+      Giorgio Pavan
+
+      > Da: Giulia Ferraresi
+      > Gentile Giorgio, grazie. La modalità offline arriva al rilascio generale entro il mese e i vostri tecnici degli uffici passano per primi, come chiesto da Roberta. Il referente per gli ospedali sarà Luca Moretti. Le mando la bozza di rinnovo appena il legale ha visto la clausola sulle penali.
+  - key: email-pricing-finance
+    project: launch
+    by: writer
+    level: 20
+    client: mail-archive
+    type: email
+    title: "R: Prezzi della 3.0 per i clienti esistenti"
+    url: https://posta.larice.example/conversazioni/prezzi-clienti-esistenti
+    author: Davide Conti
+    days_ago: 25
+    at: "17:48"
+    metadata: {participants: [Davide Conti, Marco Bellotti, Giulia Ferraresi]}
+    body: |
+      Da: Davide Conti
+      A: Marco Bellotti
+      Cc: Giulia Ferraresi
+
+      Ciao Marco,
+
+      ho fatto i conti sul mantenere i prezzi attuali per 12 mesi. Alla fine del periodo 31 account passerebbero allo Standard con un aumento tra il 6% e il 14%. Quattro account, tra cui Brentella, oggi pagano meno del nuovo Standard già scontato per volume: per loro proporrei di mantenere il prezzo fino al rinnovo invece che per 12 mesi fissi.
+
+      L'impatto sui ricavi del primo anno è circa il 2% sotto il budget, che per Giulia va bene se i clienti persi restano al livello attuale.
+
+      Davide
+  - key: email-kestrel-photos
+    project: support
+    by: support
+    client: mail-archive
+    type: email
+    title: "R: Foto senza campo"
+    url: https://posta.larice.example/conversazioni/gestioni-euganee-foto
+    author: Nicola Bettin
+    days_ago: 17
+    at: "09:25"
+    metadata: {participants: [Nicola Bettin, Luca Moretti]}
+    body: |
+      Da: Nicola Bettin (Gestioni Euganee)
+      A: Luca Moretti
+
+      Grazie Luca. Abbiamo capito che per ora le foto richiedono la connessione. Ci sapete dire quando si potranno salvare offline? I nostri auditor vogliono le foto prima e dopo allegate all'intervento, non mandate a parte.
+
+      > Da: Luca Moretti
+      > Buongiorno Nicola, nelle release candidate della 3.0 le foto si allegano solo online. Il team sta lavorando per tenerle sul telefono e inviarle dopo; vi aggiorno appena c'è una data.
+  - key: doc-pilot-plan
+    project: launch
+    by: writer
+    client: drive-sync
+    type: document
+    title: Piano del pilota con Lagunare
+    url: https://drive.larice.example/documenti/piano-pilota-lagunare
+    author: Marco Bellotti
+    days_ago: 78
+    metadata: {folder: Prodotto / Squadra 3.0}
+    body: |
+      Obiettivo: dimostrare che i tecnici possono lavorare un'intera giornata senza campo e che i pianificatori vedono le loro modifiche pochi minuti dopo la riconnessione.
+
+      Perimetro: 140 tecnici e 6 pianificatori di Lagunare Facility, uffici e due ospedali, per sei settimane.
+
+      Criteri di successo:
+      - 95% delle modifiche offline inviate entro cinque minuti dalla riconnessione.
+      - Nessuna modifica persa.
+      - I pianificatori valutano la nuova bacheca almeno quanto la vecchia.
+
+      Fuori perimetro: i percorsi suggeriti sono disponibili ma non vengono misurati.
+  - key: doc-data-policy
+    project: engineering
+    by: writer
+    client: drive-sync
+    type: document
+    title: Policy di trattamento e accesso ai dati
+    url: https://drive.larice.example/documenti/policy-dati
+    author: Federico Mazza
+    days_ago: 120
+    metadata: {folder: Sviluppo / Policy, version: "2.1"}
+    body: |
+      Si accede ai dati dei clienti solo per risolvere una richiesta di assistenza o un incidente, e ogni accesso viene registrato.
+
+      - L'accesso alla produzione richiede l'approvazione di una seconda persona.
+      - Esportazioni e backup sono cifrati e conservati nella regione UE.
+      - I link che danno accesso ai dati dei clienti devono richiedere l'accesso e scadere.
+      - I dati personali vengono cancellati entro 30 giorni dalla fine del contratto.
+  - key: doc-support-hours
+    project: support
+    by: support
+    client: drive-sync
+    type: document
+    title: Orari e copertura dell'assistenza
+    url: https://drive.larice.example/documenti/orari-assistenza
+    author: Luca Moretti
+    days_ago: 64
+    metadata: {folder: Assistenza}
+    body: |
+      Dal lunedì al venerdì, dalle 7 alle 19, per telefono, chat ed email. Fuori orario le urgenze vanno al reperibile tramite il numero di emergenza indicato nel contratto.
+
+      Tempi di risposta: urgente 1 ora, alta 4 ore, normale entro il giorno lavorativo successivo, bassa entro 3 giorni lavorativi.
+  - key: doc-comp-philosophy
+    project: people
+    by: admin
+    level: 20
+    client: drive-sync
+    type: document
+    title: Principi retributivi
+    url: https://drive.larice.example/documenti/principi-retributivi
+    author: Giulia Ferraresi
+    days_ago: 150
+    metadata: {folder: Persone}
+    body: |
+      Paghiamo in linea con la mediana di mercato per aziende delle nostre dimensioni e pubblichiamo le fasce a tutte le persone a cui si applicano. Chi ha lo stesso ruolo e lo stesso livello è pagato all'interno della stessa fascia. Le fasce vengono riviste ogni anno sulla base di due indagini retributive.
+
+summaries:
+  gh-398: Le modifiche offline venivano inviate due volte quando l'app riprovava dopo un timeout lato client, e l'API creava interventi doppi. Risolto con le chiavi di idempotenza nella #412.
+  ticket-2322: Un subappaltatore ha aperto un'esportazione degli interventi senza account. Da qui l'incidente sui link di esportazione e la correzione nella #423.
+
+facts:
+  - key: fact-duplicates-cause
+    by: writer
+    evidence: [gh-398, gh-412]
+    title: Causa degli interventi doppi
+    body: Gli interventi doppi nascevano dall'app dei tecnici che ripeteva l'invio delle modifiche in coda senza una chiave di idempotenza. Corretto nella 3.0.0-rc2 (pull request 412).
+    verified_by: admin
+  - key: fact-export-links
+    by: writer
+    evidence: [gh-421, gh-423]
+    body: I link di download delle esportazioni scadono dopo 15 minuti e si aprono solo con una sessione attiva.
+    verified_by: admin
+  - key: fact-planner-threshold
+    origin: auto
+    evidence: [gh-427]
+    body: Oltre circa 500 interventi aperti la bacheca di pianificazione impiega dai 6 agli 8 secondi a caricarsi.
+  - key: fact-old-app
+    by: support
+    evidence: [ticket-2304]
+    body: I doppioni segnalati dopo la rc2 venivano da telefoni ancora sulla versione 2.9; aggiornare l'app dei tecnici risolve.
+    verified_by: support
+  - key: fact-photos-offline
+    origin: auto
+    evidence: [ticket-2310, email-kestrel-photos]
+    body: Nelle release candidate della 3.0 le foto si possono allegare solo quando l'app dei tecnici è online.
+  - key: fact-sla-hold
+    origin: auto
+    evidence: [ticket-2341, note-sla-timer]
+    body: Il conteggio SLA continua anche quando l'intervento è sospeso.
+  - key: fact-brightwell-sso
+    origin: auto
+    evidence: [ticket-2316, note-brightwell-sso]
+    body: Brentella estende Squadra ad altre due sedi se i pianificatori possono entrare con l'accesso unico.
+  - key: fact-harbourline-renewal
+    by: writer
+    evidence: [email-harbourline-renewal]
+    body: Lagunare rinnova per 24 mesi al prezzo attuale per licenza se la modalità offline è attiva per tutti i suoi tecnici entro la fine del trimestre.
+  - key: fact-routes-beta
+    by: writer
+    evidence: [transcript-pilot-review, chat-routes-feedback]
+    body: Nella 3.0 i percorsi suggeriti escono in beta, disattivati per default.
+    verified_by: admin
+  - key: fact-pilot-sync
+    origin: auto
+    evidence: [transcript-pilot-review]
+    body: Durante il pilota con Lagunare il 96% delle modifiche offline è arrivato entro due minuti dalla riconnessione del telefono.
+  - key: fact-ga-date
+    by: admin
+    evidence: [chat-launch-date]
+    body: Il rilascio generale di Squadra 3.0 è previsto per il martedì successivo alla riunione di go/no-go.
+  - key: fact-grandfathering
+    by: writer
+    evidence: [email-pricing-finance, note-pricing-idea]
+    body: I clienti esistenti mantengono il prezzo attuale per 12 mesi dopo il passaggio alla 3.0; chi paga già meno del nuovo Standard lo mantiene fino al rinnovo.
+
+trash:
+  - key: note-launch-date-guess
+    by: writer

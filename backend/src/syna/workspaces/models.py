@@ -64,6 +64,8 @@ class Workspace(UpdatedAtMixin, Base):
     slug: Mapped[str] = mapped_column(String(63), unique=True)
     kind: Mapped[WorkspaceKind] = mapped_column(string_enum(WorkspaceKind, "kind"))
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # Filled with sample content (syna.sample) and removable as a whole.
+    is_sample: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
 class ConfidentialityLevel(Base):

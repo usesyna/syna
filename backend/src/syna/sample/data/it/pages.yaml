@@ -1,0 +1,754 @@
+# Pagine, in ordine di albero: un genitore viene prima dei figli. Nel testo,
+# {{page:<chiave>}} menziona un'altra pagina e {{cite:<chiave>}} cita un elemento
+# della memoria. "versions" sono stati precedenti della pagina, salvati come versioni.
+
+pages:
+  # --- Generale ------------------------------------------------------------
+  - key: welcome
+    project: general
+    by: admin
+    level: 0
+    title: Da dove cominciare
+    body: |
+      # Benvenuti nello spazio di lavoro di Larice
+
+      Qui mettiamo per iscritto quello che sappiamo: piani, decisioni, procedure e quello che ci dicono i clienti. Se sei appena arrivato, leggi prima la {{page:onboarding}} e poi torna qui.
+
+      ## Come è organizzato
+
+      | Progetto | Cosa contiene | Chi lo vede |
+      | --- | --- | --- |
+      | Generale | Questa pagina, l'inserimento, come scriviamo | Tutti |
+      | Lancio di Squadra 3.0 | Piano, decisioni, aggiornamenti settimanali, prezzi | Tutti |
+      | Assistenza clienti | Manuale, procedure, contratti dei clienti | Tutti; scrive l'assistenza |
+      | Sviluppo | Procedure, architettura, analisi degli incidenti | Tutti |
+      | Persone e amministrazione | Stipendi, assunzioni, valutazioni | Solo Giulia e chi si occupa del personale |
+
+      Oltre alle pagine, qui arriva quello che ci mandano i nostri strumenti: i ticket dell'helpdesk, il repository di Squadra, le conversazioni in chat, le registrazioni delle riunioni, le email e i documenti del drive. La ricerca trova tutto, e una pagina può citare qualsiasi elemento: così ogni affermazione rimanda alla sua fonte. Per esempio, il motivo per cui abbiamo introdotto le chiavi di idempotenza è qui: {{cite:fact-duplicates-cause}}.
+
+      ## Livelli di riservatezza
+
+      Ogni pagina e ogni elemento ha un livello, che si vede accanto al titolo:
+
+      - **Pubblico**: si può condividere fuori dall'azienda, come le {{page:release-notes}}.
+      - **Interno**: il livello predefinito, vale per quasi tutto.
+      - **Riservato**: contratti dei clienti, prezzi non ancora annunciati, dettagli degli incidenti. Per esempio la {{page:contract-harbourline}}.
+      - **Confidenziale**: retribuzioni e questioni personali, per esempio le {{page:salary-bands}}.
+
+      Vedi solo quello che il tuo livello di accesso ti consente. Se uno dei link qui sopra appare come riservato, è normale: il contenuto c'è, semplicemente non puoi aprirlo. Se pensi di averne bisogno, chiedi a Giulia.
+
+      ## Da dove partire
+
+      - A che punto è il lancio: il {{page:launch-plan}} e l'ultimo aggiornamento, {{page:weekly-go-no-go}}.
+      - Qualcosa non funziona: {{page:runbook-sync}} oppure {{page:escalation}}.
+      - Perché abbiamo deciso qualcosa: {{page:decisions}}.
+  - key: onboarding
+    project: general
+    by: admin
+    title: Guida per chi arriva
+    body: |
+      # Guida per chi arriva
+
+      Benvenuta, benvenuto. Anche il tuo responsabile ha questa lista: ripassatela insieme il primo venerdì.
+
+      Larice sviluppa Squadra, l'app che le imprese di manutenzione usano per pianificare e seguire gli interventi. I tecnici usano l'app sul telefono, spesso senza campo; i pianificatori usano la bacheca nel browser. I nostri clienti vanno da un'impresa di 12 persone a Lagunare Facility, con 140 tecnici.
+
+      ## I primi giorni
+
+      Comincia dalla lista {{page:first-week}}. Poi leggi {{page:writing-guide}}: quasi tutto quello che ti serve sapere è scritto da qualche parte, e quella pagina ti dice dove.
+
+      Prima della tua prima chiamata con un cliente leggi il {{page:support-handbook}}, anche se non lavori in assistenza. Tutti fanno un turno di assistenza ogni trimestre.
+
+      ## A chi chiedere
+
+      - Prodotto e lancio: Marco Bellotti
+      - Sviluppo: Elisa Fontana
+      - Clienti e account: Chiara Russo
+      - Assistenza: Luca Moretti
+      - Contratti, stipendi e tutto il resto: Giulia Ferraresi
+
+      > Le decisioni le scriviamo come schede. Gli ultimi due arrivati le hanno trovate solo alla terza settimana, quindi eccole subito: {{page:decisions}}.
+  - key: first-week
+    project: general
+    by: admin
+    parent: onboarding
+    title: La prima settimana
+    body: |
+      # La prima settimana
+
+      - [ ] Entra nello spazio di lavoro e metti una foto nel profilo
+      - [ ] Leggi {{page:welcome}} e {{page:writing-guide}}
+      - [ ] Guarda la registrazione dell'ultima revisione del pilota con Lagunare {{cite:transcript-pilot-review}}
+      - [ ] Installa l'app dei tecnici e chiudi un intervento nell'account demo, una volta online e una in modalità aereo
+      - [ ] Affianca Luca per un turno di assistenza
+      - [ ] Prendi un caffè con qualcuno di ogni gruppo
+      - [ ] Scrivi una cosa che ti ha confuso e aggiungila a questa pagina
+
+      ## Domande dell'ultima volta
+
+      **Dov'è l'ambiente di staging?** Nel manuale dello sviluppo: {{page:engineering-handbook}}.
+
+      **Posso condividere una pagina con un cliente?** Solo se è Pubblica. Tutto il resto resta dentro.
+  - key: writing-guide
+    project: general
+    by: admin
+    title: Come mettiamo le cose per iscritto
+    body: |
+      # Come mettiamo le cose per iscritto
+
+      Siamo un gruppo piccolo, diviso tra Padova, Milano e chi lavora da casa. Se una cosa sta solo nella testa di qualcuno o in una conversazione in chat, il giorno che quella persona è in ferie è persa.
+
+      ## Pagina o memoria?
+
+      Scrivi una **pagina** quando le persone ci torneranno sopra: un piano, una procedura, una decisione. Lascia nella memoria **note** ed elementi importati quando sono la traccia di qualcosa che è successo: una chiamata, un ticket, una conversazione. Le pagine citano la memoria invece di copiarla, così la fonte è a un clic.
+
+      ## Schede delle decisioni
+
+      Una pagina per decisione, sotto {{page:decisions}}. Sempre con gli stessi titoli:
+
+      ```
+      # DEC-NNN: <la decisione, in una frase>
+      Stato: proposta | accettata | sostituita da DEC-MMM
+      Contesto: cosa ha reso necessaria una decisione
+      Decisione: cosa facciamo
+      Conseguenze: cosa diventa più facile, cosa più difficile
+      ```
+
+      ## Verbali delle riunioni
+
+      Le registrazioni arrivano da sole. Scrivi una pagina solo per quello che si è deciso e per chi fa cosa; per il resto cita la registrazione.
+
+      ## Livelli
+
+      Scegli il livello quando crei la pagina. Nel dubbio, quello più alto: abbassarlo dopo è facile, togliere qualcosa a chi l'ha già letto no.
+
+  # --- Lancio di Squadra 3.0 ----------------------------------------------
+  - key: launch-plan
+    project: launch
+    by: writer
+    title: Piano di lancio di Squadra 3.0
+    versions:
+      - label: Prima bozza
+        body: |
+          # Piano di lancio di Squadra 3.0
+
+          Squadra 3.0 porta la modalità offline nell'app dei tecnici e una nuova bacheca di pianificazione. Anche i percorsi suggeriti sono nel perimetro.
+
+          ## Date
+
+          - Release candidate 1: dopo il pilota con Lagunare
+          - Rilascio generale: quattro settimane dopo la rc1
+
+          ## Domande aperte
+
+          - I percorsi suggeriti vanno a tutti?
+          - Prezzi per i clienti esistenti
+      - label: Dopo la revisione del pilota
+        body: |
+          # Piano di lancio di Squadra 3.0
+
+          Squadra 3.0 porta la modalità offline nell'app dei tecnici e una nuova bacheca di pianificazione. I percorsi suggeriti restano in beta.
+
+          ## Date
+
+          - Release candidate 2: appena è dentro la correzione dei doppioni
+          - Rilascio generale: tre settimane dopo che la rc2 è arrivata a tutti gli account del pilota
+
+          ## Domande aperte
+
+          - Prezzi per i clienti esistenti
+          - Prestazioni della bacheca per i clienti grandi
+    body: |
+      # Piano di lancio di Squadra 3.0
+
+      Responsabile: Marco Bellotti. Stato: in linea per la riunione di go/no-go.
+
+      ## Cosa esce
+
+      - **Modalità offline** per tutti gli account. I tecnici lavorano senza campo e le modifiche partono quando il telefono si ricollega. Vedi {{page:dr-offline}}.
+      - **Nuova bacheca di pianificazione**, con trascinamento tra tecnici e giorni.
+      - **Fascia sullo stato della sincronizzazione** nell'app dei tecnici {{cite:gh-419}}.
+      - **Percorsi suggeriti** in beta, disattivati per default {{cite:fact-routes-beta}}. I motivi sono in {{page:dr-routes}}.
+
+      ## Date
+
+      | Tappa | Quando | Stato |
+      | --- | --- | --- |
+      | Pilota con Lagunare | Sei settimane | Fatto, vedi {{page:retro-pilot}} |
+      | Release candidate 2 | Dopo la correzione dei doppioni {{cite:gh-412}} | Fatto |
+      | Go/no-go | Giovedì | Previsto {{cite:chat-launch-date}} |
+      | Rilascio generale | Il martedì successivo | Previsto |
+
+      ## Criteri per il go/no-go
+
+      1. Nessun intervento doppio segnalato sulla rc2 o versioni successive.
+      2. La bacheca si carica in meno di 3 secondi per Lagunare, oppure il problema è in {{page:known-issues}}.
+      3. L'assistenza ha le risposte pronte e le {{page:sales-faq}} sono state riviste dal commerciale.
+
+      ## Passaggio dei clienti
+
+      Prima Lagunare, gli uffici prima degli ospedali, come concordato nella chiamata {{cite:note-harbourline-call}}. I prezzi per i clienti esistenti sono in {{page:pricing}}.
+
+      Tutto quello che resta da fare è nella {{page:launch-checklist}}.
+  - key: launch-checklist
+    project: launch
+    by: writer
+    parent: launch-plan
+    title: Checklist del lancio
+    body: |
+      # Checklist del lancio
+
+      ## Prodotto
+
+      - [x] Correzione dei doppioni unita e inclusa nella rc2 {{cite:gh-412}}
+      - [x] Correzione dei link di esportazione rilasciata {{cite:gh-423}}
+      - [ ] Paginazione della bacheca {{cite:gh-430}}
+      - [ ] Note di rilascio definitive, vedi {{page:release-notes}}
+
+      ## Clienti
+
+      - [x] Concordato con Lagunare l'ordine del passaggio
+      - [ ] Detto a Brentella che l'accesso unico non è nella 3.0
+      - [ ] Detto a Gestioni Euganee delle foto offline, con una data se l'abbiamo
+
+      ## Commerciale e assistenza
+
+      - [x] Risposte pronte dell'assistenza aggiornate {{cite:file-support-macros}}
+      - [ ] {{page:sales-faq}} riviste da Paolo
+      - [ ] Prezzi chiusi (lunedì)
+
+      ## App
+
+      - [ ] App dei tecnici inviata a entrambi gli store tre giorni prima del rilascio generale
+  - key: pricing
+    project: launch
+    by: writer
+    parent: launch-plan
+    level: 20
+    title: Prezzi e piani
+    body: |
+      # Prezzi e piani
+
+      Da non condividere fuori da Larice fino al rilascio generale.
+
+      | Piano | Prezzo per licenza al mese | Comprende |
+      | --- | --- | --- |
+      | Standard | 19 € | Modalità offline, bacheca, esportazioni |
+      | Pro | 29 € | Standard più percorsi suggeriti (beta), report SLA, accesso unico |
+
+      ## Clienti esistenti
+
+      I clienti esistenti mantengono il prezzo attuale per 12 mesi dopo il passaggio alla 3.0. Chi paga già meno del nuovo Standard mantiene il prezzo fino al rinnovo {{cite:fact-grandfathering}}. L'amministrazione stima un impatto sui ricavi del primo anno di circa il 2% sotto il budget {{cite:email-pricing-finance}}.
+
+      ## Punto aperto
+
+      Brentella chiede l'accesso unico {{cite:fact-brightwell-sso}}, che è nel piano Pro. Decide Paolo se offrire loro il Pro al prezzo dello Standard per il primo anno.
+  - key: sales-faq
+    project: launch
+    by: writer
+    parent: launch-plan
+    title: Domande frequenti sul lancio per commerciale e customer success
+    body: |
+      # Domande frequenti sul lancio
+
+      **La modalità offline costa di più?**
+      No, è inclusa in tutti i piani.
+
+      **Un cliente ha avuto interventi doppi durante il pilota. È risolto?**
+      Sì, dalla rc2. Se ricapita, probabilmente l'app del tecnico non è aggiornata {{cite:fact-old-app}}.
+
+      **Si possono attivare i percorsi suggeriti?**
+      Sì, su richiesta, come beta. Diciamolo chiaramente che non tengono ancora conto delle competenze {{cite:gh-405}}.
+
+      **I tecnici possono allegare foto offline?**
+      Non ancora. Non promettiamo date.
+
+      **Quanto pagano i clienti esistenti?**
+      Vedi {{page:pricing}}. Non mandiamo la tabella ai clienti prima del rilascio generale.
+  - key: release-notes
+    project: launch
+    by: writer
+    level: 0
+    title: "Note di rilascio: Squadra 3.0 (bozza)"
+    body: |
+      # Squadra 3.0
+
+      ## Si lavora anche senza campo
+
+      L'app dei tecnici ora funziona completamente offline. Si aprono gli interventi, si aggiornano, si aggiungono note e si chiudono anche in un locale interrato o su un tetto: tutto parte appena il telefono si ricollega. Una fascia in alto indica quante modifiche sono in attesa.
+
+      ## Una nuova bacheca di pianificazione
+
+      La settimana si organizza trascinando gli interventi tra tecnici e giorni. La bacheca mostra chi è offline e quando sono arrivate le sue ultime modifiche.
+
+      ## Esportazioni più sicure
+
+      I link di download delle esportazioni ora scadono dopo 15 minuti e si aprono solo dopo aver fatto l'accesso al proprio account.
+
+      ## Percorsi suggeriti (beta)
+
+      Squadra può suggerire un ordine migliore per gli interventi di un tecnico. La funzione è disattivata per default: per attivarla sul vostro account scriveteci.
+
+      ## Limiti noti
+
+      Le foto si possono allegare solo con l'app online.
+  - key: decisions
+    project: launch
+    by: writer
+    title: Schede delle decisioni
+    body: |
+      # Schede delle decisioni
+
+      Ogni decisione che cambia cosa costruiamo o come lo vendiamo. Il formato è in {{page:writing-guide}}.
+
+      | Scheda | Stato |
+      | --- | --- |
+      | {{page:dr-offline}} | Accettata |
+      | {{page:dr-routes}} | Accettata |
+  - key: dr-offline
+    project: launch
+    by: writer
+    parent: decisions
+    title: "DEC-007: La modalità offline è attiva per tutti gli account"
+    body: |
+      # DEC-007: La modalità offline è attiva per tutti gli account
+
+      Stato: accettata.
+
+      ## Contesto
+
+      La modalità offline è nata per il pilota con Lagunare, dietro un interruttore. Il pilota ha raggiunto l'obiettivo {{cite:fact-pilot-sync}} una volta corretti gli interventi doppi {{cite:fact-duplicates-cause}}. Tenere due comportamenti nell'app raddoppia i test di ogni rilascio.
+
+      ## Decisione
+
+      Dalla 3.0 la modalità offline è attiva per tutti gli account e non si può disattivare.
+
+      ## Conseguenze
+
+      - Tutti i clienti devono avere i tecnici sulla 3.0 o successive; l'assistenza controlla per prima cosa la versione dell'app {{cite:chat-support-rollout}}.
+      - Le foto offline diventano la mancanza più visibile {{cite:ticket-2310}}.
+  - key: dr-routes
+    project: launch
+    by: writer
+    parent: decisions
+    title: "DEC-008: I percorsi suggeriti restano in beta"
+    body: |
+      # DEC-008: I percorsi suggeriti restano in beta
+
+      Stato: accettata.
+
+      ## Contesto
+
+      Nel pilota solo un terzo dei tecnici ha trovato utili i percorsi suggeriti {{cite:file-pilot-survey}}. I pianificatori li spegnevano per gli interventi che richiedono una competenza precisa, perché i suggerimenti ignorano le competenze {{cite:gh-405}}. Gestioni Euganee ha segnalato lo stesso dopo averli provati {{cite:ticket-2330}}.
+
+      > Non li usa nessuno. Non sanno chi è elettricista.
+      > (Roberta Marin, Lagunare, alla revisione del pilota)
+
+      ## Decisione
+
+      Nella 3.0 i percorsi suggeriti escono in beta, disattivati per default, solo su richiesta. L'abbinamento delle competenze è previsto dopo la 3.0.
+
+      ## Conseguenze
+
+      Il commerciale non mostra i percorsi suggeriti nelle demo. Restano nel piano Pro, vedi {{page:pricing}}.
+  - key: weekly
+    project: launch
+    by: writer
+    title: Aggiornamenti settimanali
+    body: |
+      # Aggiornamenti settimanali
+
+      Ogni venerdì, cinque minuti di lettura. Dal più recente:
+
+      - {{page:weekly-go-no-go}}
+      - {{page:weekly-rc2}}
+  - key: weekly-rc2
+    project: launch
+    by: writer
+    parent: weekly
+    title: "Aggiornamento settimanale: la rc2 sul campo"
+    body: |
+      # Aggiornamento settimanale: la rc2 sul campo
+
+      **Stato: in linea.**
+
+      - Lunedì la rc2 è arrivata a tutti gli account del pilota. Da allora due segnalazioni di doppioni, tutte e due da telefoni ancora sulla 2.9 {{cite:ticket-2304}}.
+      - La fascia sulla sincronizzazione è attiva {{cite:gh-419}} e i pianificatori di Lagunare l'hanno notata subito.
+      - La proposta di prezzo per i clienti esistenti è in mano all'amministrazione.
+
+      **Rischi:** i dispositivi gestiti di Lagunare si aggiornano lentamente. Luca segue la cosa con il loro IT.
+
+      **Settimana prossima:** decidere i prezzi, cominciare le note di rilascio.
+  - key: weekly-go-no-go
+    project: launch
+    by: writer
+    parent: weekly
+    title: "Aggiornamento settimanale: la settimana del go/no-go"
+    body: |
+      # Aggiornamento settimanale: la settimana del go/no-go
+
+      **Stato: in linea, con un rischio.**
+
+      - Il go/no-go è giovedì {{cite:chat-launch-date}}.
+      - Da tre settimane nessuna segnalazione di doppioni sulla rc2.
+      - Correzione dei link di esportazione rilasciata e clienti informati; i dettagli sono nell'analisi dell'incidente (riservata).
+      - Lagunare è pronta a rinnovare se la modalità offline arriva a tutti i suoi tecnici entro il trimestre.
+
+      **Rischio:** la bacheca è ancora lenta per i clienti grandi {{cite:fact-planner-threshold}}. Stefano ha una correzione in revisione {{cite:gh-430}}. Se non entra entro mercoledì, finisce in {{page:known-issues}} e lanciamo lo stesso.
+  - key: retro-pilot
+    project: launch
+    by: writer
+    title: "Retrospettiva: il pilota con Lagunare"
+    body: |
+      # Retrospettiva: il pilota con Lagunare
+
+      Sei settimane, 140 tecnici, 6 pianificatori. Piano e criteri di successo: {{cite:doc-pilot-plan}}. Registrazione della revisione con il cliente: {{cite:transcript-pilot-review}}.
+
+      ## Cosa è andato bene
+
+      - La sincronizzazione offline ha superato l'obiettivo con margine {{cite:fact-pilot-sync}}.
+      - I tecnici nei siti interrati hanno smesso di prendere appunti su carta.
+      - La chiamata settimanale con Roberta ha evitato sorprese grosse.
+
+      ## Cosa no
+
+      - Gli interventi doppi delle prime settimane. Prima della correzione i pianificatori ne hanno annullati a mano una quarantina {{cite:ticket-2291}}.
+      - Li abbiamo scoperti dal cliente, non dai nostri test: nel piano di test nessun telefono restava offline per più di qualche secondo.
+      - I percorsi suggeriti sono stati ignorati {{cite:chat-routes-feedback}}.
+
+      ## Cosa cambiamo
+
+      - [x] Test di riconnessione con lunghi periodi offline nella checklist di rilascio
+      - [x] Stato della sincronizzazione visibile al tecnico
+      - [ ] Questionario ai tecnici nella seconda settimana di ogni pilota, non solo alla fine
+  - key: launch-date-options
+    project: launch
+    by: writer
+    title: Ipotesi sulla data di lancio (vecchia)
+    trash: true
+    body: |
+      # Ipotesi sulla data di lancio
+
+      Opzione A: quattro settimane dopo la rc1. Opzione B: aspettare la revisione del pilota. Superata dal piano di lancio.
+
+  # --- Assistenza clienti --------------------------------------------------
+  - key: support-handbook
+    project: support
+    by: support
+    title: Manuale dell'assistenza
+    body: |
+      # Manuale dell'assistenza
+
+      Come rispondiamo ai clienti. Orari e tempi di risposta sono in {{cite:doc-support-hours}}.
+
+      - {{page:triage}}: come assegnare la priorità a un ticket
+      - {{page:escalation}}: quando e come coinvolgere lo sviluppo
+      - {{page:credits}}: cosa possiamo offrire quando abbiamo sbagliato
+      - {{page:known-issues}}: cosa non funziona adesso e cosa dire ai clienti
+
+      Le risposte pronte sono nel file apposito {{cite:file-support-macros}}.
+
+      > Rispondi alla domanda che il cliente ha fatto, poi a quella che farà subito dopo.
+  - key: triage
+    project: support
+    by: support
+    parent: support-handbook
+    title: Priorità dei ticket
+    body: |
+      # Priorità dei ticket
+
+      | Priorità | Quando | Esempio |
+      | --- | --- | --- |
+      | Urgente | Dati esposti, oppure nessuno riesce a lavorare | Link di esportazione aperto senza accesso {{cite:ticket-2322}} |
+      | Alta | Molti tecnici bloccati o dati sbagliati | Interventi doppi {{cite:ticket-2291}} |
+      | Normale | Una funzione non va come dovrebbe | Foto offline {{cite:ticket-2310}} |
+      | Bassa | Domande, richieste, fatturazione | Riassegnazione multipla {{cite:ticket-2347}} |
+
+      Tutto quello che può far vedere dati dei clienti alle persone sbagliate è **urgente**, anche se l'ha segnalato una persona sola. Chiama il reperibile e segui la {{page:escalation}}.
+  - key: escalation
+    project: support
+    by: support
+    parent: support-handbook
+    title: Procedura di escalation
+    versions:
+      - label: Prima dell'incidente sui link di esportazione
+        body: |
+          # Procedura di escalation
+
+          1. Controlla che il ticket abbia l'account, la versione dell'app e l'ora del problema.
+          2. Scrivi in #sviluppo-squadra con il numero del ticket.
+          3. Se nessuno risponde entro un'ora, chiama il reperibile.
+    body: |
+      # Procedura di escalation
+
+      ## Priorità normale e alta
+
+      1. Controlla che il ticket abbia l'account, la versione dell'app e l'ora del problema. Per i problemi di sincronizzazione chiedi prima la versione dell'app {{cite:fact-old-app}}.
+      2. Scrivi in #sviluppo-squadra con il numero del ticket.
+      3. Se in orario di lavoro nessuno risponde entro un'ora, chiama il reperibile.
+
+      ## Urgenze, e qualsiasi esposizione di dati
+
+      1. Chiama subito il reperibile, a qualsiasi ora.
+      2. Avvisa Giulia: decide lei chi informa il cliente.
+      3. Non scrivere i dettagli dell'esposizione nel ticket, perché il cliente lo legge. Vanno nell'analisi dell'incidente.
+      4. Rispondi al cliente entro un'ora con quello che sappiamo e quando avrà il prossimo aggiornamento.
+
+      La seconda parte è stata aggiunta dopo l'incidente sui link di esportazione. La parte dello sviluppo in caso di disservizio è in {{page:runbook-sync}}.
+  - key: credits
+    project: support
+    by: support
+    parent: support-handbook
+    title: Note di credito e rimborsi
+    body: |
+      # Note di credito e rimborsi
+
+      L'assistenza può offrire senza chiedere:
+
+      - una nota di credito fino a un mese per licenze fatturate per errore, come gli utenti disattivati di Brentella {{cite:ticket-2334}};
+      - un'estensione della prova fino a 30 giorni.
+
+      Tutto il resto, comprese le penali per disservizio, va a Giulia. Le condizioni dei singoli contratti sono nelle schede dei contratti, per esempio la {{page:contract-harbourline}}.
+  - key: known-issues
+    project: support
+    by: support
+    parent: support-handbook
+    title: Problemi noti delle release candidate 3.0
+    body: |
+      # Problemi noti delle release candidate 3.0
+
+      ## Le foto non si allegano senza campo
+
+      Senza rete il pulsante della fotocamera è grigio {{cite:ticket-2310}}. Al cliente diciamo di allegare la foto dalla storia dell'intervento appena torna online. Non promettiamo date.
+
+      ## Il conteggio SLA include le sospensioni
+
+      Il conteggio si ferma solo quando l'intervento viene chiuso {{cite:note-sla-timer}}. Ai clienti con contratti che escludono il tempo di sospensione, come Villa Ortensia {{cite:ticket-2341}}, serve la soluzione provvisoria descritta nella nota.
+
+      ## Bacheca lenta per i clienti grandi
+
+      Oltre circa 500 interventi aperti {{cite:gh-427}}. Correzione in corso.
+  - key: help-faq
+    project: support
+    by: support
+    level: 0
+    title: "Centro assistenza: modalità offline"
+    body: |
+      # Modalità offline: domande e risposte
+
+      **Devo fare qualcosa per lavorare offline?**
+      No. Apri l'app prima di perdere il campo e continua a lavorare come sempre.
+
+      **Come so se le modifiche sono partite?**
+      Una fascia in cima all'elenco degli interventi indica quante modifiche sono in attesa. Quando sono partite compare "Tutto inviato".
+
+      **Posso fare foto senza campo?**
+      Non ancora. Allegale dalla storia dell'intervento quando torni online.
+
+      **Cosa succede se modifico un intervento che ha cambiato anche il pianificatore?**
+      Le tue note restano e il pianificatore vede entrambe le versioni.
+  - key: contract-harbourline
+    project: support
+    by: writer
+    level: 20
+    title: "Scheda contratto: Lagunare Facility"
+    body: |
+      # Scheda contratto: Lagunare Facility
+
+      | | |
+      | --- | --- |
+      | Cliente da | Quattro anni |
+      | Licenze | 146 (140 tecnici, 6 pianificatori) |
+      | Piano | Vecchio listino, passa al Pro con la 3.0 |
+      | Rinnovo | Fine trimestre |
+      | Penali di servizio | 5% del canone mensile per ogni ora intera di indisponibilità, massimo 30% |
+
+      ## Rinnovo
+
+      L'ufficio acquisti rinnova per 24 mesi al prezzo attuale se la modalità offline è attiva per tutti i tecnici entro fine trimestre {{cite:fact-harbourline-renewal}}. Conversazione: {{cite:email-harbourline-renewal}}.
+
+      ## Da sapere
+
+      - Negli ospedali i dispositivi li gestisce l'IT della struttura; un aggiornamento richiede circa una settimana.
+      - Referente per il passaggio negli ospedali: Luca Moretti.
+      - Sono stati coinvolti nell'incidente sui link di esportazione e sono stati informati direttamente.
+  - key: support-review
+    project: support
+    by: support
+    title: "Andamento dell'assistenza: il mese scorso"
+    body: |
+      # Andamento dell'assistenza: il mese scorso
+
+      **Ticket:** 214 ricevuti, 198 risolti. Prima risposta in 52 minuti (mediana).
+
+      ## Temi
+
+      1. **Interventi doppi**: spariti dalla rc2, a parte le app non aggiornate {{cite:fact-old-app}}.
+      2. **Foto offline**: l'hanno chiesto tre clienti. In attesa di revisione nella memoria: {{cite:fact-photos-offline}}.
+      3. **SLA e sospensioni**: un solo cliente sanitario, ma sballa il suo report mensile {{cite:fact-sla-hold}}.
+
+      ## Per il prodotto
+
+      - Riassegnazione multipla, chiesta da Lagunare {{cite:ticket-2347}}.
+      - Accesso unico, chiesto da Brentella {{cite:note-brightwell-sso}}.
+
+  # --- Sviluppo ------------------------------------------------------------
+  - key: engineering-handbook
+    project: engineering
+    by: writer
+    title: Manuale dello sviluppo
+    body: |
+      # Manuale dello sviluppo
+
+      - {{page:architecture}}: come una modifica arriva dal telefono alla bacheca
+      - {{page:release-process}}: dalla pull request agli store
+      - {{page:runbook-sync}}: cosa fare quando la sincronizzazione resta indietro
+      - {{page:oncall}}: passaggi di consegne, dal più recente
+
+      Lo staging è su `staging.squadra.larice.example`; per un account chiedi a Elisa. Le nostre regole sui dati dei clienti sono in {{cite:doc-data-policy}}.
+  - key: architecture
+    project: engineering
+    by: writer
+    parent: engineering-handbook
+    title: "Architettura: sincronizzazione offline"
+    body: |
+      # Architettura: sincronizzazione offline
+
+      Lo schema è sulla lavagna {{cite:board-sync}}.
+
+      L'app dei tecnici tiene una coda di modifiche. Quando il telefono si ricollega, la coda viene inviata in ordine all'API di sincronizzazione. Ogni modifica porta una chiave di idempotenza generata quando è entrata in coda, così a una richiesta ripetuta si risponde con il risultato salvato invece di applicarla due volte {{cite:gh-412}}.
+
+      ```
+      POST /sync/changes
+      Idempotency-Key: 7f3c9b2e-...
+      { "job": 88412, "op": "complete", "at": "..." }
+      ```
+
+      Le chiavi si conservano per 72 ore, separate per account. Un telefono offline più a lungo invia la coda come modifiche nuove, e non è un problema: il servizio interventi rifiuta una seconda chiusura dello stesso intervento.
+
+      La bacheca legge dal servizio interventi. Oggi le bacheche grandi sono lente {{cite:gh-427}}.
+  - key: release-process
+    project: engineering
+    by: writer
+    parent: engineering-handbook
+    title: Processo di rilascio
+    body: |
+      # Processo di rilascio
+
+      1. Ogni pull request richiede una revisione e i test verdi. Le modifiche alla parte offline richiedono anche il test di riconnessione con un lungo periodo senza rete, aggiunto dopo il pilota.
+      2. Le release candidate vanno prima agli account del pilota, poi a tutti una settimana dopo.
+      3. Le app vanno negli store tre giorni prima del rilascio del server che le richiede.
+      4. La checklist di rilascio sta nel repository {{cite:gh-431}}.
+
+      ```
+      make release-candidate VERSION=3.0.0-rc3
+      make promote VERSION=3.0.0-rc3 TARGET=all
+      ```
+  - key: runbook-sync
+    project: engineering
+    by: writer
+    parent: engineering-handbook
+    title: "Procedura: la sincronizzazione resta indietro"
+    versions:
+      - label: Prima versione
+        body: |
+          # Procedura: la sincronizzazione resta indietro
+
+          1. Controlla la lunghezza della coda sul cruscotto della sincronizzazione.
+          2. Riavvia i worker di sincronizzazione.
+    body: |
+      # Procedura: la sincronizzazione resta indietro
+
+      **Sintomi:** i tecnici vedono "modifiche in attesa" per più di dieci minuti, i pianificatori vedono interventi non aggiornati.
+
+      1. Controlla la lunghezza della coda sul cruscotto della sincronizzazione. Normalmente è sotto 100.
+      2. Cerca prima un rilascio fallito o un allarme del database.
+      3. Riavvia i worker di sincronizzazione **uno alla volta**, aspettando che la coda scenda sotto 100 prima del successivo {{cite:note-sync-workers}}.
+      4. Se la coda continua a crescere, chiama Elisa e avvisa l'assistenza, che segue la {{page:escalation}}.
+
+      Gli invii ripetuti dai telefoni non fanno danni da quando ci sono le chiavi di idempotenza {{cite:fact-duplicates-cause}}, ma un riavvio di massa fa riprovare tutti i telefoni nello stesso momento.
+  - key: oncall
+    project: engineering
+    by: writer
+    parent: engineering-handbook
+    title: Passaggi di consegne della reperibilità
+    body: |
+      # Passaggi di consegne della reperibilità
+
+      ## Da Stefano a Federico
+
+      - Settimana tranquilla. Martedì notte la sincronizzazione è rimasta indietro durante la manutenzione del database, rientrata in 20 minuti.
+      - Il lunedì mattina tenere d'occhio i tempi della bacheca di Lagunare {{cite:gh-427}}.
+
+      ## Da Federico a Stefano
+
+      - Correzione dei link di esportazione rilasciata, link vecchi revocati {{cite:gh-423}}. Aspettiamoci domande dai clienti che avevano salvato le esportazioni tra i preferiti.
+      - Nient'altro di aperto.
+  - key: incident-export-links
+    project: engineering
+    by: writer
+    level: 20
+    title: "Analisi dell'incidente: link di esportazione senza accesso"
+    body: |
+      # Analisi dell'incidente: link di esportazione senza accesso
+
+      Gravità: alta. Stato: chiuso.
+
+      ## Cosa è successo
+
+      Le esportazioni degli interventi si scaricavano da link firmati validi sette giorni, e il download non controllava chi avesse fatto l'accesso. Un capo squadra di Lagunare ha inoltrato un'esportazione a un subappaltatore, che l'ha aperta senza account {{cite:ticket-2322}}. Nel file c'erano indirizzi dei siti e codici delle cassette delle chiavi.
+
+      ## Cronologia
+
+      | Quando | Cosa |
+      | --- | --- |
+      | Giorno 0, 16:47 | Ticket di Lagunare, segnato come urgente |
+      | Giorno 0, 17:30 | Chiamata d'incidente {{cite:transcript-incident-call}} |
+      | Giorno 0, 21:40 | Correzione pronta {{cite:gh-423}} |
+      | Giorno 1, 8:05 | Correzione rilasciata, 214 link revocati |
+      | Giorno 1, 11:00 | Controllo dei log completato |
+
+      ## Impatto
+
+      I log mostrano download da indirizzi sconosciuti per tre account: Lagunare, Gestioni Euganee e un cliente più piccolo. Giulia li ha informati tutti e tre in giornata.
+
+      ## Cosa cambiamo
+
+      - [x] I link scadono dopo 15 minuti e richiedono l'accesso {{cite:fact-export-links}}
+      - [x] La nostra policy lo prevedeva già {{cite:doc-data-policy}}: aggiunta una revisione di sicurezza alla checklist di rilascio per tutto ciò che crea un link
+      - [ ] Stessa revisione per i link agli allegati nell'app dei tecnici
+
+  # --- Persone e amministrazione (progetto privato) ------------------------
+  - key: salary-bands
+    project: people
+    by: admin
+    level: 30
+    title: Fasce retributive
+    body: |
+      # Fasce retributive
+
+      Retribuzione annua lorda (RAL), prima della revisione annuale. Principi: {{cite:doc-comp-philosophy}}.
+
+      | Ruolo | Livello 1 | Livello 2 | Livello 3 |
+      | --- | --- | --- | --- |
+      | Sviluppatore | 32.000 - 38.000 | 39.000 - 47.000 | 48.000 - 58.000 |
+      | Product manager | 36.000 - 42.000 | 43.000 - 51.000 | 52.000 - 62.000 |
+      | Specialista di assistenza | 26.000 - 30.000 | 31.000 - 35.000 | 36.000 - 41.000 |
+      | Customer success manager | 30.000 - 35.000 | 36.000 - 42.000 | 43.000 - 49.000 |
+
+      Budget della revisione di quest'anno: {{cite:note-salary-review}}.
+  - key: hiring-plan
+    project: people
+    by: admin
+    level: 20
+    title: Piano assunzioni dei prossimi due trimestri
+    body: |
+      # Piano assunzioni dei prossimi due trimestri
+
+      | Ruolo | Gruppo | Quando | Perché |
+      | --- | --- | --- | --- |
+      | Sviluppatore mobile | Sviluppo | Subito | Foto offline e le prossime funzioni offline |
+      | Specialista di assistenza | Assistenza | Dopo il rilascio generale | Passaggio negli ospedali, copertura più ampia |
+      | Solutions engineer | Commerciale | Prossimo trimestre | Accesso unico e clienti più grandi |
+
+      Il budget è approvato per i primi due. Il terzo dipende dai rinnovi di Lagunare e Brentella.

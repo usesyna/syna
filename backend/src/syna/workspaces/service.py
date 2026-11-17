@@ -233,6 +233,7 @@ def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> Work
         kind=workspace.kind,
         role=role,
         clearance_rank=clearance_rank,
+        is_sample=workspace.is_sample,
     )
 
 

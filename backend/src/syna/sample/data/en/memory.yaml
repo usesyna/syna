@@ -1,0 +1,449 @@
+# Memory written by hand, uploaded, or pushed by the company's integrations.
+# Levels: 0 Public, 10 Internal, 20 Restricted, 30 Confidential. Without a level,
+# an item takes the default level of its project (Internal).
+
+notes:
+  - key: note-harbourline-call
+    project: launch
+    by: writer
+    title: "Call with Harbourline ops: rollout order"
+    labels: [harbourline, rollout]
+    body: |
+      Rachel and two of her planners. They want 3.0 on the hospital contract last, after the office buildings, because night shift devices are managed by the hospital's IT and updates take a week to approve.
+
+      - Offices first, about 90 technicians.
+      - Hospitals two weeks later, about 50 technicians.
+      - They will send us the list of managed devices so support can check app versions.
+
+      Rachel was clear that duplicated jobs were the only thing that made her planners doubt the pilot. She liked the sync banner.
+  - key: note-pricing-idea
+    project: launch
+    by: writer
+    level: 20
+    title: "Pricing: keep current prices for existing customers"
+    labels: [pricing]
+    body: |
+      Idea to discuss with Maya and finance: existing customers keep their current price per seat for 12 months after moving to 3.0, then move to the new Standard price. Route suggestions only in Pro.
+
+      Risk: Brightwell is already on a discounted price that is below the new Standard. Owen to check how many accounts are in that situation.
+  - key: note-sla-timer
+    project: support
+    by: support
+    title: SLA timer and jobs on hold
+    labels: [sla]
+    body: |
+      Checked with Jonas: the SLA timer only stops when a job is closed or cancelled. "On hold" is a status for planners, the timer ignores it. Calder Valley and at least two other customers have contracts that exclude time on hold.
+
+      Workaround for now: export the job history and subtract the hold periods by hand. Not great for a hospital that reports monthly.
+  - key: note-sync-workers
+    project: engineering
+    by: writer
+    title: Restarting the sync workers safely
+    labels: [sync, operations]
+    body: |
+      From Jonas, after the last on-call week: restart the sync workers one at a time and wait for the queue depth to go back under 100 before the next one. Restarting all of them at once makes every phone retry at the same moment.
+
+      Since #412 retries are harmless, but they still cost a lot of load.
+  - key: note-onboarding-feedback
+    project: general
+    by: admin
+    title: Feedback from the last two new joiners
+    labels: [onboarding]
+    body: |
+      Both said the first week was fine but they did not know where decisions were written down. One found the decision records only in week three.
+
+      Action: link the decision records from the onboarding guide and mention them in the welcome call.
+  - key: note-salary-review
+    project: people
+    by: admin
+    level: 30
+    title: Inputs for the salary review
+    labels: [compensation]
+    body: |
+      Budget agreed with the board: 4.5% of payroll for the annual review, plus a separate pot for the two engineers who are below the band after the market update.
+
+      Do not share before the managers' calibration session.
+  - key: note-brightwell-sso
+    project: support
+    by: support
+    title: Brightwell and single sign-on
+    labels: [brightwell, sso]
+    body: |
+      Hannah from Brightwell asked again about single sign-on. They have two more regions ready to sign if planners can use their company accounts. Passed to Daniel for the roadmap; Priya knows the account.
+  - key: note-launch-date-guess
+    project: launch
+    by: writer
+    title: First guess at the launch date
+    body: |
+      If rc2 is stable, general availability could be four weeks after it. To be confirmed after the pilot review.
+
+files:
+  - key: file-support-macros
+    project: support
+    by: support
+    name: support-macros.md
+    content: |
+      # Support macros for Dispatch 3.0
+
+      ## Duplicated jobs after reconnecting
+
+      Thanks for reporting this. Duplicated jobs after a technician reconnects were fixed in version 3.0.0-rc2 of the technician app. Please check the app version under Settings, About. If it shows 2.9 or older, update the app from the store or ask your device administrator to push the update.
+
+      ## Photos while offline
+
+      In the 3.0 release candidates photos can only be attached while the app is online. We are working on saving them on the phone and sending them later. Until then, the technician can attach the photo from the job history as soon as the phone is back online.
+
+      ## Route suggestions
+
+      Route suggestions are a beta feature and are off by default. They do not yet take technician skills into account, so please review each suggestion before applying it.
+
+      ## Export links
+
+      Export download links now expire after 15 minutes and can only be opened by people signed in to your Dispatch account.
+  - key: file-pilot-survey
+    project: launch
+    by: writer
+    name: harbourline-pilot-survey.csv
+    content_type: text/csv
+    content: |
+      question,very satisfied,satisfied,neutral,unsatisfied
+      The app works without signal,41,52,9,4
+      I trust my changes are saved,22,47,18,19
+      Finding the next job is quick,38,49,15,4
+      Route suggestions are useful,9,24,40,33
+      I would keep using Dispatch,48,45,10,3
+
+ingested:
+  - key: chat-duplicates
+    project: engineering
+    by: writer
+    client: chat-export
+    type: message
+    title: "#eng-dispatch: duplicated jobs after reconnecting"
+    url: https://chat.larchwood.example/channels/eng-dispatch/1693
+    author: Aiko Tanaka
+    days_ago: 52
+    at: "09:40"
+    metadata: {channel: eng-dispatch, replies: 6}
+    body: |
+      Aiko Tanaka: Harbourline is seeing duplicated work orders. I can reproduce it: airplane mode, create a follow-up, reconnect with the app in the background. Two follow-ups.
+      Jonas Weber: The client times out after 30 seconds and retries. The first request went through, the server just answered late.
+      Lena Brooks: So any slow response can create a duplicate. How long has this been possible?
+      Jonas Weber: Since the offline queue exists. Nobody noticed because offline periods were short before the pilot.
+      Daniel Okafor: Is this a launch blocker?
+      Lena Brooks: Yes. Idempotency keys, not a longer timeout. Issue is #398.
+  - key: chat-launch-date
+    project: launch
+    by: writer
+    client: chat-export
+    type: message
+    title: "#launch-dispatch-3: go/no-go date"
+    url: https://chat.larchwood.example/channels/launch-dispatch-3/412
+    author: Daniel Okafor
+    days_ago: 9
+    at: "16:20"
+    metadata: {channel: launch-dispatch-3, replies: 5}
+    body: |
+      Daniel Okafor: Proposal: go/no-go next Thursday, general availability the Tuesday after if we say go. That is three weeks after rc2 reached all pilot accounts.
+      Maya Lindqvist: Fine for me. What would make it a no-go?
+      Daniel Okafor: A new duplicate report on rc2, or the planner board still above 3 seconds for Harbourline.
+      Lena Brooks: The board fix might slip. I'd rather list it as a known issue than move the date.
+      Ruth Adeyemi: Sales needs the final packaging a week before. Can we freeze pricing by Monday?
+  - key: chat-routes-feedback
+    project: launch
+    by: writer
+    client: chat-export
+    type: message
+    title: "#product: route suggestions in the pilot"
+    url: https://chat.larchwood.example/channels/product/877
+    author: Daniel Okafor
+    days_ago: 33
+    at: "11:05"
+    metadata: {channel: product, replies: 4}
+    body: |
+      Daniel Okafor: Survey is in. Only a third of technicians find route suggestions useful, and the planners said they switch them off when a job needs a specific skill.
+      Carla Mendes: The suggestion card also hides why it proposes a change. People don't trust what they can't read.
+      Lena Brooks: Skills matching is at least a month of work. Not before 3.0.
+      Daniel Okafor: Then I'll write it up as a decision: routes stay beta, off by default.
+  - key: chat-support-rollout
+    project: support
+    by: support
+    client: chat-export
+    type: message
+    title: "#support: heads-up for the rc2 rollout"
+    url: https://chat.larchwood.example/channels/support/2310
+    author: Tomás Ferreira
+    days_ago: 30
+    at: "08:45"
+    metadata: {channel: support, replies: 2}
+    body: |
+      Tomás Ferreira: rc2 goes to all pilot accounts today. If anyone reports duplicated jobs, first question is the app version. Macro is in the support macros file.
+      Priya Raman: I'll tell Harbourline and Kestrel in the weekly calls. Harbourline's night shift phones are managed devices, they may lag.
+  - key: chat-private-escalation
+    project: support
+    by: writer
+    client: chat-export
+    type: message
+    title: "Direct message: Daniel and Tomás"
+    url: https://chat.larchwood.example/messages/d-okafor-t-ferreira
+    author: Tomás Ferreira
+    days_ago: 26
+    at: "19:10"
+    metadata: {conversation: direct}
+    audience: [writer, support]
+    body: |
+      Tomás Ferreira: Off the record: Rachel told me their operations director asked her to look at two other tools if the duplicates come back after the update.
+      Daniel Okafor: Thanks for telling me. Let's not put that in the account notes yet. Can you call her tomorrow with the device list fix?
+      Tomás Ferreira: Will do. I'll keep it between us until after the renewal talk.
+  - key: transcript-pilot-review
+    project: launch
+    by: writer
+    client: meeting-recorder
+    type: transcript
+    title: Harbourline pilot review
+    url: https://meet.larchwood.example/recordings/pilot-review-harbourline
+    author: Daniel Okafor
+    days_ago: 34
+    at: "14:00"
+    metadata: {duration_minutes: 48, participants: [Daniel Okafor, Maya Lindqvist, Lena Brooks, Priya Raman, Rachel Moss]}
+    summary: |
+      Harbourline is happy with offline mode: 96% of offline changes synced within two minutes of reconnecting, and no duplicates since rc2. Route suggestions were not trusted and will stay in beta. Harbourline wants the hospital technicians moved last and asked for bulk reassignment.
+    body: |
+      Daniel: Thanks for making the time. The goal today is to go through the six weeks of the pilot and decide what goes into 3.0.
+      Rachel: Overall the technicians like it. The underground sites were the big pain before, and now they just work.
+      Lena: From our side, 96 percent of the changes made offline were synced within two minutes of the phone reconnecting. The rest were phones that stayed offline overnight.
+      Rachel: The duplicates in the first weeks hurt. My planners cancelled about forty jobs by hand.
+      Daniel: That is fixed since rc2. We have had no duplicate reports from accounts on the new version.
+      Rachel: Good. The route suggestions, honestly, nobody uses them. They don't know who is an electrician.
+      Maya: That matches the survey. We will keep them as a beta, switched off unless a customer asks.
+      Priya: Rachel, you mentioned the hospital contract.
+      Rachel: Yes, please do the office buildings first. The hospital phones are managed by their IT and every update takes a week.
+      Daniel: Noted. Anything you are missing?
+      Rachel: Reassigning jobs when someone is sick. Today it is one by one.
+      Daniel: Understood. Not for 3.0, but it is on the list.
+  - key: transcript-incident-call
+    project: engineering
+    by: writer
+    level: 20
+    client: meeting-recorder
+    type: transcript
+    title: "Incident call: export links"
+    url: https://meet.larchwood.example/recordings/incident-export-links
+    author: Lena Brooks
+    days_ago: 21
+    at: "17:30"
+    metadata: {duration_minutes: 35, participants: [Lena Brooks, Felix Novak, Maya Lindqvist, Daniel Okafor, Tomás Ferreira]}
+    summary: |
+      Export links were valid for 7 days without a session. Harbourline found it when a subcontractor opened one. Fix: 15-minute links behind a session, all old links revoked. Access logs show three customer accounts with links opened from unknown addresses; those customers are told individually.
+    body: |
+      Lena: Tomás, what do we know from the customer?
+      Tomás: Harbourline forwarded an export to a subcontractor, who opened it without an account. The file has site addresses and key safe codes.
+      Felix: Confirmed. Export links are signed URLs valid for seven days, and the endpoint does not check the session. It has been like that since exports exist.
+      Maya: How many links are out there right now?
+      Felix: Two hundred and fourteen valid links across all accounts.
+      Lena: Plan: links expire after fifteen minutes and need a session, and we revoke every existing link when we deploy. Felix writes the patch tonight.
+      Maya: And do we know if anyone else opened links they should not have?
+      Felix: I can check the access logs for downloads from addresses that never signed in to the account. I'll have it by tomorrow morning.
+      Maya: Then we decide tomorrow who we notify. Daniel, nothing about this in the launch channel until we know.
+  - key: email-harbourline-renewal
+    project: support
+    by: writer
+    level: 20
+    client: mail-archive
+    type: email
+    title: "Re: Renewal and the 3.0 rollout"
+    url: https://mail.larchwood.example/threads/harbourline-renewal
+    author: Rachel Moss
+    days_ago: 15
+    at: "10:12"
+    metadata: {participants: [Rachel Moss, Daniel Okafor, Maya Lindqvist, Graham Pike]}
+    summary: |
+      Harbourline will renew for 24 months at the current price per seat if offline mode is live for all their technicians before the end of the quarter. They want a named contact for the hospital rollout and SLA credits restated in the new contract.
+    body: |
+      From: Graham Pike (Procurement, Harbourline Facilities)
+      To: Maya Lindqvist, Daniel Okafor
+      Cc: Rachel Moss
+
+      Maya, Daniel,
+
+      Following our call: we are prepared to renew for 24 months at the current price per seat, on the condition that offline mode is live for all our technicians, hospital sites included, before the end of the quarter.
+
+      We would also like a named contact for the hospital rollout, and the service credits restated in the new contract as in the current one (5% of the monthly fee per full hour of unavailability, capped at 30%).
+
+      Regards,
+      Graham
+
+      > From: Maya Lindqvist
+      > Graham, thank you. Offline mode reaches general availability within the month and your office technicians move first, as Rachel asked. Tomás Ferreira will be the named contact for the hospital rollout. I will send the renewal draft once legal has looked at the credits clause.
+  - key: email-pricing-finance
+    project: launch
+    by: writer
+    level: 20
+    client: mail-archive
+    type: email
+    title: "Re: 3.0 pricing for existing customers"
+    url: https://mail.larchwood.example/threads/pricing-existing-customers
+    author: Owen Price
+    days_ago: 25
+    at: "17:48"
+    metadata: {participants: [Owen Price, Daniel Okafor, Maya Lindqvist]}
+    body: |
+      From: Owen Price
+      To: Daniel Okafor
+      Cc: Maya Lindqvist
+
+      Daniel,
+
+      I ran the numbers on keeping current prices for 12 months. 31 accounts would move to Standard at the end of the period with an increase between 6% and 14%. Four accounts, Brightwell among them, pay less today than the new Standard minus the volume discount; for those I suggest we keep their price until their renewal instead of a fixed 12 months.
+
+      Revenue impact in the first year is about 2% below the plan, which Maya said is acceptable if churn stays where it is.
+
+      Owen
+  - key: email-kestrel-photos
+    project: support
+    by: support
+    client: mail-archive
+    type: email
+    title: "Re: Photos offline"
+    url: https://mail.larchwood.example/threads/kestrel-photos-offline
+    author: Imran Shah
+    days_ago: 17
+    at: "09:25"
+    metadata: {participants: [Imran Shah, Tomás Ferreira]}
+    body: |
+      From: Imran Shah (Kestrel Estates)
+      To: Tomás Ferreira
+
+      Thanks Tomás. Understood that photos need a connection for now. Can you tell us when saving photos offline will be available? Our auditors want the before and after photos attached to the job, not sent separately.
+
+      > From: Tomás Ferreira
+      > Imran, in the 3.0 release candidates photos can only be attached online. The team is working on keeping them on the phone and sending them later; I will let you know as soon as there is a date.
+  - key: doc-pilot-plan
+    project: launch
+    by: writer
+    client: drive-sync
+    type: document
+    title: Harbourline pilot plan
+    url: https://drive.larchwood.example/documents/harbourline-pilot-plan
+    author: Daniel Okafor
+    days_ago: 78
+    metadata: {folder: Product / Dispatch 3.0}
+    body: |
+      Goal: prove that technicians can work a full day without signal and that planners see their changes within minutes of reconnecting.
+
+      Scope: 140 technicians and 6 planners at Harbourline Facilities, office buildings and two hospital sites, for six weeks.
+
+      Success criteria:
+      - 95% of offline changes synced within five minutes of reconnecting.
+      - No lost changes.
+      - Planners rate the new board at least as good as the old one.
+
+      Out of scope: route suggestions are available but not measured.
+  - key: doc-data-policy
+    project: engineering
+    by: writer
+    client: drive-sync
+    type: document
+    title: Data handling and access policy
+    url: https://drive.larchwood.example/documents/data-handling-policy
+    author: Felix Novak
+    days_ago: 120
+    metadata: {folder: Engineering / Policies, version: "2.1"}
+    body: |
+      Customer data is accessed only to solve a support request or an incident, and every access is logged.
+
+      - Production access requires a second person to approve it.
+      - Exports and backups are encrypted and stored in the EU region.
+      - Links that give access to customer data must require a signed-in session and expire.
+      - Personal data is removed within 30 days of the end of a contract.
+  - key: doc-support-hours
+    project: support
+    by: support
+    client: drive-sync
+    type: document
+    title: Support coverage and hours
+    url: https://drive.larchwood.example/documents/support-coverage
+    author: Tomás Ferreira
+    days_ago: 64
+    metadata: {folder: Support}
+    body: |
+      Weekdays 07:00 to 19:00 by phone, chat and email. Urgent issues outside these hours go to the on-call engineer through the emergency number in the contract.
+
+      Response targets: urgent 1 hour, high 4 hours, normal next business day, low within 3 business days.
+  - key: doc-comp-philosophy
+    project: people
+    by: admin
+    level: 20
+    client: drive-sync
+    type: document
+    title: Compensation principles
+    url: https://drive.larchwood.example/documents/compensation-principles
+    author: Maya Lindqvist
+    days_ago: 150
+    metadata: {folder: People}
+    body: |
+      We pay at the median of the market for companies of our size in each country, and we publish the bands to everyone they apply to. Everyone in the same role and level is paid within the same band. Bands are reviewed every year against two salary surveys.
+
+# Summaries an automation would have written for long imported items.
+summaries:
+  gh-398: Offline changes were sent twice when the app retried after a client-side timeout, so the API created duplicate work orders. Fixed by idempotency keys in #412.
+  ticket-2322: A subcontractor opened a work order export without an account. Led to the export link incident and the fix in #423.
+
+facts:
+  - key: fact-duplicates-cause
+    by: writer
+    evidence: [gh-398, gh-412]
+    title: Cause of the duplicated work orders
+    body: Duplicated work orders came from the technician app retrying queued changes without an idempotency key. Fixed in 3.0.0-rc2 (pull request 412).
+    verified_by: admin
+  - key: fact-export-links
+    by: writer
+    evidence: [gh-421, gh-423]
+    body: Export download links expire after 15 minutes and can only be opened with a signed-in session.
+    verified_by: admin
+  - key: fact-planner-threshold
+    origin: auto
+    evidence: [gh-427]
+    body: The planner board loads in 6 to 8 seconds above roughly 500 open jobs.
+  - key: fact-old-app
+    by: support
+    evidence: [ticket-2304]
+    body: Duplicates reported after rc2 came from phones still on version 2.9; updating the technician app fixes them.
+    verified_by: support
+  - key: fact-photos-offline
+    origin: auto
+    evidence: [ticket-2310, email-kestrel-photos]
+    body: In the 3.0 release candidates, photos can only be attached while the technician app is online.
+  - key: fact-sla-hold
+    origin: auto
+    evidence: [ticket-2341, note-sla-timer]
+    body: The SLA timer keeps running while a job is on hold.
+  - key: fact-brightwell-sso
+    origin: auto
+    evidence: [ticket-2316, note-brightwell-sso]
+    body: Brightwell will add two regions if their planners can sign in with single sign-on.
+  - key: fact-harbourline-renewal
+    by: writer
+    evidence: [email-harbourline-renewal]
+    body: Harbourline renews for 24 months at the current price per seat if offline mode is live for all its technicians before the end of the quarter.
+  - key: fact-routes-beta
+    by: writer
+    evidence: [transcript-pilot-review, chat-routes-feedback]
+    body: Route suggestions ship in 3.0 as a beta, switched off by default.
+    verified_by: admin
+  - key: fact-pilot-sync
+    origin: auto
+    evidence: [transcript-pilot-review]
+    body: During the Harbourline pilot, 96% of offline changes synced within two minutes of the phone reconnecting.
+  - key: fact-ga-date
+    by: admin
+    evidence: [chat-launch-date]
+    body: General availability of Dispatch 3.0 is planned for the Tuesday after the go/no-go meeting.
+  - key: fact-grandfathering
+    by: writer
+    evidence: [email-pricing-finance, note-pricing-idea]
+    body: Existing customers keep their current price for 12 months after moving to 3.0; accounts already below the new Standard price keep it until their renewal.
+
+trash:
+  - key: note-launch-date-guess
+    by: writer

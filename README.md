@@ -262,7 +262,7 @@ cp .env.production.example .env.production
 make up
 ```
 
-`make up` builds the images, applies the database migrations and starts the database, API, worker and web server. Open `https://<your domain>` (or `http://localhost`), and create the first account with the setup token printed by `make setup-token`. The model provider keys can be added to `.env.production` later; run `make up` again after any change.
+`make up` builds the images, applies the database migrations and starts the database, API, worker and web server. Open `https://<your domain>` (or `http://localhost`), and create the first account with the setup token printed by `make setup-token`. On first sign-in Syna offers a sample workspace, a small fictional company that can be removed in one click. The model provider keys can be added to `.env.production` later; run `make up` again after any change.
 
 - `make logs` follows the logs, `make down` stops everything (data is kept).
 - `make upgrade` fetches the latest version, rebuilds, migrates and restarts.
@@ -300,6 +300,10 @@ Other targets:
 - `make openapi` regenerates `backend/openapi.json`, the schema the frontend generates its API types from. Run it after changing an endpoint or a schema and commit the result.
 
 A schema change is a new revision: `uv run --directory backend alembic revision --autogenerate -m "<change>"`. Let Alembic choose the revision id. When two branches each added a revision, the history has two heads and a test fails: after merging the branches, run `uv run --directory backend alembic merge heads -m "merge <a> and <b>"` and commit the merge revision.
+
+### Try it with sample data
+
+`make demo` (`syna demo seed`) turns a fresh database into an instance to explore: the instance admin if there is none yet, demo accounts at `demo.example` for every persona (workspace owner, writer, reader, a writer of one project, a solo user), a sample company they belong to, with projects, levels, connected sources, facts and cited pages, and a read-only agent token. The passwords and the token are printed once; `--password` sets one password for every new account, `--json <path>` also writes them to a file readable only by you, `--language it` writes the company in Italian. Running it again changes nothing unless `--reset-passwords` is given. `syna demo remove` deactivates the demo accounts and removes their workspace. Both refuse an instance configured for production unless `--force` is given.
 
 ## Conventions
 
