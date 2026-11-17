@@ -15,10 +15,11 @@ const COMPANY: Section[] = [
   'levels',
   'models',
   'sharing',
+  'data',
   'activity',
 ]
 // A personal workspace has no roles or levels to manage; its pages can still be published.
-const PERSONAL: Section[] = ['general', 'models', 'sharing']
+const PERSONAL: Section[] = ['general', 'models', 'sharing', 'data']
 
 export function settingsSections(workspace: Workspace): Section[] {
   return workspace.kind === 'personal' ? PERSONAL : COMPANY

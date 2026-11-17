@@ -8,6 +8,7 @@
     "access": "Access",
     "levels": "Levels",
     "models": "Models and usage",
+    "data": "Data",
     "sharing": "Sharing",
     "activity": "Activity"
   },
@@ -328,5 +329,9 @@
     "confirmBody": "From now on, every member without two-step verification loses access to this workspace until they turn it on. That includes their access tokens.",
     "confirmKeep": "Nothing is deleted and nobody's role changes. You can switch this off at any time.",
     "confirm": "Require it"
+  },
+  "data": {
+    "title": "Data",
+    "lead": "What the workspace keeps, and how to take it with you."
   }
 }

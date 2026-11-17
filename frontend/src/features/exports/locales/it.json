@@ -1,0 +1,59 @@
+{
+  "what": {
+    "workspace": "Un'esportazione è un file zip con le tue pagine in Markdown, i database in Markdown e CSV, le lavagne in JSON, i ricordi e i fatti della memoria e tutti gli allegati.",
+    "project": "Un'esportazione di {{project}} è un file zip con le sue pagine in Markdown, i database in Markdown e CSV, le lavagne in JSON, i ricordi e i fatti della memoria e gli allegati.",
+    "access": "Contiene ciò che puoi leggere nel momento in cui viene preparata, quindi non include mai nulla sopra il tuo livello né i progetti privati di cui non fai parte.",
+    "left": "Commenti, conversazioni personali con Chiedi a Syna, regole di automazione, impostazioni dei link pubblici e configurazione e segreti delle connessioni restano fuori di proposito."
+  },
+  "request": {
+    "workspace": "Esporta questo spazio di lavoro",
+    "project": "Esporta questo progetto",
+    "background": "Viene preparata in background: puoi lasciare questa pagina.",
+    "tooMany": "Due tue esportazioni sono già in preparazione. Aspetta che una finisca, poi riprova."
+  },
+  "running": {
+    "title": "Preparazione dell'esportazione",
+    "queued": "In attesa di iniziare",
+    "working": "In corso",
+    "hint": "Puoi lasciare questa pagina. Il file sarà qui quando è pronto."
+  },
+  "stage": {
+    "pages": "Raccolta delle pagine",
+    "memory": "Raccolta della memoria",
+    "attachments": "Raccolta dei file",
+    "packing": "Creazione dell'archivio"
+  },
+  "earlier": {
+    "title": "Le tue esportazioni",
+    "none": "Non hai ancora esportato nulla.",
+    "until": "disponibile fino al {{date}}",
+    "download": "Scarica"
+  },
+  "status": {
+    "failed": "Non riuscita",
+    "expired": "Scaduta"
+  },
+  "failed": {
+    "no_access": "Interrotta: non hai più accesso.",
+    "too_large": "Troppo grande per essere esportata in una volta.",
+    "failed": "Non è stata completata."
+  },
+  "counts": {
+    "pages_one": "{{formatted}} pagina",
+    "pages_other": "{{formatted}} pagine",
+    "databases_one": "{{formatted}} database",
+    "databases_other": "{{formatted}} database",
+    "whiteboards_one": "{{formatted}} lavagna",
+    "whiteboards_other": "{{formatted}} lavagne",
+    "memory_items_one": "{{formatted}} ricordo",
+    "memory_items_other": "{{formatted}} ricordi",
+    "facts_one": "{{formatted}} fatto",
+    "facts_other": "{{formatted}} fatti",
+    "attachments_one": "{{formatted}} allegato",
+    "attachments_other": "{{formatted}} allegati"
+  },
+  "section": {
+    "title": "Esportazione",
+    "lead": "Prendi una copia di ciò che puoi leggere qui, in formati che altri strumenti capiscono."
+  }
+}

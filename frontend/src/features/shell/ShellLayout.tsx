@@ -2,11 +2,13 @@ import {
   Bot,
   FolderClosed,
   GitFork,
+  HeartPulse,
   House,
   Inbox,
   KeyRound,
   LogOut,
   MessageCircle,
+  Network,
   PanelLeftClose,
   PanelLeftOpen,
   PenLine,
@@ -36,6 +38,7 @@ import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { useAskShortcut } from '@/features/ask/shortcut'
+import { useCaptureShell } from '@/features/capture/useCaptureShell'
 import { ConversationsRuntime } from '@/features/conversations/ConversationsRuntime'
 import { withConversations } from '@/features/conversations/PaletteConversations'
 import { ConversationsSection } from '@/features/conversations/sidebar/ConversationsSection'
@@ -44,6 +47,9 @@ import { ActivityDock } from '@/features/files/ActivityDock'
 import { useImportCommands } from '@/features/imports/useImportCommands'
 import { useAutomationShell } from '@/features/automations/useAutomationShell'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
+import { graphPaths } from '@/features/graph/paths'
+import { healthPaths } from '@/features/health/paths'
+import { canEdit } from '@/features/pages/roles'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { useSyncLanguage } from '@/features/account/useSyncLanguage'
@@ -81,6 +87,7 @@ export function ShellLayout() {
   const { t: tShell } = useTranslation('shell')
   const { t: tWhiteboards } = useTranslation('whiteboards')
   const { t: tFiles } = useTranslation('files')
+  const { t: tGraph } = useTranslation('graph')
   const { workspace: slug } = useParams()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -141,6 +148,7 @@ export function ShellLayout() {
   const importCommands = useImportCommands(workspace, pathname)
   useAskShortcut(workspace?.slug)
   const automationShell = useAutomationShell(workspace, pathname)
+  const captureShell = useCaptureShell()
   // A personal preference: the column the sidebar takes can be given back to the page.
   const phone = useMediaQuery(PHONE)
   const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed(me.user.id)
@@ -181,7 +189,24 @@ export function ShellLayout() {
       icon: <GitFork aria-hidden />,
       href: paths.memories(ws),
     },
+    {
+      id: 'graph',
+      label: tGraph('nav'),
+      icon: <Network aria-hidden />,
+      href: graphPaths.home(ws),
+    },
     { id: 'review', label: t('nav.review'), icon: <Inbox aria-hidden />, href: paths.review(ws) },
+    captureShell.navItem,
+    ...(canEdit(workspace.role)
+      ? [
+          {
+            id: 'health',
+            label: tShell('health'),
+            icon: <HeartPulse aria-hidden />,
+            href: healthPaths.pages(ws),
+          },
+        ]
+      : []),
     ...(isPersonal
       ? []
       : [
@@ -291,6 +316,7 @@ export function ShellLayout() {
     ...pageCommands,
     ...whiteboardCommands,
     ...importCommands,
+    ...captureShell.commands,
     ...nav.map((item) => ({
       id: `nav-${item.id}`,
       label: item.label,
@@ -428,6 +454,7 @@ export function ShellLayout() {
         open={creatingProject}
         onOpenChange={setCreatingProject}
       />
+      {captureShell.dialog}
       {isPersonal ? null : <ConversationsRuntime workspace={workspace} />}
     </ShellPageContext.Provider>
   )
