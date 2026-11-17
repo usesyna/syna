@@ -127,6 +127,8 @@
   --color-glass-rim: var(--glass-rim);
   --color-glass-fg-subtle: var(--glass-fg-subtle);
   --color-veil: var(--glass-veil);
+  --color-mark-tile: var(--color-mark-tile);
+  --color-on-mark-tile: var(--color-on-mark-tile);
 
   /* Elevation */
   --shadow-control: var(--shadow-control);
@@ -137,6 +139,10 @@
   --shadow-glass-2: var(--glass-shadow-2);
   --shadow-glass-3: var(--glass-shadow-3);
   --shadow-focus: var(--focus-ring);
+  --shadow-bar: var(--shadow-bar);
+  --shadow-lifted: var(--shadow-lifted);
+  --shadow-button: var(--shadow-button);
+  --shadow-tooltip: var(--shadow-tooltip);
 
   /* Typography */
   --font-sans: var(--font-text);
@@ -241,9 +247,13 @@
  * four blurred layers are on screen at once: sidebar, top bar, one docked
  * panel and one floating layer. The tokens swap every tint for its solid twin
  * when transparency is reduced, contrast is raised or blur is unsupported.
+ * Inside glass, text-fg-subtle reads --glass-fg-subtle and the canvas row
+ * tokens (canvas-hover, border-canvas) read the glass fills.
  */
 @utility glass {
   --color-fg-subtle: var(--glass-fg-subtle);
+  --color-canvas-hover: var(--glass-fill-hover);
+  --color-border-canvas: var(--glass-divider);
   background: var(--glass-sheen), var(--glass-tint-float);
   background-clip: padding-box;
   -webkit-backdrop-filter: var(--glass-filter-float);
@@ -255,6 +265,8 @@
 /* Sidebar and docked panels: the lightest weight, always over the canvas. */
 @utility glass-chrome {
   --color-fg-subtle: var(--glass-fg-subtle);
+  --color-canvas-hover: var(--glass-fill-hover);
+  --color-border-canvas: var(--glass-divider);
   background: var(--glass-sheen), var(--glass-tint-chrome);
   background-clip: padding-box;
   -webkit-backdrop-filter: var(--glass-filter-chrome);
@@ -266,6 +278,8 @@
 /* Palette, dialogs and phone sheets: always over the veil. */
 @utility glass-modal {
   --color-fg-subtle: var(--glass-fg-subtle);
+  --color-canvas-hover: var(--glass-fill-hover);
+  --color-border-canvas: var(--glass-divider);
   background: var(--glass-sheen), var(--glass-tint-modal);
   background-clip: padding-box;
   -webkit-backdrop-filter: var(--glass-filter-modal);

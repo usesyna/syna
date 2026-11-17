@@ -172,6 +172,19 @@
   --glass-fill-control: rgba(255, 255, 255, 0.58); /* inset fields on glass */
   --glass-fg-subtle: #44524c; /* replaces --color-fg-subtle on glass */
   --glass-dim: 1; /* brightness applied to the backdrop */
+
+  /* Component elevations, from the reference components */
+  --shadow-bar:
+    0 1px 0 var(--glass-rim), 0 6px 16px -12px rgba(16, 38, 30, 0.3); /* top bar with content under it */
+  --shadow-lifted:
+    inset 0 1px 0 var(--glass-highlight), inset 0 0 0 1px var(--glass-rim),
+    0 1px 2px rgba(16, 38, 30, 0.08); /* the current row on glass, the chosen segment */
+  --shadow-button:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 1px 2px rgba(16, 38, 30, 0.22); /* solid pine, coral and danger buttons */
+  --shadow-tooltip: 0 1px 2px rgba(0, 0, 0, 0.2), 0 6px 14px -6px rgba(0, 0, 0, 0.4);
+  --color-mark-tile: #17221e; /* the ink tile of the brand mark, the same in both themes */
+  --color-on-mark-tile: #e3ece6;
 }
 
 [data-theme='dark'] {
@@ -307,6 +320,17 @@
   --glass-fill-control: rgba(0, 0, 0, 0.24);
   --glass-fg-subtle: #b0bcb5;
   --glass-dim: 0.5; /* dark glass dims what is behind it, so a white image cannot wash it out */
+
+  --shadow-bar: 0 1px 0 var(--glass-rim), 0 6px 16px -12px rgba(0, 0, 0, 0.6);
+  --shadow-lifted:
+    inset 0 1px 0 var(--glass-highlight), inset 0 0 0 1px var(--glass-rim),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-button:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(0, 0, 0, 0.2),
+    0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-tooltip: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 14px -6px rgba(0, 0, 0, 0.5);
+  --color-mark-tile: #17221e;
+  --color-on-mark-tile: #e3ece6;
 }
 
 /* Theme-independent tokens */

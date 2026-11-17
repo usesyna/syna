@@ -27,6 +27,10 @@ interface TopBarProps {
   actions?: ReactNode
 }
 
+/**
+ * The glass bar over the top of the sheet. Content scrolls under it; its hairline
+ * appears only then (the sheet carries data-scrolled).
+ */
 export function TopBar({ breadcrumb, level, levelControl, presence, actions }: TopBarProps) {
   const { t } = useTranslation()
   const { sidebarIsDrawer, setSidebarOpen, hasPanel, panelOpen, setPanelOpen, panelLabel } =
@@ -35,7 +39,13 @@ export function TopBar({ breadcrumb, level, levelControl, presence, actions }: T
   const current = breadcrumb.at(-1)
 
   return (
-    <header className="flex h-(--topbar-height) shrink-0 items-center gap-2 border-b border-border pr-3 pl-2 sm:gap-3 lg:pl-5">
+    <header
+      className={cn(
+        'glass-bar absolute inset-x-0 top-0 z-(--z-bar) flex h-(--topbar-height) items-center gap-2 border-b border-transparent pr-3 pl-2 text-sm sm:pl-5',
+        'transition-[border-color,box-shadow] duration-(--duration-base) ease-out',
+        'group-data-scrolled/sheet:border-glass-divider group-data-scrolled/sheet:shadow-bar',
+      )}
+    >
       {sidebarIsDrawer ? (
         <IconButton
           label={t('shell.openSidebar')}
@@ -46,26 +56,29 @@ export function TopBar({ breadcrumb, level, levelControl, presence, actions }: T
 
       <nav
         aria-label={t('shell.breadcrumb')}
-        className="flex min-w-0 items-center gap-1.5 text-sm whitespace-nowrap text-fg-subtle"
+        className="-ml-1.5 flex min-w-0 items-center gap-0.5 whitespace-nowrap text-fg-muted"
       >
         {ancestors.map((crumb, index) => (
           <Fragment key={`${crumb.label}-${index}`}>
             <span className="hidden md:contents">
               {crumb.href ? (
-                <Link to={crumb.href} className="hover:text-fg">
+                <Link
+                  to={crumb.href}
+                  className="inline-flex h-6.5 items-center rounded-sm px-1.5 transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover hover:text-fg"
+                >
                   {crumb.label}
                 </Link>
               ) : (
-                <span>{crumb.label}</span>
+                <span className="px-1.5">{crumb.label}</span>
               )}
-              <span aria-hidden className="text-fg-disabled">
+              <span aria-hidden className="shrink-0 text-fg-disabled">
                 /
               </span>
             </span>
           </Fragment>
         ))}
         {current ? (
-          <span aria-current="page" className="truncate font-semibold text-fg">
+          <span aria-current="page" className="truncate px-1.5 font-semibold text-fg">
             {current.label}
           </span>
         ) : null}
@@ -74,7 +87,7 @@ export function TopBar({ breadcrumb, level, levelControl, presence, actions }: T
       {level ? <LevelBadge level={level} className="shrink-0" /> : null}
       {levelControl}
 
-      <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
+      <div className="ml-auto flex shrink-0 items-center gap-2">
         {presence ? <div className="hidden sm:contents">{presence}</div> : null}
         {actions ? <div className="flex items-center gap-1">{actions}</div> : null}
         {hasPanel && !panelOpen ? (
@@ -82,7 +95,6 @@ export function TopBar({ breadcrumb, level, levelControl, presence, actions }: T
             label={t('shell.showPanel', { name: panelLabel })}
             icon={<PanelRightOpen aria-hidden />}
             onClick={() => setPanelOpen(true)}
-            className={cn('-ml-1')}
           />
         ) : null}
       </div>

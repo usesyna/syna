@@ -269,7 +269,7 @@ export function ShellLayout() {
         }
         topBar={
           <TopBar
-            breadcrumb={[{ label: workspaceName, href: paths.workspace(ws) }, ...crumbs]}
+            breadcrumb={crumbs.length ? crumbs : [{ label: workspaceName }]}
             levelControl={<span ref={setLevelSlot} className="contents" />}
             presence={<span ref={setPresenceSlot} className="contents" />}
             actions={<span ref={setActionsSlot} className="contents" />}
