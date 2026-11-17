@@ -209,7 +209,7 @@
     "readOnly": "Sola lettura",
     "readOnlyHelp": "Cerca, legge e fa domande. Non può modificare nulla.",
     "readWrite": "Lettura e scrittura",
-    "readWriteHelp": "In più salva note e fatti e crea o aggiorna pagine, segnate come scritte da un agente.",
+    "readWriteHelp": "In più salva note e fatti, scrive pagine, database e lavagne, e partecipa alle conversazioni se le includi. Tutto segnato come scritto da un agente.",
     "projects": "Progetti",
     "projectsAll": "Tutti i progetti a cui ho accesso",
     "projectsSome": "Solo alcuni progetti",

@@ -108,11 +108,19 @@ test('the connect screen builds the setup with the address of the instance', asy
 
   // Trying it asks the server itself which tools this token has.
   await page.getByRole('button', { name: 'Check the connection' }).click()
-  await expect(page.getByText('Connected. This token has 9 tools.')).toBeVisible()
-  await expect(page.getByText('9 tools, listed by the agent server itself.')).toBeVisible()
+  await expect(page.getByText(/^Connected\. This token has \d+ tools\.$/)).toBeVisible()
+
+  // What it can do is said in four areas, with the token each needs, never as a list of tools.
+  const can = page.getByRole('region', { name: 'What an agent can do' })
+  for (const area of ['Knowledge', 'Databases', 'Whiteboards', 'Conversations']) {
+    await expect(can.getByRole('term').filter({ hasText: area })).toBeVisible()
+  }
+  await expect(can.getByText('Writing: a read-write token, and the editor role')).toBeVisible()
   await expect(page.getByText('create_page')).toHaveCount(0)
 
-  await expect(page.getByRole('heading', { name: 'What an agent can never do' })).toBeVisible()
+  const never = page.getByRole('region', { name: 'What an agent can never do' })
+  await expect(never.getByText('Change who can read something.', { exact: false })).toBeVisible()
+  await expect(never.getByText('recorded in the activity log', { exact: false })).toBeVisible()
   await expect(page.getByText('marked as untrusted content', { exact: false })).toBeVisible()
 
   // The first real call from an agent is noticed.

@@ -81,38 +81,3 @@ export async function fetchTools(
       : [],
   )
 }
-
-/** The names of the tools the agent server has today, with a sentence each the person reads. */
-export const KNOWN_TOOLS = [
-  'list_workspaces',
-  'list_projects',
-  'search',
-  'get_memory_item',
-  'list_pages',
-  'get_page',
-  'find_related',
-  'recent_changes',
-  'ask',
-  'create_note',
-  'add_fact',
-  'create_page',
-  'update_page',
-] as const
-export type KnownTool = (typeof KNOWN_TOOLS)[number]
-
-export const WRITE_TOOLS: readonly string[] = [
-  'create_note',
-  'add_fact',
-  'create_page',
-  'update_page',
-]
-
-export function isKnownTool(name: string): name is KnownTool {
-  return (KNOWN_TOOLS as readonly string[]).includes(name)
-}
-
-/** The first sentence of a server description, for a tool this app has no words of its own for. */
-export function firstSentence(description: string): string {
-  const match = /^.*?[.!?](?=\s|$)/s.exec(description.trim())
-  return match ? match[0] : description.trim()
-}

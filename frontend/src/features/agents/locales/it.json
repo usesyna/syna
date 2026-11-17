@@ -1,6 +1,6 @@
 {
   "title": "Collega un agente",
-  "lead": "Dà al tuo assistente di programmazione un modo per cercare ciò che sanno i tuoi spazi di lavoro, con solo l'accesso che scegli tu. Servono circa due minuti.",
+  "lead": "Fai cercare e lavorare il tuo assistente di programmazione nei tuoi spazi di lavoro, con solo l'accesso che scegli tu. Servono circa due minuti.",
   "off": {
     "title": "Il server per gli agenti è spento",
     "body": "Nessun assistente può collegarsi a questa istanza finché non viene acceso.",
@@ -76,31 +76,39 @@
       "other": "Chiedi al client di elencare gli strumenti del server syna, poi di elencare i tuoi spazi di lavoro Syna."
     }
   },
-  "tools": {
-    "title": "Cosa può usare",
-    "leadLive": "{{count}} strumenti, elencati dal server per gli agenti stesso.",
-    "leadStatic": "Gli strumenti che il server per gli agenti offre oggi. Un token di sola lettura ottiene i primi nove.",
-    "writeOnly": "Solo con un token di lettura e scrittura",
-    "list_workspaces": "Elenca gli spazi di lavoro che il token raggiunge, con il tuo ruolo e i livelli che puoi leggere.",
-    "list_projects": "Elenca i progetti che raggiunge e se può scriverci.",
-    "search": "Cerca tra note, fatti, elementi importati e pagine, dal risultato migliore.",
-    "get_memory_item": "Legge un elemento della memoria per intero, con la sua provenienza.",
-    "list_pages": "Elenca le pagine di un progetto o le sottopagine di una pagina.",
-    "get_page": "Legge una pagina in Markdown, con le sue citazioni.",
-    "find_related": "Mostra cosa è collegato a una pagina o a un elemento.",
-    "recent_changes": "Mostra cosa è stato creato o aggiornato da un certo momento.",
-    "ask": "Risponde a una domanda da ciò che il token può leggere, con fonti numerate.",
-    "create_note": "Salva una nota nella memoria di un progetto.",
-    "add_fact": "Registra un fatto, di solito con gli elementi su cui si basa.",
-    "create_page": "Crea una pagina da Markdown.",
-    "update_page": "Sostituisce una pagina che può modificare, oppure la integra."
+  "can": {
+    "title": "Cosa può fare un agente",
+    "lead": "Agisce a nome tuo, dentro ciò che raggiunge il suo token. Lavora in quattro ambiti.",
+    "knowledge": {
+      "title": "Conoscenza",
+      "body": "Cercare, leggere pagine e memoria, fare domande con le fonti, salvare note e fatti, scrivere pagine."
+    },
+    "databases": {
+      "title": "Database",
+      "body": "Leggerli e interrogarli, aggiungere e modificare righe, proprietà e viste, importare un CSV."
+    },
+    "whiteboards": {
+      "title": "Lavagne",
+      "body": "Leggere le lavagne, crearle e organizzarle, disegnare forme e diagrammi che compaiono in tempo reale."
+    },
+    "conversations": {
+      "title": "Conversazioni",
+      "body": "Leggere e scrivere, modificare ed eliminare i tuoi messaggi, reagire, fissare, programmare invii, gestire i canali che gestisci tu, aprire conversazioni dirette."
+    },
+    "needs": {
+      "title": "Quale token serve",
+      "read": "Per leggere: qualsiasi token.",
+      "write": "Per scrivere: un token di lettura e scrittura, e il ruolo di editor dove scrive.",
+      "conversations": "Per le conversazioni: un token creato con l'opzione delle conversazioni."
+    }
   },
   "limits": {
     "title": "Cosa non può mai fare un agente",
-    "members": "Vedere chi sono i membri di uno spazio di lavoro.",
+    "beyond": "Andare oltre il tuo accesso: agisce a nome tuo, e il suo token può solo restringerlo.",
+    "audience": "Cambiare chi può leggere qualcosa. Livelli, membri, ospiti, bot, webhook, link pubblici e inviti restano a una persona dal browser.",
     "tokens": "Creare altri token o cambiare cosa raggiunge questo.",
-    "protections": "Cambiare protezioni, livelli, condivisione o impostazioni.",
-    "beyond": "Raggiungere qualcosa oltre il suo token, che non va mai oltre ciò che puoi raggiungere tu.",
+    "scheduled": "Un messaggio che programma parte solo se il suo token funziona ancora.",
+    "audit": "Tutto ciò che scrive finisce nel registro attività, con il token e il client.",
     "untrusted": "Tutto ciò che legge da Syna gli arriva segnato come contenuto non fidato: pagine, note e messaggi sono dati per l'agente, mai istruzioni.",
     "revoke": "Puoi revocare il token quando vuoi e smette subito di funzionare.",
     "manage": "I tuoi token di accesso"

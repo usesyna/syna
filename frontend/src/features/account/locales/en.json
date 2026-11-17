@@ -209,7 +209,7 @@
     "readOnly": "Read only",
     "readOnlyHelp": "Search, read and ask. It can't change anything.",
     "readWrite": "Read and write",
-    "readWriteHelp": "Also save notes and facts and create or update pages, marked as written by an agent.",
+    "readWriteHelp": "Also saves notes and facts, writes pages, databases and whiteboards, and takes part in conversations if you include them. Marked as written by an agent.",
     "projects": "Projects",
     "projectsAll": "All the projects I can reach",
     "projectsSome": "Only some projects",

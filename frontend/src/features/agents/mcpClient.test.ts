@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { McpError, WRITE_TOOLS, fetchTools, firstSentence, isKnownTool } from './mcpClient'
+import { McpError, fetchTools } from './mcpClient'
 
 function respond(status: number, body: string, contentType = 'application/json') {
   vi.stubGlobal(
@@ -58,18 +58,5 @@ describe('fetchTools', () => {
   it('refuses an answer that is not a tool list', async () => {
     respond(200, '{"result":{}}')
     await expect(fetchTools('u', 't')).rejects.toMatchObject({ failure: 'invalid' })
-  })
-})
-
-describe('tool words', () => {
-  it('cuts a description at its first sentence', () => {
-    expect(firstSentence('Search the company. Best match first.')).toBe('Search the company.')
-    expect(firstSentence('No full stop')).toBe('No full stop')
-  })
-
-  it('knows the tools it has words for, and which of them write', () => {
-    expect(isKnownTool('search')).toBe(true)
-    expect(isKnownTool('drop_database')).toBe(false)
-    expect(WRITE_TOOLS.every(isKnownTool)).toBe(true)
   })
 })

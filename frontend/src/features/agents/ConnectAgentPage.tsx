@@ -13,6 +13,7 @@ import { TwoStepConfirmProvider } from '@/features/account/confirmation'
 import { useTokens } from '@/features/account/tokens'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { AgentCapabilities } from './AgentCapabilities'
 import { AgentLimits } from './AgentLimits'
 import { agentKeys, useClientConfig } from './api'
 import { ClientStep } from './ClientStep'
@@ -23,8 +24,8 @@ import type { TokenChoice } from './TokenStep'
 import { TryStep } from './TryStep'
 
 /**
- * `settings/agents`: three calm steps from nothing to an assistant that searches the
- * company's knowledge, as a section of the workspace settings.
+ * `settings/agents`: three calm steps from nothing to an assistant that works in the company's
+ * knowledge, then what it can and can never do, as a section of the workspace settings.
  */
 export function ConnectAgentPage() {
   const { t } = useTranslation('agents')
@@ -103,6 +104,7 @@ function Steps({ url }: { url: string }) {
           />
         </Step>
       </div>
+      <AgentCapabilities />
       <AgentLimits />
     </div>
   )

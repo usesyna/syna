@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { paths } from '@/lib/paths'
 
-/** What an agent can never do, said plainly, and that what it reads is marked untrusted. */
+/** What an agent can never do, said plainly, what is recorded, and that what it reads is untrusted. */
 export function AgentLimits() {
   const { t } = useTranslation('agents')
   return (
@@ -11,11 +11,13 @@ export function AgentLimits() {
         {t('limits.title')}
       </h2>
       <ul className="mt-2 grid list-disc gap-1.5 pl-5 text-sm text-fg-muted marker:text-fg-subtle">
-        <li>{t('limits.members')}</li>
-        <li>{t('limits.tokens')}</li>
-        <li>{t('limits.protections')}</li>
         <li>{t('limits.beyond')}</li>
+        <li>{t('limits.audience')}</li>
+        <li>{t('limits.tokens')}</li>
       </ul>
+      <p className="mt-3 text-sm text-fg-muted">
+        {t('limits.scheduled')} {t('limits.audit')}
+      </p>
       <p className="mt-3 text-sm text-fg-muted">{t('limits.untrusted')}</p>
       <p className="mt-3 text-sm text-fg-muted">
         {t('limits.revoke')}{' '}
