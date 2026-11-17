@@ -291,3 +291,11 @@ class PresenceOut(BaseModel):
 
 class TypingIn(BaseModel):
     thread_root_id: uuid.UUID | None = None
+
+
+# --- Search -----------------------------------------------------------------
+
+
+class SearchPage(BaseModel):
+    items: list[MessageOut] = Field(description="Newest first.")
+    has_more: bool
