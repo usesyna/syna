@@ -34,6 +34,7 @@ import { DeleteDialog, RestoreDialog } from './AutomationsPage'
 import { RuleMarkers, SentenceView, StateLabel, StateNote } from './parts'
 import { automationPaths } from './paths'
 import { describeRule, ruleName } from './sentence'
+import { formatRun } from './schedule'
 import { useSentenceContext } from './useSentence'
 
 const PAGE = 25
@@ -100,6 +101,7 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
   const [deleting, setDeleting] = useState(false)
   const now = useNow()
   const segments = describeRule(rule, ctx)
+  const isScheduled = rule.trigger.type === 'schedule'
   const owner =
     rule.owner_id === me?.user.id
       ? t('detail.you')
@@ -192,8 +194,18 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
                 <When value={rule.next_run_at} now={now} />
                 <span className="text-fg-subtle">
                   {' · '}
-                  {formatDateTime(rule.next_run_at, i18n.language)}
+                  {isScheduled
+                    ? formatRun(new Date(rule.next_run_at), workspace.time_zone, i18n.language)
+                    : formatDateTime(rule.next_run_at, i18n.language)}
                 </span>
+              </dd>
+            </>
+          ) : null}
+          {isScheduled ? (
+            <>
+              <dt className="font-semibold text-fg-subtle">{t('detail.timeZone')}</dt>
+              <dd className="text-fg-muted">
+                {t('detail.timeZoneHelp', { zone: workspace.time_zone })}
               </dd>
             </>
           ) : null}

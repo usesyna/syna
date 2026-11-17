@@ -275,7 +275,9 @@
     "nextRun": "Next run",
     "page": "Page",
     "openPage": "Open the page",
-    "runsAsYou": "it reads only what you can read, checked again on every run."
+    "runsAsYou": "it reads only what you can read, checked again on every run.",
+    "timeZone": "Time zone",
+    "timeZoneHelp": "{{zone}}, the time zone of the workspace: times are read in it."
   },
   "history": {
     "title": "Run history",
@@ -435,8 +437,7 @@
       "day": "Day",
       "time": "Time",
       "next": "Next runs",
-      "zone": "In {{zone}}, the time zone of the workspace.",
-      "zoneUnknown": "Shown in {{zone}}, your time zone: the rule runs in the workspace's time zone, which only admins can see."
+      "zone": "In {{zone}}, the time zone of the workspace."
     },
     "conditions": {
       "none": "It acts on every item that starts it. Add a condition to narrow it down.",

@@ -275,7 +275,9 @@
     "nextRun": "Prossima esecuzione",
     "page": "Pagina",
     "openPage": "Apri la pagina",
-    "runsAsYou": "legge solo ciò che puoi leggere tu, verificato a ogni esecuzione."
+    "runsAsYou": "legge solo ciò che puoi leggere tu, verificato a ogni esecuzione.",
+    "timeZone": "Fuso orario",
+    "timeZoneHelp": "{{zone}}, il fuso orario del workspace: gli orari sono letti in questo fuso."
   },
   "history": {
     "title": "Storico delle esecuzioni",
@@ -435,8 +437,7 @@
       "day": "Giorno",
       "time": "Ora",
       "next": "Prossime esecuzioni",
-      "zone": "Nel fuso orario del workspace, {{zone}}.",
-      "zoneUnknown": "Mostrate in {{zone}}, il tuo fuso orario: la regola segue il fuso del workspace, che vedono solo gli admin."
+      "zone": "Nel fuso orario del workspace, {{zone}}."
     },
     "conditions": {
       "none": "Agisce su ogni elemento che la fa partire. Aggiungi una condizione per restringere.",

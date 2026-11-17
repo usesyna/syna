@@ -386,7 +386,7 @@ function SentenceBuilder({
   ctx: SentenceContext
   open: Part | null
   onOpenChange: (part: Part | null) => void
-  timeZone: string | null
+  timeZone: string
   invalid: (part: Part) => boolean
 }) {
   const { t } = useTranslation('automations')

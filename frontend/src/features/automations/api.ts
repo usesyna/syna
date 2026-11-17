@@ -1,7 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
-import { isAdminRole } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 
 export type Rule = Schemas['AutomationRuleOut']
@@ -28,7 +27,6 @@ export const automationKeys = {
   rule: (ruleId: string) => ['automations', 'rule', ruleId] as const,
   runs: (ruleId: string, limit: number) => ['automations', 'rule', ruleId, 'runs', limit] as const,
   blocks: (pageId: string) => ['automations', 'blocks', pageId] as const,
-  timeZone: (workspaceId: string) => ['automations', 'time-zone', workspaceId] as const,
 }
 
 /** Actions that act on one memory item at a time; the others write a page region. */
@@ -127,29 +125,11 @@ export function useRuns(
   })
 }
 
-/**
- * The time zone scheduled rules run in. Only admins can read the workspace
- * settings; for everyone else it is unknown and the caller falls back.
- */
-export function useTimeZone(workspace: Workspace): string | null {
-  const admin = isAdminRole(workspace.role)
-  const query = useQuery({
-    queryKey: automationKeys.timeZone(workspace.id),
-    queryFn: async () =>
-      (
-        await unwrap(
-          api.GET('/api/v1/workspaces/{workspace_id}/settings', {
-            params: { path: { workspace_id: workspace.id } },
-          }),
-        )
-      ).time_zone,
-    enabled: admin,
-    staleTime: 5 * 60_000,
-  })
-  return admin ? (query.data ?? null) : null
+/** The time zone scheduled rules run in: the workspace's, which every member can read. */
+export function useTimeZone(workspace: Workspace): string {
+  return workspace.time_zone
 }
 
-/** Keeps every list, overview and detail of rules in step after a change. */
 export function useInvalidateRules() {
   const queryClient = useQueryClient()
   return () => queryClient.invalidateQueries({ queryKey: automationKeys.all })

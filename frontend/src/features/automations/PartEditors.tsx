@@ -47,7 +47,7 @@ import { EVENT_ONLY_ACTIONS, isItemAction } from './api'
 import type { Draft } from './draft'
 import { EDITABLE_ACTIONS, defaultAction, defaultTrigger } from './draft'
 import { PagePicker } from './pickers'
-import { browserTimeZone, formatRun, nextRuns } from './schedule'
+import { formatRun, nextRuns } from './schedule'
 import { scheduleText } from './sentence'
 
 export interface PartEditorProps {
@@ -152,7 +152,7 @@ export function TriggerEditor({
   onChange,
   workspace,
   timeZone,
-}: PartEditorProps & { timeZone: string | null }) {
+}: PartEditorProps & { timeZone: string }) {
   const { t } = useTranslation('automations')
   const trigger = draft.trigger
   const living = draft.action.type === 'living_block'
@@ -328,10 +328,10 @@ function ScheduleFields({
 }: {
   trigger: Schedule
   onChange: (trigger: Schedule) => void
-  timeZone: string | null
+  timeZone: string
 }) {
   const { t, i18n } = useTranslation('automations')
-  const zone = timeZone ?? browserTimeZone()
+  const zone = timeZone
   const runs = useMemo(() => nextRuns(trigger, zone, new Date()), [trigger, zone])
   return (
     <div className="grid gap-3">
@@ -404,11 +404,7 @@ function ScheduleFields({
             <li key={run.getTime()}>{formatRun(run, zone, i18n.language)}</li>
           ))}
         </ol>
-        <p className="mt-1.5 text-xs text-fg-subtle">
-          {timeZone
-            ? t('editor.schedule.zone', { zone })
-            : t('editor.schedule.zoneUnknown', { zone })}
-        </p>
+        <p className="mt-1.5 text-xs text-fg-subtle">{t('editor.schedule.zone', { zone })}</p>
       </div>
     </div>
   )
