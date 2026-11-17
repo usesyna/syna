@@ -10,6 +10,7 @@ import asyncio
 import dataclasses
 import uuid
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 import pytest
 from mcp.shared.exceptions import MCPError
@@ -26,6 +27,7 @@ from syna.messaging.tasks import sync_memory
 from syna.pages import document
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
+from syna.storage.models import Attachment
 from syna.workspaces.models import WorkspaceMember
 
 from .conftest import Api, World, wait_until_blocked
@@ -33,6 +35,7 @@ from .database_support import add_property, create_database, create_row
 from .mcp_support import call, connect, ok
 from .messaging import create_channel, history, post
 from .search_support import run_jobs
+from .test_database_permissions import storage_dir  # noqa: F401
 from .test_mcp_conversations import revoke
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
 from .test_whiteboards_nesting import board
@@ -674,4 +677,114 @@ async def test_message_hits_pass_the_readers_current_access_before_they_leave(
         late = await call(client, "search_messages", query=SECRET)
 
     assert late.error["code"] == "conversation.not_found"
+    assert SECRET not in late.dump()
+
+
+async def _numbers(world: World) -> dict:
+    """A database of amounts, and one that relates to it with a rollup of them."""
+    amounts = await create_database(world.owner, world.general, "Amounts", level_rank=10)
+    amount = await add_property(world.owner, amounts, "Amount", "number")
+    small = await create_row(world.owner, amounts, "Small", values={amount["id"]: 5})
+    large = await create_row(world.owner, amounts, "Large", values={amount["id"]: 700})
+    plans = await create_database(world.owner, world.general, "Plans", level_rank=10)
+    relation = await add_property(
+        world.owner, plans, "Amounts", "relation", database_id=amounts["id"]
+    )
+    spent = await add_property(
+        world.owner,
+        plans,
+        "Spent",
+        "rollup",
+        relation_property_id=relation["id"],
+        target_property_id=amount["id"],
+        function="sum",
+    )
+    plan = await create_row(
+        world.owner, plans, "Plan", values={relation["id"]: [small["id"], large["id"]]}
+    )
+    return {
+        "amounts": amounts,
+        "amount": amount,
+        "large": large,
+        "plans": plans,
+        "spent": spent,
+        "plan": plan,
+    }
+
+
+@pytest.mark.parametrize("name", ["calculate_database", "query_database", "get_row"])
+async def test_what_a_database_answer_is_computed_from_is_checked_before_it_leaves(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """A sum, a total or a rollup is computed from rows the answer does not show: one of
+    them raised above the caller before the answer leaves makes the call answer
+    ``server.busy``, and the same call made again computes under the new access."""
+    made = await _numbers(world)
+    arguments = {
+        "calculate_database": {
+            "database_id": made["amounts"]["id"],
+            "calculations": {made["amount"]["id"]: "sum"},
+        },
+        # The large amount is not among the rows returned: only the total counts it.
+        "query_database": {
+            "database_id": made["amounts"]["id"],
+            "sorts": [{"property": made["amount"]["id"], "direction": "ascending"}],
+            "limit": 1,
+        },
+        "get_row": {"row_id": made["plan"]["id"]},
+    }[name]
+    _, created = await api.token(world.editor)
+    spec = tools.TOOLS[name]
+
+    async def then_raised(call, args):
+        outcome = await spec.handler(call, args)
+        assert "705" in outcome.text or "2 matching" in outcome.text, outcome.text
+        await _set(Page, Page.id == uuid.UUID(made["large"]["id"]), level_rank=30)
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, name, dataclasses.replace(spec, handler=then_raised))
+    async with connect(created["token"]) as client:
+        late = await call(client, name, **arguments)
+    assert late.error["code"] == "server.busy", late.text
+    assert "705" not in late.dump()
+
+    monkeypatch.setitem(tools.TOOLS, name, spec)
+    async with connect(created["token"]) as client:
+        again = await ok(client, name, **arguments)
+    assert "705" not in again.dump()
+    assert "2 matching" not in again.text
+
+
+async def test_a_file_named_in_a_row_is_checked_before_the_row_leaves(
+    api: Api,
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_dir: Path,  # noqa: F811
+) -> None:
+    """A files value names attachments, which have a level of their own: one raised above
+    the caller before the row leaves stops the answer."""
+    response = await world.owner.client.post(
+        f"/projects/{world.general}/attachments",
+        files={"file": (f"{SECRET}.txt", b"data", "text/plain")},
+        data={"level_rank": "10"},
+    )
+    assert response.status_code == 201, response.text
+    attachment = response.json()["id"]
+    database = await create_database(world.owner, world.general, "Docs", level_rank=10)
+    files = await add_property(world.owner, database, "Files", "files")
+    row = await create_row(world.owner, database, "Docs", values={files["id"]: [attachment]})
+    _, created = await api.token(world.editor)
+    spec = tools.TOOLS["get_row"]
+
+    async def then_raised(call, args):
+        outcome = await spec.handler(call, args)
+        assert SECRET in outcome.text
+        await _set(Attachment, Attachment.id == uuid.UUID(attachment), level_rank=30)
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, "get_row", dataclasses.replace(spec, handler=then_raised))
+    async with connect(created["token"]) as client:
+        late = await call(client, "get_row", row_id=row["id"])
+
+    assert late.error["code"] == "database_row.not_found"
     assert SECRET not in late.dump()
