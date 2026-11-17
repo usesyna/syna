@@ -9,7 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events
 from syna.ask import router as ask_router
 from syna.ask import service
+from syna.llm import middleware
 from syna.llm.models import LlmUsage
+from syna.llm.types import LlmCall
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask, ask_stream, install_models
 from .conftest import World
@@ -410,3 +412,46 @@ async def test_an_internal_failure_ends_the_stream_with_an_error_event(
     assert [name for name, _ in events_][-1] == "error"
     assert events_[-1][1]["code"] == "ask.failed"
     assert (await world.owner.client.get("/ask/conversations")).json()["total"] == 0
+
+
+async def test_the_gateway_sees_the_highest_level_among_the_passages_sent(
+    db: AsyncSession, world: World, fake: FakeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[LlmCall] = []
+
+    class Recorder:
+        async def before(self, call: LlmCall) -> None:
+            calls.append(call)
+
+        async def after(self, call: LlmCall, usage) -> None:
+            return None
+
+    chain = middleware.chain
+    monkeypatch.setattr(middleware, "chain", lambda: [*chain(), Recorder()])
+    await set_ceiling(world, 10)
+    levels = {"Falcon public": 0, "Falcon internal": 10, "Falcon restricted": 20}
+    for title, level in levels.items():
+        body = f"A falcon was seen near the {title.split()[1]} tower."
+        await note(db, world.owner, world.general, title, body, level_rank=level)
+    await run_jobs()
+
+    turn = await ask(world.owner.client, "falcon", workspace_id=world.acme)
+    [prompt] = fake.prompts()
+    sent = {title for _, title, _ in FakeChat.sources_of(prompt)}
+    [answer_call] = [call for call in calls if call.feature == service.ANSWER_FEATURE]
+
+    # Only what was retrieved within the ceiling reached the provider ...
+    assert sent == {"Falcon public", "Falcon internal"}
+    assert "restricted tower" not in prompt
+    assert turn["ceiling_limited"] is True
+    # ... and the gateway was told the highest level among it, which its check accepts.
+    assert answer_call.max_level_rank == max(levels[title] for title in sent) == 10
+    assert answer_call.ceiling_rank == 10
+
+    # With only public passages, the level passed is theirs, not the asker's clearance.
+    calls.clear()
+    await ask(world.owner.client, "public tower", workspace_id=world.acme)
+    [prompt] = fake.prompts()[1:]
+    assert {title for _, title, _ in FakeChat.sources_of(prompt)} == {"Falcon public"}
+    [answer_call] = [call for call in calls if call.feature == service.ANSWER_FEATURE]
+    assert answer_call.max_level_rank == 0
