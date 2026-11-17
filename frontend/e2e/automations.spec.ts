@@ -318,6 +318,7 @@ test('an editor of one project cannot change the rules of the whole workspace', 
   await expect(row.getByRole('button', { name: /More for/ })).toHaveCount(0)
 
   await row.getByRole('link', { name: 'Classify by type' }).click()
+  await expect(bobPage.getByRole('heading', { name: 'Classify by type', level: 1 })).toBeVisible()
   await expect(bobPage.getByRole('link', { name: 'Edit' })).toHaveCount(0)
   await bobPage.goto(bobPage.url() + '/edit')
   await expect(
