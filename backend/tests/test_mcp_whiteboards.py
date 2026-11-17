@@ -703,7 +703,8 @@ async def test_unknown_elements_survive_untouched(api: Api, world: World, db: As
         refusals = [
             await call(client, "update_whiteboard_elements", whiteboard_id=board["id"],
                        changes=[{"id": "i1", "x": 0}]),
-            await call(client, "delete_whiteboard_elements", whiteboard_id=board["id"], element_ids=["p1"]),
+            await call(client, "delete_whiteboard_elements", whiteboard_id=board["id"],
+                       element_ids=["p1"]),
             await call(client, "update_whiteboard_elements", whiteboard_id=board["id"],
                        changes=[{"id": "t1", "text": "x"}]),
             await call(client, "add_whiteboard_elements", whiteboard_id=board["id"],

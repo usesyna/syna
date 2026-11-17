@@ -824,7 +824,8 @@ async def update_whiteboard_elements(call: Call, args: UpdateElements) -> Outcom
     return Outcome(
         {"whiteboard": drawn["whiteboard"], "changed": drawn["value"]},
         f"Changed {len(drawn['value'])} element(s) of the whiteboard "
-        f"{content.whiteboard_uri(args.whiteboard_id)} (now version {drawn['whiteboard']['version']}).",
+        f"{content.whiteboard_uri(args.whiteboard_id)} "
+        f"(now version {drawn['whiteboard']['version']}).",
     )
 
 
@@ -856,7 +857,8 @@ async def delete_whiteboard_elements(call: Call, args: DeleteElements) -> Outcom
     return Outcome(
         {"whiteboard": drawn["whiteboard"], "deleted": drawn["value"]},
         f"Deleted {len(drawn['value'])} element(s) of the whiteboard "
-        f"{content.whiteboard_uri(args.whiteboard_id)} (now version {drawn['whiteboard']['version']}).",
+        f"{content.whiteboard_uri(args.whiteboard_id)} "
+        f"(now version {drawn['whiteboard']['version']}).",
     )
 
 
