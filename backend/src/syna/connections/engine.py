@@ -814,6 +814,24 @@ def _decode(raw: Mapping[str, Any]) -> ItemEvent:
     return ItemDelete(raw["delete"])
 
 
+# Rejected requests recorded per connection and hour; the others are only answered.
+REJECTED_DELIVERIES_PER_HOUR = 20
+
+
+async def _recent_rejections(session: AsyncSession, connection_id: uuid.UUID) -> int:
+    recent = (
+        select(WebhookDelivery.id)
+        .where(
+            WebhookDelivery.connection_id == connection_id,
+            WebhookDelivery.status == DeliveryStatus.REJECTED,
+            WebhookDelivery.created_at > func.now() - timedelta(hours=1),
+        )
+        .limit(REJECTED_DELIVERIES_PER_HOUR)
+        .subquery()
+    )
+    return await session.scalar(select(func.count()).select_from(recent))
+
+
 async def receive_webhook(
     session: AsyncSession, connection: Connection, request: WebhookRequest
 ) -> Received:
@@ -827,14 +845,16 @@ async def receive_webhook(
             result = await connector.handle_webhook(ctx, request)
     except Exception as exc:
         problem = problem_of(exc)
-        session.add(
-            WebhookDelivery(
-                connection_id=connection.id,
-                status=DeliveryStatus.REJECTED,
-                message=problem.message,
+        # Anyone can send requests to the address: a few rejections an hour show the cause.
+        if await _recent_rejections(session, connection.id) < REJECTED_DELIVERIES_PER_HOUR:
+            session.add(
+                WebhookDelivery(
+                    connection_id=connection.id,
+                    status=DeliveryStatus.REJECTED,
+                    message=problem.message,
+                )
             )
-        )
-        await session.flush()
+            await session.flush()
         raise
     pending = bool(result.events)
     stored = await session.scalar(
