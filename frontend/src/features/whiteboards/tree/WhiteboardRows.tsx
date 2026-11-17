@@ -43,9 +43,11 @@ export function WhiteboardRows({
   const [moving, setMoving] = useState<Whiteboard | null>(null)
   const activeId = whiteboardIdIn(pathname)
   const canEdit = canEditIn(project)
-  if (!boards.data?.length) return null
+  // Those nested under a page are listed in the tree under their page.
+  const topLevel = boards.data?.filter((board) => !board.parent_page_id)
+  if (!topLevel?.length) return null
   // In the order they were made: rows do not jump around while someone draws.
-  const sorted = [...boards.data].sort((a, b) => a.created_at.localeCompare(b.created_at))
+  const sorted = [...topLevel].sort((a, b) => a.created_at.localeCompare(b.created_at))
   return (
     <div role="group" aria-label={t('tree.label', { project: project.name })}>
       {sorted.map((board) => (

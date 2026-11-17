@@ -463,7 +463,12 @@ export function ShellLayout() {
 /** A project in the sidebar: its pages, then its whiteboards. */
 function ProjectNode(props: Omit<ComponentProps<typeof ProjectPageTree>, 'hasOtherRows'>) {
   const boards = useWhiteboards(props.project.id)
-  return <ProjectPageTree {...props} hasOtherRows={Boolean(boards.data?.length)} />
+  return (
+    <ProjectPageTree
+      {...props}
+      hasOtherRows={Boolean(boards.data?.some((board) => !board.parent_page_id))}
+    />
+  )
 }
 
 /**

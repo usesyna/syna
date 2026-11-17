@@ -19,6 +19,7 @@ const CONFIDENTIAL = 30
 test.describe.configure({ mode: 'serial' })
 
 let projectPath: string
+let projectId: string
 let boardUrl: string
 let boardId: string
 let adaContext: BrowserContext
@@ -155,6 +156,7 @@ test.beforeAll(async ({ browser }) => {
     })
   ).json()
   projectPath = `/w/${workspace.slug}/p/${project.slug}`
+  projectId = project.id
   await invite(adaContext, browser, workspace.id, katherine, 'editor', CONFIDENTIAL)
   await invite(adaContext, browser, workspace.id, dorothy, 'viewer', INTERNAL)
   page = await adaContext.newPage()
@@ -432,4 +434,30 @@ test('an admin deletes a trashed board for good', async () => {
   await expect(dialog).toContainText('images uploaded for it')
   await dialog.getByRole('button', { name: 'Delete for good' }).click()
   await expect(page.getByRole('heading', { name: 'The trash is empty' })).toBeVisible()
+})
+
+test('a whiteboard nested under a page shows in the tree as a leaf that opens the board', async () => {
+  const parent = await (
+    await adaContext.request.post(`/api/v1/projects/${projectId}/pages`, {
+      data: { title: 'Mission notes', kind: 'doc', level_rank: INTERNAL },
+    })
+  ).json()
+  const nested = await (
+    await adaContext.request.post(`/api/v1/projects/${projectId}/whiteboards`, {
+      data: { title: 'Orbit sketch', parent_page_id: parent.id },
+    })
+  ).json()
+
+  await page.goto(`${projectPath}/pages/${parent.id}`)
+  const tree = page.getByRole('complementary', { name: 'Workspace' })
+  await tree.getByRole('button', { name: 'Expand Mission notes' }).click()
+  const leaf = tree.getByRole('link', { name: 'Orbit sketch' })
+  await expect(leaf).toHaveAttribute('href', `${projectPath}/whiteboards/${nested.id}`)
+  // No menu and no dragging: it is moved from the board itself.
+  await expect(leaf).not.toHaveAttribute('draggable', 'true')
+  await expect(tree.getByRole('button', { name: /Orbit sketch/ })).toHaveCount(0)
+
+  await leaf.click()
+  await expect(page).toHaveURL(`${projectPath}/whiteboards/${nested.id}`)
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Orbit sketch')
 })
