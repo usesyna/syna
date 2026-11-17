@@ -440,6 +440,35 @@ async def test_the_text_of_a_deleted_message_is_not_replayed(
     assert "hunter" not in str(stored.all())
 
 
+async def test_the_earlier_text_of_an_edited_message_is_not_replayed(
+    world: World, peer: Actor, streams: Streams, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch")
+    first = await streams.connect(peer)
+    await post(world.editor, channel, "seen live")
+    cursor = (await first.expect("message.created"))["seq"]
+    await first.close()
+
+    corrected = await post(world.editor, channel, "the password is hunter2")
+    edited = await world.editor.client.patch(
+        f"/messages/{corrected['id']}", json={"body": "ask me for the password"}
+    )
+    assert edited.status_code == 200, edited.text
+    # A later event of the same message carries the text of now.
+    assert (await world.editor.client.put(f"/messages/{corrected['id']}/pin")).status_code < 300
+    resumed = await streams.connect(peer, cursor=cursor)
+
+    assert resumed.hello["data"]["resumed"] is True
+    frames = (await received(db, {"peer": resumed}))["peer"]
+    # The message arrives as it is now, although its creation is no longer in the log.
+    assert [(f["type"], f["data"]["message"]["body"]) for f in frames] == [
+        ("message.updated", "ask me for the password"),
+        ("message.updated", "ask me for the password"),
+    ]
+    stored = await db.scalars(select(RealtimeEvent.payload))
+    assert "hunter2" not in str(stored.all())
+
+
 async def test_status_changes_reach_the_people_of_the_same_workspaces(
     world: World, streams: Streams, db: AsyncSession
 ) -> None:

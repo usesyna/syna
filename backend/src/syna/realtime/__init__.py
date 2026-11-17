@@ -32,7 +32,8 @@ Publishing, with the session of the change:
 * :func:`publish_ephemeral`: an event for whoever is connected (typing,
   presence): small, not stored, without a sequence.
 * :func:`forget`: remove the stored events published with a ``subject`` when
-  the content they carry is deleted, so that a replay never brings it back.
+  the content they carry is deleted or replaced, so that a replay never brings
+  it back.
 
 Both are sent when the transaction commits and vanish if it rolls back. A
 payload is the same for every recipient: never put in it what only some of

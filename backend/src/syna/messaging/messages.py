@@ -569,6 +569,9 @@ async def edit_message(
     )
 
     await _emit(session, conversation, message, "message.update")
+    # The earlier text is not replayed to a client that resumes: it gets the message as
+    # it is now, also when it never received it.
+    await realtime.forget(session, _subject(message))
     await _publish_message(session, conversation, "message.updated", message)
     await notifications.publish_notifications(session, notified)
 

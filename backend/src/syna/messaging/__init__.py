@@ -76,7 +76,10 @@ To the people who can read the conversation when the event is delivered:
   "conversation"}``; ``membership.updated``: ``{"conversation_id", "user_id",
   "is_manager"}``; ``membership.removed``: ``{"conversation_id", "user_id"}``,
   also sent to the person removed from a private channel.
-* ``message.created``, ``message.updated`` (edits and pins): ``{"message"}``;
+* ``message.created``, ``message.updated`` (edits and pins): ``{"message"}``,
+  always the whole message. An edit or a deletion removes the stored events
+  that carried the earlier text, so a client that resumes can receive
+  ``message.updated`` for a message it never saw created: it adds it;
   ``message.deleted``: ``{"conversation_id", "message_id", "seq",
   "thread_root_id"}``.
 * ``thread.updated``: ``{"conversation_id", "root_id", "reply_count",

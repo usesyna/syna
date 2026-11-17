@@ -95,8 +95,8 @@ async def publish(
 
 
 async def forget(session: AsyncSession, subject: str) -> None:
-    """Remove the stored events of a subject: its content was deleted and must not be
-    replayed to a client that resumes. Publish what happened to it afterwards."""
+    """Remove the stored events of a subject: its content was deleted or replaced and
+    must not be replayed to a client that resumes. Publish what happened to it afterwards."""
     await session.execute(delete(RealtimeEvent).where(RealtimeEvent.subject == subject))
 
 
