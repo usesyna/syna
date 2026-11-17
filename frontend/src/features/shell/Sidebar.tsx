@@ -258,7 +258,16 @@ export function Sidebar({
       </div>
 
       <div onDragOver={scrollNearEdges} className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-3">
-        {sections.map((key, index) => (
+        {/* The person's own order arrives first: never the default order, then a jump. */}
+        {arranging?.status === 'pending' ? (
+          <div aria-busy className="grid gap-3 px-2 py-2">
+            <span className="sr-only">{t('ui.loading')}</span>
+            <Skeleton className="w-3/4" />
+            <Skeleton className="w-1/2" />
+            <Skeleton className="w-2/3" />
+          </div>
+        ) : null}
+        {(arranging?.status === 'pending' ? [] : sections).map((key, index) => (
           <SectionBlock
             key={key}
             id={key}
@@ -318,7 +327,7 @@ export function Sidebar({
             )}
           </SectionBlock>
         ))}
-        {conversationsOnly ? null : more}
+        {conversationsOnly || arranging?.status === 'pending' ? null : more}
       </div>
 
       <UserFooter

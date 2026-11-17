@@ -111,8 +111,19 @@ export function useSidebarLayout(workspaceId: string | undefined) {
 
   return {
     saved: query.data,
-    /** Known: the default until the saved one arrives, so the sidebar never waits. */
+    /** The saved layout is known: changes can be saved without replacing it. */
     ready: query.isSuccess,
+    /**
+     * Pending until the first answer; `error` once it could not be loaded, and still
+     * while it is asked again (the query itself goes back to pending then).
+     */
+    status: query.isSuccess
+      ? ('success' as const)
+      : query.errorUpdatedAt > 0
+        ? ('error' as const)
+        : ('pending' as const),
+    retrying: query.isFetching,
+    retry: () => void query.refetch(),
     change,
     reset,
   }

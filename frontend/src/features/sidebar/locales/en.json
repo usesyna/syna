@@ -7,7 +7,9 @@
     "moveTop": "Move to top",
     "hide": "Hide",
     "hideSection": "Hide section",
-    "hideTools": "Hide all these entries"
+    "hideTools": "Hide all these entries",
+    "loadFailed": "Could not load your sidebar arrangement.",
+    "retry": "Retry"
   },
   "sections": {
     "tools": "Tools",

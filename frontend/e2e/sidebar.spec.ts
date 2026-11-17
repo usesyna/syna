@@ -210,3 +210,25 @@ test('the reset puts the usual sidebar back', async () => {
   await expect(sidebar.getByRole('link', { name: 'Product' })).toBeVisible()
   expect(problems).toEqual([])
 })
+
+test('when the arrangement cannot load, the menus say so and Retry brings it back', async () => {
+  // A page of its own: the failed requests are expected here.
+  const other = await adaContext.newPage()
+  let failing = true
+  await other.route(`**/api/v1/workspaces/${workspace.id}/sidebar`, (route) =>
+    failing && route.request().method() === 'GET'
+      ? route.fulfill({ status: 503, json: { detail: 'Unavailable' } })
+      : route.fallback(),
+  )
+  await other.goto(`/w/${workspace.slug}`)
+  const home = tools(other).filter({ hasText: 'Home' })
+  await expect(home).toBeVisible()
+  await home.hover()
+  await other.getByRole('button', { name: 'Options for Home' }).click()
+  await expect(other.getByText('Could not load your sidebar arrangement.')).toBeVisible()
+  await expect(other.getByRole('menuitem', { name: 'Move down' })).toHaveCount(0)
+  failing = false
+  await other.getByRole('menuitem', { name: 'Retry' }).click()
+  await expect(other.getByRole('menuitem', { name: 'Move down' })).toBeVisible()
+  await other.close()
+})

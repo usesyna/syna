@@ -50,6 +50,14 @@ export interface SidebarArrangementValue {
   arrangement: Arrangement
   /** False where nothing can be arranged (a guest's conversations-only sidebar). */
   customisable: boolean
+  /**
+   * `pending` until the saved layout arrives (the sidebar waits, rather than jump
+   * from the default order), `error` when it could not be loaded.
+   */
+  status: 'pending' | 'error' | 'ready'
+  /** Asks for the saved layout again, after an error. */
+  retry: () => void
+  retrying: boolean
   /** The person changed something since the default (or since a reset). */
   customised: boolean
   /** Dragging is offered: not on phones, where the menu moves entries. */
@@ -113,7 +121,15 @@ export function SidebarArrangementProvider({
 }) {
   const { t } = useTranslation('sidebar')
   const notify = useToast()
-  const { saved, ready, change, reset: resetLayout } = useSidebarLayout(workspace.id)
+  const {
+    saved,
+    ready,
+    status,
+    retry,
+    retrying,
+    change,
+    reset: resetLayout,
+  } = useSidebarLayout(customisable ? workspace.id : undefined)
   const projectsQuery = useProjects(workspace.id)
   const hasConversations = sections.includes('conversations')
   const conversationsQuery = useConversations(hasConversations ? workspace.id : undefined)
@@ -187,6 +203,9 @@ export function SidebarArrangementProvider({
     return {
       arrangement,
       customisable,
+      status: !customisable || status === 'success' ? 'ready' : status,
+      retry,
+      retrying,
       customised: Boolean(saved?.updated_at),
       canDrag: canDrag && customisable && ready,
       tools: byId(tools),
@@ -239,6 +258,9 @@ export function SidebarArrangementProvider({
   }, [
     arrangement,
     customisable,
+    status,
+    retry,
+    retrying,
     saved?.updated_at,
     canDrag,
     ready,

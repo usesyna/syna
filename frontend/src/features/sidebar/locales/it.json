@@ -7,7 +7,9 @@
     "moveTop": "Sposta in cima",
     "hide": "Nascondi",
     "hideSection": "Nascondi sezione",
-    "hideTools": "Nascondi tutte queste voci"
+    "hideTools": "Nascondi tutte queste voci",
+    "loadFailed": "Impossibile caricare la disposizione della tua barra laterale.",
+    "retry": "Riprova"
   },
   "sections": {
     "tools": "Strumenti",

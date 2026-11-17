@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ArrowUpToLine, Ellipsis, EyeOff } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpToLine, Ellipsis, EyeOff, RotateCw } from 'lucide-react'
 import { useState } from 'react'
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -112,47 +112,66 @@ export function ArrangeMenu({
           />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-48">
-          <DropdownMenuItem
-            icon={<ArrowUp aria-hidden />}
-            disabled={!canStep(visible, id, 'up')}
-            onSelect={() => move('up')}
-          >
-            {t('menu.moveUp')}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            icon={<ArrowDown aria-hidden />}
-            disabled={!canStep(visible, id, 'down')}
-            onSelect={() => move('down')}
-          >
-            {t('menu.moveDown')}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            icon={<ArrowUpToLine aria-hidden />}
-            disabled={!canStep(visible, id, 'top')}
-            onSelect={() => move('top')}
-          >
-            {t('menu.moveTop')}
-          </DropdownMenuItem>
-          {children}
-          {hideAs ? (
+          {arrangement.status === 'error' ? (
             <>
-              <DropdownMenuSeparator />
+              <p className="max-w-60 px-2 py-1.5 text-xs text-fg-muted">{t('menu.loadFailed')}</p>
               <DropdownMenuItem
-                icon={<EyeOff aria-hidden />}
-                onSelect={() => arrangement.hide(hideAs, id, name)}
+                icon={<RotateCw aria-hidden />}
+                disabled={arrangement.retrying}
+                // Kept open, so the moves show up here once the layout arrives.
+                onSelect={(event) => {
+                  event.preventDefault()
+                  arrangement.retry()
+                }}
               >
-                {t(hideAs === 'section' ? 'menu.hideSection' : 'menu.hide')}
+                {t('menu.retry')}
               </DropdownMenuItem>
             </>
-          ) : null}
-          {sectionOf ? (
-            <DropdownMenuItem
-              icon={<EyeOff aria-hidden />}
-              onSelect={() => arrangement.hide('section', sectionOf.key, sectionOf.name)}
-            >
-              {t('menu.hideTools')}
-            </DropdownMenuItem>
-          ) : null}
+          ) : (
+            <>
+              <DropdownMenuItem
+                icon={<ArrowUp aria-hidden />}
+                disabled={!canStep(visible, id, 'up')}
+                onSelect={() => move('up')}
+              >
+                {t('menu.moveUp')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                icon={<ArrowDown aria-hidden />}
+                disabled={!canStep(visible, id, 'down')}
+                onSelect={() => move('down')}
+              >
+                {t('menu.moveDown')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                icon={<ArrowUpToLine aria-hidden />}
+                disabled={!canStep(visible, id, 'top')}
+                onSelect={() => move('top')}
+              >
+                {t('menu.moveTop')}
+              </DropdownMenuItem>
+              {children}
+              {hideAs ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    icon={<EyeOff aria-hidden />}
+                    onSelect={() => arrangement.hide(hideAs, id, name)}
+                  >
+                    {t(hideAs === 'section' ? 'menu.hideSection' : 'menu.hide')}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+              {sectionOf ? (
+                <DropdownMenuItem
+                  icon={<EyeOff aria-hidden />}
+                  onSelect={() => arrangement.hide('section', sectionOf.key, sectionOf.name)}
+                >
+                  {t('menu.hideTools')}
+                </DropdownMenuItem>
+              ) : null}
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </span>
