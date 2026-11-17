@@ -225,10 +225,9 @@ async def test_tokens_add_no_bot_or_guest_to_a_private_audience(api: Api, world:
     direct = await open_direct(world.editor, world.acme, world.viewer)
     bot = await install_bot(world.admin, world.acme)
     editor, _ = await api.token(world.editor, include_conversations=True)
-    for conversation in (private, direct):
+    for conversation in (private, direct, public):
         refused = await editor.put(f"/conversations/{conversation['id']}/bots/{bot['id']}")
         assert refused.json()["code"] == "auth.session_required", conversation["id"]
-    assert (await editor.put(f"/conversations/{public['id']}/bots/{bot['id']}")).is_success
     assert (await add_bot(world.editor, private, bot)).status_code == 200
 
     assert (await add_member(world.editor, private, world.admin)).status_code == 200

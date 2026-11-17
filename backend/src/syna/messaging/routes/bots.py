@@ -218,8 +218,8 @@ async def add_conversation_bot(
     bot_id: uuid.UUID, access: ConversationDep, principal: PrincipalDep, session: SessionDep
 ) -> BotProfile:
     """Add a bot of the workspace: managers of a channel (and admins who read it), or a
-    participant of a direct conversation. The bot then reads the whole history. In a private
-    channel or a direct conversation it takes a browser session."""
+    participant of a direct conversation. The bot then reads the whole history: it takes a
+    browser session (403 `auth.session_required` for a token)."""
     bot = await bots.add_to_conversation(session, principal, access, bot_id)
     await session.commit()
     return bots.profile(bot)

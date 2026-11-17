@@ -465,12 +465,12 @@ async def add_to_conversation(
 ) -> Bot:
     """Add a bot of the workspace to the conversation. Adding it twice changes nothing.
 
-    Opening a private audience to it is a grant: a browser session only, as for a member.
+    The bot reads the whole history from then on, and whoever holds its token with it:
+    a grant in any conversation, public channels included. A browser session only.
     """
     conversation = access.conversation
     _require_can_add(access)
-    if conversation.is_private:
-        permissions.ensure_browser_session(principal)
+    permissions.ensure_browser_session(principal)
     if conversation.archived_at is not None:
         raise ApiError(
             status.HTTP_409_CONFLICT, "conversation.archived", "This conversation is archived"
