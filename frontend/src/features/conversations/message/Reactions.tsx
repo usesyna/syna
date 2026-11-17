@@ -4,6 +4,7 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import { cn } from '@/lib/cn'
 import type { Reaction } from '../api'
 import { EmojiPicker } from '../emoji/EmojiPicker'
+import { useCustomEmoji } from '../emoji/custom'
 import type { PeopleDirectory } from '../people'
 
 /** The reactions under a message: one chip per emoji, the person's own ones marked. */
@@ -17,6 +18,7 @@ export function Reactions({
   onToggle: (emoji: string) => void
 }) {
   const { t } = useTranslation('conversations')
+  const custom = useCustomEmoji()
   if (!reactions.length) return null
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1">
@@ -41,7 +43,15 @@ export function Reactions({
                   : 'border-border bg-subtle text-fg-muted hover:border-border-strong',
               )}
             >
-              <span className="text-sm leading-none">{reaction.emoji}</span>
+              {custom.byValue.get(reaction.emoji) ? (
+                <img
+                  src={custom.byValue.get(reaction.emoji)!.url}
+                  alt=""
+                  className="size-4 object-contain"
+                />
+              ) : (
+                <span className="text-sm leading-none">{reaction.emoji}</span>
+              )}
               {reaction.count}
             </button>
           </Tooltip>

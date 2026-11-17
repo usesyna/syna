@@ -9,7 +9,9 @@
     "levels": "Livelli",
     "models": "Modelli e consumi",
     "sharing": "Condivisione",
-    "activity": "Attività"
+    "activity": "Attività",
+    "emoji": "Emoji",
+    "bots": "Bot"
   },
   "forbidden": {
     "title": "Solo proprietari e amministratori possono cambiare le impostazioni",

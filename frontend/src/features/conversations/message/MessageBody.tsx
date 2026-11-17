@@ -8,6 +8,7 @@ import remarkGfm from 'remark-gfm'
 import { MemoryCitationView, PageMentionView } from '@/features/pages/editor/ReferenceChips'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
+import { useCustomEmoji, withCustomEmoji } from '../emoji/custom'
 import { usePeopleDirectory } from '../people'
 import { useChannelName } from '../names'
 
@@ -66,7 +67,7 @@ function ChannelMention({ conversationId }: { conversationId: string }) {
   )
 }
 
-function makeComponents(me: string): Components {
+function makeComponents(me: string, emojiById: Map<string, { url: string }>): Components {
   return {
     a: ({ href, children }) => {
       if (href?.startsWith('syna:')) {
@@ -76,6 +77,19 @@ function makeComponents(me: string): Components {
         if (kind === 'page' && id) return <PageMentionView pageId={id} />
         if (kind === 'memory' && id) return <MemoryCitationView itemId={id} />
         if (kind === 'everyone' || kind === 'here') return <Mention>@{kind}</Mention>
+        if (kind === 'emoji' && id) {
+          const emoji = emojiById.get(id)
+          return emoji ? (
+            <img
+              src={emoji.url}
+              alt={String(children)}
+              title={String(children)}
+              className="inline-block size-[1.3em] object-contain align-[-0.3em]"
+            />
+          ) : (
+            <>{children}</>
+          )
+        }
       }
       return (
         <a
@@ -114,15 +128,16 @@ export const MessageBody = memo(function MessageBody({
   me: string
   className?: string
 }) {
+  const custom = useCustomEmoji()
   return (
     <div className={cn(prose, className)}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         skipHtml
         urlTransform={urlTransform}
-        components={makeComponents(me)}
+        components={makeComponents(me, custom.byId)}
       >
-        {withReferenceLinks(body)}
+        {withCustomEmoji(withReferenceLinks(body), custom.byValue)}
       </ReactMarkdown>
     </div>
   )

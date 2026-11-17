@@ -283,7 +283,11 @@ export function ComposerMenus({
         key: entry.value,
         title: entry.label,
         group: '',
-        icon: <span className="text-lg leading-none">{entry.value}</span>,
+        icon: entry.image ? (
+          <img src={entry.image} alt="" className="size-5 object-contain" />
+        ) : (
+          <span className="text-lg leading-none">{entry.value}</span>
+        ),
         trailing: entry.shortcodes[0] ? (
           <span className="font-mono text-xs text-fg-subtle">:{entry.shortcodes[0]}:</span>
         ) : undefined,

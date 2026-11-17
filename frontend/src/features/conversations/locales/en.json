@@ -435,7 +435,8 @@
       "objects": "Objects",
       "symbols": "Symbols",
       "flags": "Flags"
-    }
+    },
+    "custom": "Custom"
   },
   "palette": {
     "group": "Conversations",
@@ -566,6 +567,45 @@
       "status": {
         "description": "Set your status"
       }
+    }
+  },
+  "emojiAdmin": {
+    "title": "Custom emoji",
+    "lead": "Small pictures your team can use in messages and reactions, typed as :name:.",
+    "addTitle": "Add an emoji",
+    "choose": "Choose an image",
+    "name": "Name",
+    "nameHelp": "Lowercase letters, digits, - and _. People type it between colons.",
+    "limits": "PNG, GIF or WebP, up to {{kb}} KB and {{pixels}} by {{pixels}} pixels.",
+    "add": "Add emoji",
+    "added": ":{{name}}: is ready to use",
+    "setTitle": "The set",
+    "emptyTitle": "No custom emoji yet",
+    "emptyBody": "Add one above and everyone in the workspace can use it in messages and as a reaction.",
+    "addedBy": "Added by {{name}}, {{when}}",
+    "remove": "Remove",
+    "removeTitle": "Remove :{{name}}:?",
+    "removeBody": "Messages that use it show its name as text instead, and reactions keep the name without the picture. You would have to upload it again to bring it back.",
+    "removed": ":{{name}}: removed",
+    "whoTitle": "Who can add emoji",
+    "whoHelp": "Guests can use custom emoji but never add them.",
+    "whoEveryone": "Everyone",
+    "whoEveryoneHelp": "Any member can add emoji to the set.",
+    "whoAdmins": "Admins only",
+    "whoAdminsHelp": "Members use the set but only owners and admins change it.",
+    "errors": {
+      "nameRequired": "Give it a name.",
+      "invalidName": "Use lowercase letters, digits, - and _, starting with a letter or digit, up to 48.",
+      "nameTaken": "An emoji already has this name. Choose another.",
+      "standardName": "This name belongs to a standard emoji. Choose another.",
+      "type": "Use a PNG, GIF or WebP image.",
+      "tooLarge": "The image is too large: at most {{kb}} KB.",
+      "tooManyPixels": "The image is too big: at most {{pixels}} by {{pixels}} pixels.",
+      "invalidImage": "This file is not an image Syna can read. Use a PNG, GIF or WebP.",
+      "fileRequired": "Choose an image first.",
+      "notAllowed": "Only admins add emoji in this workspace.",
+      "limit": "This workspace has reached its limit of custom emoji. Remove one you no longer use to add another.",
+      "throttled": "Too many uploads in a short time. Try again in {{seconds}} seconds."
     }
   }
 }

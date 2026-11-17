@@ -156,9 +156,13 @@ function EmojiGrid({ onPick }: { onPick: (value: string) => void }) {
       <div className="flex h-9 items-center gap-2 border-t border-glass-divider px-3 text-sm text-fg-muted">
         {current ? (
           <>
-            <span aria-hidden className="text-lg leading-none">
-              {current.value}
-            </span>
+            {current.image ? (
+              <img src={current.image} alt="" className="size-5 object-contain" />
+            ) : (
+              <span aria-hidden className="text-lg leading-none">
+                {current.value}
+              </span>
+            )}
             <span className="truncate">{current.label}</span>
             {current.shortcodes[0] ? (
               <span className="ml-auto shrink-0 font-mono text-xs text-fg-subtle">
@@ -173,6 +177,7 @@ function EmojiGrid({ onPick }: { onPick: (value: string) => void }) {
 }
 
 function sectionLabel(section: EmojiSection, t: TFunction<'conversations'>): string {
+  if (section.id === 'custom') return t('emoji.custom')
   if (section.id === 'recent' || section.id === 'results') return section.label
   return t(`emoji.groups.${section.id as 'smileys'}`)
 }

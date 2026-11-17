@@ -435,7 +435,8 @@
       "objects": "Oggetti",
       "symbols": "Simboli",
       "flags": "Bandiere"
-    }
+    },
+    "custom": "Personalizzate"
   },
   "palette": {
     "group": "Conversazioni",
@@ -566,6 +567,45 @@
       "status": {
         "description": "Imposta il tuo stato"
       }
+    }
+  },
+  "emojiAdmin": {
+    "title": "Emoji personalizzate",
+    "lead": "Piccole immagini che il tuo team può usare nei messaggi e nelle reazioni, scritte come :nome:.",
+    "addTitle": "Aggiungi un'emoji",
+    "choose": "Scegli un'immagine",
+    "name": "Nome",
+    "nameHelp": "Lettere minuscole, cifre, - e _. Si scrive tra due punti.",
+    "limits": "PNG, GIF o WebP, fino a {{kb}} KB e {{pixels}} per {{pixels}} pixel.",
+    "add": "Aggiungi emoji",
+    "added": ":{{name}}: è pronta",
+    "setTitle": "Il set",
+    "emptyTitle": "Nessuna emoji personalizzata",
+    "emptyBody": "Aggiungine una qui sopra e tutto lo spazio di lavoro potrà usarla nei messaggi e come reazione.",
+    "addedBy": "Aggiunta da {{name}}, {{when}}",
+    "remove": "Rimuovi",
+    "removeTitle": "Rimuovere :{{name}}:?",
+    "removeBody": "I messaggi che la usano mostreranno il nome come testo e le reazioni terranno il nome senza immagine. Per riaverla dovrai caricarla di nuovo.",
+    "removed": ":{{name}}: rimossa",
+    "whoTitle": "Chi può aggiungere emoji",
+    "whoHelp": "Gli ospiti usano le emoji personalizzate ma non ne aggiungono.",
+    "whoEveryone": "Tutti",
+    "whoEveryoneHelp": "Ogni membro può aggiungere emoji al set.",
+    "whoAdmins": "Solo amministratori",
+    "whoAdminsHelp": "I membri usano il set ma solo proprietari e amministratori lo modificano.",
+    "errors": {
+      "nameRequired": "Dai un nome all'emoji.",
+      "invalidName": "Usa lettere minuscole, cifre, - e _, iniziando con una lettera o una cifra, fino a 48.",
+      "nameTaken": "Un'emoji ha già questo nome. Scegline un altro.",
+      "standardName": "Questo nome appartiene a un'emoji standard. Scegline un altro.",
+      "type": "Usa un'immagine PNG, GIF o WebP.",
+      "tooLarge": "L'immagine è troppo pesante: al massimo {{kb}} KB.",
+      "tooManyPixels": "L'immagine è troppo grande: al massimo {{pixels}} per {{pixels}} pixel.",
+      "invalidImage": "Questo file non è un'immagine che Syna sa leggere. Usa un PNG, GIF o WebP.",
+      "fileRequired": "Scegli prima un'immagine.",
+      "notAllowed": "Solo gli amministratori aggiungono emoji in questo spazio di lavoro.",
+      "limit": "Questo spazio di lavoro ha raggiunto il limite di emoji personalizzate. Rimuovine una che non usi più per aggiungerne un'altra.",
+      "throttled": "Troppi caricamenti in poco tempo. Riprova tra {{seconds}} secondi."
     }
   }
 }

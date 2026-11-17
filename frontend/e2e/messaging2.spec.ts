@@ -212,6 +212,49 @@ test('slash commands: the menu offers them at the start, /help answers for the p
   await expect(idaPage.getByRole('log').first()).toContainText('/nosuchthing hello')
 })
 
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+test('an admin adds a custom emoji; it shows in messages, and a wrong file is refused first', async () => {
+  await adaPage.goto(`/w/${slug}/settings/emoji`)
+  await expect(adaPage.getByRole('heading', { name: 'Custom emoji', level: 1 })).toBeVisible()
+  await expect(adaPage.getByText('No custom emoji yet')).toBeVisible()
+
+  const chooser = adaPage.locator('input[type="file"]')
+  await chooser.setInputFiles({
+    name: 'notes.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('hello'),
+  })
+  await expect(
+    adaPage.getByRole('alert').filter({ hasText: 'Use a PNG, GIF or WebP image.' }),
+  ).toBeVisible()
+
+  await chooser.setInputFiles({ name: 'Party Blob.png', mimeType: 'image/png', buffer: PNG })
+  await expect(adaPage.getByRole('textbox', { name: 'Name' })).toHaveValue('party-blob')
+  await adaPage.getByRole('button', { name: 'Add emoji' }).click()
+  await expect(adaPage.getByText(':party-blob: is ready to use')).toBeVisible()
+  await expect(adaPage.locator('li').filter({ hasText: 'Added by Ada Lovelace' })).toHaveCount(1)
+  await shot(adaPage, 'p6-emoji-admin')
+
+  // The same name twice is said before anything is sent.
+  await chooser.setInputFiles({ name: 'again.png', mimeType: 'image/png', buffer: PNG })
+  await adaPage.getByRole('textbox', { name: 'Name' }).fill('party-blob')
+  await adaPage.getByRole('button', { name: 'Add emoji' }).click()
+  await expect(adaPage.getByText('An emoji already has this name')).toBeVisible()
+
+  await adaContext.request.post(`/api/v1/conversations/${channelId}/messages`, {
+    data: { body: 'Shipped it :party-blob: and `:party-blob:` stays code' },
+  })
+  await idaPage.goto(`/w/${slug}/c/${channelId}`)
+  await expect(
+    idaPage.getByRole('log').first().getByRole('img', { name: ':party-blob:' }),
+  ).toHaveCount(1)
+  await shot(idaPage, 'p6-emoji-message')
+})
+
 test('screens of the notification centre', async () => {
   test.skip(!SHOTS, 'screenshots are written only when SYNA_E2E_SHOTS is set')
   await open(idaPage, `/w/${slug}`)

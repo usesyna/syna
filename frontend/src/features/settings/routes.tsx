@@ -37,6 +37,19 @@ export default {
           lazy: async () => ({ Component: (await import('./ActivityPage')).ActivityPage }),
         },
         {
+          path: 'emoji',
+          lazy: async () => ({
+            Component: (await import('@/features/conversations/emoji/EmojiSettingsPage'))
+              .EmojiSettingsPage,
+          }),
+        },
+        {
+          path: 'bots',
+          lazy: async () => ({
+            Component: (await import('@/features/bots/BotsPage')).BotsPage,
+          }),
+        },
+        {
           path: 'sharing',
           lazy: async () => ({
             Component: (await import('@/features/sharing/PublicLinksPage')).PublicLinksPage,
