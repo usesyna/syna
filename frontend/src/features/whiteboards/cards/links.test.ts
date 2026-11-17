@@ -37,6 +37,11 @@ describe('card links', () => {
     expect(cardOf({ ...card, link: `/whiteboards/${ID}` })).toBeNull()
     expect(cardOf({ ...card, customData: { syna: { kind: 'note', id: ID } } })).toBeNull()
     expect(cardOf({ ...card, customData: null })).toBeNull()
+    // Odd metadata from elsewhere is simply not a card: the canvas never trips on it.
+    expect(cardOf({ ...card, customData: { syna: { kind: 'page', id: 42 } } })).toBeNull()
+    expect(cardOf({ ...card, customData: { syna: 'page' } })).toBeNull()
+    expect(cardOf({ ...card, customData: { syna: null } })).toBeNull()
+    expect(cardOf({ ...card, customData: { syna: [ID] } })).toBeNull()
     expect(cardOf({ type: 'embeddable', link: 'https://vimeo.com/1' })).toBeNull()
   })
 })
