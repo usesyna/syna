@@ -224,7 +224,8 @@
     "nobody": "Nessuno e niente con questo nome",
     "noChannel": "Nessun canale con questo nome",
     "searching": "Ricerca in corso",
-    "insert": "per inserire"
+    "insert": "per inserire",
+    "pausedHint": "{{name}} ha sospeso le notifiche. Vedrà il tuo messaggio al rientro."
   },
   "references": {
     "privateChannel": "canale privato"
@@ -393,32 +394,8 @@
   "presence": {
     "online": "Online",
     "away": "Assente",
-    "offline": "Non connesso"
-  },
-  "status": {
-    "title": "Imposta uno stato",
-    "text": "Stato",
-    "emoji": "Scegli un'emoji",
-    "placeholder": "In un workshop fino alle 15",
-    "clearAfter": "Cancella dopo",
-    "save": "Salva lo stato",
-    "saved": "Stato impostato",
-    "clear": "Cancella lo stato",
-    "cleared": "Stato cancellato",
-    "suggestions": {
-      "meeting": "In riunione",
-      "focus": "Concentrato",
-      "sick": "In malattia",
-      "vacation": "In ferie"
-    },
-    "until": {
-      "30m": "30 minuti",
-      "1h": "1 ora",
-      "4h": "4 ore",
-      "today": "Oggi",
-      "week": "Questa settimana",
-      "never": "Non cancellare"
-    }
+    "offline": "Non connesso",
+    "notificationsPaused": "notifiche sospese"
   },
   "emoji": {
     "label": "Emoji",

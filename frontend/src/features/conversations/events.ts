@@ -2,6 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import { RESYNC } from '@/api/realtime'
+import { refreshMyStatus } from '@/features/account/status/api'
+import type { Contact } from '@/features/guests/api'
 import { useRealtime } from '@/api/RealtimeProvider'
 import { addLine, settleInvocation } from './commands/ephemeral'
 import { conversationKeys, findListed, patchConversation, removeConversation } from './api'
@@ -165,6 +167,19 @@ function patchPresence(
     const next = change(current)
     const others = list.filter((entry) => entry.user_id !== userId)
     queryClient.setQueryData(key, next ? [...others, next] : others)
+  }
+}
+
+/** A guest's people are their contacts: the same changes reach them there. */
+function patchContact(queryClient: QueryClient, userId: string, change: Partial<Contact>) {
+  for (const [key, list] of queryClient.getQueriesData<Contact[]>({
+    queryKey: ['guests', 'contacts'],
+  })) {
+    if (!list?.some((contact) => contact.user_id === userId)) continue
+    queryClient.setQueryData(
+      key,
+      list.map((contact) => (contact.user_id === userId ? { ...contact, ...change } : contact)),
+    )
   }
 }
 
@@ -367,20 +382,41 @@ export function useMessagingEvents(workspaceId: string, me: string) {
     'presence.changed',
     (data) => {
       patchPresence(queryClient, data.user_id, (entry) =>
-        data.presence === 'offline' && !entry?.status
+        data.presence === 'offline' && !entry?.status && !entry?.notifications_paused_until
           ? undefined
-          : { user_id: data.user_id, presence: data.presence, status: entry?.status ?? null },
+          : {
+              user_id: data.user_id,
+              presence: data.presence,
+              status: entry?.status ?? null,
+              notifications_paused_until: entry?.notifications_paused_until ?? null,
+            },
       )
+      patchContact(queryClient, data.user_id, { presence: data.presence })
+      // Set as away or active from another tab.
+      if (data.user_id === me) refreshMyStatus(queryClient)
     },
   )
 
-  useRealtime<{ user_id: string; status: UserStatus | null }>('status.changed', (data) => {
+  useRealtime<{
+    user_id: string
+    status: UserStatus | null
+    notifications_paused_until: string | null
+  }>('status.changed', (data) => {
     patchPresence(queryClient, data.user_id, (entry) =>
-      entry || data.status
-        ? { user_id: data.user_id, presence: entry?.presence ?? 'offline', status: data.status }
+      entry || data.status || data.notifications_paused_until
+        ? {
+            user_id: data.user_id,
+            presence: entry?.presence ?? 'offline',
+            status: data.status,
+            notifications_paused_until: data.notifications_paused_until,
+          }
         : undefined,
     )
-    if (data.user_id === me) queryClient.setQueryData(conversationKeys.status, data.status)
+    patchContact(queryClient, data.user_id, {
+      status: data.status,
+      notifications_paused_until: data.notifications_paused_until,
+    })
+    if (data.user_id === me) refreshMyStatus(queryClient)
   })
 
   useRealtime(RESYNC, () => {

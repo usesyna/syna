@@ -45,6 +45,7 @@ import type { Conversation, ConversationUpdate, NotifyLevel } from '../api'
 import { othersOf } from '../names'
 import type { PeopleDirectory } from '../people'
 import { PresenceDot } from '../presence/PresenceDot'
+import { PersonName } from '@/features/account/status/PersonStatus'
 import { PeoplePicker } from './PeoplePicker'
 
 export type DetailsTab = 'about' | 'members' | 'notifications' | 'access' | 'integrations'
@@ -437,19 +438,25 @@ function Members({
                 <Avatar name={name} decorative />
                 <PresenceDot
                   presence={people.presence(member.user_id)}
+                  paused={Boolean(people.paused(member.user_id))}
                   className="absolute -right-0.5 -bottom-0.5 [--dot-ring:var(--color-raised)]"
                 />
               </span>
               <span className="min-w-0 flex-1 leading-snug">
                 <span className="flex items-center gap-1.5 text-sm font-medium">
-                  <span className="truncate">{self ? t('composer.you', { name }) : name}</span>
+                  <PersonName
+                    name={self ? t('composer.you', { name }) : name}
+                    status={people.status(member.user_id)}
+                  />
                   {people.person(member.user_id)?.role === 'guest' ? <GuestTag /> : null}
                 </span>
                 <span className="block truncate text-xs text-fg-subtle">
-                  {member.is_manager ? t('members.manager') : t('members.member')}
-                  {people.status(member.user_id)?.text
-                    ? ` · ${people.status(member.user_id)?.emoji ?? ''} ${people.status(member.user_id)?.text}`
-                    : ''}
+                  {[
+                    member.is_manager ? t('members.manager') : t('members.member'),
+                    people.status(member.user_id)?.text,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </span>
               </span>
               {manage && !self ? (

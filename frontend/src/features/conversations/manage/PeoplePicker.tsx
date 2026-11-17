@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn'
 import type { WorkspaceMember } from '../api'
 import type { PeopleDirectory } from '../people'
 import { PresenceDot } from '../presence/PresenceDot'
+import { PersonName } from '@/features/account/status/PersonStatus'
 
 /** Picks people of the workspace by name, with the keyboard or the pointer. */
 export function PeoplePicker({
@@ -102,15 +103,20 @@ export function PeoplePicker({
                 <Avatar name={person.name} decorative />
                 <PresenceDot
                   presence={people.presence(person.user_id)}
+                  paused={Boolean(people.paused(person.user_id))}
                   className="absolute -right-0.5 -bottom-0.5 [--dot-ring:var(--color-raised)]"
                 />
               </span>
               <span className="min-w-0 flex-1 leading-snug">
-                <span className="block truncate text-sm font-medium">
-                  {person.user_id === people.me
-                    ? t('composer.you', { name: person.name })
-                    : person.name}
-                </span>
+                <PersonName
+                  name={
+                    person.user_id === people.me
+                      ? t('composer.you', { name: person.name })
+                      : person.name
+                  }
+                  status={people.status(person.user_id)}
+                  className="flex text-sm font-medium"
+                />
                 <span className="block truncate text-xs text-fg-subtle">
                   {reason ?? person.email}
                 </span>

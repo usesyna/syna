@@ -13,6 +13,7 @@ import { draftKey, useDrafts } from '../composer/drafts'
 import { conversationTitle, othersOf } from '../names'
 import type { PeopleDirectory } from '../people'
 import { PresenceDot } from '../presence/PresenceDot'
+import { PersonName } from '@/features/account/status/PersonStatus'
 import { unreadOf } from '../sidebar/ConversationsSection'
 import { prefetchTimeline } from '../view/useTimeline'
 
@@ -53,6 +54,7 @@ export function ConversationRows({
                     {others.length === 1 ? (
                       <PresenceDot
                         presence={people.presence(others[0]!)}
+                        paused={Boolean(people.paused(others[0]!))}
                         className="absolute -right-0.5 -bottom-0.5"
                       />
                     ) : null}
@@ -64,9 +66,17 @@ export function ConversationRows({
                 )}
               </span>
               <span className="min-w-0 flex-1 leading-snug">
-                <span className={cn('block truncate', unread ? 'font-semibold' : 'font-medium')}>
-                  {conversation.kind === 'channel' ? `#${title}` : title}
-                </span>
+                {conversation.kind === 'channel' ? (
+                  <span className={cn('block truncate', unread ? 'font-semibold' : 'font-medium')}>
+                    #{title}
+                  </span>
+                ) : (
+                  <PersonName
+                    name={title}
+                    status={others.length === 1 ? people.status(others[0]!) : null}
+                    className={cn('flex', unread ? 'font-semibold' : 'font-medium')}
+                  />
+                )}
                 <span className="block truncate text-xs text-fg-subtle">
                   {[
                     conversation.kind === 'channel' ? projectName(conversation.project_id) : null,

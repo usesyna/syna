@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useMe } from '@/api/hooks'
+import { activeUntil } from '@/features/account/status/api'
 import { isGuest } from '@/features/guests/access'
 import { useContacts } from '@/features/guests/api'
 import type { Contact } from '@/features/guests/api'
@@ -25,6 +26,8 @@ export interface PeopleDirectory {
   bot: (userId: string | null | undefined) => Bot | undefined
   presence: (userId: string) => Presence
   status: (userId: string) => UserStatus | null
+  /** When the person's pause of notifications ends, while it runs. */
+  paused: (userId: string) => string | null
 }
 
 /** The contacts of a guest in the shape of the member list: what they have is a name and a role. */
@@ -51,6 +54,7 @@ function asPresence(query: { data?: Contact[] }) {
       user_id: contact.user_id,
       presence: contact.presence,
       status: contact.status,
+      notifications_paused_until: contact.notifications_paused_until,
     })),
   }
 }
@@ -93,6 +97,7 @@ export function usePeopleDirectory(): PeopleDirectory {
         // A status past its end is gone, even before the next refresh says so.
         return status?.expires_at && Date.parse(status.expires_at) < Date.now() ? null : status
       },
+      paused: (userId) => activeUntil(live.get(userId)?.notifications_paused_until),
     }
   }, [
     people.data,
