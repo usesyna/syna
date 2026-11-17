@@ -21,6 +21,10 @@ export default {
           }),
         },
         {
+          path: 'access',
+          lazy: async () => ({ Component: (await import('./AccessPage')).AccessPage }),
+        },
+        {
           path: 'levels',
           lazy: async () => ({ Component: (await import('./LevelsPage')).LevelsPage }),
         },
