@@ -266,6 +266,77 @@ class RuleDefinition(_Shape):
 
 # --- API --------------------------------------------------------------------
 
+# A response always carries every field of a rule: its own models, so that the schema tells
+# clients which variants a request takes and which a response returns.
+
+
+class _Complete(BaseModel):
+    model_config = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
+
+
+class RuleMemoryTriggerOut(RuleMemoryTrigger, _Complete):
+    pass
+
+
+class RulePageTriggerOut(RulePageTrigger, _Complete):
+    pass
+
+
+class RuleScheduleTriggerOut(RuleScheduleTrigger, _Complete):
+    pass
+
+
+class RuleManualTriggerOut(RuleManualTrigger, _Complete):
+    pass
+
+
+class RuleConditionsOut(RuleConditions, _Complete):
+    pass
+
+
+class RuleSummariseActionOut(RuleSummariseAction, _Complete):
+    pass
+
+
+class RuleExtractFactsActionOut(RuleExtractFactsAction, _Complete):
+    pass
+
+
+class RuleClassifyActionOut(RuleClassifyAction, _Complete):
+    pass
+
+
+class RuleDigestActionOut(RuleDigestAction, _Complete):
+    pass
+
+
+class RuleNotifyActionOut(RuleNotifyAction, _Complete):
+    pass
+
+
+class RuleConnectionActionOut(RuleConnectionAction, _Complete):
+    pass
+
+
+class RuleLivingBlockActionOut(RuleLivingBlockAction, _Complete):
+    pass
+
+
+RuleTriggerOut = Annotated[
+    RuleMemoryTriggerOut | RulePageTriggerOut | RuleScheduleTriggerOut | RuleManualTriggerOut,
+    Field(discriminator="type"),
+]
+RuleActionOut = Annotated[
+    RuleSummariseActionOut
+    | RuleExtractFactsActionOut
+    | RuleClassifyActionOut
+    | RuleDigestActionOut
+    | RuleNotifyActionOut
+    | RuleConnectionActionOut
+    | RuleLivingBlockActionOut,
+    Field(discriminator="type"),
+]
+
 RuleState = Literal["active", "disabled", "paused", "waiting_for_model"]
 
 
@@ -296,9 +367,9 @@ class AutomationRuleOut(BaseModel):
     project_id: uuid.UUID | None
     name: str
     enabled: bool
-    trigger: RuleTrigger
-    conditions: RuleConditions
-    action: RuleAction
+    trigger: RuleTriggerOut
+    conditions: RuleConditionsOut
+    action: RuleActionOut
     owner_id: uuid.UUID | None
     default_key: str | None = Field(description="Set for a rule shipped by default.")
     is_default: bool
