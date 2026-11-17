@@ -146,3 +146,23 @@ class AutomationPageBlock(Base):
     input_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), server_default=text("'{}'"))
     content_hash: Mapped[str | None] = mapped_column(String(64))
     generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AutomationOutboundWrite(Base):
+    """What a rule wrote in a source through a connection, by its address there.
+
+    When the source sends it back (a webhook, the next sync), the imported item
+    is recognised by its address and triggers no rule: a rule never answers itself.
+    """
+
+    __tablename__ = "automation_outbound_writes"
+    __table_args__ = (Index(None, "connection_id", "url"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    rule_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("automation_rules.id", ondelete="SET NULL")
+    )
+    connection_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("connections.id", ondelete="CASCADE")
+    )
+    url: Mapped[str] = mapped_column(Text)

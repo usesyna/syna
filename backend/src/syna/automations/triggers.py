@@ -23,9 +23,10 @@ from syna import events, jobs
 from syna.automations.defaults import ensure_defaults
 from syna.automations.engine import RUN_TASK, definition_of, job_key
 from syna.automations.models import AutomationRule
-from syna.automations.origin import written_by_rule
+from syna.automations.origin import imported_echo, written_by_rule
 from syna.automations.schedule import next_run_at
 from syna.automations.schemas import RuleMemoryTrigger, RulePageTrigger
+from syna.memory.models import MemoryItem
 from syna.memory.service import AUTOMATION_SOURCE_TYPE
 from syna.pages.models import Page
 from syna.workspaces.models import Workspace
@@ -81,7 +82,13 @@ async def on_memory_event(session: AsyncSession, event: events.Event) -> None:
         return
     happened = "created" if event.action == "memory_item.create" else "updated"
     item_id = uuid.UUID(event.target_id)
-    for rule in await _rules(session, event.workspace_id, "memory_item"):
+    rules = await _rules(session, event.workspace_id, "memory_item")
+    if not rules:
+        return
+    item = await session.get(MemoryItem, item_id)
+    if item is not None and await imported_echo(session, item):
+        return
+    for rule in rules:
         trigger = RuleMemoryTrigger.model_validate(rule.trigger)
         if happened not in trigger.events or not _may_match(rule, metadata):
             continue

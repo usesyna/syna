@@ -37,6 +37,7 @@ from syna.automations import actions
 from syna.automations.actions import ActionFailed, BlockRemoved, BudgetExhausted, RunContext
 from syna.automations.living import human_hash
 from syna.automations.models import AutomationRule, AutomationRun, RunStatus
+from syna.automations.origin import imported_echo
 from syna.automations.schemas import (
     ITEM_ACTIONS,
     MODEL_ACTIONS,
@@ -478,7 +479,7 @@ async def run_rule(
         if trigger == "memory_item":
             assert item_id is not None
             item = await session.get(MemoryItem, item_id)
-            if item is None or item.trashed_at is not None:
+            if item is None or item.trashed_at is not None or await imported_echo(session, item):
                 return
             dedupe_key = f"item:{item.id}:{item.content_hash}"
             target_type, target_id = "memory_item", item.id

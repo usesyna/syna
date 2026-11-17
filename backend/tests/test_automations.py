@@ -524,6 +524,50 @@ async def test_a_connection_action_never_sends_content_beyond_its_projects_audie
     )
 
 
+async def test_what_a_rule_wrote_in_a_source_triggers_no_rule_when_it_comes_back(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .connection_fakes import COMMENTS_URL, item
+    from .test_connections_api import activate
+    from .test_connections_api import create as create_connection
+
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]]))
+    await only_defaults(world.acme)
+    connection = await activate(world.admin, await create_connection(world.admin, world.acme))
+    await connections_engine.run_sync(uuid.UUID(connection["id"]), force=True)
+    await create_rule(
+        world.admin,
+        world.acme,
+        name="Answer follow-ups",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "please follow up"},
+        action={
+            "type": "connection_action",
+            "connection_id": connection["id"],
+            "action": "comment",
+            "inputs": {"item": "1", "text": "Please follow up: {{item.title}}"},
+        },
+    )
+    await note(db, world.admin, world.general, "Call Dana", "Please follow up.")
+    await db.commit()
+    await run_due()
+    assert scenario.actions_run == ["comment on 1"]
+
+    # The source sends the comment back, as a new item of the connection.
+    await imported(
+        db,
+        world.general,
+        "Comment",
+        "Please follow up: Call Dana",
+        connection_id=uuid.UUID(connection["id"]),
+        source_type="fake",
+        url=f"{COMMENTS_URL}/1",
+    )
+    await run_due()
+    assert scenario.actions_run == ["comment on 1"]
+
+
 async def test_a_connection_action_skips_what_its_owner_cannot_reach(
     world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

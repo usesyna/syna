@@ -22,7 +22,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, llm, permissions
 from syna.automations import living
-from syna.automations.models import AutomationPageBlock, AutomationRule, AutomationRun, RunStatus
+from syna.automations.models import (
+    AutomationOutboundWrite,
+    AutomationPageBlock,
+    AutomationRule,
+    AutomationRun,
+    RunStatus,
+)
 from syna.automations.origin import rule_writes
 from syna.automations.schemas import (
     MODEL_TEMPLATE_FIELDS,
@@ -507,7 +513,7 @@ async def connection_action(ctx: RunContext, item: MemoryItem) -> None:
         return
     try:
         with rule_writes():
-            await connections.run_action(
+            output = await connections.run_action(
                 ctx.session, ctx.principal, connection.id, action.action, inputs
             )
     except ConnectionFailure as failure:
@@ -521,6 +527,18 @@ async def connection_action(ctx: RunContext, item: MemoryItem) -> None:
         return ctx.skip("no_access")
     except HTTPException as refused:
         raise ActionFailed(f"The action could not run: {refused.detail}") from None
+    url = output.get("url")
+    if isinstance(url, str) and url:
+        # When the source sends it back, it triggers no rule (``origin.imported_echo``).
+        ctx.session.add(
+            AutomationOutboundWrite(
+                workspace_id=ctx.workspace.id,
+                rule_id=ctx.rule.id,
+                connection_id=connection.id,
+                url=url,
+            )
+        )
+        await ctx.session.flush()
     ctx.written += 1
 
 

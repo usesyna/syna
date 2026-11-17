@@ -66,9 +66,18 @@ class NoteOutput(BaseModel):
     id: str
 
 
+class CommentOutput(BaseModel):
+    id: str
+    url: str
+
+
 class CommentInput(BaseModel):
     item: str = Field(description="External id of the item to comment on.")
     text: str = Field(min_length=1)
+
+
+# Where the fake source keeps the comments the comment action writes.
+COMMENTS_URL = "https://fake.example/comments"
 
 
 def item(n: int | str, **fields) -> Item:
@@ -187,12 +196,13 @@ class FakeConnector(Connector[FakeConfig, FakeSecrets]):
         description="Comment on an item of the source.",
         target=lambda input: Target(external_id=input.item),
     )
-    async def comment(self, ctx: Context, input: CommentInput) -> NoteOutput:
+    async def comment(self, ctx: Context, input: CommentInput) -> CommentOutput:
         self.scenario.action_started.set()
         if self.scenario.action_release is not None:
             await self.scenario.action_release.wait()
         self.scenario.actions_run.append(f"comment on {input.item}")
-        return NoteOutput(id=f"comment-{len(self.scenario.actions_run)}")
+        number = len(self.scenario.actions_run)
+        return CommentOutput(id=f"comment-{number}", url=f"{COMMENTS_URL}/{number}")
 
 
 def install(monkeypatch, scenario: Scenario | None = None) -> Scenario:
