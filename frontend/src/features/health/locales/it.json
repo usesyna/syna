@@ -46,7 +46,6 @@
   "line": {
     "reviewed": "Rivista {{time}}",
     "reviewedBy": "Rivista {{time}} da {{name}}",
-    "never": "Non ancora rivista",
     "mark": "Segna come rivista",
     "done": "Segnata come rivista",
     "failed": "Non è stato possibile segnare la pagina come rivista"

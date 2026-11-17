@@ -62,9 +62,7 @@ export function PageReviewLine({ pageId, canEdit }: PageReviewLineProps) {
           {action ? <> · {action}</> : null}
         </>
       ) : (
-        <>
-          <span>{t('line.never')}</span> · {action}
-        </>
+        action
       )}
     </>
   )

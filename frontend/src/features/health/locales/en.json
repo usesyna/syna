@@ -46,7 +46,6 @@
   "line": {
     "reviewed": "Reviewed {{time}}",
     "reviewedBy": "Reviewed {{time}} by {{name}}",
-    "never": "Not reviewed yet",
     "mark": "Mark as reviewed",
     "done": "Marked as reviewed",
     "failed": "The page couldn't be marked as reviewed"
