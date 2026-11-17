@@ -55581,7 +55581,7 @@
         ]
       },
       "post": {
-        "description": "Add something the caller can open at the end of their favourites.\n\nAdding what is already a favourite changes nothing and answers 200.",
+        "description": "Add something the caller can open at the end of their favourites.\n\nAdding what is already a favourite changes nothing and answers 200. At the\nlimit, the favourites the caller can no longer open are deleted first to make\nroom. A browser session only (403 `auth.session_required`).",
         "operationId": "add_favourite",
         "parameters": [
           {
@@ -55683,7 +55683,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/favourites/order": {
       "put": {
-        "description": "Put the caller's favourites in a new order.\n\nThe ones named come first, in the order given; the others follow as they\nwere, so a favourite added meanwhile from another tab is never lost. Names\nthat are not favourites of the caller are ignored.",
+        "description": "Put the caller's favourites in a new order.\n\nThe ones named come first, in the order given; the others follow as they\nwere, so a favourite added meanwhile from another tab is never lost. Names\nthat are not favourites of the caller are ignored. A browser session only\n(403 `auth.session_required`).",
         "operationId": "reorder_favourites",
         "parameters": [
           {
@@ -55775,7 +55775,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/favourites/{kind}/{target_id}": {
       "delete": {
-        "description": "Remove a favourite of the caller. Removing what is not one changes nothing.",
+        "description": "Remove a favourite of the caller. Removing what is not one changes nothing.\n\nA browser session only (403 `auth.session_required`).",
         "operationId": "remove_favourite",
         "parameters": [
           {

@@ -195,6 +195,28 @@ async def test_the_list_is_capped(world: World, monkeypatch: pytest.MonkeyPatch)
     assert too_long.status_code == 422
 
 
+async def test_at_the_limit_what_the_person_can_no_longer_open_makes_room(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("syna.favourites.router.FAVOURITES_MAX", 2)
+    hidden, kept, added = [await page(world.owner, world.general, t) for t in ("H", "K", "A")]
+    await add(world.editor, world.acme, "page", hidden["id"])
+    await add(world.editor, world.acme, "page", kept["id"])
+    raised = await world.owner.client.put(f"/pages/{hidden['id']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+    # The hidden favourite does not count against what the person can see.
+    await add(world.editor, world.acme, "page", added["id"])
+    assert await favourites(world.editor, world.acme) == [("page", "K"), ("page", "A")]
+    # It was let go for good: opening the page again does not bring it back.
+    lowered = await world.owner.client.put(
+        f"/pages/{hidden['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+    assert await favourites(world.editor, world.acme) == [("page", "K"), ("page", "A")]
+    # With nothing to let go, the limit holds.
+    await add(world.editor, world.acme, "page", hidden["id"], expected=409)
+
+
 async def test_what_the_person_cannot_open_cannot_be_added_and_says_nothing(
     world: World,
 ) -> None:
@@ -348,12 +370,21 @@ async def test_favourites_go_with_the_membership(api: Api, db: AsyncSession, wor
     assert await favourites(world.editor, world.acme) == []
 
 
-async def test_tokens_read_and_write_within_their_mode(api: Api, world: World) -> None:
-    writer, _ = await api.token(world.editor)
-    created = await writer.post(
-        url(world.acme), json={"kind": "project", "target_id": world.general}
-    )
-    assert created.status_code == 201, created.text
+async def test_tokens_read_but_only_a_browser_session_arranges_them(api: Api, world: World) -> None:
+    writer, _ = await api.token(world.editor, include_conversations=True)
+    await add(world.editor, world.acme, "project", world.general)
+    roadmap = await page(world.editor, world.general, "Roadmap")
+    for method, path, body in [
+        ("POST", "", {"kind": "page", "target_id": roadmap["id"]}),
+        ("POST", "", {"kind": "project", "target_id": world.general}),
+        ("POST", "", {"kind": "page", "target_id": str(uuid.uuid4())}),
+        ("DELETE", f"/project/{world.general}", None),
+        ("PUT", "/order", {"items": []}),
+    ]:
+        kwargs = {"json": body} if body is not None else {}
+        refused = await writer.request(method, url(world.acme) + path, **kwargs)
+        assert (refused.status_code, refused.json()["code"]) == (403, "auth.session_required")
+    assert await favourites(world.editor, world.acme) == [("project", "General")]
     reader, _ = await api.token(world.editor, read_only=True)
     read = await reader.get(url(world.acme))
     assert [item["title"] for item in read.json()["items"]] == ["General"]
