@@ -1,0 +1,33 @@
+{
+  "title": "Home",
+  "welcome": "Ciao, {{name}}",
+  "leadPersonal": "Questo è il tuo spazio personale: un secondo cervello che vedi solo tu. Bastano pochi passi per ottenere la prima risposta utile.",
+  "leadCompany": "Questo è {{workspace}}, condiviso con le persone che inviti. Bastano pochi passi perché il tuo team ottenga la prima risposta utile.",
+  "leadMember": "Questo è {{workspace}}. Ecco da dove cominciare.",
+  "checklist": "Per cominciare",
+  "progress": "{{done}} di {{total}} completati",
+  "done": "Fatto",
+  "steps": {
+    "invite": {
+      "title": "Invita il tuo team",
+      "body": "Manda un link alle persone che devono trovare risposte qui. Decidi tu cosa può vedere ciascuno.",
+      "action": "Invita persone"
+    },
+    "source": {
+      "title": "Collega una fonte",
+      "body": "Porta dentro ticket, pull request o messaggi, così Syna impara dal lavoro mentre succede.",
+      "action": "Collega una fonte"
+    },
+    "page": {
+      "title": "Scrivi la prima pagina",
+      "body": "Fissa qualcosa che vale la pena tenere: una decisione, una procedura, chi chiamare per cosa.",
+      "bodyPersonal": "Annota qualcosa che vuoi ricordare: un'idea, una decisione, una procedura.",
+      "action": "Apri {{project}}"
+    },
+    "ask": {
+      "title": "Fai la prima domanda",
+      "body": "Chiedi con parole tue e ricevi una risposta breve, con le fonti da cui viene.",
+      "action": "Chiedi a Syna"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "title": "Home",
+  "welcome": "Welcome, {{name}}",
+  "leadPersonal": "This is your personal workspace: a second brain that only you can see. A few steps get you to a first useful answer.",
+  "leadCompany": "This is {{workspace}}, shared with the people you invite. A few steps get your team to its first useful answer.",
+  "leadMember": "This is {{workspace}}. Here's where to start.",
+  "checklist": "Get started",
+  "progress": "{{done}} of {{total}} done",
+  "done": "Done",
+  "steps": {
+    "invite": {
+      "title": "Invite your team",
+      "body": "Send a link to the people who should find answers here. You decide what each person can see.",
+      "action": "Invite people"
+    },
+    "source": {
+      "title": "Connect a source",
+      "body": "Bring in tickets, pull requests or messages, so Syna learns from the work as it happens.",
+      "action": "Connect a source"
+    },
+    "page": {
+      "title": "Write the first page",
+      "body": "Capture something worth keeping: a decision, a how-to, the people to call for what.",
+      "bodyPersonal": "Write down something you want to remember: an idea, a decision, a how-to.",
+      "action": "Open {{project}}"
+    },
+    "ask": {
+      "title": "Ask your first question",
+      "body": "Ask in plain words and get a short answer, with the sources it comes from.",
+      "action": "Ask Syna"
+    }
+  }
+}

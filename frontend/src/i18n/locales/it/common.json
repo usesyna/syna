@@ -2,9 +2,6 @@
   "app": {
     "name": "Syna"
   },
-  "home": {
-    "placeholder": "Qui andrà la shell dello spazio di lavoro."
-  },
   "theme": {
     "label": "Tema",
     "light": "Chiaro",
