@@ -1103,3 +1103,41 @@ async def test_a_dry_run_of_a_page_rule_shows_only_what_the_caller_can_read(
     tried = await world.admin.client.post(url, json={})
     assert tried.status_code == 200, tried.text
     assert "Offsite" not in json.dumps(tried.json())
+
+
+async def test_run_history_and_overview_show_only_what_the_caller_may_know(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.owner,
+        world.acme,
+        name="Summaries",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    shared = await note(db, world.owner, world.general, "Plan", LONG)
+    hidden = await note(db, world.owner, world.general, "Board", LONG, level_rank=30)
+    await db.commit()
+    await run_due()
+    await world.owner.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    url = f"/automation-rules/{rule['id']}/runs"
+
+    everything = (await world.owner.client.get(url)).json()
+    assert {run["target_id"] for run in everything} == {str(shared.id), str(hidden.id), None}
+    # The editor (clearance 10) sees the run on what they can read, not the others.
+    seen = await world.editor.client.get(url)
+    assert seen.status_code == 200, seen.text
+    assert [run["target_id"] for run in seen.json()] == [str(shared.id)]
+
+    overview = f"/workspaces/{world.acme}/automation-overview"
+    full = (await world.owner.client.get(overview)).json()
+    [mine] = [entry for entry in full["rules"] if entry["id"] == rule["id"]]
+    assert mine["runs_24h"] == 3
+    assert full["model_calls_24h"] >= 2
+    partial = (await world.editor.client.get(overview)).json()
+    [theirs] = [entry for entry in partial["rules"] if entry["id"] == rule["id"]]
+    assert (theirs["runs_24h"], theirs["failures_24h"], theirs["last_run_at"]) == (None, None, None)
+    assert (partial["model_calls_24h"], partial["cost_usd_24h"]) == (None, None)
