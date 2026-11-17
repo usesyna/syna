@@ -38,28 +38,38 @@ from typing import Literal
 
 from fastapi import HTTPException, status
 from sqlalchemy import (
+    CTE,
     ColumnElement,
     Float,
+    Integer,
     Select,
+    String,
+    Uuid,
     and_,
     cast,
+    column,
     func,
     literal,
     literal_column,
     or_,
     select,
     text,
+    union_all,
+    values,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import llm, permissions
+from syna.extensions import registry
 from syna.llm import settings as llm_settings
 from syna.memory import access
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
-from syna.permissions import Principal
+from syna.permissions import Principal, Role
 from syna.search.models import MemoryChunk, Vector
 from syna.search.text import (
     SnippetPart,
+    fold,
+    prefix_query,
     query_terms,
     same_text,
     snippet,
@@ -78,8 +88,11 @@ __all__ = [
     "SearchHit",
     "SearchResults",
     "SnippetPart",
+    "Suggestion",
     "retrieve",
+    "retrieve_shared",
     "search",
+    "suggest",
 ]
 
 RRF_K = 60
@@ -273,21 +286,33 @@ def _within_ceiling(workspaces: list[Workspace]) -> ColumnElement[bool]:
     return or_(*conditions)
 
 
+@dataclass(frozen=True, slots=True)
+class _Visibility:
+    """The scope ``memory_items`` is joined to and the join condition that decides what is read."""
+
+    scope: CTE
+    condition: ColumnElement[bool]
+
+
+def _visibility(principal: Principal) -> _Visibility:
+    scope = permissions.access_scope_cte(principal)
+    return _Visibility(scope, access.readable(principal, scope))
+
+
 def _readable_chunks(
-    principal: Principal,
+    visibility: _Visibility,
     columns: Sequence[ColumnElement],
     workspaces: list[Workspace],
     project_ids: Sequence[uuid.UUID] | None,
     filters: SearchFilters,
     within_ceiling: bool,
 ) -> Select:
-    """Chunks of the items the caller can read in the target workspaces, filtered."""
-    scope = permissions.access_scope_cte(principal)
+    """Chunks of the readable items in the target workspaces, filtered."""
     stmt = (
         select(*columns)
         .select_from(MemoryChunk)
         .join(MemoryItem, MemoryItem.id == MemoryChunk.item_id)
-        .join(scope, access.readable(principal, scope))
+        .join(visibility.scope, visibility.condition)
         .where(MemoryItem.workspace_id.in_([workspace.id for workspace in workspaces]))
     )
     if project_ids is not None:
@@ -306,7 +331,7 @@ class _QueryVector:
 
 
 async def _query_vectors(
-    session: AsyncSession, principal: Principal, query: str, workspaces: list[Workspace]
+    session: AsyncSession, user_id: uuid.UUID | None, query: str, workspaces: list[Workspace]
 ) -> tuple[list[_QueryVector], Notice | None]:
     """Embed the query once per embedding model of the target workspaces."""
     groups: dict[tuple[str, str | None], list[uuid.UUID]] = {}
@@ -328,7 +353,7 @@ async def _query_vectors(
                     feature="search.query",
                     max_level_rank=0,
                     workspace_id=workspace_ids[0],
-                    user_id=principal.user_id,
+                    user_id=user_id,
                 ),
                 QUERY_EMBEDDING_TIMEOUT,
             )
@@ -392,7 +417,8 @@ class _Scored:
 
 async def _ranked_chunks(
     session: AsyncSession,
-    principal: Principal,
+    visibility: _Visibility,
+    user_id: uuid.UUID | None,
     query: str,
     workspaces: list[Workspace],
     project_ids: Sequence[uuid.UUID] | None,
@@ -401,10 +427,10 @@ async def _ranked_chunks(
 ) -> tuple[list[_Scored], Mode, Notice | None]:
     """Every candidate chunk with its fused score, best first."""
     base = _readable_chunks(
-        principal, _CANDIDATE_COLUMNS, workspaces, project_ids, filters, within_ceiling
+        visibility, _CANDIDATE_COLUMNS, workspaces, project_ids, filters, within_ceiling
     )
     lists = [await _text_candidates(session, base, query)]
-    query_vectors, notice = await _query_vectors(session, principal, query, workspaces)
+    query_vectors, notice = await _query_vectors(session, user_id, query, workspaces)
     for query_vector in query_vectors:
         lists.append(await _vector_candidates(session, base, query_vector))
     scores: dict[uuid.UUID, float] = {}
@@ -492,8 +518,16 @@ async def search(
     if not query or not workspaces:
         mode, notice = "text", None
         return SearchResults([], mode, notice, None, Facets())
+    visibility = _visibility(principal)
     scored, mode, notice = await _ranked_chunks(
-        session, principal, query, workspaces, project_ids, filters, within_ceiling=False
+        session,
+        visibility,
+        principal.user_id,
+        query,
+        workspaces,
+        project_ids,
+        filters,
+        within_ceiling=False,
     )
     best: dict[uuid.UUID, _Scored] = {}
     for entry in scored:
@@ -522,7 +556,7 @@ async def search(
             Counter(entry.candidate.workspace_id for entry in ranked), workspace_names
         ),
     )
-    hits = await _hits(session, principal, page, query, project_names, workspace_names)
+    hits = await _hits(session, visibility, page, query, project_names, workspace_names)
     return SearchResults(hits, mode, notice, next_cursor, facets)
 
 
@@ -536,17 +570,16 @@ def _page_id(item: MemoryItem) -> uuid.UUID | None:
 
 
 async def _load(
-    session: AsyncSession, principal: Principal, chunk_ids: list[uuid.UUID]
+    session: AsyncSession, visibility: _Visibility, chunk_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, tuple[MemoryItem, str]]:
-    """Items and chunk texts by chunk id, read again through the access scope."""
+    """Items and chunk texts by chunk id, read again through the same visibility."""
     if not chunk_ids:
         return {}
-    scope = permissions.access_scope_cte(principal)
     rows = await session.execute(
         select(MemoryChunk.id, MemoryChunk.body, MemoryItem)
         .select_from(MemoryChunk)
         .join(MemoryItem, MemoryItem.id == MemoryChunk.item_id)
-        .join(scope, access.readable(principal, scope))
+        .join(visibility.scope, visibility.condition)
         .where(MemoryChunk.id.in_(chunk_ids))
     )
     return {chunk_id: (item, body) for chunk_id, body, item in rows}
@@ -554,13 +587,13 @@ async def _load(
 
 async def _hits(
     session: AsyncSession,
-    principal: Principal,
+    visibility: _Visibility,
     page: list[_Scored],
     query: str,
     project_names: dict[uuid.UUID, str],
     workspace_names: dict[uuid.UUID, str],
 ) -> list[SearchHit]:
-    loaded = await _load(session, principal, [entry.candidate.chunk_id for entry in page])
+    loaded = await _load(session, visibility, [entry.candidate.chunk_id for entry in page])
     terms = query_terms(query)
     hits = []
     for entry in page:
@@ -616,11 +649,36 @@ async def retrieve(
     workspaces = await _workspaces(session, principal, workspace_ids)
     if not query or not workspaces:
         return []
+    return await _passages(
+        session,
+        _visibility(principal),
+        principal.user_id,
+        query,
+        workspaces,
+        project_ids,
+        filters,
+        k=k,
+        within_ceiling=within_ceiling,
+    )
+
+
+async def _passages(
+    session: AsyncSession,
+    visibility: _Visibility,
+    user_id: uuid.UUID | None,
+    query: str,
+    workspaces: list[Workspace],
+    project_ids: Sequence[uuid.UUID] | None,
+    filters: SearchFilters,
+    *,
+    k: int,
+    within_ceiling: bool,
+) -> list[RetrievedChunk]:
     scored, _, _ = await _ranked_chunks(
-        session, principal, query, workspaces, project_ids, filters, within_ceiling
+        session, visibility, user_id, query, workspaces, project_ids, filters, within_ceiling
     )
     top = scored[:k]
-    loaded = await _load(session, principal, [entry.candidate.chunk_id for entry in top])
+    loaded = await _load(session, visibility, [entry.candidate.chunk_id for entry in top])
     passages = []
     for entry in top:
         if entry.candidate.chunk_id not in loaded:
@@ -647,3 +705,193 @@ async def retrieve(
             )
         )
     return passages
+
+
+# --- Several readers ---------------------------------------------------------
+
+_ROLES = (Role.VIEWER, Role.EDITOR, Role.ADMIN, Role.OWNER)
+
+
+async def _shared_visibility(
+    session: AsyncSession,
+    principals: Sequence[Principal],
+    workspace_id: uuid.UUID,
+    audience_id: uuid.UUID | None,
+) -> _Visibility | None:
+    """What every principal can read in a workspace, as one scope and one condition.
+
+    The access scopes of all principals are read in one query and reduced here:
+    the projects all of them reach, each with the lowest clearance (token caps
+    included) and the lowest role among them. None when they share nothing.
+    """
+    scopes = union_all(
+        *(
+            permissions.access_scope(principal, workspace_id=workspace_id).add_columns(
+                literal(index).label("reader")
+            )
+            for index, principal in enumerate(principals)
+        )
+    ).subquery()
+    readers: dict[uuid.UUID, set[int]] = {}
+    clearance: dict[uuid.UUID, int] = {}
+    role: dict[uuid.UUID, Role] = {}
+    for row in await session.execute(select(scopes)):
+        project = row.project_id
+        readers.setdefault(project, set()).add(row.reader)
+        clearance[project] = min(clearance.get(project, row.clearance_rank), row.clearance_rank)
+        role[project] = min(role.get(project, row.role), row.role, key=_ROLES.index)
+    common = [project for project, who in readers.items() if len(who) == len(principals)]
+    if not common:
+        return None
+    shared = values(
+        column("workspace_id", Uuid),
+        column("project_id", Uuid),
+        column("role", String),
+        column("clearance_rank", Integer),
+        name="shared_scope_rows",
+    ).data([(workspace_id, project, role[project].value, clearance[project]) for project in common])
+    scope = select(shared).cte("shared_scope")
+    item = MemoryItem
+    predicates = [
+        item.project_id == scope.c.project_id,
+        item.level_rank <= scope.c.clearance_rank,
+        access.shown(),
+        # Content of a private audience only when it is the given one ...
+        item.audience_id.is_(None)
+        if audience_id is None
+        else or_(item.audience_id.is_(None), item.audience_id == audience_id),
+    ]
+    for principal in principals:
+        # ... and every reader is part of it (and, through a token, may read conversations).
+        predicates.append(permissions.audience_visible(principal, item.audience_id))
+        target = permissions.ContentTarget(
+            principal, scope, item.project_id, item.level_rank, item.audience_id
+        )
+        for policy in registry.scope_policies:
+            predicate = policy(target)
+            if predicate is not None:
+                predicates.append(predicate)
+    return _Visibility(scope, and_(*predicates))
+
+
+async def retrieve_shared(
+    session: AsyncSession,
+    principals: Sequence[Principal],
+    query: str,
+    *,
+    workspace_id: uuid.UUID,
+    audience_id: uuid.UUID | None = None,
+    k: int = 8,
+    within_ceiling: bool = True,
+) -> list[RetrievedChunk]:
+    """Passages that every one of ``principals`` can read, for an answer they all see.
+
+    For a conversation: pass its readers and, for a private channel or a direct
+    conversation, its ``audience_id``. Content restricted to another audience
+    never qualifies; content of ``audience_id`` only when every reader is in it.
+    No principals, nothing in common: no passages.
+    """
+    query = _clean(query)
+    if not principals or not query:
+        return []
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None:
+        return []
+    visibility = await _shared_visibility(session, principals, workspace_id, audience_id)
+    if visibility is None:
+        return []
+    return await _passages(
+        session,
+        visibility,
+        None,
+        query,
+        [workspace],
+        None,
+        SearchFilters(),
+        k=k,
+        within_ceiling=within_ceiling,
+    )
+
+
+# --- While typing -------------------------------------------------------------
+
+MAX_SUGGESTIONS = 20
+
+
+@dataclass(frozen=True, slots=True)
+class Suggestion:
+    """An item whose title starts with, or has words starting with, what was typed."""
+
+    item_id: uuid.UUID
+    kind: MemoryKind
+    title: str
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    page_id: uuid.UUID | None
+    url: str | None
+    source_type: str
+    item_type: str
+    level_rank: int
+    private: bool
+    origin: FactOrigin | None
+    verified: bool
+
+
+async def suggest(
+    session: AsyncSession,
+    principal: Principal,
+    text: str,
+    *,
+    workspace_ids: Sequence[uuid.UUID] | None = None,
+    project_ids: Sequence[uuid.UUID] | None = None,
+    kinds: Sequence[MemoryKind] | None = None,
+    limit: int = 8,
+) -> list[Suggestion]:
+    """Readable items whose title matches what is being typed, word by word as prefixes.
+
+    For pickers and the command palette: titles starting with the text come
+    first, then shorter titles, then recent ones. Items without a title are
+    not suggested. No model call, no snippet, no count.
+    """
+    prefixes = prefix_query(text[:MAX_QUERY_LENGTH])
+    workspaces = await _workspaces(session, principal, workspace_ids)
+    if prefixes is None or not workspaces:
+        return []
+    filters = SearchFilters(kinds=tuple(kinds or ()))
+    tsquery = select(func.to_tsquery(literal_column("'simple'::regconfig"), prefixes))
+    title = func.lower(func.unaccent(MemoryItem.title))
+    rows = await session.scalars(
+        _readable_chunks(
+            _visibility(principal), [MemoryItem], workspaces, project_ids, filters, False
+        )
+        .where(
+            MemoryChunk.ordinal == 0,
+            MemoryItem.title.is_not(None),
+            MemoryChunk.search_vector.op("@@")(tsquery.scalar_subquery()),
+        )
+        .order_by(
+            func.starts_with(title, fold(" ".join(text.split()))).desc(),
+            func.length(MemoryItem.title),
+            MemoryItem.occurred_at.desc(),
+            MemoryItem.id,
+        )
+        .limit(min(limit, MAX_SUGGESTIONS))
+    )
+    return [
+        Suggestion(
+            item_id=item.id,
+            kind=item.kind,
+            title=item.title,
+            workspace_id=item.workspace_id,
+            project_id=item.project_id,
+            page_id=_page_id(item),
+            url=item.url,
+            source_type=item.source_type,
+            item_type=item.item_type,
+            level_rank=item.level_rank,
+            private=item.audience_id is not None,
+            origin=item.origin,
+            verified=item.verified,
+        )
+        for item in rows
+    ]

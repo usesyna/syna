@@ -146,6 +146,40 @@ class SearchIndexStatus(BaseModel):
     last_error: str | None = Field(description="Last provider error, for an administrator.")
 
 
+class SuggestParams(BaseModel):
+    q: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] = (
+        Field(description="What has been typed so far; every word is a prefix.")
+    )
+    workspace_id: list[uuid.UUID] | None = Field(default=None, description="Only these workspaces.")
+    project_id: list[uuid.UUID] | None = Field(default=None, description="Only these projects.")
+    kind: list[MemoryKind] = Field(default_factory=list, description="Only these kinds.")
+    limit: int = Field(default=8, ge=1, le=service.MAX_SUGGESTIONS)
+
+
+class SuggestionOut(BaseModel):
+    item_id: uuid.UUID
+    kind: MemoryKind
+    title: str
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    page_id: uuid.UUID | None = Field(description="Set when the item mirrors a page: open it.")
+    url: str | None
+    source_type: str
+    item_type: str
+    level_rank: int
+    private: bool
+    origin: FactOrigin | None
+    verified: bool
+
+    @classmethod
+    def of(cls, suggestion: service.Suggestion) -> Self:
+        return cls(**{name: getattr(suggestion, name) for name in cls.model_fields})
+
+
+class Suggestions(BaseModel):
+    items: list[SuggestionOut]
+
+
 class ReindexRequest(BaseModel):
     embeddings: bool = Field(
         default=False, description="Also compute every embedding again (costs model usage)."
