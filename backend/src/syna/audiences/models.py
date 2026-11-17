@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import ForeignKey, ForeignKeyConstraint, Index, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, ForeignKeyConstraint, Index, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base
@@ -15,6 +15,10 @@ class Audience(Base):
     __table_args__ = (UniqueConstraint("workspace_id", "id"),)
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    # The people of a direct conversation. What they write belongs to no project and has
+    # no level of its own, so a token limited to some projects or capped at a level
+    # never reaches it (see syna.permissions.audiences_reached).
+    direct: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
 class AudienceMember(Base):

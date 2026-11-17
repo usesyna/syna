@@ -50,6 +50,7 @@ dev = [
     "pytest",
     "pytest-asyncio",
     "ruff",
+    "websockets",
 ]
 
 [tool.uv.sources]

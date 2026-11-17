@@ -371,6 +371,34 @@ async def test_token_reads_conversations_only_with_the_option(
     assert sorted(token["include_conversations"] for token in listed) == [False, True]
 
 
+async def test_limited_tokens_keep_private_channels_and_lose_direct_conversations(
+    api: Api, db: AsyncSession, world: World, dm: Conversation
+) -> None:
+    """``dm`` stands for a private channel of General here; the direct conversation is
+    kept in the same project, at the same level."""
+    people = await audiences.create_audience(
+        db, uuid.UUID(world.acme), [world.editor.id, world.viewer.id], direct=True
+    )
+    direct = Conversation(db, uuid.UUID(world.general), people.id, uuid.uuid4())
+    await dm.message("In the channel", level_rank=10)
+    between = await direct.message("Between us", level_rank=10)
+
+    async def token(**limits) -> AsyncClient:
+        client, _ = await api.token(world.editor, include_conversations=True, **limits)
+        return client
+
+    everything = {"In the channel", "Between us"}
+    assert await titles(world.editor) == everything
+    assert await titles(await token()) == everything
+    # A workspace is not a limit on what is read inside it.
+    assert await titles(await token(workspace_id=world.acme)) == everything
+    # The channel follows its project and its level; the direct conversation has neither.
+    assert await titles(await token(project_ids=[world.general])) == {"In the channel"}
+    assert await titles(await token(max_level_rank=10)) == {"In the channel"}
+    assert await titles(await token(max_level_rank=0)) == set()
+    assert await status_of(await token(max_level_rank=30), between.id) == 404
+
+
 async def test_those_outside_the_audience_cannot_change_a_private_item(
     db: AsyncSession, world: World, dm: Conversation
 ) -> None:

@@ -630,6 +630,7 @@ async def test_access_overview_is_for_owners_and_admins(world: World) -> None:
 
 # Public links are off by default in a company workspace.
 DEFAULT_SHARING = {"public_links": "off", "public_links_show_workspace": False}
+DEFAULT_MESSAGING = {"index_direct_messages": True}
 
 
 async def test_workspace_settings_start_without_an_external_processing_ceiling(
@@ -643,6 +644,7 @@ async def test_workspace_settings_start_without_an_external_processing_ceiling(
         "time_zone": "UTC",
         "models": {},
         **DEFAULT_SHARING,
+        **DEFAULT_MESSAGING,
     }
     assert (await world.editor.client.get(url)).status_code == 403
     assert (await world.editor.client.patch(url, json={})).status_code == 403
@@ -664,6 +666,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
         "time_zone": "UTC",
         "models": {},
         **DEFAULT_SHARING,
+        **DEFAULT_MESSAGING,
     }
     assert (await admin.patch(url, json={"external_processing_max_rank": 0})).status_code == 200
     # An empty patch changes nothing.
@@ -673,6 +676,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
         "time_zone": "UTC",
         "models": {},
         **DEFAULT_SHARING,
+        **DEFAULT_MESSAGING,
     }
 
     assert (await admin.patch(url, json={"external_processing_max_rank": 30})).status_code == 403
@@ -685,6 +689,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
         "time_zone": "UTC",
         "models": {},
         **DEFAULT_SHARING,
+        **DEFAULT_MESSAGING,
     }
 
     assert (await owner.patch(url, json={"external_processing_max_rank": 30})).status_code == 200
@@ -695,6 +700,7 @@ async def test_external_processing_ceiling_is_a_level_within_the_clearance_of_wh
         "time_zone": "UTC",
         "models": {},
         **DEFAULT_SHARING,
+        **DEFAULT_MESSAGING,
     }
 
 

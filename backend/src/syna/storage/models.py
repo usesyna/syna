@@ -1,4 +1,9 @@
-"""Attachments: files stored in the blob store, owned by a project like any content."""
+"""Attachments: files stored in the blob store, owned by a project like any content.
+
+An attachment without a project belongs to an object of another domain (a
+message of a conversation). No query through the access scope returns it: the
+owning domain authorizes every read.
+"""
 
 import uuid
 from datetime import datetime
@@ -34,13 +39,17 @@ class Attachment(Base):
             name="fk_attachments_level",
         ),
         CheckConstraint("size_bytes >= 0", name="size_non_negative"),
+        CheckConstraint(
+            "(project_id IS NULL) = (level_rank IS NULL)", name="project_and_level_together"
+        ),
         Index(None, "project_id", "created_at"),
         Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column()
-    project_id: Mapped[uuid.UUID] = mapped_column()
-    level_rank: Mapped[int] = mapped_column(Integer)
+    # Both NULL for an attachment owned by another domain.
+    project_id: Mapped[uuid.UUID | None] = mapped_column()
+    level_rank: Mapped[int | None] = mapped_column(Integer)
     # Sanitized name shown and offered on download; never used as a path.
     file_name: Mapped[str] = mapped_column(String(255))
     content_type: Mapped[str] = mapped_column(String(127))

@@ -3,7 +3,6 @@
 import uuid
 from datetime import datetime
 from typing import Annotated
-from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
@@ -11,15 +10,15 @@ from pydantic import BaseModel, ConfigDict
 
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
-from syna.errors import ApiError, responses
+from syna.errors import responses
 from syna.permissions import ProjectAccess, Role, require_project_role
 from syna.storage import service
-from syna.storage.backend import BlobNotFound, get_storage
+from syna.storage.download import INLINE_TYPES, content_response
+
+__all__ = ["INLINE_TYPES", "router"]
 
 router = APIRouter(tags=["attachments"])
 
-# Shown in the browser rather than downloaded; anything else is an attachment.
-INLINE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
 # Room for the multipart envelope around the file.
 _MULTIPART_OVERHEAD = 64 * 1024
 
@@ -48,12 +47,6 @@ def _reject_oversized_body(request: Request) -> None:
         and int(length) > service.upload_limit_bytes() + (_MULTIPART_OVERHEAD)
     ):
         raise service.too_large_error()
-
-
-def _content_disposition(file_name: str, inline: bool) -> str:
-    fallback = file_name.encode("ascii", "ignore").decode().replace('"', "") or "file"
-    kind = "inline" if inline else "attachment"
-    return f"{kind}; filename=\"{fallback}\"; filename*=UTF-8''{quote(file_name, safe='')}"
 
 
 @router.post(
@@ -111,26 +104,7 @@ async def download_attachment(
     attachment_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> StreamingResponse:
     attachment, _ = await service.get_visible(session, principal, attachment_id)
-    try:
-        chunks = await get_storage().open(attachment.storage_key)
-    except BlobNotFound as exc:
-        raise ApiError(
-            status.HTTP_404_NOT_FOUND,
-            "attachment.content_missing",
-            "The content of this attachment is missing from storage",
-        ) from exc
-    inline = attachment.content_type in INLINE_TYPES
-    return StreamingResponse(
-        chunks,
-        media_type=attachment.content_type if inline else service.DEFAULT_CONTENT_TYPE,
-        headers={
-            "Content-Length": str(attachment.size_bytes),
-            "Content-Disposition": _content_disposition(attachment.file_name, inline),
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'; sandbox",
-            "Cache-Control": "private, no-store",
-        },
-    )
+    return await content_response(attachment)
 
 
 @router.delete(

@@ -77,7 +77,7 @@ These rules hold for every feature, including background jobs, chat and MCP.
 - **Revocation is immediate.** Access is computed on every request. Removing or suspending a member cuts their access to that workspace at once and revokes the tokens tied to it. Deactivating an account ends its sessions, revokes all its tokens and pauses its personal connections. Saved chats re-check access before showing sources.
 - **Connections declare their audience.** A connection can only target a project its creator can edit and a level within their clearance; personal connections default to the owner's personal workspace. Content cannot be moved or copied across workspaces.
 - **Answers are grounded.** Chat answers only from memory the user can access, and says so when nothing relevant is found.
-- **Private audiences stay private.** Some content is restricted to an explicit set of people on top of project and level: private channels and direct conversations. That content, and anything derived from it, is visible only to that audience everywhere, including search, chat and MCP. Workspace owners and admins get no access to conversations they are not part of. A token reaches such content only when it was created with the conversations option.
+- **Private audiences stay private.** Some content is restricted to an explicit set of people on top of project and level: private channels and direct conversations. That content, and anything derived from it, is visible only to that audience everywhere, including search, chat and MCP. Workspace owners and admins get no access to conversations they are not part of. A token reaches such content only when it was created with the conversations option. Direct conversations belong to no project and have no level, so a token limited to some projects or capped at a level never reaches them, with or without that option.
 
 ### Authentication
 
@@ -293,6 +293,8 @@ Interactive API documentation is served at `http://localhost:8010/api/v1/docs`. 
 The `syna` command line covers recovery, from the `backend` environment (`uv run --directory backend syna ...`): `syna admin setup-token` (prints a new token: only the hash of the generated one is stored, so the previous one stops working), `syna admin reset-password <email>`, `syna admin reset-two-step <email>` and `syna admin promote <email>`. `syna worker [--concurrency N]` runs the background jobs; several workers can run at once.
 
 Background work goes through `syna.jobs` (Procrastinate on PostgreSQL): a domain declares its tasks in `tasks.py` and enqueues them in the transaction of the change. Work that must eventually happen keeps a state column on its rows and a sweeper that enqueues stale rows again; the module docstring describes the pattern. Model calls go through `syna.llm`, files through `syna.storage`, secrets through `syna.crypto`.
+
+What connected clients must see live goes through `syna.realtime`: a domain publishes an event to its recipients (people, a workspace, a project at a level, or a kind the domain registers) in the transaction of the change, and every API process delivers it over the WebSocket stream at `/api/v1/realtime` to the connected people who may receive it at that moment. The protocol (envelope, cursor, resume, close codes) is in the module docstring; the events of messaging are listed in `syna.messaging`.
 
 Other targets:
 

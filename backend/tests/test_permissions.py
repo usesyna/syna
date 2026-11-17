@@ -828,3 +828,38 @@ async def test_scope_policies_narrow_what_the_base_check_allows(
     assert viewer == up_to(world.general, 0)
     assert seen[0].principal == world.owner.principal
     assert seen[0].project_id is items.c.project_id
+
+
+# --- Reverse lookups --------------------------------------------------------
+
+
+async def test_reverse_lookups_agree_with_the_scope_of_each_person(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    people = [world.owner, world.admin, world.editor, world.viewer, world.outsider]
+    ids = [actor.id for actor in people]
+    acme, general, secret = (
+        uuid.UUID(value) for value in (world.acme, world.general, world.secret)
+    )
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.viewer.id}", json={"status": "suspended"}
+    )
+
+    async def readers(project_id: uuid.UUID, level_rank: int) -> set[uuid.UUID]:
+        return await permissions.readers_of(db, acme, project_id, level_rank, ids)
+
+    assert await permissions.members_with_access(db, acme, ids) == {
+        world.owner.id,
+        world.admin.id,
+        world.editor.id,
+    }
+    assert await permissions.members_with_access(db, acme, []) == set()
+    assert await readers(general, 10) == {world.owner.id, world.admin.id, world.editor.id}
+    assert await readers(general, 20) == {world.owner.id, world.admin.id}
+    assert await readers(general, 30) == {world.owner.id}
+    assert await readers(secret, 0) == {world.owner.id, world.admin.id}
+
+    # A scope policy narrows the reverse lookup like every content query.
+    monkeypatch.setattr(registry, "scope_policies", [lambda target: target.level_rank < 20])
+    assert await readers(general, 10) == {world.owner.id, world.admin.id, world.editor.id}
+    assert await readers(general, 20) == set()
