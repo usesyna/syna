@@ -11,6 +11,9 @@ Public API
 * :func:`emit`: record an event. Who did it (user, token) and from which IP
   address come from the current request; pass ``actor_user_id`` when the actor
   is not the authenticated caller (sign-in, a new account, the command line).
+  Pass ``audit=False`` for an event other domains react to but that does not
+  belong in the audit log (every message of a conversation): it reaches the
+  subscribers only.
 * :class:`Event`: what sinks and subscribers receive.
 * :func:`subscribe` / :func:`unsubscribe`: in-process handlers
   ``async (session, event)``, optionally limited to some actions. They run
@@ -94,6 +97,7 @@ async def emit(
     outcome: Outcome = "success",
     metadata: dict[str, Any] | None = None,
     actor_user_id: uuid.UUID | None = None,
+    audit: bool = True,
 ) -> Event:
     context = request_context()
     event = Event(
@@ -108,8 +112,9 @@ async def emit(
         metadata=to_jsonable_python(metadata or {}),
         ip=context.ip,
     )
-    for sink in (_core_sink, *registry.audit_sinks):
-        await sink.record(session, event)
+    if audit:
+        for sink in (_core_sink, *registry.audit_sinks):
+            await sink.record(session, event)
     for handler, actions in tuple(_subscribers):
         if actions is None or action in actions:
             await handler(session, event)

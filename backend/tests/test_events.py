@@ -92,6 +92,30 @@ async def test_subscribers_and_extension_sinks_receive_events(
     ]
 
 
+async def test_an_event_emitted_without_audit_reaches_only_the_subscribers(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    received: list[str] = []
+
+    async def on_message(session: AsyncSession, event: Event) -> None:
+        received.append(event.action)
+
+    class Sink:
+        async def record(self, session: AsyncSession, event: Event) -> None:
+            received.append("sink")
+
+    monkeypatch.setattr(registry, "audit_sinks", [Sink()])
+    events.subscribe(on_message, actions={"message.create"})
+    try:
+        await events.emit(db, "message.create", workspace_id=uuid.uuid4(), audit=False)
+    finally:
+        events.unsubscribe(on_message)
+    await db.commit()
+
+    assert received == ["message.create"]
+    assert await db.scalar(select(func.count()).select_from(AuditEvent)) == 0
+
+
 async def test_audit_events_cannot_be_changed_or_deleted(db: AsyncSession) -> None:
     await events.emit(db, "thing.create")
     await db.commit()
