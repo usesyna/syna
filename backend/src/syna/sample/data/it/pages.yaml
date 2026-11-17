@@ -9,6 +9,7 @@ pages:
     by: admin
     level: 0
     title: Da dove cominciare
+    icon: "🏠"
     body: |
       # Benvenuti nello spazio di lavoro di Larice
 
@@ -46,6 +47,7 @@ pages:
     project: general
     by: admin
     title: Guida per chi arriva
+    icon: "👋"
     body: |
       Benvenuta, benvenuto. Anche il tuo responsabile ha questa lista: ripassatela insieme il primo venerdì.
 
@@ -71,6 +73,7 @@ pages:
     by: admin
     parent: onboarding
     title: La prima settimana
+    icon: "🌱"
     body: |
       - [ ] Entra nello spazio di lavoro e metti una foto nel profilo
       - [ ] Leggi {{page:welcome}} e {{page:writing-guide}}
@@ -89,6 +92,7 @@ pages:
     project: general
     by: admin
     title: Come mettiamo le cose per iscritto
+    icon: "✍️"
     body: |
       Siamo un gruppo piccolo, diviso tra Padova, Milano e chi lavora da casa. Se una cosa sta solo nella testa di qualcuno o in una conversazione in chat, il giorno che quella persona è in ferie è persa.
 
@@ -121,6 +125,7 @@ pages:
     project: launch
     by: writer
     title: Piano di lancio di Squadra 3.0
+    icon: "🚀"
     versions:
       - label: Prima bozza
         body: |
@@ -183,6 +188,7 @@ pages:
     by: writer
     parent: launch-plan
     title: Checklist del lancio
+    icon: "✅"
     body: |
       ## Prodotto
 
@@ -212,6 +218,7 @@ pages:
     parent: launch-plan
     level: 20
     title: Prezzi e piani
+    icon: "💶"
     body: |
       Da non condividere fuori da Larice fino al rilascio generale.
 
@@ -232,6 +239,7 @@ pages:
     by: writer
     parent: launch-plan
     title: Domande frequenti sul lancio per commerciale e customer success
+    icon: "❓"
     body: |
       # Domande frequenti sul lancio
 
@@ -254,6 +262,7 @@ pages:
     by: writer
     level: 0
     title: "Note di rilascio: Squadra 3.0 (bozza)"
+    icon: "📝"
     body: |
       # Squadra 3.0
 
@@ -280,6 +289,7 @@ pages:
     project: launch
     by: writer
     title: Schede delle decisioni
+    icon: "🧭"
     body: |
       Ogni decisione che cambia cosa costruiamo o come lo vendiamo. Il formato è in {{page:writing-guide}}.
 
@@ -333,6 +343,7 @@ pages:
     project: launch
     by: writer
     title: Aggiornamenti settimanali
+    icon: "🗓️"
     body: |
       Ogni venerdì, cinque minuti di lettura. Dal più recente:
 
@@ -371,6 +382,7 @@ pages:
     project: launch
     by: writer
     title: "Retrospettiva: il pilota con Lagunare"
+    icon: "🔁"
     body: |
       Sei settimane, 140 tecnici, 6 pianificatori. Piano e criteri di successo: {{cite:doc-pilot-plan}}. Registrazione della revisione con il cliente: {{cite:transcript-pilot-review}}.
 
@@ -395,6 +407,7 @@ pages:
     project: launch
     by: writer
     title: Ipotesi sulla data di lancio (vecchia)
+    icon: "📆"
     trash: true
     body: |
       # Ipotesi sulla data di lancio
@@ -406,6 +419,7 @@ pages:
     project: support
     by: support
     title: Manuale dell'assistenza
+    icon: "📘"
     body: |
       Come rispondiamo ai clienti. Orari e tempi di risposta sono in {{cite:doc-support-hours}}.
 
@@ -422,6 +436,7 @@ pages:
     by: support
     parent: support-handbook
     title: Priorità dei ticket
+    icon: "🗂️"
     body: |
       | Priorità | Quando | Esempio |
       | --- | --- | --- |
@@ -436,6 +451,7 @@ pages:
     by: support
     parent: support-handbook
     title: Procedura di escalation
+    icon: "🚨"
     versions:
       - label: Prima dell'incidente sui link di esportazione
         body: |
@@ -462,6 +478,7 @@ pages:
     by: support
     parent: support-handbook
     title: Note di credito e rimborsi
+    icon: "💳"
     body: |
       L'assistenza può offrire senza chiedere:
 
@@ -474,6 +491,7 @@ pages:
     by: support
     parent: support-handbook
     title: Problemi noti delle release candidate 3.0
+    icon: "🐞"
     body: |
       ## Le foto non si allegano senza campo
 
@@ -491,6 +509,7 @@ pages:
     by: support
     level: 0
     title: "Centro assistenza: modalità offline"
+    icon: "🛟"
     body: |
       # Modalità offline: domande e risposte
 
@@ -510,6 +529,7 @@ pages:
     by: writer
     level: 20
     title: "Scheda contratto: Lagunare Facility"
+    icon: "📄"
     body: |
       | | |
       | --- | --- |
@@ -532,6 +552,7 @@ pages:
     project: support
     by: support
     title: "Andamento dell'assistenza: il mese scorso"
+    icon: "📊"
     body: |
       **Ticket:** 214 ricevuti, 198 risolti. Prima risposta in 52 minuti (mediana).
 
@@ -551,6 +572,7 @@ pages:
     project: engineering
     by: writer
     title: Manuale dello sviluppo
+    icon: "⚙️"
     body: |
       - {{page:architecture}}: come una modifica arriva dal telefono alla bacheca
       - {{page:release-process}}: dalla pull request agli store
@@ -563,6 +585,7 @@ pages:
     by: writer
     parent: engineering-handbook
     title: "Architettura: sincronizzazione offline"
+    icon: "🏗️"
     body: |
       Lo schema è sulla lavagna {{cite:board-sync}}.
 
@@ -582,6 +605,7 @@ pages:
     by: writer
     parent: engineering-handbook
     title: Processo di rilascio
+    icon: "📦"
     body: |
       1. Ogni pull request richiede una revisione e i test verdi. Le modifiche alla parte offline richiedono anche il test di riconnessione con un lungo periodo senza rete, aggiunto dopo il pilota.
       2. Le release candidate vanno prima agli account del pilota, poi a tutti una settimana dopo.
@@ -597,6 +621,7 @@ pages:
     by: writer
     parent: engineering-handbook
     title: "Procedura: la sincronizzazione resta indietro"
+    icon: "🛠️"
     versions:
       - label: Prima versione
         body: |
@@ -616,6 +641,7 @@ pages:
     by: writer
     parent: engineering-handbook
     title: Passaggi di consegne della reperibilità
+    icon: "📟"
     body: |
       ## Da Stefano a Federico
 
@@ -631,6 +657,7 @@ pages:
     by: writer
     level: 20
     title: "Analisi dell'incidente: link di esportazione senza accesso"
+    icon: "⚠️"
     body: |
       Gravità: alta. Stato: chiuso.
 
@@ -664,6 +691,7 @@ pages:
     by: admin
     level: 30
     title: Fasce retributive
+    icon: "💼"
     body: |
       Retribuzione annua lorda (RAL), prima della revisione annuale. Principi: {{cite:doc-comp-philosophy}}.
 
@@ -680,6 +708,7 @@ pages:
     by: admin
     level: 20
     title: Piano assunzioni dei prossimi due trimestri
+    icon: "👥"
     body: |
       | Ruolo | Gruppo | Quando | Perché |
       | --- | --- | --- | --- |

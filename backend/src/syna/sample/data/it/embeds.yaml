@@ -42,6 +42,7 @@ pages:
     parent: engineering-handbook
     by: writer
     title: Il rilascio in sintesi
+    icon: "🚢"
     needs: [board-release]
     body: |
       Ogni modifica di Squadra arriva ai clienti passando dagli stessi punti: revisione, release candidate su staging, account del pilota, tutti gli account. Il processo completo, con i comandi, è nel {{page:release-process}}.
@@ -54,6 +55,7 @@ pages:
     parent: launch-plan
     by: writer
     title: Stato dei lavori
+    icon: "📈"
     needs: [launch-tasks]
     body: |
       Una fotografia delle attività del lancio, letta direttamente dal database {{page:launch-tasks}}: se cambia lo stato di un'attività, cambia anche qui.
