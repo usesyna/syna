@@ -759,6 +759,17 @@ async def row_text(
     mirror), references and computed values only use content in the project of
     the row and at most at its level, so the text can live at the row's level.
     """
+    title, values = await row_values(session, row_id, principal=principal)
+    return "\n".join([title, *(f"{name}: {value}" for name, value in values)])
+
+
+async def row_values(
+    session: AsyncSession, row_id: uuid.UUID, *, principal: Principal | None = None
+) -> tuple[str, list[tuple[str, str]]]:
+    """The title of the row and its non-empty values as ``(property name, text)``.
+
+    Read for a principal or for the row's own audience, as :func:`row_text`.
+    """
     if principal is not None:
         found = await get_row(session, principal, row_id, in_trash=None)
         reader = Reader(principal)
@@ -776,15 +787,15 @@ async def row_text(
     computer.use_schema(row.database_id, schema)
     computer.remember([row])
     await computer.prepare([row], schema)
-    lines = [row.title or "Untitled"]
+    values = []
     for prop in schema.active:
         if prop.type is T.TITLE:
             continue
         value = await computer.text(row, schema, prop)
         # An unchecked box is the empty value of a checkbox.
         if value and not (prop.type is T.CHECKBOX and not row.values.get(prop.id)):
-            lines.append(f"{prop.name}: {value}")
-    return "\n".join(lines)
+            values.append((prop.name, value))
+    return row.title or "Untitled", values
 
 
 # --- Templates --------------------------------------------------------------
