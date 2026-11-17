@@ -1,0 +1,84 @@
+{
+  "start": {
+    "label": "Avvia chiamata",
+    "labelOn": "Avvia una chiamata su {{host}}",
+    "inThread": "Avvia una chiamata in questo thread",
+    "starting": "Avvio della chiamata…",
+    "failed": "Non è stato possibile avviare la chiamata"
+  },
+  "message": {
+    "started": "{{name}} ha avviato una chiamata",
+    "join": "Partecipa",
+    "joinLabel": "Partecipa alla chiamata su {{host}} (si apre in una nuova scheda)",
+    "unsafe": "Il link di questa chiamata non si può aprire da qui."
+  },
+  "link": {
+    "dialogTitle": "Aggiungi il tuo link per le riunioni",
+    "dialogLead": "Qui le chiamate usano la stanza personale di ciascuno. Incolla il link della tua una volta sola: Syna lo pubblica ogni volta che avvii una chiamata.",
+    "notAllowedLead": "Questo spazio di lavoro non accetta link di {{host}}. Incolla un link di un servizio consentito, oppure chiedi a un amministratore quali sono.",
+    "label": "Il tuo link per le riunioni",
+    "placeholder": "https://zoom.us/j/…",
+    "help": "La tua stanza personale Zoom, un link Google Meet o Teams che tieni, una stanza Whereby…",
+    "required": "Prima incolla un link.",
+    "privacy": "Chi riceve il link può provare a entrare, secondo le regole del tuo servizio di riunioni.",
+    "saveAndStart": "Salva e avvia",
+    "cancel": "Annulla",
+    "save": "Salva",
+    "remove": "Rimuovi",
+    "saved": "Link per le riunioni salvato",
+    "removed": "Link per le riunioni rimosso",
+    "sectionTitle": "Link per le riunioni",
+    "sectionLead": "La tua stanza per le riunioni. Negli spazi di lavoro che usano i link personali, avviare una chiamata pubblica questo.",
+    "current": "Le chiamate che avvii aprono {{host}}."
+  },
+  "errors": {
+    "not_https": "Usa un link https, per esempio https://zoom.us/j/…",
+    "malformed": "Non sembra un link di una riunione. Copialo di nuovo dal tuo servizio.",
+    "too_long": "Il link è troppo lungo per essere salvato.",
+    "hostNotAllowed": "Questo spazio di lavoro non accetta link di {{host}}.",
+    "linkRequired": "Prima aggiungi il tuo link per le riunioni.",
+    "off": "In questo spazio di lavoro le chiamate sono disattivate.",
+    "rateLimited": "Troppe chiamate in poco tempo. Riprova tra un momento."
+  },
+  "settings": {
+    "title": "Chiamate",
+    "lead": "Avvia una chiamata da qualsiasi conversazione con il servizio video che l'azienda usa già. Syna pubblica il link; la chiamata si svolge in quel servizio.",
+    "mode": "Come si avviano le chiamate",
+    "modes": {
+      "off": "Disattivate",
+      "rooms": "Stanze su un server",
+      "personal": "Link personali di ciascuno",
+      "both": "Entrambi"
+    },
+    "modeHelp": {
+      "off": "Nessuno vede “Avvia chiamata”.",
+      "rooms": "Ogni chiamata ha una stanza nuova, con un nome casuale, sul server che scegli, per esempio Jitsi.",
+      "personal": "Ciascuno salva il proprio link una volta (Zoom, Google Meet, Teams…) e Syna lo pubblica.",
+      "both": "Una stanza nuova sul vostro server, a meno che la persona abbia salvato il proprio link."
+    },
+    "template": "Modello del link",
+    "templateHelp": "Un indirizzo https con {room} dove va il nome della stanza.",
+    "templatePlaceholder": "https://meet.example.com/{room}",
+    "jitsi": "Usa il server pubblico di Jitsi",
+    "goesTo": "Il nome della stanza e l'audio e il video di tutti passano da {{host}}. Syna non invia nient'altro: le stanze sono casuali e non prendono mai il nome di una conversazione.",
+    "hosts": "Servizi consentiti",
+    "hostsHelp": "Host separati da virgole. Vuoto: qualsiasi link https. zoom.us comprende anche us02web.zoom.us.",
+    "hostsPlaceholder": "zoom.us, meet.google.com",
+    "save": "Salva",
+    "saved": "Impostazioni delle chiamate salvate",
+    "templateRequired": "Aggiungi un modello del link, oppure usa il server pubblico di Jitsi.",
+    "templateErrors": {
+      "too_long": "Il modello è troppo lungo.",
+      "unsafe": "Togli spazi e virgolette dal modello.",
+      "not_https": "Il modello deve iniziare con https://",
+      "host": "Scrivi il nome del server dopo https://, senza utente né password.",
+      "room": "Metti {room} una sola volta, nel percorso o dopo il ?",
+      "placeholder": "Tra parentesi graffe può andare solo {room}."
+    },
+    "hostInvalid": "“{{host}}” non è un host. Scrivi nomi come zoom.us.",
+    "honestTitle": "Cosa esce da Syna",
+    "honest": "Syna non trasporta la chiamata: audio e video passano dal servizio che scegli, con le sue regole. Chi ha il link di una chiamata può provare a entrare secondo quelle regole, quindi un link è riservato solo quanto lo rende il servizio, e i livelli di riservatezza non valgono dentro la chiamata.",
+    "honestKept": "Dentro Syna il link resta nella sua conversazione: memoria, ricerca, e-mail e notifiche push dicono solo che qualcuno ha avviato una chiamata.",
+    "confidential": "Per il lavoro riservato usate un vostro server Jitsi oppure link con sala d'attesa."
+  }
+}

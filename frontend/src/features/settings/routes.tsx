@@ -37,6 +37,12 @@ export default {
           lazy: async () => ({ Component: (await import('./DataPage')).DataPage }),
         },
         {
+          path: 'calls',
+          lazy: async () => ({
+            Component: (await import('@/features/calls/CallsSettingsPage')).CallsSettingsPage,
+          }),
+        },
+        {
           path: 'emoji',
           lazy: async () => ({
             Component: (await import('@/features/conversations/emoji/EmojiSettingsPage'))
