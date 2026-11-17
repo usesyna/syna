@@ -9,9 +9,10 @@ const ada = { name: 'Ada Lovelace', email: 'ada@example.com', password: 'analyti
 const bob = { name: 'Bob Rule', email: 'bob.rules@example.com', password: 'rules-and-blocks' }
 const WORKSPACE = 'automation-lab'
 const DATABASE = process.env.SYNA_E2E_DATABASE ?? 'syna_e2e'
-// A deterministic model for the rules: never a real provider.
+// A deterministic model for the rules: never a real provider. Not API + 1000: that is the
+// fake identity provider of the single sign-on tests (playwright.config.ts).
 const MODEL_PORT = Number(
-  process.env.SYNA_E2E_MODEL_PORT ?? Number(process.env.SYNA_E2E_API_PORT ?? 8020) + 1000,
+  process.env.SYNA_E2E_MODEL_PORT ?? Number(process.env.SYNA_E2E_API_PORT ?? 8020) + 2000,
 )
 
 test.describe.configure({ mode: 'serial' })
@@ -135,7 +136,7 @@ test('the default rules are listed, waiting for a model, with the way to set one
     await expect(ruleRow(name)).toBeVisible()
   }
   await expect(ruleRow('Summarise long items')).toContainText(
-    'When an item is added or changes, summarise it if it is longer than 1,500 characters.',
+    "When an item is added or changes and it doesn't come from Conversations, summarise it if it is longer than 1,500 characters.",
   )
   await expect(ruleRow('Classify by type')).toContainText('Waiting for a model')
   await expect(ruleRow('Classify by type')).toContainText('It needs a model and none is set up')
@@ -365,8 +366,8 @@ test('a living block fills itself, live for everyone, and becomes text when deta
   await expect(bobBlock.getByRole('button', { name: 'Refresh now' })).toHaveCount(0)
 
   runJobs()
-  const bobEditor = bobPage.locator('.syna-editor')
-  await expect(page.locator('.syna-editor')).toContainText('Signing keys rotate every 90 days')
+  const bobEditor = bobPage.locator('.bn-editor')
+  await expect(page.locator('.bn-editor')).toContainText('Signing keys rotate every 90 days')
   await expect(bobEditor).toContainText('Signing keys rotate every 90 days')
   await expect(block).toContainText(/Updated .* from \d+ sources?/)
 
@@ -378,17 +379,17 @@ test('a living block fills itself, live for everyone, and becomes text when deta
     .first()
     .click({ position: { x: 4, y: 8 } })
   await page.keyboard.type('zz')
-  await expect(page.locator('.syna-editor')).not.toContainText('zz')
+  await expect(page.locator('.bn-editor')).not.toContainText('zz')
 
   await block.getByRole('button', { name: 'Refresh now' }).click()
   runJobs()
-  await expect(page.locator('.syna-editor')).toContainText('Signing keys rotate every 90 days')
+  await expect(page.locator('.bn-editor')).toContainText('Signing keys rotate every 90 days')
 
   await block.getByRole('button', { name: 'Turn into ordinary text' }).click()
   await page.getByRole('button', { name: 'Turn into text' }).click()
   await expect(page.getByText('The block is now ordinary text', { exact: true })).toBeVisible()
   await expect(page.locator('.syna-living')).toHaveCount(0)
-  await expect(page.locator('.syna-editor')).toContainText('Signing keys rotate every 90 days')
+  await expect(page.locator('.bn-editor')).toContainText('Signing keys rotate every 90 days')
   await expect(bobPage.locator('.syna-living')).toHaveCount(0)
   await expect(bobEditor).toContainText('Signing keys rotate every 90 days')
   await bobContext.close()
