@@ -293,7 +293,7 @@ async def start(call: Call) -> None:
         raise ToolError("auth.token_revoked", "This token no longer authenticates.")
 
 
-async def still_authorized(call: Call, *, writes: bool = False, content: bool = True) -> None:
+async def still_authorized(call: Call, *, writes: bool = False, rolled_back: bool = False) -> None:
     """Check again, right before a tool writes or returns content, that the call is still
     allowed what it was allowed when it started (``syna.mcp.authorization``).
 
@@ -303,11 +303,11 @@ async def still_authorized(call: Call, *, writes: bool = False, content: bool = 
     that moved, changed level or audience or went to the trash answers like a target that
     does not exist. What it wrote is rolled back. For a write the person's memberships and
     the token's row stay locked until the commit, so a change of access either comes first
-    and is seen, or waits for the write. Without ``content`` only the token and the person
-    are checked (a refusal, after its rollback).
+    and is seen, or waits for the write. ``rolled_back`` for a refusal, after its rollback:
+    the content the call loaded is compared with what it first loaded.
     """
     refusal = await call.authorization.verify(
-        call.session, call.principal, lock=writes, content=content
+        call.session, call.principal, lock=writes, rolled_back=rolled_back
     )
     if refusal == "revoked":
         raise ToolError("auth.token_revoked", "This token no longer authenticates.")

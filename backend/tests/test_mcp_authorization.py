@@ -28,7 +28,7 @@ from syna.pages.realtime import RoomManager, rooms
 from syna.workspaces.models import WorkspaceMember
 
 from .conftest import Api, World, wait_until_blocked
-from .database_support import create_database, create_row
+from .database_support import add_property, create_database, create_row
 from .mcp_support import call, connect, ok
 from .messaging import create_channel, history
 from .search_support import run_jobs
@@ -518,4 +518,63 @@ async def test_hits_and_rows_returned_without_loading_them_are_followed_too(
         late = await call(client, name, **arguments)
 
     assert late.error["code"] == refusal
+    assert SECRET not in late.dump()
+
+
+async def test_a_refusal_quoting_stored_text_leaves_only_while_its_content_is_readable(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refusal may quote what is stored (here the name of a property): it passes the
+    whole check, the content the call loaded included, after its rollback. A database
+    raised above the caller while the refusal is made answers like one that does not
+    exist."""
+    database = await create_database(world.owner, world.general, "Plans", level_rank=10)
+    prop = await add_property(world.owner, database, f"{SECRET} notes", "text")
+    await create_row(world.owner, database, "One")
+    _, created = await api.token(world.editor)
+    arguments = {"database_id": database["id"], "calculations": {prop["id"]: "sum"}}
+    async with connect(created["token"]) as client:
+        refused = await call(client, "calculate_database", **arguments)
+    assert SECRET in refused.dump(), refused.text
+    spec = tools.TOOLS["calculate_database"]
+
+    async def then_raised(call, args):
+        try:
+            return await spec.handler(call, args)
+        finally:
+            await _set(Page, Page.id == uuid.UUID(database["id"]), level_rank=30)
+
+    monkeypatch.setitem(
+        tools.TOOLS, "calculate_database", dataclasses.replace(spec, handler=then_raised)
+    )
+    async with connect(created["token"]) as client:
+        late = await call(client, "calculate_database", **arguments)
+
+    assert late.error["code"] == "database.not_found"
+    assert SECRET not in late.dump()
+
+
+async def test_content_loaded_before_a_statement_changed_its_table_is_still_compared(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Trashing rows changes the table of pages with one statement: the database the call
+    loaded from that table is still compared, so one raised above the caller before the
+    answer leaves stops it like anything else the call read."""
+    database = await create_database(world.owner, world.general, f"{SECRET} base", level_rank=10)
+    row = await create_row(world.owner, database, "One")
+    _, created = await api.token(world.editor)
+    spec = tools.TOOLS["trash_rows"]
+
+    async def then_raised(call, args):
+        outcome = await spec.handler(call, args)
+        await asyncio.wait_for(
+            _set(Page, Page.id == uuid.UUID(database["id"]), level_rank=30), timeout=10
+        )
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, "trash_rows", dataclasses.replace(spec, handler=then_raised))
+    async with connect(created["token"]) as client:
+        late = await call(client, "trash_rows", database_id=database["id"], row_ids=[row["id"]])
+
+    assert late.error["code"] == "database_row.not_found"
     assert SECRET not in late.dump()
