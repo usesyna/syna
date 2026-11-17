@@ -50,14 +50,19 @@ async def _matches(
 # --- Rules --------------------------------------------------------------------
 
 
-@router.get("/workspaces/{workspace_id}/automation-rules")
+@router.get("/workspaces/{workspace_id}/automation-rules", responses=errors.responses(404))
 async def list_automation_rules(
-    workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    workspace_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+    project_id: uuid.UUID | None = None,
 ) -> list[AutomationRuleOut]:
     """The rules on content the caller can read; default rules first.
 
-    The default rules of a workspace created before automations existed are
-    created on first use.
+    With `project_id`, the rules that act in that project: its own, and the
+    workspace-wide rules not limited to other projects. A project the caller
+    cannot reach is not found. The default rules of a workspace created before
+    automations existed are created on first use.
     """
     await permissions.require_workspace_access(session, principal, workspace_id)
     if await defaults.ensure_defaults(session, workspace_id):
@@ -65,7 +70,9 @@ async def list_automation_rules(
     ready = await service.model_configured(session, workspace_id)
     return [
         service.rule_out(found, ready)
-        for found in await service.list_rules(session, principal, workspace_id)
+        for found in await service.list_rules(
+            session, principal, workspace_id, project_id=project_id
+        )
     ]
 
 
@@ -129,12 +136,18 @@ async def matches_of_unsaved_automation_rule(
     return await _matches(session, rule, principal, limit)
 
 
-@router.get("/workspaces/{workspace_id}/automation-overview")
+@router.get("/workspaces/{workspace_id}/automation-overview", responses=errors.responses(404))
 async def get_automation_overview(
-    workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    workspace_id: uuid.UUID,
+    principal: PrincipalDep,
+    session: SessionDep,
+    project_id: uuid.UUID | None = None,
 ) -> AutomationOverview:
-    """Rules the caller can see with their last run and failures, and the model budget."""
-    return await service.overview(session, principal, workspace_id)
+    """Rules the caller can see with their last run and failures, and the model budget.
+
+    With `project_id`, only the rules that act in that project, as in the list.
+    """
+    return await service.overview(session, principal, workspace_id, project_id=project_id)
 
 
 @router.get("/automation-rules/{rule_id}", responses=errors.responses(404))
