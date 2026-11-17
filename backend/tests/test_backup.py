@@ -257,8 +257,8 @@ def test_an_older_backup_is_migrated_forward(
     restored = _with_tools(restored, container)
     script = ScriptDirectory.from_config(backup.alembic_config())
     head = script.get_revision(script.get_current_head())
-    older = head.down_revision
-    assert isinstance(older, str)
+    # After a merge revision, one of the merged branches: the other one is migrated too.
+    older = head.down_revision if isinstance(head.down_revision, str) else head.down_revision[0]
     command.upgrade(backup.alembic_config(restored.database_url), older)
     archive = tmp_path / "older.tar"
     backup.create(archive, restored)
