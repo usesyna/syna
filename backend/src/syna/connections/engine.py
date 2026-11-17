@@ -392,6 +392,41 @@ async def owner_problem(session: AsyncSession, connection: Connection) -> str | 
     return None
 
 
+async def pause_if_owner_lost(session: AsyncSession, connection: Connection) -> bool:
+    """Pause a personal connection whose owner can no longer feed it; True when paused.
+
+    Checked when a pull starts and when a webhook delivery is accepted or applied.
+    """
+    problem = await owner_problem(session, connection)
+    if problem is None:
+        return False
+    await pause(session, connection, problem, reason="owner_access")
+    return True
+
+
+async def pause_unfit_owners(
+    workspace_id: uuid.UUID,
+    *,
+    owner_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+) -> None:
+    """After a change of permissions: pause the personal connections their owners can no
+    longer feed, among those of ``owner_id`` or targeting ``project_id``."""
+    async with SessionLocal() as session:
+        stmt = select(Connection).where(
+            Connection.workspace_id == workspace_id,
+            Connection.owner_id.is_not(None),
+            Connection.state.in_((ConnectionState.ACTIVE, ConnectionState.ERROR)),
+        )
+        if owner_id is not None:
+            stmt = stmt.where(Connection.owner_id == owner_id)
+        if project_id is not None:
+            stmt = stmt.where(Connection.project_id == project_id)
+        for connection in await session.scalars(stmt.with_for_update()):
+            await pause_if_owner_lost(session, connection)
+        await session.commit()
+
+
 async def _start(connection_id: uuid.UUID, trigger: RunTrigger, force: bool) -> _Run | None:
     """Take the lease and open a run, or return None when the connection is not due."""
     token = uuid.uuid4()
@@ -417,9 +452,7 @@ async def _start(connection_id: uuid.UUID, trigger: RunTrigger, force: bool) -> 
             connection.lease_token = connection.lease_until = connection.next_sync_at = None
             await session.commit()
             return None
-        problem = await owner_problem(session, connection)
-        if problem is not None:
-            await pause(session, connection, problem, reason="owner_access")
+        if await pause_if_owner_lost(session, connection):
             connection.lease_token = connection.lease_until = None
             await session.commit()
             return None
@@ -819,9 +852,10 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
             .with_for_update(read=True, key_share=True)
         )
         delivery.processed_at = _now()
-        if connection is None or connection.state not in (
-            ConnectionState.ACTIVE,
-            ConnectionState.ERROR,
+        if (
+            connection is None
+            or connection.state not in (ConnectionState.ACTIVE, ConnectionState.ERROR)
+            or await pause_if_owner_lost(session, connection)
         ):
             delivery.status = DeliveryStatus.DROPPED
             delivery.events = None

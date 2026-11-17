@@ -17,7 +17,7 @@ from syna_connector_sdk import (
 
 from syna.audit.models import AuditEvent
 from syna.config import get_settings
-from syna.connections import engine, router
+from syna.connections import engine, router, tasks
 from syna.connections.models import (
     Connection,
     ConnectionState,
@@ -603,6 +603,84 @@ async def test_a_suspended_member_pauses_their_personal_connections(
     stored = await load(db, mine["id"])
     assert stored.state == "paused"
     assert stored.state_message == "Paused because its owner no longer has access."
+
+
+async def _shared_by_an_editor(world: World) -> dict:
+    """A personal connection of the editor whose imports everyone in General reads."""
+    created = await create(world.editor, world.acme, scope="personal", private=False)
+    return await activate(world.editor, created)
+
+
+async def test_a_demoted_owner_no_longer_feeds_their_connection_through_its_webhook(
+    world: World, scenario: Scenario, anonymous, db: AsyncSession
+) -> None:
+    connection = await _shared_by_an_editor(world)
+    hook = f"/hooks/{connection['webhook_url'].rsplit('/', 1)[1]}"
+    accepted = webhook_body(item("before"))
+    assert (
+        await anonymous.post(hook, content=accepted, headers=signed(accepted))
+    ).status_code == 202
+    member = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    assert (await world.owner.client.patch(member, json={"role": "viewer"})).status_code == 200
+
+    # Accepted before the change, applied after it: dropped.
+    pending = await db.scalar(select(WebhookDelivery.id))
+    await db.commit()
+    await engine.apply_delivery(pending)
+    body = webhook_body(item("after"))
+    refused = await anonymous.post(hook, content=body, headers=signed(body, delivery="d-2"))
+
+    assert (refused.status_code, refused.json()["code"]) == (404, "webhook.not_found")
+    assert await items_of(db, connection["id"]) == {}
+    stored = await load(db, connection["id"])
+    assert stored.state == "paused"
+    delivery = await db.get(WebhookDelivery, pending, populate_existing=True)
+    assert delivery.status is DeliveryStatus.DROPPED
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["workspace role", "clearance", "project role", "project membership", "project visibility"],
+)
+async def test_a_permission_change_pauses_the_connections_its_owner_can_no_longer_feed(
+    api: Api, world: World, scenario: Scenario, db: AsyncSession, change: str
+) -> None:
+    member_of_lab = change in ("project role", "project membership")
+    visibility = "private" if member_of_lab else "workspace"
+    lab = await api.create_project(world.owner, world.acme, "Lab", visibility=visibility)
+    project = f"/projects/{lab['id']}"
+    if member_of_lab:
+        added = await world.owner.client.post(
+            f"{project}/members", json={"user_id": str(world.editor.id), "role": "editor"}
+        )
+        assert added.status_code == 201
+    created = await create(world.editor, world.acme, scope="personal", project_id=lab["id"])
+    connection = await activate(world.editor, created)
+    other = await _shared_by_an_editor(world)
+    member = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    await db.execute(text("DELETE FROM procrastinate_jobs"))
+    await db.commit()
+
+    response = await {
+        "workspace role": lambda: world.owner.client.patch(member, json={"role": "viewer"}),
+        "clearance": lambda: world.owner.client.patch(member, json={"clearance_rank": 0}),
+        "project role": lambda: world.owner.client.patch(
+            f"{project}/members/{world.editor.id}", json={"role": "viewer"}
+        ),
+        "project membership": lambda: world.owner.client.delete(
+            f"{project}/members/{world.editor.id}"
+        ),
+        "project visibility": lambda: world.owner.client.patch(
+            project, json={"visibility": "private"}
+        ),
+    }[change]()
+    assert response.status_code in (200, 204), response.text
+    for job in await jobs_named(db, "connections.check_owners"):
+        await tasks.check_owners.func(**job)
+
+    assert (await load(db, connection["id"])).state == "paused"
+    still = "paused" if change in ("workspace role", "clearance") else "active"
+    assert (await load(db, other["id"])).state == still
 
 
 async def test_retargeting_is_audited_with_the_audience(

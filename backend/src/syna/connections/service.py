@@ -1140,3 +1140,37 @@ async def _pause_for_owner(session: AsyncSession, event: events.Event) -> None:
 events.subscribe(
     _pause_for_owner, actions=("user.deactivate", "member.remove", "member.change_status")
 )
+
+
+async def _check_owners(session: AsyncSession, event: events.Event) -> None:
+    """A change of role, clearance or project access: owners who can no longer feed their
+    personal connections see them paused, once the change is committed.
+
+    Until then, pulls and webhook deliveries check the owner themselves.
+    """
+    if event.workspace_id is None or event.target_id is None:
+        return
+    if event.target_type == "user":
+        user_id, project_id = event.target_id, None
+    else:
+        user_id, project_id = event.metadata.get("user_id"), event.target_id
+    await jobs.enqueue(
+        session,
+        tasks.check_owners,
+        workspace_id=event.workspace_id,
+        user_id=user_id,
+        project_id=project_id,
+        idempotency_key=f"connection-owners:{event.workspace_id}:{user_id}:{project_id}",
+    )
+
+
+events.subscribe(
+    _check_owners,
+    actions=(
+        "member.change_role",
+        "member.change_clearance",
+        "project_member.change_role",
+        "project_member.remove",
+        "project.change_visibility",
+    ),
+)

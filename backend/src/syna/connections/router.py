@@ -479,6 +479,10 @@ async def receive_webhook(hook_id: str, request: Request, session: SessionDep) -
     )
     if connection is None or not engine.has_capability(connection, Capability.WEBHOOK):
         raise ApiError(status.HTTP_404_NOT_FOUND, "webhook.not_found", "Not found")
+    if await engine.pause_if_owner_lost(session, connection):
+        await session.commit()
+        # Answered as for any paused connection.
+        raise ApiError(status.HTTP_404_NOT_FOUND, "webhook.not_found", "Not found")
     webhook = WebhookRequest(
         body=body, headers=dict(request.headers), query=dict(request.query_params)
     )
