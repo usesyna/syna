@@ -65,6 +65,66 @@ export function invalidatePages(queryClient: QueryClient): Promise<void> {
   return queryClient.invalidateQueries({ queryKey: pageKeys.all })
 }
 
+// --- Optimistic changes to the tree ----------------------------------------
+//
+// The tree answers at once; the server's answer replaces the guess when it
+// arrives, and an error puts the server's state back.
+
+type ChildLists = [readonly unknown[], PageNode[] | undefined][]
+
+function childLists(queryClient: QueryClient): ChildLists {
+  return queryClient.getQueriesData<PageNode[]>({ queryKey: ['pages', 'children'] })
+}
+
+function findNode(queryClient: QueryClient, pageId: string): PageNode | undefined {
+  for (const [, list] of childLists(queryClient)) {
+    const found = list?.find((node) => node.id === pageId)
+    if (found) return found
+  }
+  return undefined
+}
+
+function updateLists(
+  queryClient: QueryClient,
+  change: (list: PageNode[], key: readonly unknown[]) => PageNode[],
+): void {
+  for (const [key, list] of childLists(queryClient)) {
+    if (list) queryClient.setQueryData(key, change(list, key))
+  }
+}
+
+/** Renames and icon changes show in the tree and the page before the server confirms. */
+function patchNode(queryClient: QueryClient, pageId: string, patch: Partial<PageNode>): void {
+  updateLists(queryClient, (list) =>
+    list.map((node) => (node.id === pageId ? { ...node, ...patch } : node)),
+  )
+  queryClient.setQueryData<PageOut>(pageKeys.page(pageId), (page) =>
+    page ? { ...page, ...patch } : page,
+  )
+}
+
+/** Moves a node between the cached lists, as the server will. */
+function moveNode(queryClient: QueryClient, pageId: string, target: MoveTarget): void {
+  const node = findNode(queryClient, pageId)
+  if (!node) return
+  const projectId = target.projectId ?? node.project_id
+  const moved = { ...node, project_id: projectId, parent_id: target.parentId }
+  updateLists(queryClient, (list, key) => {
+    const without = list.filter((item) => item.id !== pageId)
+    const isTarget = key[2] === projectId && key[3] === (target.parentId ?? 'root')
+    if (!isTarget) {
+      // The new parent shows its chevron even if its children are not loaded.
+      return without.map((item) =>
+        item.id === target.parentId ? { ...item, has_children: true } : item,
+      )
+    }
+    const index = target.beforeId ? without.findIndex((item) => item.id === target.beforeId) : -1
+    return index === -1
+      ? [...without, moved]
+      : [...without.slice(0, index), moved, ...without.slice(index)]
+  })
+}
+
 export function useCreatePage(projectId: string) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -87,10 +147,12 @@ export function useUpdatePage() {
   return useMutation({
     mutationFn: ({ pageId, ...body }: Schemas['PageUpdate'] & { pageId: string }) =>
       unwrap(api.PATCH('/api/v1/pages/{page_id}', { params: { path: { page_id: pageId } }, body })),
-    onSuccess: (page) => {
-      queryClient.setQueryData(pageKeys.page(page.id), page)
-      void invalidatePages(queryClient)
+    onMutate: async ({ pageId, ...body }) => {
+      await queryClient.cancelQueries({ queryKey: pageKeys.all })
+      patchNode(queryClient, pageId, body as Partial<PageNode>)
     },
+    onSuccess: (page) => queryClient.setQueryData(pageKeys.page(page.id), page),
+    onSettled: () => invalidatePages(queryClient),
   })
 }
 
@@ -117,6 +179,10 @@ export function useMovePage() {
           },
         }),
       ),
+    onMutate: async ({ pageId, target }) => {
+      await queryClient.cancelQueries({ queryKey: pageKeys.all })
+      moveNode(queryClient, pageId, target)
+    },
     onSettled: () => invalidatePages(queryClient),
   })
 }
@@ -158,6 +224,10 @@ export function useTrashPage() {
   return useMutation({
     mutationFn: (pageId: string) =>
       unwrap(api.DELETE('/api/v1/pages/{page_id}', { params: { path: { page_id: pageId } } })),
+    onMutate: async (pageId) => {
+      await queryClient.cancelQueries({ queryKey: ['pages', 'children'] })
+      updateLists(queryClient, (list) => list.filter((node) => node.id !== pageId))
+    },
     onSettled: () => invalidatePages(queryClient),
   })
 }
