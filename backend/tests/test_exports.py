@@ -25,10 +25,12 @@ from syna.messaging import tasks as messaging_tasks
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row
 from .messaging import create_channel, post
+from .test_database_view_block import view_block
 from .test_page_memory import create, mirror_of, note, settle
 from .test_two_step_domains import require_two_step
 from .test_whiteboards import create as create_board
 from .test_whiteboards import label, put_scene
+from .test_whiteboards_embedding import embed, store
 
 
 @pytest.fixture(autouse=True)
@@ -402,6 +404,51 @@ async def test_databases_and_whiteboards_are_exported_as_the_requester_reads_the
     assert (scene["id"], scene["level"]) == (board["id"], "Public")
     assert [element["text"] for element in scene["elements"]] == ["Load balancer"]
     assert "Who leaves" not in json.dumps([archive.read(name).decode() for name in names])
+
+
+async def test_nested_whiteboards_stay_with_their_page_and_embeds_are_links(
+    db: AsyncSession, world: World
+) -> None:
+    owner = world.owner
+    handbook = await create(owner, world.general, "Handbook", level_rank=0)
+    sketch = await create_board(
+        owner, world.general, "Sketch", level_rank=0, parent_page_id=handbook["id"]
+    )
+    reorg = await create_board(
+        owner, world.general, "Reorg", level_rank=30, parent_page_id=handbook["id"]
+    )
+    assert (await put_scene(owner, reorg, [label("t1", "Who leaves")])).status_code == 200
+    customers = await create_database(owner, world.general, "Customers", level_rank=0)
+    payroll = await create_database(owner, world.general, "Payroll", level_rank=30)
+    await create_row(owner, payroll, "Salary of Ada")
+    await store(
+        handbook["id"],
+        embed(sketch["id"]),
+        embed(reorg["id"]),
+        view_block(customers["id"]),
+        view_block(payroll["id"]),
+    )
+
+    archive = await download(world.admin, await build(await request(world.admin, world.acme)))
+
+    names = archive.namelist()
+    assert "pages/general/Handbook/Sketch.json" in names
+    assert not any("whiteboards/" in name for name in names)
+    scene = json.loads(archive.read("pages/general/Handbook/Sketch.json"))
+    assert (scene["id"], scene["parent_page_id"]) == (sketch["id"], handbook["id"])
+    text = page_file(archive, "general/Handbook.md")
+    assert "[Sketch](Handbook/Sketch.json)" in text
+    assert "[Customers](Customers.md)" in text
+    assert text.count("(not included in this export)") == 2
+    everything = text + " ".join(names) + archive.read("manifest.json").decode()
+    for hidden in ("Reorg", "Payroll", "Salary", reorg["id"], payroll["id"]):
+        assert hidden not in everything
+
+    whole = await download(owner, await build(await request(owner, world.acme)))
+    text = page_file(whole, "general/Handbook.md")
+    assert "[Reorg](Handbook/Reorg.json)" in text and "[Payroll](Payroll.md)" in text
+    assert "(not included in this export)" not in text
+    assert "Who leaves" not in text and "Salary of Ada" not in text
 
 
 async def test_a_workspace_that_requires_two_step_verification(
