@@ -25,7 +25,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, UpdatedAtMixin, string_enum
 
-__all__ = ["Bot", "BotDelivery", "BotDeliveryStatus", "ConversationBot"]
+__all__ = [
+    "Bot",
+    "BotCommand",
+    "BotDelivery",
+    "BotDeliveryStatus",
+    "CommandInvocation",
+    "ConversationBot",
+]
 
 
 class Bot(UpdatedAtMixin, Base):
@@ -139,3 +146,45 @@ class BotDelivery(Base):
     # What went wrong with the last attempt, in plain language.
     error: Mapped[str | None] = mapped_column(String(300))
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BotCommand(Base):
+    """A slash command a bot offers. Names are unique in the workspace."""
+
+    __tablename__ = "bot_commands"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "name"),
+        ForeignKeyConstraint(
+            ["workspace_id", "bot_id"],
+            ["bots.workspace_id", "bots.id"],
+            name="fk_bot_commands_bot",
+            ondelete="CASCADE",
+        ),
+        Index(None, "bot_id"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column()
+    bot_id: Mapped[uuid.UUID] = mapped_column()
+    name: Mapped[str] = mapped_column(String(32))
+    description: Mapped[str] = mapped_column(String(200), server_default="")
+    argument_hint: Mapped[str] = mapped_column(String(100), server_default="")
+
+
+class CommandInvocation(Base):
+    """A command a person invoked, and the handle its bot answers with (stored hashed)."""
+
+    __tablename__ = "command_invocations"
+    __table_args__ = (Index(None, "expires_at"),)
+
+    bot_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("bots.id", ondelete="CASCADE"))
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE")
+    )
+    thread_root_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    command: Mapped[str] = mapped_column(String(32))
+    handle_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

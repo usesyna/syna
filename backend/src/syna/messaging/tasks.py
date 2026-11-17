@@ -56,4 +56,5 @@ async def purge_unposted_uploads() -> None:
 
 
 # Bots and integrations declare their tasks in their own modules.
+from syna.messaging import commands as _commands  # noqa: E402, F401
 from syna.messaging import outgoing as _outgoing  # noqa: E402, F401

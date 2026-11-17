@@ -11,7 +11,7 @@ from syna.auth.principal import PrincipalDep, SessionPrincipalDep, allow_bots
 from syna.db import SessionDep
 from syna.errors import declares, responses
 from syna.instance import router as instance_routes
-from syna.messaging import bots, conversations
+from syna.messaging import bots, commands, conversations
 from syna.messaging.access import ConversationDep, readable_conversations
 from syna.messaging.integration_models import Bot
 from syna.messaging.integration_schemas import (
@@ -52,7 +52,11 @@ AdministeredBot = Annotated[Bot, Depends(administered_bot)]
 async def get_own_bot(principal: PrincipalDep, session: SessionDep) -> BotSelf:
     """The bot calling with its token: its identity and the commands it registered."""
     bot = await bots.bot_of(session, principal)
-    return BotSelf(**bots.profile(bot).model_dump())
+    registered = await commands.list_commands(session, bot)
+    return BotSelf(
+        **bots.profile(bot).model_dump(),
+        commands=[commands.command_out(command) for command in registered],
+    )
 
 
 @router.get("/bots/me/conversations", responses=responses(404))

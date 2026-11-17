@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from syna.messaging.routes import (
     bot_events,
     bots,
+    commands,
     conversations,
     messages,
     presence,
@@ -20,3 +21,4 @@ router.include_router(presence.router)
 router.include_router(search.router)
 router.include_router(bots.router)
 router.include_router(bot_events.router)
+router.include_router(commands.router)

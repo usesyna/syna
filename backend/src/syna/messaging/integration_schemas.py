@@ -2,11 +2,12 @@
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from syna.messaging.integration_models import BotDeliveryStatus
+from syna.messaging.schemas import MessageOut
 
 BotName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 BotDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
@@ -65,10 +66,6 @@ class BotTokenCreated(BotTokenOut):
     )
 
 
-class BotSelf(BotProfile):
-    """The bot as it sees itself through its own token."""
-
-
 # --- Outgoing events --------------------------------------------------------
 
 
@@ -109,3 +106,77 @@ class BotDeliveryOut(BaseModel):
     last_attempt_at: datetime | None
     next_attempt_at: datetime | None
     delivered_at: datetime | None
+
+
+# --- Slash commands ---------------------------------------------------------
+
+CommandName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, to_lower=True, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$"
+    ),
+]
+
+
+class CommandIn(BaseModel):
+    name: CommandName = Field(
+        description="Typed after the slash: lowercase letters, digits, - and _."
+    )
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+    argument_hint: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = Field(
+        default="", description="What to type after the name, e.g. `[environment]`."
+    )
+
+
+class CommandOut(BaseModel):
+    name: str
+    description: str
+    argument_hint: str
+
+
+class ConversationCommandOut(CommandOut):
+    bot: BotProfile = Field(description="The bot that answers it.")
+
+
+class CommandInvoke(BaseModel):
+    text: Annotated[str, StringConstraints(max_length=4100)] = Field(
+        description="What the person typed, starting with `/name`."
+    )
+    thread_root_id: uuid.UUID | None = Field(
+        default=None, description="The thread the command was typed in."
+    )
+
+
+class CommandInvoked(BaseModel):
+    """The command was handed to its bot; nothing was posted."""
+
+    invocation_id: uuid.UUID
+    command: str
+    bot: BotProfile
+    expires_at: datetime = Field(description="Until when the bot can answer.")
+
+
+class CommandResponse(BaseModel):
+    handle: Annotated[str, StringConstraints(min_length=1, max_length=200)] = Field(
+        description="The `response_handle` of the `command.invoked` event."
+    )
+    body: Annotated[str, StringConstraints(max_length=40_000)] = Field(
+        description="Markdown, with references as in messages."
+    )
+    visibility: Literal["ephemeral", "conversation"] = Field(
+        default="ephemeral",
+        description="`ephemeral`: only the person who invoked the command sees it, live, and "
+        "it is never stored. `conversation`: a message of the bot, in the thread of the "
+        "command.",
+    )
+
+
+class CommandResponseOut(BaseModel):
+    visibility: Literal["ephemeral", "conversation"]
+    message: MessageOut | None = Field(description="The message posted, for `conversation`.")
+
+
+class BotSelf(BotProfile):
+    """The bot as it sees itself through its own token."""
+
+    commands: list[CommandOut] = Field(description="The slash commands it registered.")
