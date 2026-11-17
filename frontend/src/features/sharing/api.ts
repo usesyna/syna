@@ -1,0 +1,153 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, unwrap } from '@/api/client'
+import type { Schemas } from '@/api/client'
+import { settingsKeys } from '@/features/settings/api'
+
+export type PublicLinkState = Schemas['PublicLinkState']
+export type PublicLinkInfo = Schemas['PublicLinkInfo']
+export type PublicLinkPreview = Schemas['PublicLinkPreview']
+export type WorkspacePublicLink = Schemas['WorkspacePublicLink']
+export type PublicLinksMode = Schemas['WorkspaceSettings']['public_links']
+
+export const sharingKeys = {
+  all: ['sharing'] as const,
+  page: (pageId: string) => ['sharing', 'page', pageId] as const,
+  preview: (pageId: string, includeSubpages: boolean, resume: boolean) =>
+    ['sharing', 'preview', pageId, includeSubpages, resume] as const,
+  workspace: (workspaceId: string) => ['sharing', 'workspace', workspaceId] as const,
+}
+
+/** Whether the page is public, and its link for who may manage it. */
+export function usePublicLink(pageId: string) {
+  return useQuery({
+    queryKey: sharingKeys.page(pageId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/pages/{page_id}/public-link', { params: { path: { page_id: pageId } } }),
+      ),
+    staleTime: 15_000,
+  })
+}
+
+/** Exactly what a link would make public now. Refused (403) when the caller may not publish. */
+export function usePublicLinkPreview(
+  pageId: string,
+  {
+    includeSubpages,
+    resume = false,
+    enabled = true,
+  }: {
+    includeSubpages: boolean
+    resume?: boolean
+    enabled?: boolean
+  },
+) {
+  return useQuery({
+    queryKey: sharingKeys.preview(pageId, includeSubpages, resume),
+    queryFn: () =>
+      unwrap(
+        api.POST('/api/v1/pages/{page_id}/public-link/preview', {
+          params: { path: { page_id: pageId } },
+          body: { include_subpages: includeSubpages, resume },
+        }),
+      ),
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+    retry: false,
+  })
+}
+
+export function useCreatePublicLink(pageId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (options: { include_subpages: boolean; expires_at: string | null }) =>
+      unwrap(
+        api.POST('/api/v1/pages/{page_id}/public-link', {
+          params: { path: { page_id: pageId } },
+          body: { ...options, confirm: true },
+        }),
+      ),
+    onSuccess: (state) => queryClient.setQueryData(sharingKeys.page(pageId), state),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: sharingKeys.all }),
+  })
+}
+
+export interface LinkChange {
+  include_subpages?: boolean
+  expires_at?: string | null
+  resume?: boolean
+}
+
+export function useUpdatePublicLink(pageId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (change: LinkChange) =>
+      unwrap(
+        api.PATCH('/api/v1/pages/{page_id}/public-link', {
+          params: { path: { page_id: pageId } },
+          // The person saw the preview of what the change shows before saving it.
+          body: { ...change, confirm: true },
+        }),
+      ),
+    onSuccess: (state) => queryClient.setQueryData(sharingKeys.page(pageId), state),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: sharingKeys.all }),
+  })
+}
+
+export function useRevokePublicLink(pageId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.DELETE('/api/v1/pages/{page_id}/public-link', {
+          params: { path: { page_id: pageId } },
+        }),
+      ),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: sharingKeys.all }),
+  })
+}
+
+/** Every link of the workspace that is not revoked. Owners and admins only. */
+export function useWorkspacePublicLinks(workspaceId: string) {
+  return useQuery({
+    queryKey: sharingKeys.workspace(workspaceId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/public-links', {
+          params: { path: { workspace_id: workspaceId } },
+        }),
+      ),
+  })
+}
+
+export function useRevokeWorkspacePublicLink(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (linkId: string) =>
+      unwrap(
+        api.DELETE('/api/v1/workspaces/{workspace_id}/public-links/{link_id}', {
+          params: { path: { workspace_id: workspaceId, link_id: linkId } },
+        }),
+      ),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: sharingKeys.all }),
+  })
+}
+
+export function useUpdateSharingSettings(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (change: {
+      public_links?: PublicLinksMode
+      public_links_show_workspace?: boolean
+    }) =>
+      unwrap(
+        api.PATCH('/api/v1/workspaces/{workspace_id}/settings', {
+          params: { path: { workspace_id: workspaceId } },
+          body: change,
+        }),
+      ),
+    onSuccess: (settings) => queryClient.setQueryData(settingsKeys.settings(workspaceId), settings),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: sharingKeys.all }),
+  })
+}

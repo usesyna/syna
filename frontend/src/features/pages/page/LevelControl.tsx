@@ -21,6 +21,7 @@ import {
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { PublicLinkNotice } from '@/features/sharing/PublicLinkNotice'
 import { useToast } from '@/lib/toast'
 import { useChangeLevel, useLevelPreview, usePage } from '../api'
 import type { PageLevelChange, PageOut } from '../api'
@@ -156,6 +157,7 @@ function LevelForm({
         {changed ? (
           <Audience preview={preview.data} loading={preview.isPending} error={preview.error} />
         ) : null}
+        {changed && preview.data?.has_public_link ? <PublicLinkNotice lowering={lowering} /> : null}
         {changed && lowering && preview.data ? (
           <Checkbox
             checked={understood}

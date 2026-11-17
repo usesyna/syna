@@ -1,0 +1,182 @@
+{
+  "untitled": "Senza titolo",
+  "cancel": "Annulla",
+  "close": "Chiudi",
+  "button": {
+    "share": "Condividi",
+    "public": "Pubblica"
+  },
+  "dialog": {
+    "title": "Condividi sul web",
+    "loading": "Caricamento dello stato di condivisione"
+  },
+  "options": {
+    "subpages": "Includi le sottopagine",
+    "subpagesHelp": "Chi legge può aprire anche le pagine contenute in questa, fino al suo livello.",
+    "expiry": "Il link funziona",
+    "date": "Ultimo giorno in cui il link funziona",
+    "expiries": {
+      "never": "Finché non smetti di condividere",
+      "1": "Per 1 giorno",
+      "7": "Per 7 giorni",
+      "30": "Per 30 giorni",
+      "date": "Fino a una data…"
+    }
+  },
+  "preview": {
+    "heading": "Chiunque abbia il link può leggere questa pagina senza accedere.",
+    "headingChange": "Con questa modifica, chiunque abbia il link può leggere:",
+    "headingResume": "Riprendere la condivisione rende di nuovo pubblica la pagina, com'è adesso:",
+    "subpages_one": "e {{count}} sottopagina",
+    "subpages_other": "e {{count}} sottopagine",
+    "noSubpages": "Nessuna sottopagina è condivisibile a questo livello",
+    "attachments_one": "{{count}} file o immagine si può aprire e scaricare",
+    "attachments_other": "{{count}} file e immagini si possono aprire e scaricare",
+    "noAttachments": "Nessun file o immagine",
+    "hidden": "Resta privato, al suo posto compare un segnaposto:",
+    "citations_one": "{{count}} citazione della memoria",
+    "citations_other": "{{count}} citazioni della memoria",
+    "pageMentions_one": "{{count}} link a una pagina fuori dalla condivisione",
+    "pageMentions_other": "{{count}} link a pagine fuori dalla condivisione",
+    "people_one": "{{count}} menzione di una persona",
+    "people_other": "{{count}} menzioni di persone",
+    "workspaceShown": "Compare il nome {{name}}.",
+    "workspaceHidden": "Il nome dello spazio di lavoro non compare.",
+    "expires": "Il link smette di funzionare il {{date}}.",
+    "noExpiry": "Il link funziona finché non smetti di condividere.",
+    "comments": "I commenti restano sempre privati."
+  },
+  "create": {
+    "lead": "Pubblica sul web una copia in sola lettura di questa pagina. Segue le tue modifiche e puoi smettere di condividerla quando vuoi.",
+    "submit": "Pubblica",
+    "done": "La pagina è pubblica",
+    "doneBody": "Il link è stato copiato negli appunti."
+  },
+  "manage": {
+    "address": "Link pubblico",
+    "open": "Apri la pagina pubblica",
+    "views_one": "{{count}} visita",
+    "views_other": "{{count}} visite",
+    "lastViewed": "l'ultima {{time}}",
+    "sharedBy": "condivisa da {{name}} il {{date}}",
+    "settings": "Impostazioni del link",
+    "save": "Salva le modifiche",
+    "saved": "Link aggiornato",
+    "resume": "Condividi di nuovo",
+    "resumed": "La pagina è di nuovo pubblica",
+    "stop": "Smetti di condividere",
+    "stopped": "Condivisione interrotta",
+    "stoppedBody": "Il link non funziona più."
+  },
+  "stop": {
+    "title": "Smettere di condividere questa pagina?",
+    "body": "Il link smette subito di funzionare. Chi lo apre vede che non è più disponibile.",
+    "again": "Se la condividi di nuovo più avanti, il link sarà nuovo: quello vecchio non torna più.",
+    "confirm": "Smetti di condividere"
+  },
+  "status": {
+    "active": "Pubblica.",
+    "activeForever": "Chiunque abbia il link può leggerla, finché non smetti di condividerla.",
+    "activeUntil": "Chiunque abbia il link può leggerla fino al {{date}}.",
+    "suspendedLabel": "In pausa",
+    "expiredLabel": "Scaduto",
+    "unavailableLabel": "Non raggiungibile",
+    "suspended": {
+      "level_raised": "La pagina è stata portata sopra il livello a cui era stata condivisa, quindi il link si è fermato. Controlla cosa contiene, poi condividila di nuovo.",
+      "trashed": "La pagina è finita nel cestino, quindi il link si è fermato.",
+      "moved": "La pagina è stata spostata in un altro progetto, quindi il link si è fermato. Condividila di nuovo se deve restare pubblica.",
+      "setting_off": "I link pubblici sono stati disattivati per questo spazio di lavoro, quindi il link si è fermato.",
+      "other": "Il link si è fermato dopo una modifica alla pagina."
+    },
+    "expired": "Il link è scaduto il {{date}}. Scegli una nuova data di fine per condividerla di nuovo.",
+    "unavailable": "Il link esiste ma al momento non è raggiungibile: i link pubblici sono disattivati su questo server, oppure chi ha condiviso la pagina non può più pubblicarla."
+  },
+  "above": {
+    "body": "È pubblicata tramite il link di <a>{{title}}</a>, che include le sue sottopagine. Puoi cambiare o interrompere la condivisione da lì.",
+    "bodyHidden": "È pubblicata tramite il link di una pagina che la contiene, insieme alle sue sottopagine."
+  },
+  "reader": {
+    "public": "Questa pagina è pubblica: chiunque abbia il link può leggerla senza accedere.",
+    "manageHint": "Il link e la possibilità di interrompere la condivisione sono solo per chi può condividere pagine in questo spazio di lavoro."
+  },
+  "cannot": {
+    "title": "Non puoi condividere questa pagina sul web",
+    "instance": "I link pubblici sono disattivati su questo server Syna. Può attivarli chi gestisce il server.",
+    "workspace": "I link pubblici sono disattivati in questo spazio di lavoro. Può attivarli un amministratore da Impostazioni, Condivisione.",
+    "workspaceAdmin": "I link pubblici sono disattivati in questo spazio di lavoro. Puoi attivarli da <a>Impostazioni, Condivisione</a>.",
+    "admins": "In questo spazio di lavoro solo gli amministratori possono condividere pagine sul web. Chiedi a uno di loro.",
+    "editors": "Solo chi può modificare questa pagina può condividerla sul web. Chiedi a chi modifica il progetto.",
+    "clearance": "Questa pagina è sopra il tuo livello di accesso, quindi non puoi pubblicarla.",
+    "trash": "Le pagine nel cestino non si possono condividere. Ripristinala prima.",
+    "other": "Chiedi a un amministratore dello spazio di lavoro."
+  },
+  "public": {
+    "loading": "Caricamento della pagina",
+    "loadingTitle": "Caricamento…",
+    "goneTitle": "Questa pagina non è disponibile",
+    "goneBody": "Il link potrebbe essere scaduto o disattivato, oppure non è completo. Chiedine uno nuovo a chi te l'ha mandato.",
+    "throttledTitle": "Troppe richieste",
+    "throttledBody": "Questa pagina è stata richiesta troppe volte. Aspetta un minuto e ricarica.",
+    "publishedWith": "Pubblicato con Syna",
+    "breadcrumb": "Dove si trova questa pagina",
+    "pages": "Pagine",
+    "pagesCount_one": "{{count}} pagina",
+    "pagesCount_other": "{{count}} pagine",
+    "subpages": "Pagine contenute",
+    "checked": "Fatto",
+    "unchecked": "Da fare",
+    "imageUnavailable": "Immagine non condivisa",
+    "privatePage": "Pagina privata",
+    "source": "Fonte",
+    "someone": "Qualcuno"
+  },
+  "levelWarning": {
+    "raise": "Questa pagina è pubblica. Alzarne il livello la toglie dal link pubblico finché qualcuno non la condivide di nuovo.",
+    "lower": "Questa pagina è pubblica. Abbassarne il livello non allarga il link: continua a mostrare solo ciò che era stato condiviso."
+  },
+  "admin": {
+    "title": "Condivisione",
+    "lead": "Le pagine pubblicate sul web con un link che chiunque può aprire, e chi può pubblicarle.",
+    "who": "Chi può condividere pagine sul web",
+    "whoHelp": "Pubblicare mostra sempre un'anteprima di ciò che diventa pubblico e viene registrato nelle attività.",
+    "modes": {
+      "off": "Nessuno",
+      "offHelp": "Le pagine non si possono pubblicare. Riattivandolo, i link in pausa non ripartono da soli.",
+      "admins": "Amministratori",
+      "adminsHelp": "Proprietari e amministratori possono pubblicare le pagine che leggono.",
+      "editors": "Chi modifica e amministratori",
+      "editorsHelp": "Chi può modificare una pagina può pubblicarla, fino al proprio livello di accesso."
+    },
+    "saved": {
+      "off": "I link pubblici sono disattivati",
+      "admins": "Gli amministratori possono condividere pagine sul web",
+      "editors": "Chi modifica e gli amministratori possono condividere pagine sul web"
+    },
+    "showName": "Mostra il nome dello spazio di lavoro nelle pagine pubbliche",
+    "showNameHelp": "Chi legge vede {{name}} sopra il titolo.",
+    "nameSaved": "Salvato",
+    "instanceOff": "I link pubblici sono disattivati su questo server Syna: nessuno può pubblicare, qualunque sia questa impostazione. Può attivarli chi gestisce il server.",
+    "offTitle": "Disattivare i link pubblici?",
+    "offBody_one": "{{count}} pagina è pubblica in questo momento. Il suo link smette subito di funzionare e resta in pausa finché qualcuno non la condivide di nuovo.",
+    "offBody_other": "{{count}} pagine sono pubbliche in questo momento. I loro link smettono subito di funzionare e restano in pausa finché qualcuno non le condivide di nuovo.",
+    "offConfirm": "Disattiva e interrompi le condivisioni",
+    "links": "Link pubblici",
+    "empty": "Nessuna pagina è condivisa sul web",
+    "emptyHint": "I link compaiono qui quando qualcuno pubblica una pagina dal suo pulsante Condividi.",
+    "hiddenPage": "Una pagina a cui non hai accesso",
+    "sharedBy": "Condivisa da {{name}} il {{date}}",
+    "sharedOn": "Condivisa il {{date}}",
+    "expires": "scade il {{date}}",
+    "noExpiry": "senza scadenza",
+    "viewed_one": "{{count}} visita, l'ultima {{time}}",
+    "viewed_other": "{{count}} visite, l'ultima {{time}}",
+    "notViewed": "non ancora aperta",
+    "withSubpages": "con sottopagine",
+    "status": {
+      "active": "Pubblica",
+      "suspended": "In pausa",
+      "expired": "Scaduto",
+      "unavailable": "Non raggiungibile"
+    }
+  }
+}

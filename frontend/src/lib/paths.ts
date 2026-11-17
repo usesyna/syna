@@ -24,7 +24,7 @@ export const paths = {
   admin: (section?: AdminSection) => (section ? `/admin/${section}` : '/admin'),
 }
 
-export type SettingsSection = 'projects' | 'access' | 'levels' | 'models' | 'activity'
+export type SettingsSection = 'projects' | 'access' | 'levels' | 'models' | 'activity' | 'sharing'
 export type AdminSection = 'status' | 'usage' | 'activity'
 
 /**

@@ -1,0 +1,260 @@
+/*
+ * A page read through a public link: the typography of the page editor
+ * (pages/editor/editor.css), drawn from the document without the editor.
+ */
+
+.syna-public-doc {
+  font-size: var(--text-lg);
+  line-height: var(--leading-relaxed);
+  color: var(--color-fg);
+  overflow-wrap: break-word;
+}
+
+.syna-public-doc > :first-child {
+  margin-top: 0;
+}
+
+.syna-public-doc :is(p, blockquote, pre, figure, .table, .callout, details) {
+  margin-top: var(--space-3);
+}
+
+.syna-public-doc :is(h2, h3, h4, h5, h6) {
+  margin-top: var(--space-10);
+  font-family: var(--font-display);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-heading);
+  line-height: var(--leading-snug);
+}
+.syna-public-doc h2 {
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-display);
+}
+.syna-public-doc h3 {
+  font-size: var(--text-2xl);
+}
+.syna-public-doc :is(h4, h5, h6) {
+  margin-top: var(--space-8);
+  font-size: var(--text-xl);
+}
+.syna-public-doc :is(h2, h3, h4, h5, h6) + p {
+  margin-top: var(--space-2);
+}
+
+.syna-public-doc :is(ul, ol) {
+  margin-top: var(--space-3);
+  padding-left: var(--space-6);
+}
+.syna-public-doc ul {
+  list-style: disc;
+}
+.syna-public-doc ol {
+  list-style: decimal;
+}
+.syna-public-doc li {
+  padding-block: calc(var(--space-1) * 0.75);
+}
+.syna-public-doc li::marker {
+  color: var(--color-fg-subtle);
+}
+.syna-public-doc .nested {
+  padding-left: var(--space-6);
+}
+.syna-public-doc li > .nested {
+  padding-left: 0;
+}
+
+.syna-public-doc ul.is-checklist {
+  list-style: none;
+  padding-left: 0;
+}
+.syna-public-doc li.check {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: start;
+}
+.syna-public-doc li.check > .nested {
+  grid-column: 2;
+}
+.syna-public-doc li.check .box {
+  width: 16px;
+  height: 16px;
+  margin-top: calc((1em * var(--leading-relaxed) - 16px) / 2);
+  border: 1.5px solid var(--color-border-control);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+}
+.syna-public-doc li.check .box {
+  display: grid;
+  place-items: center;
+}
+.syna-public-doc li.check.is-checked .box {
+  border-color: var(--color-secondary);
+  background: var(--color-secondary);
+}
+.syna-public-doc li.check.is-checked .box::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  background: var(--color-on-secondary);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+.syna-public-doc li.check.is-checked > span:not(.box) {
+  color: var(--color-fg-subtle);
+  text-decoration: line-through;
+  text-decoration-color: var(--color-fg-disabled);
+}
+
+.syna-public-doc blockquote {
+  border-left: 2px solid var(--color-border-strong);
+  padding-left: var(--space-4);
+  color: var(--color-fg-muted);
+}
+
+.syna-public-doc hr {
+  margin-block: var(--space-6);
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.syna-public-doc pre {
+  overflow-x: auto;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  line-height: var(--leading-normal);
+}
+
+.syna-public-doc :not(pre) > code {
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  background: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+}
+
+.syna-public-doc .table {
+  overflow-x: auto;
+}
+.syna-public-doc table {
+  border-collapse: collapse;
+  font-size: var(--text-md);
+  line-height: var(--leading-normal);
+}
+.syna-public-doc :is(th, td) {
+  border: 1px solid var(--color-border);
+  padding: var(--space-1-5) var(--space-3);
+  text-align: left;
+  vertical-align: top;
+}
+.syna-public-doc th {
+  background: var(--color-subtle);
+  font-weight: var(--weight-semibold);
+}
+
+.syna-public-doc figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-md);
+}
+.syna-public-doc figure[style*='center'] img {
+  margin-inline: auto;
+}
+.syna-public-doc figure[style*='right'] img {
+  margin-left: auto;
+}
+.syna-public-doc figcaption {
+  margin-top: var(--space-2);
+  color: var(--color-fg-subtle);
+  font-size: var(--text-sm);
+}
+
+.syna-public-doc a {
+  color: var(--color-secondary-text);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--color-secondary-text) 40%, transparent);
+  text-underline-offset: 3px;
+}
+.syna-public-doc a:hover {
+  text-decoration-color: currentColor;
+}
+
+.syna-public-doc .mention {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--color-subtle);
+  color: var(--color-fg);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+.syna-public-doc .mention:hover {
+  background: var(--color-muted);
+}
+.syna-public-doc .mention svg {
+  align-self: center;
+  color: var(--color-fg-subtle);
+}
+
+.syna-public-doc :is(.placeholder, .unavailable) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--color-muted);
+  color: var(--color-fg-subtle);
+  font-size: 0.9em;
+}
+.syna-public-doc :is(.placeholder, .unavailable) svg {
+  width: 12px;
+  height: 12px;
+}
+
+.syna-public-doc .callout {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-subtle);
+  line-height: var(--leading-normal);
+}
+.syna-public-doc .callout > svg {
+  margin-top: 0.25em;
+  color: var(--color-fg-subtle);
+}
+.syna-public-doc .callout.is-decision {
+  border-color: transparent;
+  background: var(--color-secondary-soft);
+}
+.syna-public-doc .callout.is-decision > svg {
+  color: var(--color-secondary-text);
+}
+.syna-public-doc .callout.is-warning {
+  border-color: transparent;
+  background: var(--color-warning-soft);
+}
+.syna-public-doc .callout.is-warning > svg {
+  color: var(--color-warning-text);
+}
+
+.syna-public-doc details > summary {
+  cursor: pointer;
+  list-style-position: outside;
+}
+.syna-public-doc details > summary > :is(h2, h3, h4, h5, h6) {
+  display: inline;
+}
+.syna-public-doc details > .nested {
+  padding-left: var(--space-6);
+}
