@@ -212,51 +212,30 @@ const slots = {
     await s.context.close();
   },
 
-  // The #launch channel as Daniel, with the sidebar's conversations.
+  // The #launch channel as Daniel: the working sheet, without the sidebar.
   async conversation() {
-    const s = await signIn(DANIEL, { width: 1200, height: 760 });
+    // Wide enough for the channel's name and topic in the top bar.
+    const s = await signIn(DANIEL, { width: 1180, height: 760 });
     const channels = await s.api(`/workspaces/${s.workspace.id}/conversations`);
     const launch = channels.find((c) => c.kind === 'channel' && c.name === 'launch');
     if (!launch) throw new Error('The #launch channel of the sample is missing.');
     await open(s.page, `${s.ws}/c/${launch.id}`);
     await quiet(s.page);
-    await shoot(s.page, 'conversation');
+    await shoot(sheet(s.page), 'conversation');
     await s.context.close();
   },
 
-  // The launch tasks database in its board view, grouped by status.
-  async 'database-board'() {
-    const s = await signIn(DANIEL, { width: 1200, height: 760 });
-    await open(s.page, await s.pageUrl('Launch tasks'));
-    const tab = s.page.getByRole('tab', { name: 'By status' });
-    if (await tab.count()) {
-      await tab.first().click();
-      await settle(s.page);
-    }
-    await quiet(s.page);
-    await shoot(s.page, 'database-board');
-    await s.context.close();
-  },
-
-  // A whiteboard of the engineering project, drawn together by the team.
+  // A whiteboard of the engineering project: the working sheet, without the sidebar.
   async whiteboard() {
-    const s = await signIn(DANIEL, { width: 1200, height: 760 });
+    const s = await signIn(DANIEL, { width: 1180, height: 720 });
     await open(s.page, await s.pageUrl('How offline changes reach the planner'));
     await s.page.locator('canvas').first().waitFor();
     await s.page.waitForTimeout(1500);
     await quiet(s.page);
-    await shoot(s.page, 'whiteboard');
+    await shoot(sheet(s.page), 'whiteboard');
     await s.context.close();
   },
 
-  // A project's own page with its tabs, as the owner: the engineering project.
-  async 'project-tabs'() {
-    const s = await signIn(MAYA, { width: 1200, height: 760 });
-    await open(s.page, `${s.ws}/p/${s.project('Engineering').slug}`);
-    await quiet(s.page);
-    await shoot(s.page, 'project-tabs');
-    await s.context.close();
-  },
 };
 
 /** Screenshots one above the other, 8 CSS pixels apart, on a transparent ground. */

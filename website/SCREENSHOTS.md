@@ -28,9 +28,7 @@ Run it again whenever the app's look changes, look at every PNG, and commit them
 | `levels` | Workspace settings, Confidentiality levels: the four levels with how many members can see each. The working sheet. | Maya Lindqvist | 1020 × 700 |
 | `ceiling` | Workspace settings, Models and usage, the section "External processing limit" with "Up to Internal" chosen in the form (not saved). The section with a margin. | Maya Lindqvist | 1020 × 820 |
 | `connection-health` | Sources: the counts and the shared connections "Dispatch repository" (paused sample connection) and "Helpdesk tickets" (listening). The working sheet. | Maya Lindqvist | 1020 × 620 |
-| `conversation` | The channel #launch with its messages, reactions, a thread and references to pages, next to the sidebar. The whole window. | Daniel Okafor | 1200 × 760 |
-| `database-board` | The database "Launch tasks" in its view "By status", a board grouped by status. The whole window. | Daniel Okafor | 1200 × 760 |
-| `whiteboard` | The whiteboard "How offline changes reach the planner" of the Engineering project. The whole window. | Daniel Okafor | 1200 × 760 |
-| `project-tabs` | The project Engineering on its own page: header, tabs (Overview, Review inbox, Memories, Automations, Health, Graph, Settings), pages and whiteboards. The whole window. | Maya Lindqvist | 1200 × 760 |
+| `conversation` | The channel #launch with its messages, reactions, a thread and references to pages. The working sheet. | Daniel Okafor | 1180 × 760 |
+| `whiteboard` | The whiteboard "How offline changes reach the planner" of the Engineering project. The working sheet. | Daniel Okafor | 1180 × 720 |
 
 No real names, addresses or tokens appear: only the sample's own. The dates in the sample are relative to the day it was seeded, so "7 minutes ago" and similar change between runs.
