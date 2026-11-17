@@ -3,6 +3,7 @@ import { getDefaultReactSlashMenuItems } from '@blocknote/react'
 import type { DefaultReactSuggestionItem } from '@blocknote/react'
 import type { TFunction } from 'i18next'
 import { FileSymlink, Flag, Quote } from 'lucide-react'
+import { livingBlockSlashItem } from '@/features/automations/living/slash'
 import { openReferencePicker } from './ReferenceMenu'
 import type { PageEditor } from './schema'
 
@@ -56,5 +57,5 @@ export function slashMenuItems(
       onItemClick: () => openReferencePicker(editor, 'page'),
     },
   ]
-  return [...items, ...references]
+  return [...items, ...references, livingBlockSlashItem(editor)]
 }

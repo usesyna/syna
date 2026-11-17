@@ -7,6 +7,7 @@ import { SuggestionMenuController, useCreateBlockNote } from '@blocknote/react'
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { identityFor } from '@/components/ui/Avatar'
+import { LivingBlockHost } from '@/features/automations/living/LivingBlockHost'
 import { initialSnapshot, SETTLE_MS, syncStatus } from '../page/syncStatus'
 import type { SyncSnapshot } from '../page/syncStatus'
 import './editor.css'
@@ -193,6 +194,7 @@ function BoundEditor({
         getItems={async (query) => filterSuggestionItems(slashMenuItems(editor, t), query)}
       />
       <ReferenceMenu />
+      <LivingBlockHost />
       {suggestionMenus.map((menu) => (
         <SuggestionMenuController
           key={menu.triggerCharacter}
