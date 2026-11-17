@@ -48,6 +48,7 @@ WRITE_TOOLS = {
     "create_view",
     "update_view",
     "delete_view",
+    "import_csv",
 }
 READ_TOOLS = {
     "ask",
@@ -309,6 +310,7 @@ async def test_no_tool_reaches_a_privilege_path(
             "create_view": {"database_id": database_id, "name": "Board", "layout": "board"},
             "update_view": {"database_id": database_id, "view_id": view_id, "name": "All"},
             "delete_view": {"database_id": database_id, "view_id": view_id},
+            "import_csv": {"database_id": database_id, "csv": "Name\nPump C\n", "dry_run": False},
         }
         assert listed == set(calls) | {"create_page"}
         for name, arguments in calls.items():

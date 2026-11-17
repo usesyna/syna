@@ -949,3 +949,51 @@ async def test_view_writes_refuse_like_the_api(api: Api, world: World, tasks: di
     for name, response in rest.items():
         assert response.status_code == 403, (name, response.text)
         assert tools[name].error["code"] == response.json()["code"], name
+
+
+async def test_import_csv_reports_then_creates_rows(api: Api, world: World, tasks: dict) -> None:
+    database_id = tasks["database"]["id"]
+    text = "Name,Status,Points,Colour\nAlpha,Todo,2,red\nBeta,Blocked,x,blue\n"
+    rest_client, viewer = await api.token(world.viewer)
+    rest = await rest_client.post(f"/databases/{database_id}/import", json={"csv": text})
+    async with connect(await token(api, world.editor)) as client:
+        report = await ok(client, "import_csv", database_id=database_id, csv=text)
+        unchanged = await ok(client, "query_database", database_id=database_id)
+        applied = await ok(
+            client,
+            "import_csv",
+            database_id=database_id,
+            csv=text,
+            mapping={"Colour": "notes"},
+            dry_run=False,
+        )
+        imported = await ok(
+            client, "query_database", database_id=database_id, search="a", limit=100
+        )
+        too_long = await call(
+            client, "import_csv", database_id=database_id, csv="Name\n" + "x" * 1_000_000
+        )
+        empty = await call(client, "import_csv", database_id=database_id, csv="Colour\nred\n")
+    async with connect(viewer["token"]) as client:
+        refused = await call(client, "import_csv", database_id=database_id, csv=text)
+
+    columns = {column["name"]: column for column in report.data["columns"]}
+    assert report.data["applied"] is False
+    assert report.data["rows"] == 2
+    assert columns["Status"]["action"] == "map"
+    assert columns["Status"]["new_options"] == ["Blocked"]
+    assert columns["Points"]["invalid"] == 1
+    assert columns["Colour"]["action"] == "skip"
+    assert "Nothing written yet: 2 rows would be imported." in report.text
+    assert unchanged.data["total"] == 2
+    assert applied.data["applied"] is True
+    assert applied.data["created"] == 2
+    rows_ = {row["title"]: row for row in imported.data["rows"]}
+    assert rows_["Beta"]["values"][tasks["status"]["id"]]["value"] == "Blocked"
+    assert rows_["Alpha"]["values"][tasks["notes"]["id"]]["value"] == "red"
+    assert too_long.error["code"] == "request.invalid"
+    assert empty.error["code"] == "database.invalid"
+    assert refused.error["code"] == rest.json()["code"] == "permission.role_required"
+    [event] = await mcp_writes(api, world, "import_csv")
+    assert (event["target_type"], event["target_id"]) == ("database", database_id)
+    assert event["metadata"]["rows"] == 2

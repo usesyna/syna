@@ -288,6 +288,7 @@ INTERNAL_TOOLS = {
     "create_view",
     "update_view",
     "delete_view",
+    "import_csv",
     # Syna's own team conversations, with the conversations option.
     "list_conversations",
     "read_conversation",

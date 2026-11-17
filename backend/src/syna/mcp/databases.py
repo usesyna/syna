@@ -23,7 +23,7 @@ from pydantic import Field, StringConstraints
 from sqlalchemy import select
 
 from syna import permissions
-from syna.databases import calculations, rows, service, views
+from syna.databases import calculations, csvio, rows, service, views
 from syna.databases.access import DatabaseAccess, get_database, load_database
 from syna.databases.access import get_row as get_row_access
 from syna.databases.models import DatabaseView, DatabaseViewLayout
@@ -1429,4 +1429,108 @@ async def delete_view(call: Call, args: DeleteView) -> Outcome:
     return Outcome(
         {"database_id": found.id, "views": [_view(v) for v in remaining]},
         "\n".join(["Deleted the view. Views left:", *(_view_line(v, schema) for v in remaining)]),
+    )
+
+
+# --- Import -----------------------------------------------------------------
+
+CSV_MAX_CHARS = 1_000_000
+
+
+class ImportCsv(Arguments):
+    database_id: Id
+    csv: str = Field(
+        min_length=1,
+        max_length=CSV_MAX_CHARS,
+        description=(
+            f"The CSV text, with a header row (at most {csvio.IMPORT_ROW_LIMIT} rows and "
+            f"{csvio.IMPORT_COLUMN_LIMIT} columns)."
+        ),
+    )
+    mapping: dict[str, str | None] = Field(
+        default_factory=dict,
+        max_length=csvio.IMPORT_COLUMN_LIMIT,
+        description=(
+            "{column: property id or name, or null to skip it}. Other columns go to the "
+            "property of the same name."
+        ),
+    )
+    create_missing: bool = Field(
+        default=False, description="Add a text property for each column that matches none."
+    )
+    dry_run: bool = Field(
+        default=True, description="true (the default): only report what the import would do."
+    )
+
+
+@tool(
+    "import_csv",
+    ImportCsv,
+    target="database",
+    writes=True,
+    description=(
+        "Add rows to a database you can edit from CSV text given here. With dry_run (the "
+        "default) nothing is written: it reports how each column maps to a property and how "
+        "many cells cannot be read. Run it again with dry_run false to create the rows; "
+        "options missing from a select are added."
+    ),
+)
+async def import_csv(call: Call, args: ImportCsv) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    schema = Schema(found.database.properties)
+    mapping = {
+        column: _property_id(schema, target) if target else None
+        for column, target in args.mapping.items()
+    }
+    outcome = await csvio.import_csv(
+        call.session,
+        call.principal,
+        found,
+        csv_text=args.csv,
+        mapping=mapping,
+        create_missing=args.create_missing,
+        dry_run=args.dry_run,
+    )
+    if outcome.applied:
+        await _audit_write(
+            call,
+            workspace_id=found.page.workspace_id,
+            target_type="database",
+            target_id=found.id,
+            rows=len(outcome.created),
+        )
+    columns = []
+    for column in outcome.columns:
+        entry = dict(column.__dict__)
+        # A column of many different values could name thousands of options.
+        entry["new_options_count"] = len(column.new_options)
+        entry["new_options"] = column.new_options[:CLIP_ITEMS]
+        columns.append(entry)
+    lines = []
+    for column in columns:
+        where = column["property_name"] or column["name"]
+        line = f"- {column['name']}: {column['action']}"
+        if column["action"] != "skip":
+            line += f" to {where} ({column['type']})"
+        if column["invalid"]:
+            line += f", {column['invalid']} cells cannot be read"
+        if column["new_options"]:
+            line += f", new options {', '.join(column['new_options'][:20])}"
+        if column["reason"]:
+            line += f" ({column['reason']})"
+        lines.append(line)
+    head = (
+        f"Imported {len(outcome.created)} rows."
+        if outcome.applied
+        else f"Nothing written yet: {outcome.rows} rows would be imported."
+    )
+    return Outcome(
+        {
+            "database_id": found.id,
+            "applied": outcome.applied,
+            "rows": outcome.rows,
+            "created": len(outcome.created),
+            "columns": columns,
+        },
+        "\n".join([head, "Columns:", *lines]),
     )
