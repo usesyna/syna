@@ -116,8 +116,6 @@ function SettingsForm({ project }: { project: Project }) {
     level !== project.default_level_rank ||
     review !== project.fact_review_mode
 
-  const changedVisibility = visibility !== project.visibility
-
   const save = useMutation({
     mutationFn: (confirmWidening: boolean) =>
       unwrap(
@@ -126,8 +124,6 @@ function SettingsForm({ project }: { project: Project }) {
           body: {
             name: trimmed !== project.name ? trimmed : undefined,
             visibility: visibility !== project.visibility ? visibility : undefined,
-            // The dialog above is the confirmation the API asks for before opening a project.
-            confirm_widening: visibility === 'workspace' && changedVisibility ? true : undefined,
             default_level_rank: level !== project.default_level_rank ? level : undefined,
             fact_review_mode: review !== project.fact_review_mode ? review : undefined,
             ...(confirmWidening ? { confirm_widening: true } : {}),
