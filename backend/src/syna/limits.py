@@ -24,6 +24,10 @@ MB = 1024 * 1024
 
 # Scheduled messages waiting to be sent, per person.
 MAX_SCHEDULED_MESSAGES_PER_PERSON = 100
+# The sidebar layout of a person in a workspace: entries in each list, and the
+# whole layout as JSON.
+SIDEBAR_LIST_MAX = 500
+SIDEBAR_LAYOUT_MAX_BYTES = 128 * 1024
 # A custom emoji: the bytes of its image, and its width and height in pixels.
 EMOJI_MAX_BYTES = 128 * 1024
 EMOJI_MAX_PIXELS = 128
