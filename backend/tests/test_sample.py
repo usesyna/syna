@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
 from syna.auth.models import PersonalAccessToken, User
+from syna.comments import targets as comment_targets
+from syna.comments.models import Comment, CommentThread
 from syna.connections.models import (
     Connection,
     ConnectionRun,
@@ -462,3 +464,31 @@ async def test_the_launch_project_has_a_feedback_database(
     assert len(read.json()["rows"]) == len(rows) - 1
     assert (await clients["reader"].get(f"/database-rows/{restricted[0].id}")).status_code == 404
     assert all(hit["level_rank"] <= 10 for hit in await _search(clients["reader"], "regions"))
+
+
+async def test_pages_carry_comment_threads(
+    seeded: demo.DemoResult, db: AsyncSession, clients: dict[str, AsyncClient]
+) -> None:
+    workspace_id = seeded.workspace_id
+    threads = list(
+        await db.scalars(select(CommentThread).where(CommentThread.workspace_id == workspace_id))
+    )
+    assert len(threads) == 3
+    [anchored] = [thread for thread in threads if thread.anchored]
+    plan = await db.scalar(
+        select(Page.content_json).where(
+            Page.id == (await _page(db, workspace_id, "launch-plan")).id
+        )
+    )
+    assert str(anchored.id) in comment_targets.anchors(plan)
+    assert len([thread for thread in threads if thread.resolved_at]) == 1
+    mentioned = await db.scalars(
+        select(Comment.mentioned_user_ids).where(Comment.thread_id == anchored.id)
+    )
+    assert (await _user(db, "support")).id in {user for ids in mentioned for user in ids}
+    pricing = await _page(db, workspace_id, "pricing")
+    [hidden] = [thread for thread in threads if thread.target_id == pricing.id]
+    assert (await clients["reader"].get(f"/comment-threads/{hidden.id}")).status_code == 404
+    assert (await clients["writer"].get(f"/comment-threads/{hidden.id}")).status_code == 200
+    shown = (await clients["reader"].get(f"/comment-threads/{anchored.id}")).json()
+    assert shown["thread"]["detached"] is False
