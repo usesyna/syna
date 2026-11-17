@@ -343,7 +343,9 @@ async def test_creating_a_webhook_or_rotating_its_secret_needs_a_browser_session
     assert refused.status_code == 403
     assert refused.json()["code"] == "auth.session_required"
     still = await anonymous.post(
-        path(webhook), json={"text": "one"}, headers={"Authorization": f"Bearer {webhook['secret']}"}
+        path(webhook),
+        json={"text": "one"},
+        headers={"Authorization": f"Bearer {webhook['secret']}"},
     )
     assert still.status_code == 200
     assert (await world.editor.client.post(f"/webhooks/{webhook['id']}/secret")).status_code == 200
