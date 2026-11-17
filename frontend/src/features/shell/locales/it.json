@@ -29,6 +29,7 @@
     "account": "Account",
     "switchTo": "Passa a {{name}}",
     "accountSettings": "Account e preferenze",
+    "security": "Sicurezza e verifica in due passaggi",
     "tokens": "Token di accesso",
     "signOut": "Esci"
   },

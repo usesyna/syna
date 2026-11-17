@@ -9,6 +9,7 @@ import {
   PenLine,
   ServerCog,
   Settings,
+  ShieldCheck,
   UserRound,
   Users,
 } from 'lucide-react'
@@ -23,6 +24,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
+import { useSyncLanguage } from '@/features/account/useSyncLanguage'
 import { PaletteSearch } from '@/features/search/PaletteSearch'
 import { useSourceShell } from '@/features/sources/useSourceShell'
 import { lastWorkspace, paths, rememberWorkspace } from '@/lib/paths'
@@ -51,6 +53,7 @@ export function ShellLayout() {
   const me = useMe().data!
   const label = useWorkspaceLabel()
   const signOut = useSignOut()
+  useSyncLanguage()
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [creatingProject, setCreatingProject] = useState(false)
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
@@ -221,6 +224,13 @@ export function ShellLayout() {
       group: tShell('palette.account'),
       icon: <UserRound aria-hidden />,
       onSelect: () => void navigate(paths.account),
+    },
+    {
+      id: 'security',
+      label: tShell('palette.security'),
+      group: tShell('palette.account'),
+      icon: <ShieldCheck aria-hidden />,
+      onSelect: () => void navigate(paths.security),
     },
     {
       id: 'tokens',
