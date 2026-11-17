@@ -47,11 +47,11 @@ function place(editor: PageEditor, anchorId: string, block: NewBlock): string | 
   const anchor = editor.getBlock(anchorId)
   const last = editor.document[editor.document.length - 1]
   if (!anchor && !last) return null
-  const placed =
-    anchor && isEmptyParagraph(anchor)
-      ? editor.replaceBlocks([anchor], [block]).insertedBlocks
-      : editor.insertBlocks([block], anchor ?? last!, 'after')
-  return placed[0]?.id ?? null
+  // The empty line turns into the block, as the editor's own "/" entries do. Replacing it would
+  // let the editor tidy the layout around it: a column list whose other columns are still
+  // empty would dissolve.
+  if (anchor && isEmptyParagraph(anchor)) return editor.updateBlock(anchor, block).id
+  return editor.insertBlocks([block], anchor ?? last!, 'after')[0]?.id ?? null
 }
 
 /**

@@ -327,3 +327,33 @@ test('on a phone the editor stacks the columns in reading order', async () => {
   await page.setViewportSize(WINDOW)
   expect(problems).toEqual([])
 })
+
+test('a database made in a new, empty column list keeps the columns', async () => {
+  await page.goto(pageUrl)
+  await expect(columnsOf(page)).toHaveCount(2)
+  // Two empty columns at the end of the page, then a database in the first of them.
+  await editor(page).locator(':scope > .bn-block-group > .bn-trailing-block').click()
+  await page.keyboard.type('/2 col')
+  await page.getByRole('option', { name: /^2 columns/ }).click()
+  await expect(columnsOf(page)).toHaveCount(4)
+  await page.keyboard.type('/database')
+  await page.getByRole('option', { name: /^Database – inline/ }).click()
+  const inColumn = columnsOf(page).nth(2).locator('[data-content-type=databaseView]')
+  await expect(inColumn.getByRole('grid')).toBeVisible()
+  await expect(columnsOf(page)).toHaveCount(4)
+
+  // Stored inside its column, and still there after a reload.
+  type Node = { type?: string; content?: Node[] }
+  const inside = (node: Node, column: boolean): boolean =>
+    node.type === 'databaseView'
+      ? column
+      : (node.content ?? []).some((child) => inside(child, column || node.type === 'column'))
+  await expect
+    .poll(async () => inside((await stored(adaContext.request)).content as Node, false))
+    .toBe(true)
+  await page.reload()
+  await expect(columnsOf(page)).toHaveCount(4)
+  await expect(columnsOf(page).nth(2).locator('[data-content-type=databaseView]')).toHaveCount(1)
+  await expect(textOf(page, 'Right: the pricing page')).toBeVisible()
+  expect(problems).toEqual([])
+})
