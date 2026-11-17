@@ -143,6 +143,13 @@ async def db() -> AsyncIterator[AsyncSession]:
         yield session
 
 
+# Only sessions of the test database: other suites may share the server.
+_LOCK_WAITS = text(
+    "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
+    "WHERE NOT l.granted AND a.datname = current_database()"
+)
+
+
 async def wait_until_blocked(task: asyncio.Task) -> None:
     """Wait (up to 5 seconds) until ``task`` is done or some transaction waits for a lock.
 
@@ -152,17 +159,24 @@ async def wait_until_blocked(task: asyncio.Task) -> None:
     deadline = time.monotonic() + 5
     async with engine.connect() as conn:
         while not task.done() and time.monotonic() < deadline:
-            # Only sessions of the test database: other suites may share the server.
-            waiting = await conn.scalar(
-                text(
-                    "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
-                    "WHERE NOT l.granted AND a.datname = current_database()"
-                )
-            )
+            waiting = await conn.scalar(_LOCK_WAITS)
             await conn.rollback()
             if waiting:
                 return
             await asyncio.sleep(0.01)
+
+
+async def wait_for_waiters(count: int) -> None:
+    """Wait (up to 5 seconds) until ``count`` locks of the test database are waited for."""
+    deadline = time.monotonic() + 5
+    async with engine.connect() as conn:
+        while time.monotonic() < deadline:
+            waiting = await conn.scalar(_LOCK_WAITS)
+            await conn.rollback()
+            if waiting >= count:
+                return
+            await asyncio.sleep(0.01)
+    raise AssertionError(f"{count} transactions never waited for a lock")
 
 
 @dataclass

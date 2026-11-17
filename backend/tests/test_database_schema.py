@@ -1,7 +1,6 @@
 """Databases: creation, properties, value validation and type changes."""
 
 import asyncio
-import time
 import uuid
 
 import pytest
@@ -11,9 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.databases import access, rows, service
 from syna.databases.models import DatabaseRow
 from syna.databases.properties import PropertyType
-from syna.db import SessionLocal, engine
+from syna.db import SessionLocal
 
-from .conftest import Actor, World, wait_until_blocked
+from .conftest import Actor, World, wait_for_waiters, wait_until_blocked
 from .database_support import (
     add_property,
     create_database,
@@ -561,24 +560,6 @@ async def test_a_row_created_during_a_type_change_is_checked_against_the_new_typ
     assert result.json()["rows"] == []
 
 
-async def _wait_for_waiters(count: int) -> None:
-    """Wait (up to 5 seconds) until ``count`` locks of the test database are waited for."""
-    deadline = time.monotonic() + 5
-    async with engine.connect() as conn:
-        while time.monotonic() < deadline:
-            waiting = await conn.scalar(
-                text(
-                    "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
-                    "WHERE NOT l.granted AND a.datname = current_database()"
-                )
-            )
-            await conn.rollback()
-            if waiting >= count:
-                return
-            await asyncio.sleep(0.01)
-    raise AssertionError(f"{count} transactions never waited for a lock")
-
-
 @pytest.mark.parametrize("converting", ["tasks", "projects"])
 async def test_a_row_update_and_a_type_change_of_the_other_side_never_deadlock(
     world: World, db: AsyncSession, converting: str
@@ -620,7 +601,7 @@ async def test_a_row_update_and_a_type_change_of_the_other_side_never_deadlock(
             f"/database-rows/{writer['id']}", json={"base_version": 0, "values": values}
         )
     )
-    await _wait_for_waiters(1)
+    await wait_for_waiters(1)
 
     async def convert() -> None:
         async with SessionLocal() as session:
@@ -632,7 +613,7 @@ async def test_a_row_update_and_a_type_change_of_the_other_side_never_deadlock(
             await session.commit()
 
     converting_task = asyncio.create_task(convert())
-    await _wait_for_waiters(2)
+    await wait_for_waiters(2)
     await db.rollback()
 
     response = await linking
