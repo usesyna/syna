@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime
 from syna.audiences import service as audiences
-from syna.errors import ApiError
+from syna.errors import ApiError, raise_on_unique
 from syna.messaging.access import (
     ConversationAccess,
     access_from_row,
@@ -89,6 +89,13 @@ def _require_channel(conversation: Conversation) -> None:
     if not _is_channel(conversation):
         raise _conflict(
             "not_a_channel", "A direct conversation has no settings and a fixed set of people"
+        )
+
+
+def _require_group(conversation: Conversation) -> None:
+    if conversation.kind is not ConversationKind.GROUP:
+        raise _conflict(
+            "not_a_group", "Only a group conversation changes its people: a direct one is fixed"
         )
 
 
@@ -973,6 +980,7 @@ async def set_member(
     user_id: uuid.UUID,
     *,
     is_manager: bool,
+    confirm_widening: bool = False,
 ) -> ConversationMember:
     """Add someone to a channel, or change whether they manage it.
 
@@ -980,9 +988,19 @@ async def set_member(
     private channel grows only through its managers, and only with people who
     reach its project at its level. Both, and making someone a manager, need a
     browser session.
+
+    A group conversation takes any member of the workspace its participants add (a
+    guest, only people they share a conversation with), at most
+    :data:`MAX_DIRECT_PARTICIPANTS` in all. The person reads everything already said:
+    a browser session and ``confirm_widening`` are needed, as for a private channel.
     """
     conversation = access.conversation
-    _require_channel(conversation)
+    if not _is_channel(conversation):
+        if is_manager:
+            raise _conflict("not_a_channel", "A group conversation has no managers")
+        return await _add_participant(
+            session, principal, access, user_id, confirmed=confirm_widening
+        )
     member = await _get_member(session, conversation, user_id, lock=True)
     if member is None:
         if conversation.is_private or is_manager:
@@ -1047,6 +1065,84 @@ async def set_member(
     return member
 
 
+async def _rekey(session: AsyncSession, conversation: Conversation, people: set[uuid.UUID]) -> None:
+    """The people of a group are what identifies it: opening a conversation with exactly
+    them finds this one, so no other conversation may have the same set."""
+    conversation.participant_ids = sorted(people, key=str)
+    conversation.direct_key = direct_key(conversation.participant_ids)
+    with raise_on_unique(
+        {
+            "uq_conversations_workspace_id_direct_key": lambda: _conflict(
+                "participants_taken", "A conversation with exactly these people already exists"
+            )
+        }
+    ):
+        await session.flush()
+
+
+async def _add_participant(
+    session: AsyncSession,
+    principal: Principal,
+    access: ConversationAccess,
+    user_id: uuid.UUID,
+    *,
+    confirmed: bool,
+) -> ConversationMember:
+    conversation = access.conversation
+    _require_group(conversation)
+    member = await _get_member(session, conversation, user_id, lock=True)
+    if member is not None:
+        return member
+    permissions.ensure_browser_session(principal)
+    # One change of the people at a time, and none while someone posts.
+    await session.refresh(conversation, with_for_update=ROW_LOCK)
+    people = set(conversation.participant_ids or ())
+    present = await permissions.members_with_access(
+        session, conversation.workspace_id, [user_id], guests=True
+    )
+    from syna.messaging import guests
+
+    if await guests.is_guest(session, conversation.workspace_id, access.user_id):
+        present &= await shared_with(session, conversation.workspace_id, access.user_id)
+    if not present:
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND,
+            "conversation.participant_not_found",
+            "Someone is not an active member of this workspace",
+        )
+    if len(people | {user_id}) > MAX_DIRECT_PARTICIPANTS:
+        raise _unprocessable(
+            "too_many_participants",
+            f"A group conversation has at most {MAX_DIRECT_PARTICIPANTS} people",
+            max=MAX_DIRECT_PARTICIPANTS,
+        )
+    if not confirmed:
+        said = await session.scalar(
+            select(func.count())
+            .select_from(Message)
+            .where(
+                Message.conversation_id == conversation.id,
+                Message.deleted_at.is_(None),
+                Message.author_kind != AuthorKind.SYSTEM,
+            )
+        )
+        raise _conflict(
+            "confirmation_required",
+            "The person will read everything already said in this conversation: confirm "
+            "that they should",
+            change="history",
+            messages=said or 0,
+        )
+    member = await _add_member(session, conversation, user_id)
+    await _rekey(session, conversation, people | {user_id})
+    await _emit(session, conversation, "conversation_member.add", user_id=user_id, via="add")
+    await record_system(
+        session, conversation, "member.added", actor_id=access.user_id, user_id=user_id
+    )
+    await publish_member_added(session, conversation, member)
+    return member
+
+
 async def _ensure_not_last_manager(
     session: AsyncSession, conversation: Conversation, member: ConversationMember
 ) -> None:
@@ -1083,12 +1179,20 @@ async def _ensure_not_last_manager(
 async def remove_member(
     session: AsyncSession, access: ConversationAccess, user_id: uuid.UUID
 ) -> None:
-    """Leave a channel, or remove someone from it (managers)."""
+    """Leave a channel or a group, or remove someone from it: the managers of a channel, or
+    who started a group."""
     conversation = access.conversation
-    _require_channel(conversation)
+    group = not _is_channel(conversation)
     leaving = user_id == access.user_id
-    if not leaving:
-        _require_manager(access)
+    if group:
+        _require_group(conversation)
+        if not leaving and conversation.created_by_id != access.user_id:
+            raise _forbidden(
+                "creator_required", "Only who started the conversation removes other people"
+            )
+    else:
+        if not leaving:
+            _require_manager(access)
     # One departure at a time, so that two managers cannot both leave as "not the last".
     await session.refresh(conversation, with_for_update=ROW_LOCK)
     member = await _get_member(session, conversation, user_id, lock=True)
@@ -1096,6 +1200,11 @@ async def remove_member(
         raise ApiError(
             status.HTTP_404_NOT_FOUND, "conversation.member_not_found", "Member not found"
         )
+    if group:
+        people = set(conversation.participant_ids or ())
+        if len(people) <= 2:
+            raise _conflict("group_too_small", "A group conversation keeps at least two people")
+        await _rekey(session, conversation, people - {user_id})
     await session.delete(member)
     await session.flush()
     if conversation.audience_id is not None:

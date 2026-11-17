@@ -70,8 +70,8 @@ class Conversation(UpdatedAtMixin, Base):
 
     A channel is content of its project at ``level_rank``; when ``is_private``
     it is also restricted to its members. A direct or group conversation has no
-    project and no level: it is between ``participant_ids``, a set that never
-    changes and that identifies it (``direct_key``).
+    project and no level: it is between ``participant_ids``, a set that identifies it
+    (``direct_key``) and that only a group conversation changes.
     """
 
     __tablename__ = "conversations"

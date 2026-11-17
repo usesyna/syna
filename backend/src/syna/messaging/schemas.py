@@ -142,7 +142,15 @@ class ReadersOut(BaseModel):
 
 
 class MemberAdd(BaseModel):
-    is_manager: bool = False
+    is_manager: bool = Field(
+        default=False, description="Channels only: a group conversation has no managers."
+    )
+    confirm_widening: bool = Field(
+        default=False,
+        description="Group conversations: confirm that the person reads everything already said "
+        "in it. Without it the answer is 409 `conversation.confirmation_required` with the "
+        "number of `messages` they would read.",
+    )
 
 
 class PreferencesUpdate(BaseModel):
