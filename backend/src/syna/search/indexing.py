@@ -33,7 +33,10 @@ may have had are dropped. The job sends one provider request at a time and
 checks each just before it leaves: it reads the ceiling and the items again
 and keeps those rows locked until the provider answers, so a raise, a trash or
 a lower ceiling waits for the request in flight (at most
-``REQUEST_TIMEOUT_SECONDS``) and stops whatever was not sent yet. Retryable
+``REQUEST_TIMEOUT_SECONDS``) and stops whatever was not sent yet. The request
+and the writing of its vectors never wait for a lock a change holds (the
+request is tried again a moment later, the entry is left for the next batch),
+so a change never ends in a deadlock with them. Retryable
 provider errors are retried with backoff by the job, then by the sweeper; a
 refusal that retrying cannot fix (a rejected key) sets ``failed`` with the
 reason, retried hourly or when the model changes.
@@ -54,6 +57,7 @@ import time
 import uuid
 from datetime import timedelta
 
+from psycopg.errors import LockNotAvailable
 from sqlalchemy import (
     ColumnElement,
     Select,
@@ -68,6 +72,7 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, llm
@@ -98,6 +103,8 @@ JOB_BUDGET_SECONDS = 60
 # The items of a request stay locked while it is in flight: a change of their
 # level waits for it, never longer than this.
 REQUEST_TIMEOUT_SECONDS = 30
+# A request that found its items locked by a change is tried again after this long.
+BUSY_RETRY_SECONDS = 0.5
 SWEEP_LIMIT = 200
 # Pending this long means its job was lost or gave up.
 PENDING_GRACE = timedelta(minutes=10)
@@ -383,6 +390,10 @@ async def request_reindex(
 # --- Embeddings -------------------------------------------------------------
 
 
+class _Busy(Exception):
+    """Rows a request must lock are held by a change in progress."""
+
+
 async def _set_state(
     session: AsyncSession, entry_ids: list[uuid.UUID], state: EmbeddingState, **values: object
 ) -> None:
@@ -425,27 +436,38 @@ async def _embed_request(
     those rows, so it waits for the request in flight, and the request carries
     only what may be sent at that moment. Chunks of items that may no longer be
     sent, or that are gone, are missing from the result.
+
+    The locks are never waited for: a change in progress holds some of those
+    rows and may be about to wait for others the request would hold. The
+    request raises :class:`_Busy` instead, without sending anything.
     """
     async with SessionLocal() as session:
-        workspace = await session.scalar(
-            select(Workspace).where(Workspace.id == workspace_id).with_for_update(read=True)
-        )
-        if workspace is None:
-            return {}
-        ceiling = ceiling_of(workspace)
-        items = {
-            row.id: row
-            for row in await session.execute(
-                select(MemoryItem.id, MemoryItem.title, MemoryItem.level_rank)
-                .where(
-                    MemoryItem.id.in_(list({chunk.item_id for chunk in chunks})),
-                    MemoryItem.trashed_at.is_(None),
-                )
-                .order_by(MemoryItem.id)
-                .with_for_update(read=True)
+        try:
+            workspace = await session.scalar(
+                select(Workspace)
+                .where(Workspace.id == workspace_id)
+                .with_for_update(read=True, nowait=True)
             )
-            if not _above(row.level_rank, ceiling)
-        }
+            if workspace is None:
+                return {}
+            ceiling = ceiling_of(workspace)
+            items = {
+                row.id: row
+                for row in await session.execute(
+                    select(MemoryItem.id, MemoryItem.title, MemoryItem.level_rank)
+                    .where(
+                        MemoryItem.id.in_(list({chunk.item_id for chunk in chunks})),
+                        MemoryItem.trashed_at.is_(None),
+                    )
+                    .order_by(MemoryItem.id)
+                    .with_for_update(read=True, nowait=True)
+                )
+                if not _above(row.level_rank, ceiling)
+            }
+        except OperationalError as error:
+            if isinstance(error.orig, LockNotAvailable):
+                raise _Busy from None
+            raise
         # Read after the locks: the chunks as they are now.
         rows = await session.execute(
             select(MemoryChunk.id, MemoryChunk.item_id, MemoryChunk.body).where(
@@ -554,6 +576,7 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
     entry_ids = [eligible[item_id].id for item_id in batch]
     pending = [chunk for item_chunks in batch.values() for chunk in item_chunks]
     received: dict[uuid.UUID, tuple[list[float] | None, str, int]] = {}
+    busy = False
     # One provider request at a time, each checked just before it leaves.
     per_request = llm_providers.EMBEDDING_BATCH_SIZE
     for start in range(0, len(pending), per_request):
@@ -561,6 +584,10 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             received |= await _embed_request(
                 workspace_id, pending[start : start + per_request], model, dimensions
             )
+        except _Busy:
+            # A change of these items goes first; what was not sent stays pending.
+            busy = True
+            break
         except llm.NotConfigured:
             async with SessionLocal() as session:
                 await _set_all_pending(session, workspace_id, EmbeddingState.NOT_CONFIGURED, None)
@@ -591,10 +618,13 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             return False
 
     async with SessionLocal() as session:
+        # Entries a change is updating are left for the next batch, never waited for.
         current = {
             entry.id: entry
             for entry in await session.scalars(
-                select(IndexedItem).where(IndexedItem.id.in_(entry_ids)).with_for_update()
+                select(IndexedItem)
+                .where(IndexedItem.id.in_(entry_ids))
+                .with_for_update(skip_locked=True)
             )
         }
         written = set()
@@ -625,6 +655,8 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
                     )
                 )
         await session.commit()
+    if busy:
+        await asyncio.sleep(BUSY_RETRY_SECONDS)
     return True
 
 

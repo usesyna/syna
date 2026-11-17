@@ -22,7 +22,9 @@ How a query runs
 Every SQL statement joins ``memory_items`` to the caller's access scope through
 ``syna.memory.access.readable``: project, level, audience, token limits, trash
 and review status apply inside the query, read from the items at that moment.
-Nothing a caller cannot read reaches ranking, counts, facets or snippets.
+Nothing a caller cannot read reaches ranking, counts, facets or snippets. The
+last statement of a search reads every ranked item once more, and the hits,
+the facets, their labels and the cursor are all derived from that one read.
 
 Pages of results are positions in the fused list (at most a few hundred
 items); the cursor is tied to the query and its filters, and the next page is
@@ -50,6 +52,7 @@ from sqlalchemy import (
     String,
     Uuid,
     and_,
+    case,
     cast,
     column,
     func,
@@ -585,11 +588,7 @@ async def search(
     for entry in scored:
         best.setdefault(entry.candidate.item_id, entry)
     ranked = list(best.values())
-    page = ranked[offset : offset + limit]
-    next_cursor = (
-        _encode_cursor(offset + limit, fingerprint) if offset + limit < len(ranked) else None
-    )
-
+    # Read before the final check below, and only shown for what passes it.
     project_names = dict(
         (
             await session.execute(
@@ -600,16 +599,77 @@ async def search(
         ).all()
     )
     workspace_names = {workspace.id: workspace.name for workspace in workspaces}
-    facets = Facets(
-        kinds=_counted(Counter(entry.candidate.kind.value for entry in ranked)),
-        source_types=_counted(Counter(entry.candidate.source_type for entry in ranked)),
-        projects=_counted(Counter(entry.candidate.project_id for entry in ranked), project_names),
-        workspaces=_counted(
-            Counter(entry.candidate.workspace_id for entry in ranked), workspace_names
-        ),
+    shown = await _surviving(
+        session, visibility, workspaces, project_ids, filters, ranked, offset, limit
     )
-    hits = await _hits(session, visibility, page, query, project_names, workspace_names)
+    page = shown[offset : offset + limit]
+    next_cursor = (
+        _encode_cursor(offset + limit, fingerprint) if offset + limit < len(shown) else None
+    )
+    facets = Facets(
+        kinds=_counted(Counter(row.kind.value for row in shown)),
+        source_types=_counted(Counter(row.source_type for row in shown)),
+        projects=_counted(Counter(row.project_id for row in shown), project_names),
+        workspaces=_counted(Counter(row.workspace_id for row in shown), workspace_names),
+    )
+    terms = query_terms(query)
+    hits = [
+        _hit(row, ranked[row.position].score, terms, project_names, workspace_names) for row in page
+    ]
     return SearchResults(hits, mode, notice, next_cursor, facets)
+
+
+_HIT_COLUMNS = (
+    MemoryChunk.id.label("chunk_id"),
+    MemoryItem.id.label("item_id"),
+    MemoryItem.kind,
+    MemoryItem.workspace_id,
+    MemoryItem.project_id,
+    MemoryItem.title,
+    MemoryItem.url,
+    MemoryItem.external_id,
+    MemoryItem.source_type,
+    MemoryItem.item_type,
+    MemoryItem.level_rank,
+    MemoryItem.audience_id,
+    MemoryItem.author_name,
+    MemoryItem.occurred_at,
+    MemoryItem.origin,
+    MemoryItem.verified,
+)
+
+
+async def _surviving(
+    session: AsyncSession,
+    visibility: _Visibility,
+    workspaces: list[Workspace],
+    project_ids: Sequence[uuid.UUID] | None,
+    filters: SearchFilters,
+    ranked: list[_Scored],
+    offset: int,
+    limit: int,
+) -> list:
+    """The ranked chunks the caller still reads, in rank order, read in one statement.
+
+    The last read of a search: hits, totals, labels, facets and the cursor all
+    come from these rows, so a change committed during the earlier queries is
+    reflected in every part of the response alike. Only the rows of the
+    requested page carry their text, for the snippet.
+    """
+    if not ranked:
+        return []
+    positions = values(
+        column("chunk_id", Uuid), column("position", Integer), name="ranked_chunks"
+    ).data([(entry.candidate.chunk_id, position) for position, entry in enumerate(ranked)])
+    place = func.row_number().over(order_by=positions.c.position)
+    body = case((place.between(offset + 1, offset + limit), MemoryChunk.body)).label("body")
+    columns = (*_HIT_COLUMNS, positions.c.position, body)
+    stmt = (
+        _readable_chunks(visibility, columns, workspaces, project_ids, filters, False)
+        .join(positions, positions.c.chunk_id == MemoryChunk.id)
+        .order_by(positions.c.position)
+    )
+    return list((await session.execute(stmt)).all())
 
 
 def _page_id(item: MemoryItem) -> uuid.UUID | None:
@@ -637,46 +697,35 @@ async def _load(
     return {chunk_id: (item, body) for chunk_id, body, item in rows}
 
 
-async def _hits(
-    session: AsyncSession,
-    visibility: _Visibility,
-    page: list[_Scored],
-    query: str,
+def _hit(
+    row,
+    score: float,
+    terms: list[str],
     project_names: dict[uuid.UUID, str],
     workspace_names: dict[uuid.UUID, str],
-) -> list[SearchHit]:
-    loaded = await _load(session, visibility, [entry.candidate.chunk_id for entry in page])
-    terms = query_terms(query)
-    hits = []
-    for entry in page:
-        if entry.candidate.chunk_id not in loaded:
-            continue
-        item, body = loaded[entry.candidate.chunk_id]
-        hits.append(
-            SearchHit(
-                item_id=item.id,
-                chunk_id=entry.candidate.chunk_id,
-                kind=item.kind,
-                workspace_id=item.workspace_id,
-                workspace_name=workspace_names.get(item.workspace_id, ""),
-                project_id=item.project_id,
-                project_name=project_names.get(item.project_id, ""),
-                title=item.title,
-                url=item.url,
-                page_id=_page_id(item),
-                source_type=item.source_type,
-                item_type=item.item_type,
-                level_rank=item.level_rank,
-                private=item.audience_id is not None,
-                author_name=item.author_name,
-                occurred_at=item.occurred_at,
-                origin=item.origin,
-                verified=item.verified,
-                snippet=snippet(body, terms),
-                score=entry.score,
-            )
-        )
-    return hits
+) -> SearchHit:
+    return SearchHit(
+        item_id=row.item_id,
+        chunk_id=row.chunk_id,
+        kind=row.kind,
+        workspace_id=row.workspace_id,
+        workspace_name=workspace_names.get(row.workspace_id, ""),
+        project_id=row.project_id,
+        project_name=project_names.get(row.project_id, ""),
+        title=row.title,
+        url=row.url,
+        page_id=_page_id(row),
+        source_type=row.source_type,
+        item_type=row.item_type,
+        level_rank=row.level_rank,
+        private=row.audience_id is not None,
+        author_name=row.author_name,
+        occurred_at=row.occurred_at,
+        origin=row.origin,
+        verified=row.verified,
+        snippet=snippet(row.body, terms),
+        score=score,
+    )
 
 
 async def retrieve(

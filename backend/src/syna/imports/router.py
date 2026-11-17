@@ -80,14 +80,20 @@ class ImportOut(BaseModel):
     )
     created_at: datetime
     target: ImportTarget
-    analysis: ImportAnalysis
+    analysis: ImportAnalysis | None = Field(
+        description="Null when details_hidden: the caller cannot read everything it created."
+    )
     duplicates: list[ImportDuplicate] = Field(
         description="Earlier imports of the same archive into this project: importing again "
         "creates the pages a second time."
     )
     progress: ImportProgress | None
-    report: ImportReport | None
-    root_page_id: uuid.UUID | None
+    report: ImportReport | None = Field(description="Set once done, unless details_hidden.")
+    root_page_id: uuid.UUID | None = Field(description="Set once done, unless details_hidden.")
+    details_hidden: bool = Field(
+        description="True when some page the import created is out of the caller's reach: "
+        "the analysis, the report and the root page are then left out."
+    )
     error: str | None = Field(description="Why the import failed, in plain language.")
     finished_at: datetime | None
     undo_until: datetime | None = Field(description="Set while the import can be undone.")
@@ -102,7 +108,7 @@ class ImportTargetUpdate(BaseModel):
 
 async def _out(session: SessionDep, principal: PrincipalDep, row: Import) -> ImportOut:
     duplicates = await service.duplicates(session, principal, row)
-    report = await service.visible_report(session, principal, row)
+    shown, report = await service.visible_report(session, principal, row)
     return ImportOut(
         id=row.id,
         workspace_id=row.workspace_id,
@@ -117,14 +123,15 @@ async def _out(session: SessionDep, principal: PrincipalDep, row: Import) -> Imp
             level_rank=row.level_rank,
             audience=await service.audience(session, row),
         ),
-        analysis=ImportAnalysis.model_validate(row.analysis),
+        analysis=ImportAnalysis.model_validate(row.analysis) if shown else None,
         duplicates=[
             ImportDuplicate(import_id=other.id, state=other.state, created_at=other.created_at)
             for other in duplicates
         ],
         progress=ImportProgress.model_validate(row.progress) if row.progress else None,
         report=ImportReport.model_validate(report) if report else None,
-        root_page_id=row.root_page_id,
+        root_page_id=row.root_page_id if shown else None,
+        details_hidden=not shown,
         error=row.error,
         finished_at=row.finished_at,
         undo_until=service.undo_until(row),
