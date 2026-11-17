@@ -117,7 +117,7 @@ export function MemoryList({
       <div
         className={cn(
           grid,
-          'sticky top-(--topbar-height) z-1 h-8 border-b border-border-strong bg-surface px-4 text-xs font-semibold text-fg-subtle sm:px-8',
+          'sticky top-0 z-1 h-8 border-b border-border-strong bg-surface px-4 text-xs font-semibold text-fg-subtle sm:px-8',
         )}
       >
         {count ? (
