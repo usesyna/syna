@@ -236,7 +236,8 @@ export function ProjectPageTree({
           <span className="min-w-0 flex-1 truncate">{project.name}</span>
         </Link>
         {canEdit || arrange?.menu ? (
-          <span className={hoverActions}>
+          // On touch screens the project's actions stay in view: nothing hovers there.
+          <span className={cn(hoverActions, arrange && '[@media(hover:none)]:flex')}>
             {arrange?.menu}
             {canEdit ? (
               <DropdownMenu>

@@ -35,7 +35,12 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import { rowClasses } from '@/features/shell/Sidebar'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import { ArrangeMenu, useRowMenu, yieldsToActions } from '@/features/sidebar/ArrangeMenu'
+import {
+  ArrangeMenu,
+  roomForActions,
+  useRowMenu,
+  yieldsToActions,
+} from '@/features/sidebar/ArrangeMenu'
 import { useSidebarArrangement } from '@/features/sidebar/context'
 import { useArrangeSlot } from '@/features/sidebar/slot'
 import { useSortable } from '@/features/sidebar/sortable'
@@ -126,6 +131,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
             className={cn(
               rowClasses,
               'pl-6.5',
+              yields && roomForActions,
               unread && !muted && 'font-semibold text-fg [&>svg]:text-fg',
               muted && !current && 'opacity-60',
             )}

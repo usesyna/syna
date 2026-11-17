@@ -17,9 +17,14 @@ import type { OrderedList } from './context'
 import { canStep } from './layout'
 import type { HideableKind, OrderKind } from './layout'
 
-/** The "…" of a row: shown on hover, on keyboard focus, and while its menu is open. */
+/**
+ * The "…" of a row: shown on hover, on keyboard focus, and while its menu is open;
+ * always on touch screens, where nothing hovers and the menu is the way to arrange.
+ */
 export const rowActions =
-  'absolute top-1/2 right-1 z-10 hidden -translate-y-1/2 items-center gap-px group-focus-within/row:flex group-hover/row:flex has-[[data-state=open]]:flex'
+  'absolute top-1/2 right-1 z-10 hidden -translate-y-1/2 items-center gap-px group-focus-within/row:flex group-hover/row:flex has-[[data-state=open]]:flex [@media(hover:none)]:flex'
+/** Room at the end of a row's link for the "…" that touch screens always show. */
+export const roomForActions = '[@media(hover:none)]:pr-8'
 /** What a row shows at its end gives way to the "…" on hover. */
 export const yieldsToActions =
   'transition-opacity duration-(--duration-fast) group-focus-within/row:opacity-0 group-hover/row:opacity-0 group-has-[[data-state=open]]/row:opacity-0'
@@ -28,7 +33,7 @@ const PLACEMENTS = {
   overlay: rowActions,
   inline: 'flex',
   header:
-    'flex opacity-0 transition-opacity duration-(--duration-fast) group-hover/row:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100',
+    'flex opacity-0 transition-opacity duration-(--duration-fast) group-hover/row:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100',
 }
 
 /**
@@ -103,10 +108,11 @@ export function ArrangeMenu({
             size="xs"
             label={t(section ? 'menu.section' : 'menu.entry', { name })}
             icon={<Ellipsis aria-hidden className={iconSm} />}
-            className="hover:not-disabled:bg-glass-hover active:not-disabled:bg-glass-active"
+            className="hover:not-disabled:bg-glass-hover active:not-disabled:bg-glass-active [@media(hover:none)]:text-fg-subtle/70"
           />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="min-w-48">
+        {/* Above the phone drawer too, which is a modal layer. */}
+        <DropdownMenuContent align="start" className="z-(--z-modal) min-w-48">
           <DropdownMenuItem
             icon={<ArrowUp aria-hidden />}
             disabled={!canStep(visible, id, 'up')}

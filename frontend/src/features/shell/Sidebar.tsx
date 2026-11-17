@@ -41,7 +41,12 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { SOURCE_STYLES } from '@/components/ui/sources'
 import type { SourceKind } from '@/components/ui/sources'
 import { SUPPORTED_LANGUAGES } from '@/i18n'
-import { ArrangeMenu, useRowMenu, yieldsToActions } from '@/features/sidebar/ArrangeMenu'
+import {
+  ArrangeMenu,
+  roomForActions,
+  useRowMenu,
+  yieldsToActions,
+} from '@/features/sidebar/ArrangeMenu'
 import { useSidebarArrangement } from '@/features/sidebar/context'
 import { SECTION_KEYS } from '@/features/sidebar/layout'
 import type { SectionKey } from '@/features/sidebar/layout'
@@ -505,13 +510,22 @@ function NavRow({ item }: { item: SidebarNavItem }) {
       <Link
         to={item.href}
         aria-current={item.current ? 'page' : undefined}
-        className={rowClasses}
+        className={cn(rowClasses, arranging && roomForActions)}
         {...sortable.handle}
       >
         {item.icon}
         <span className="min-w-0 flex-1 truncate">{item.label}</span>
         {trailing ? (
-          <span className={cn('inline-flex', arranging && yieldsToActions)}>{trailing}</span>
+          <span
+            className={cn(
+              'inline-flex',
+              arranging && yieldsToActions,
+              // A keyboard shortcut means nothing on a touch screen.
+              !item.count && '[@media(hover:none)]:hidden',
+            )}
+          >
+            {trailing}
+          </span>
         ) : null}
       </Link>
       {arranging && list ? (

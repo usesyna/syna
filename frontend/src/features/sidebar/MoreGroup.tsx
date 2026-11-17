@@ -9,7 +9,7 @@ import {
   RotateCcw,
   Wrench,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -74,6 +74,11 @@ export function MoreGroup({ workspaceSlug }: { workspaceSlug: string }) {
   const value = useSidebarArrangement()
   const [open, setOpen] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  // Opened at the bottom of a long list, what it holds comes into view.
+  useEffect(() => {
+    if (open) box.current?.scrollIntoView({ block: 'nearest' })
+  }, [open])
   if (!value?.customisable) return null
   const { arrangement, tools, projects } = value
   const waiting = waitingCounts(value)
@@ -89,7 +94,7 @@ export function MoreGroup({ workspaceSlug }: { workspaceSlug: string }) {
   const showAgain = (kind: HideableKind, key: string, name: string) => value.show(kind, key, name)
 
   return (
-    <div className="mt-4">
+    <div ref={box} className="mt-4 scroll-mb-2">
       <button
         type="button"
         aria-expanded={open}
