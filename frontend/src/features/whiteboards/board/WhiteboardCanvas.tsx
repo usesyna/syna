@@ -163,6 +163,7 @@ function BoundCanvas({
   onPreviewSaved,
   onDownload,
   controlsRef,
+  autoFocus,
 }: WhiteboardCanvasProps & { session: RealtimeSession }) {
   const { t, i18n } = useTranslation('whiteboards')
   const { resolvedTheme } = useTheme()
@@ -228,6 +229,12 @@ function BoundCanvas({
         .then(onPreviewSaved)
         .catch(() => undefined)
     }
+    let fitted = false
+    const fit = () => {
+      if (fitted) return
+      fitted = true
+      requestAnimationFrame(() => requestAnimationFrame(() => fitContent(excalidraw)))
+    }
     const bound = bindBoard({
       doc,
       awareness: provider.awareness,
@@ -240,22 +247,13 @@ function BoundCanvas({
         if (previewTimer) clearTimeout(previewTimer)
         previewTimer = setTimeout(savePreview, PREVIEW_DELAY_MS)
       },
+      // Open on what is drawn, not on an empty corner of the board.
+      onReady: () => {
+        if (provider.synced) fit()
+        else provider.on('sync', fit)
+      },
     })
     binding.current = bound
-
-    // Open on what is drawn, not on an empty corner of the board.
-    let fitted = false
-    const fit = () => {
-      if (fitted) return
-      fitted = true
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          fitContent(excalidraw)
-        }),
-      )
-    }
-    if (provider.synced) fit()
-    else provider.on('sync', fit)
 
     // Leaving with a stroke still waiting sends it first.
     const leave = () => bound.flush()
@@ -303,7 +301,7 @@ function BoundCanvas({
         theme={resolvedTheme}
         langCode={i18n.resolvedLanguage === 'it' ? 'it-IT' : 'en'}
         UIOptions={UI}
-        autoFocus
+        autoFocus={autoFocus}
         handleKeyboardGlobally={false}
       >
         <MainMenu>

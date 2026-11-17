@@ -45,6 +45,8 @@ export interface BoardBindingOptions {
   onPeople: (people: BoardPerson[]) => void
   /** This person changed the board (after it is written). */
   onLocalChange: () => void
+  /** The scene of the document is on the canvas. */
+  onReady: () => void
 }
 
 export interface BoardBinding {
@@ -103,9 +105,12 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
       })
     }
   }
+  // Excalidraw sets its scene up after it hands out its API: what is applied
+  // before that is lost. Nothing goes in until it reports a loaded scene.
+  let ready = false
   const applyPending = () => {
     applyFrame = 0
-    if (destroyed || pendingIds.size === 0) return
+    if (destroyed || !ready || pendingIds.size === 0) return
     const ids = [...pendingIds]
     pendingIds.clear()
     apply(ids)
@@ -152,6 +157,7 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
 
   const loading = new Set<string>()
   const loadMissing = () => {
+    if (!ready) return
     const loaded = excalidraw.getFiles()
     for (const [fileId, reference] of filesToLoad(filesMap, (id) => id in loaded, loading)) {
       loading.add(fileId)
@@ -209,13 +215,24 @@ export function bindBoard(options: BoardBindingOptions): BoardBinding {
   elementsMap.observeDeep(onElements)
   filesMap.observe(onFiles)
   awareness.on('change', onAwareness)
-  apply()
-  loadMissing()
   publish()
-  showPresence()
+
+  const becomeReady = () => {
+    ready = true
+    pendingIds.clear()
+    apply()
+    loadMissing()
+    showPresence()
+    options.onReady()
+  }
+  if (!excalidraw.getAppState().isLoading) becomeReady()
 
   return {
     onChange(_elements, appState) {
+      if (!ready) {
+        if (!appState.isLoading) becomeReady()
+        return
+      }
       if (options.canWrite()) flush()
       const key = selectionKey(appState.selectedElementIds)
       if (key !== selection) {
