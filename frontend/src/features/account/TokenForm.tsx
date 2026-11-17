@@ -179,9 +179,9 @@ export function TokenForm({
           </>
         }
       >
-        <DialogDescription className="text-fg-muted">
+        <Description layout={layout} className="text-fg-muted">
           {t('create.reviewLead', { name: name.trim() })}
-        </DialogDescription>
+        </Description>
         {create.isError && !isCancelled(create.error) ? (
           <FormAlert>{errorMessage(create.error)}</FormAlert>
         ) : null}
@@ -225,7 +225,9 @@ export function TokenForm({
         </>
       }
     >
-      <DialogDescription className="sr-only">{t('tokens.lead')}</DialogDescription>
+      <Description layout={layout} className="sr-only">
+        {t('tokens.lead')}
+      </Description>
       <FormField label={t('create.name')} help={t('create.nameHelp')} error={nameError}>
         <Input
           autoFocus={layout === 'dialog'}
@@ -356,6 +358,23 @@ export function TokenForm({
         <p className="text-xs leading-snug text-fg-subtle">{t('create.expiryHelp')}</p>
       </fieldset>
     </Frame>
+  )
+}
+
+/** A dialog names what it is about for assistive technology; on a page it is just a paragraph. */
+function Description({
+  layout,
+  className,
+  children,
+}: {
+  layout: 'dialog' | 'page'
+  className?: string
+  children: ReactNode
+}) {
+  return layout === 'dialog' ? (
+    <DialogDescription className={className}>{children}</DialogDescription>
+  ) : (
+    <p className={className}>{children}</p>
   )
 }
 

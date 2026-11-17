@@ -179,8 +179,9 @@ test('create an access token, use it, and revoke it', async ({ request }) => {
   await dialog.getByRole('radio', { name: 'Internal' }).click()
   await dialog.getByRole('radio', { name: '30 days' }).click()
   await dialog.getByRole('button', { name: 'Review' }).click()
-  await expect(dialog.getByRole('heading', { name: 'It will never be able to' })).toBeVisible()
-  await dialog.getByRole('button', { name: 'Create token' }).click()
+  const review = page.getByRole('dialog', { name: 'Review before you create' })
+  await expect(review.getByRole('heading', { name: 'It will never be able to' })).toBeVisible()
+  await review.getByRole('button', { name: 'Create token' }).click()
 
   const shown = page.getByRole('dialog', { name: 'Your new token' })
   const token = await shown.getByRole('textbox', { name: 'Access token' }).inputValue()

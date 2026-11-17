@@ -42,8 +42,7 @@ function CreateTokenBody() {
       <>
         <DialogHeader title={t('create.createdTitle')} closable={false} />
         <DialogBody className="space-y-4">
-          <DialogDescription className="sr-only">{t('create.createdLead')}</DialogDescription>
-          <SecretShownOnce token={created} />
+          <SecretShownOnce token={created} inDialog />
         </DialogBody>
         <DialogFooter>
           <DialogClose asChild>
@@ -60,14 +59,29 @@ function CreateTokenBody() {
 }
 
 /** The secret, with the warning that this is the only time it is shown. */
-export function SecretShownOnce({ token }: { token: CreatedToken }) {
+export function SecretShownOnce({
+  token,
+  inDialog = false,
+}: {
+  token: CreatedToken
+  inDialog?: boolean
+}) {
   const { t } = useTranslation('account')
+  const warning =
+    'flex items-start gap-2 rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning-text'
+  const lead = (
+    <>
+      <TriangleAlert aria-hidden className="mt-px shrink-0" />
+      {t('create.createdLead')}
+    </>
+  )
   return (
     <div className="grid gap-3">
-      <p className="flex items-start gap-2 rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning-text">
-        <TriangleAlert aria-hidden className="mt-px shrink-0" />
-        {t('create.createdLead')}
-      </p>
+      {inDialog ? (
+        <DialogDescription className={warning}>{lead}</DialogDescription>
+      ) : (
+        <p className={warning}>{lead}</p>
+      )}
       <CopyField value={token.token} label={t('create.tokenLabel')} />
       <p className="text-sm text-fg-subtle">{t('create.usage')}</p>
     </div>
