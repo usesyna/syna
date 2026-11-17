@@ -252,6 +252,7 @@ frontend/                web UI
 design/                  reference mockups and tokens
 docker-compose.yml       development database
 docker-compose.prod.yml  production stack (images in docker/)
+docker-compose.build.yml the same stack with images built from the checkout
 ```
 
 ## Install
@@ -262,14 +263,15 @@ Requirements: a Linux or macOS server with Docker (Compose v2), `git` and `make`
 git clone <repository-url> syna && cd syna
 cp .env.production.example .env.production
 # edit .env.production: set SYNA_SECRET_KEY (openssl rand -hex 32), POSTGRES_PASSWORD
-# (openssl rand -hex 24) and SYNA_DOMAIN, or leave the domain empty for plain HTTP
+# (openssl rand -hex 24) and SYNA_DOMAIN, or leave the domain empty for plain HTTP;
+# set SYNA_IMAGE_PREFIX to ghcr.io/<owner>/ (the account that publishes Syna)
 make up
 ```
 
-`make up` builds the images, applies the database migrations and starts the database, API, worker and web server. Open `https://<your domain>` (or `http://localhost`), and create the first account with the setup token printed by `make setup-token`. On first sign-in Syna offers a sample workspace, a small fictional company that can be removed in one click. The model provider keys can be added to `.env.production` later; run `make up` again after any change.
+`make up` pulls the published images `ghcr.io/<owner>/syna-backend` and `ghcr.io/<owner>/syna-web` at the tag `SYNA_VERSION` (`latest`, or a release such as `1.4.0` to pin one), applies the database migrations and starts the database, API, worker and web server. To build the images from the checkout instead, use `make up BUILD=1` (and `make upgrade BUILD=1`). Open `https://<your domain>` (or `http://localhost`), and create the first account with the setup token printed by `make setup-token`. On first sign-in Syna offers a sample workspace, a small fictional company that can be removed in one click. The model provider keys can be added to `.env.production` later; run `make up` again after any change.
 
 - `make logs` follows the logs, `make down` stops everything (data is kept).
-- `make upgrade` fetches the latest version, rebuilds, migrates and restarts.
+- `make upgrade` fetches the latest code and images, migrates and restarts.
 - Back up regularly (see below), and keep `SYNA_SECRET_KEY` somewhere safe apart from the backups: without it the stored credentials cannot be read.
 
 The API runs as a single process (see Realtime): do not scale the `api` service.
@@ -290,7 +292,7 @@ $PROD run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup verify /b
 A restore goes into an empty database and blob store, with the `.env.production` of the backed-up instance (the same `SYNA_SECRET_KEY`; the restore refuses another key, and an archive from a newer version of Syna). Start only the database, restore, then start everything:
 
 ```bash
-$PROD build
+$PROD pull
 $PROD up -d --wait db
 $PROD run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup restore /backups/<archive>.tar
 make up
