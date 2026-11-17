@@ -7,6 +7,7 @@ databases:
     parent: launch-plan
     by: writer
     title: Riscontri dal pilota
+    icon: "💬"
     description: Tutto quello che i clienti del pilota ci hanno detto su Squadra 3.0, e cosa abbiamo fatto.
     properties:
       - {name: Area, type: select, options: [Modalità offline, Bacheca, Percorsi suggeriti, Esportazioni, App dei tecnici]}

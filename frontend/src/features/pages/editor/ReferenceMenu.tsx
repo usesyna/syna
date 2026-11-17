@@ -2,7 +2,6 @@ import { SuggestionMenu } from '@blocknote/core/extensions'
 import { SuggestionMenuController, useBlockNoteEditor, useExtensionState } from '@blocknote/react'
 import type { DefaultReactSuggestionItem, SuggestionMenuProps } from '@blocknote/react'
 import { useQueryClient } from '@tanstack/react-query'
-import { FileText } from 'lucide-react'
 import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
@@ -14,7 +13,8 @@ import { ItemIcon, ItemLevel, useTypeName } from '@/features/memories/marks'
 import { suggest, suggestionPlace } from '@/features/search/api'
 import type { MemoryKind } from '@/features/search/api'
 import { cn } from '@/lib/cn'
-import { pageKeys } from '../api'
+import { knownPageIcon, pageKeys } from '../api'
+import { PageIcon } from '../PageIcon'
 import { recentPageIds } from '../recent'
 import { useReferences } from './references'
 import type { PageEditor } from './schema'
@@ -51,6 +51,8 @@ interface ReferenceItem extends DefaultReactSuggestionItem {
   /** Where the server says it lives, for results; recent pages use the project list. */
   place?: string
   levelRank?: number
+  /** A page's emoji, when known. */
+  pageIcon?: string | null
 }
 
 const MEMORY_KINDS: MemoryKind[] = ['source', 'fact']
@@ -104,6 +106,7 @@ export function ReferenceMenu() {
             target: 'page' as const,
             id: page!.id,
             title: page!.title || t('untitled'),
+            pageIcon: page!.icon,
             group: t('references.recent'),
             projectId: page!.project_id,
             levelRank: page!.level_rank,
@@ -124,6 +127,7 @@ export function ReferenceMenu() {
                   target: 'page',
                   id: item.page_id,
                   title: item.title,
+                  pageIcon: knownPageIcon(queryClient, item.page_id),
                   group: t('references.pages'),
                   projectId: item.project_id,
                   place: suggestionPlace(item, workspace.id),
@@ -245,7 +249,11 @@ function ReferenceList({
                 )}
               >
                 {item.target === 'page' ? (
-                  <FileText aria-hidden className={cn(iconSm, 'shrink-0 text-fg-subtle')} />
+                  <PageIcon
+                    kind="doc"
+                    icon={item.pageIcon}
+                    className={cn(iconSm, 'shrink-0 text-fg-subtle')}
+                  />
                 ) : (
                   <ItemIcon
                     item={{ kind: item.kind, source_type: item.sourceType }}

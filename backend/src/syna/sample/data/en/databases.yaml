@@ -7,6 +7,7 @@ databases:
     parent: launch-plan
     by: writer
     title: Pilot feedback tracker
+    icon: "💬"
     description: Everything the pilot customers told us about Dispatch 3.0, and what we did about it.
     properties:
       - {name: Area, type: select, options: [Offline mode, Planner board, Route suggestions, Exports, Technician app]}

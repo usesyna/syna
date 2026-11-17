@@ -235,7 +235,14 @@ export function PageMentionView({ pageId }: { pageId: string }) {
       onClick={open}
       source="generic"
       icon={FileText}
-      citeKey={mention.icon ? `${mention.icon} ${title}` : title}
+      glyph={
+        mention.icon ? (
+          <span aria-hidden className="text-[1.05em] leading-none">
+            {mention.icon}
+          </span>
+        ) : undefined
+      }
+      citeKey={title}
       className={chipText}
     />
   )
