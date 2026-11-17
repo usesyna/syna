@@ -50,6 +50,7 @@ from syna.auth.principal import Principal
 from syna.config import get_settings
 from syna.connections import registry
 from syna.connections.errors import (
+    EngineError,
     Problem,
     ProblemCode,
     connector_missing,
@@ -70,6 +71,7 @@ from syna.connections.models import (
 from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.content import SourceItem
+from syna.memory.models import MemoryItem
 from syna.memory.service import UpsertOutcome
 from syna.permissions import Role
 from syna.workspaces.models import ConfidentialityLevel
@@ -209,11 +211,29 @@ async def top_level_rank(session: AsyncSession, workspace_id: uuid.UUID) -> int:
     )
 
 
+class NotStored(EngineError):
+    """An item could not be stored: what was not committed is rolled back and tried again."""
+
+    def __init__(self, external_id: str | None) -> None:
+        name = f"The source object {external_id}" if external_id else "An item of the source"
+        super().__init__(
+            Problem.of(
+                ProblemCode.INTERNAL_ERROR,
+                f"{name} could not be stored.",
+                "Nothing to do: it is tried again automatically. If it keeps failing, an "
+                "operator finds the details in the server log.",
+            )
+        )
+
+
 class Writer:
     """Applies item events of one connection through the memory service.
 
-    Each event runs in a savepoint: an item that cannot be stored is counted as
-    failed and the others go on. The caller owns the transaction.
+    Each event runs in a savepoint. An item the source sends invalid is counted
+    as failed and the others go on; its stored version, if any, counts as seen so
+    that a sweep keeps it. Any other failure raises :class:`NotStored`, so the
+    caller rolls back what it has not committed and tries it all again later:
+    nothing is skipped for good. The caller owns the transaction.
     """
 
     def __init__(self, connection: Connection, top_rank: int, seen_at: datetime) -> None:
@@ -241,9 +261,22 @@ class Writer:
                     raise TypeError(f"not an item event: {type(event).__name__}")
         except ValidationError as exc:
             self.counts.fail(external_id, _validation_message(exc))
-        except Exception:
+            if external_id is not None:
+                await self._seen(session, external_id)
+        except Exception as exc:
             logger.exception("Could not store an item of connection %s", self.connection_id)
-            self.counts.fail(external_id, "This item could not be stored.")
+            raise NotStored(external_id) from exc
+
+    async def _seen(self, session: AsyncSession, external_id: str) -> None:
+        """The source still has the item, although its new version is invalid."""
+        await session.execute(
+            update(MemoryItem)
+            .where(
+                MemoryItem.connection_id == self.connection_id,
+                MemoryItem.external_id == external_id,
+            )
+            .values(last_seen_at=self.seen_at, updated_at=MemoryItem.updated_at)
+        )
 
     async def _upsert(self, session: AsyncSession, item: Item) -> None:
         source = SourceItem.model_validate(item, from_attributes=True)
@@ -851,26 +884,34 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
             .where(Connection.id == delivery.connection_id)
             .with_for_update(read=True, key_share=True)
         )
-        delivery.processed_at = _now()
         if (
             connection is None
             or connection.state not in (ConnectionState.ACTIVE, ConnectionState.ERROR)
             or await pause_if_owner_lost(session, connection)
         ):
+            delivery.processed_at = _now()
             delivery.status = DeliveryStatus.DROPPED
             delivery.events = None
             delivery.message = "Not imported: the connection was paused or removed meanwhile."
             await session.commit()
             return
         writer = Writer(connection, await top_level_rank(session, connection.workspace_id), _now())
-        for raw in delivery.events or []:
-            try:
-                event = _decode(raw)
-            except (ValidationError, KeyError, TypeError):
-                writer.counts.fail(None, "This item could not be read.")
-                continue
-            await writer.apply(session, event)
+        try:
+            async with session.begin_nested():
+                for raw in delivery.events or []:
+                    try:
+                        event = _decode(raw)
+                    except (ValidationError, KeyError, TypeError):
+                        writer.counts.fail(None, "This item could not be read.")
+                        continue
+                    await writer.apply(session, event)
+        except NotStored as failure:
+            # Kept pending with its content: the sweeper applies it again until it expires.
+            delivery.message = f"{failure.problem.message} The delivery is tried again later."
+            await session.commit()
+            return
         counts = writer.counts
+        delivery.processed_at = _now()
         delivery.status = DeliveryStatus.PROCESSED
         delivery.events = None
         delivery.message = _summary(_run_counts(counts))

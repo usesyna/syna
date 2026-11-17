@@ -980,6 +980,45 @@ async def test_the_generic_webhook_connector_works_end_to_end(
     assert sync.status_code == 409
 
 
+async def test_a_delivery_that_could_not_be_stored_keeps_its_content_for_a_retry(
+    world: World, scenario: Scenario, anonymous, db: AsyncSession, monkeypatch
+) -> None:
+    from syna.memory import service as memory_service
+
+    connection = await activate(world.admin, await create(world.admin, world.acme))
+    hook = connection["webhook_url"].rsplit("/", 1)[1]
+    body = webhook_body(item("w1"), item("w2"))
+    await anonymous.post(f"/hooks/{hook}", content=body, headers=signed(body))
+    delivery_id = await db.scalar(select(WebhookDelivery.id))
+    await db.commit()
+    upsert = memory_service.upsert_source_item
+    broken = True
+
+    async def flaky(session, **options):
+        if broken and options["item"].external_id == "w2":
+            raise RuntimeError("the database went away")
+        return await upsert(session, **options)
+
+    monkeypatch.setattr(memory_service, "upsert_source_item", flaky)
+
+    await engine.apply_delivery(delivery_id)
+
+    delivery = await db.get(WebhookDelivery, delivery_id, populate_existing=True)
+    assert (delivery.status, len(delivery.events)) == (DeliveryStatus.PENDING, 2)
+    assert delivery.message == (
+        "The source object w2 could not be stored. The delivery is tried again later."
+    )
+    assert await items_of(db, connection["id"]) == {}
+    await db.commit()
+
+    broken = False
+    await engine.apply_delivery(delivery_id)
+
+    delivery = await db.get(WebhookDelivery, delivery_id, populate_existing=True)
+    assert (delivery.status, delivery.events) == (DeliveryStatus.PROCESSED, None)
+    assert set(await items_of(db, connection["id"])) == {"w1", "w2"}
+
+
 async def test_a_delivery_for_a_paused_connection_is_dropped(
     world: World, scenario: Scenario, anonymous, db: AsyncSession
 ) -> None:

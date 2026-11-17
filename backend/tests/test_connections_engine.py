@@ -26,6 +26,7 @@ from syna.connections.models import (
     RunStatus,
 )
 from syna.errors import ApiError
+from syna.memory import service as memory_service
 from syna.memory.models import MemoryItem, TrashReason
 
 from .conftest import World
@@ -284,6 +285,86 @@ async def test_items_that_cannot_be_stored_are_counted_and_others_go_on(
         {"external_id": "2", "message": "This item could not be stored: invalid url."}
     ]
     assert run.message == "Items: 1 new. 1 could not be stored."
+
+
+def failing_storage(monkeypatch, *external_ids: str) -> set[str]:
+    """Storing these items fails, as a database error would, until they leave the set."""
+    failing = set(external_ids)
+    upsert = memory_service.upsert_source_item
+
+    async def flaky(session, **options):
+        if options["item"].external_id in failing:
+            raise RuntimeError("the database went away")
+        return await upsert(session, **options)
+
+    monkeypatch.setattr(memory_service, "upsert_source_item", flaky)
+    return failing
+
+
+async def test_an_item_that_cannot_be_stored_holds_its_batch_back_until_it_is(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1), item(2)], [item(3)]]))
+    connection_id = await connect(db, world)
+    failing = failing_storage(monkeypatch, "2")
+
+    for attempt in range(1, engine.MAX_FAILURES + 1):
+        run = await sync(connection_id)
+        assert (run.status, run.error_code) == (RunStatus.FAILED, "internal_error")
+        assert run.message == "The source object 2 could not be stored."
+        connection = await load(db, connection_id)
+        assert (connection.cursor, connection.consecutive_failures) == ({}, attempt)
+        assert await items_of(db, connection_id) == {}
+    assert connection.state == "error"
+    assert "The source object 2 could not be stored." in connection.error_message
+
+    failing.clear()
+    await world.admin.client.post(f"/connections/{connection_id}/retry")
+    assert (await sync(connection_id)).status is RunStatus.SUCCEEDED
+    assert set(await items_of(db, connection_id)) == {"1", "2", "3"}
+
+
+async def test_a_full_sync_that_could_not_store_an_item_removes_nothing(
+    db: AsyncSession, world: World, monkeypatch, api
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1), item(2)]]))
+    connection_id = await connect(db, world)
+    await sync(connection_id)
+    scenario.pages = [[item(1), item(2, title="New")], [item(3)]]
+    response = await world.admin.client.post(
+        f"/connections/{connection_id}/sync", json={"full": True}
+    )
+    assert response.status_code == 200
+    failing = failing_storage(monkeypatch, "2")
+
+    assert (await sync(connection_id)).status is RunStatus.FAILED
+    failing.clear()
+    assert (await sync(connection_id)).status is RunStatus.SUCCEEDED
+
+    stored = await items_of(db, connection_id)
+    assert {key: (entry.title, entry.trashed_at) for key, entry in stored.items()} == {
+        "1": ("Item 1", None),
+        "2": ("New", None),
+        "3": ("Item 3", None),
+    }
+
+
+async def test_an_item_the_source_sends_invalid_is_kept_by_the_next_sweep(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1), item(2)]]))
+    connection_id = await connect(db, world)
+    await sync(connection_id)
+    scenario.pages = [[item(1), item(2, url="https://x/" + "a" * 3000)]]
+    await world.admin.client.post(f"/connections/{connection_id}/sync", json={"full": True})
+
+    full = await sync(connection_id)
+    later = await sync(connection_id)
+
+    assert (full.status, full.failed, later.status) == (RunStatus.SUCCEEDED, 1, RunStatus.SUCCEEDED)
+    stored = await items_of(db, connection_id)
+    # Its last valid version stays: the source still has it.
+    assert stored["2"].trashed_at is None
 
 
 async def test_items_of_a_parent_never_imported_go_with_it(
