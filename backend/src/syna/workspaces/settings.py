@@ -15,7 +15,7 @@ from syna import events, permissions
 from syna.errors import ApiError
 from syna.permissions import UNLIMITED_CLEARANCE, WorkspaceAccess
 from syna.workspaces import service
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Workspace, WorkspaceKind
 
 
 class ModelOverride(BaseModel):
@@ -52,10 +52,22 @@ class WorkspaceSettings(BaseModel):
             "through /workspaces/{workspace_id}/models, which also manages their keys."
         ),
     )
+    public_links: Literal["off", "admins", "editors"] = Field(
+        default="off",
+        description=(
+            "Who may publish a page with a public link: nobody, admins, or editors and above. "
+            "Defaults to off in company workspaces and to editors in personal ones. Turning it "
+            "off suspends every link of the workspace."
+        ),
+    )
+    public_links_show_workspace: bool = Field(
+        default=False, description="Whether public pages show the name of the workspace."
+    )
 
 
 def get_settings(workspace: Workspace) -> WorkspaceSettings:
-    return WorkspaceSettings.model_validate(workspace.settings)
+    defaults = {"public_links": "editors" if workspace.kind is WorkspaceKind.PERSONAL else "off"}
+    return WorkspaceSettings.model_validate({**defaults, **workspace.settings})
 
 
 async def update_settings(

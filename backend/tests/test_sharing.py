@@ -1,0 +1,746 @@
+"""Public links.
+
+Acme is a company workspace: public links are off until an admin allows them.
+Its General project has the default level 10; people read up to their
+clearance: owner (everything), admin (20), editor (10), viewer (0). Secret is a
+private project that only the owner and the admin reach.
+"""
+
+import json
+import logging
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from httpx import AsyncClient, Response
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.audit.models import AuditEvent
+from syna.config import get_settings
+from syna.db import SessionLocal
+from syna.pages import document, service
+from syna.sharing import service as sharing
+from syna.sharing.limits import public_limiter
+from syna.sharing.models import PublicLink
+from syna.sharing.router import RedactShareTokens
+
+from .conftest import Actor, Api, World
+
+
+@pytest.fixture(autouse=True)
+def _fresh_limits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    public_limiter.clear()
+    yield
+    public_limiter.clear()
+
+
+# --- Helpers ----------------------------------------------------------------
+
+
+async def allow(world: World, mode: str = "editors", **settings) -> None:
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"public_links": mode, **settings}
+    )
+    assert response.status_code == 200, response.text
+
+
+async def page(actor: Actor, project_id: str, title: str = "Handbook", **fields) -> dict:
+    response = await actor.client.post(
+        f"/projects/{project_id}/pages", json={"title": title, **fields}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def upload(actor: Actor, project_id: str, level_rank: int = 0, name: str = "a.png") -> str:
+    response = await actor.client.post(
+        f"/projects/{project_id}/attachments",
+        files={"file": (name, b"\x89PNG data", "image/png")},
+        data={"level_rank": str(level_rank)},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def t(value: str, *marks: dict) -> dict:
+    node = {"type": "text", "text": value}
+    if marks:
+        node["marks"] = list(marks)
+    return node
+
+
+def paragraph(*inline: dict) -> dict:
+    return {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [{"type": "paragraph", "content": list(inline)}],
+    }
+
+
+def image(url: str) -> dict:
+    return {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [{"type": "image", "attrs": {"url": url, "caption": "A picture"}}],
+    }
+
+
+def attachment_url(attachment_id: str) -> str:
+    return f"/api/v1/attachments/{attachment_id}/content"
+
+
+def cite(item_id: str) -> dict:
+    return {"type": document.MEMORY_CITATION, "attrs": {"itemId": item_id}}
+
+
+def link_to(page_id: str) -> dict:
+    return {"type": document.PAGE_MENTION, "attrs": {"pageId": page_id}}
+
+
+def person(user: Actor) -> dict:
+    return {"type": document.USER_MENTION, "attrs": {"userId": str(user.id)}}
+
+
+async def store(page_id: str, *blocks: dict) -> None:
+    """Store a document the way the realtime server does."""
+    doc = document.load(None)
+    document.replace_content(
+        doc, {"type": "doc", "content": [{"type": "blockGroup", "content": list(blocks)}]}
+    )
+    plain, snapshot = document.derive(doc)
+    async with SessionLocal() as session:
+        await service.store_content(
+            session,
+            uuid.UUID(page_id),
+            state=doc.get_update(),
+            text=plain,
+            snapshot=snapshot,
+            editor_id=None,
+        )
+        await session.commit()
+
+
+async def preview(actor: Actor, page_id: str, expect: int = 200, **body) -> dict:
+    response = await actor.client.post(f"/pages/{page_id}/public-link/preview", json=body)
+    assert response.status_code == expect, response.text
+    return response.json()
+
+
+async def publish(actor: Actor, page_id: str, expect: int = 201, **body) -> dict:
+    response = await actor.client.post(
+        f"/pages/{page_id}/public-link", json={"confirm": True, **body}
+    )
+    assert response.status_code == expect, response.text
+    return response.json()
+
+
+async def state(actor: Actor, page_id: str) -> dict:
+    response = await actor.client.get(f"/pages/{page_id}/public-link")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def change(actor: Actor, page_id: str, expect: int = 200, **body) -> dict:
+    response = await actor.client.patch(f"/pages/{page_id}/public-link", json=body)
+    assert response.status_code == expect, response.text
+    return response.json()
+
+
+async def read(client: AsyncClient, token: str, path: str = "") -> Response:
+    return await client.get(f"/public/shares/{token}{path}")
+
+
+async def level(actor: Actor, page_id: str, rank: int) -> None:
+    response = await actor.client.put(
+        f"/pages/{page_id}/level", json={"level_rank": rank, "confirm_lowering": True}
+    )
+    assert response.status_code == 200, response.text
+
+
+GONE = {
+    "detail": "This link does not exist or is no longer available",
+    "code": "public_link.not_found",
+    "params": {},
+}
+
+
+async def assert_gone(client: AsyncClient, token: str, path: str = "") -> None:
+    response = await read(client, token, path)
+    assert (response.status_code, response.json()) == (404, GONE)
+
+
+def placeholders(content: object) -> dict[str, int]:
+    counts = {"citationPlaceholder": 0, "mentionPlaceholder": 0, "personPlaceholder": 0}
+    pending = [content]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, list):
+            pending.extend(node)
+        elif isinstance(node, dict):
+            if node.get("type") in counts:
+                counts[node["type"]] += 1
+            pending.append(node.get("content"))
+    return counts
+
+
+# --- Who may publish ----------------------------------------------------------
+
+
+async def test_who_may_publish_follows_the_setting_the_role_and_the_clearance(
+    world: World, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    open_page = await page(world.owner, world.general, level_rank=10)
+    high = await page(world.owner, world.general, "Board", level_rank=20)
+
+    # Off by default in a company workspace, for everyone.
+    for actor in (world.owner, world.admin, world.editor):
+        refused = await preview(actor, open_page["id"], expect=403)
+        assert refused["code"] == "public_link.disabled"
+        assert (await publish(actor, open_page["id"], expect=403))["code"] == "public_link.disabled"
+
+    await allow(world, "admins")
+    refused = await publish(world.editor, open_page["id"], expect=403)
+    assert (refused["code"], refused["params"]) == ("permission.role_required", {"role": "admin"})
+    await publish(world.admin, open_page["id"])
+    # The admin's clearance covers the page; the editor cannot even open the higher one.
+    assert (
+        await world.editor.client.post(f"/pages/{high['id']}/public-link/preview", json={})
+    ).status_code == 404
+
+    await allow(world, "editors")
+    other = await page(world.owner, world.general, "Other", level_rank=0)
+    refused = await publish(world.viewer, other["id"], expect=403)
+    assert (refused["code"], refused["params"]) == ("permission.role_required", {"role": "editor"})
+    await publish(world.editor, other["id"])
+    assert (await publish(world.editor, other["id"], expect=409))["code"] == "public_link.exists"
+
+    # Widening the audience needs a browser session, never a token.
+    token_client, _ = await api.token(world.owner)
+    third = await page(world.owner, world.general, "Third", level_rank=0)
+    response = await token_client.post(f"/pages/{third['id']}/public-link", json={"confirm": True})
+    assert (response.status_code, response.json()["code"]) == (403, "auth.session_required")
+
+    # The operator can forbid public links on the whole instance.
+    token = (await state(world.editor, other["id"]))["link"]["token"]
+    assert (await read(api.client(), token)).status_code == 200
+    monkeypatch.setattr(get_settings(), "public_links_enabled", False)
+    refused = await publish(world.owner, third["id"], expect=403)
+    assert refused["code"] == "public_link.disabled_on_instance"
+    await assert_gone(api.client(), token)
+    assert (await state(world.editor, other["id"]))["link"]["status"] == "unavailable"
+
+
+async def test_personal_workspaces_allow_public_links_by_default(api: Api, world: World) -> None:
+    workspaces = (await world.editor.client.get("/workspaces")).json()
+    personal = next(w for w in workspaces if w["kind"] == "personal")
+    settings = await world.editor.client.get(f"/workspaces/{personal['id']}/settings")
+    assert settings.json()["public_links"] == "editors"
+    project = await api.default_project(world.editor, personal["id"])
+    mine = await page(world.editor, project["id"], "Recipes")
+    created = await publish(world.editor, mine["id"])
+    assert (await read(api.client(), created["link"]["token"])).json()["title"] == "Recipes"
+
+
+async def test_creating_needs_the_confirmation_of_the_preview(world: World) -> None:
+    await allow(world)
+    target = await page(world.editor, world.general, level_rank=0)
+    refused = await world.editor.client.post(f"/pages/{target['id']}/public-link", json={})
+    assert (refused.status_code, refused.json()["code"]) == (
+        409,
+        "public_link.confirmation_required",
+    )
+    assert (await state(world.editor, target["id"]))["link"] is None
+    past = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
+    assert (await publish(world.editor, target["id"], expect=422, expires_at=past))["code"] == (
+        "public_link.expiry_in_past"
+    )
+
+
+# --- What is public -------------------------------------------------------------
+
+
+async def test_the_preview_says_exactly_what_the_public_reads(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    owner = world.owner
+    root = await page(owner, world.general, "Handbook", level_rank=10)
+    child = await page(owner, world.general, "Onboarding", parent_id=root["id"], level_rank=10)
+    grandchild = await page(owner, world.general, "Laptops", parent_id=child["id"], level_rank=10)
+    above = await page(owner, world.general, "Salaries", parent_id=root["id"], level_rank=20)
+    under_above = await page(owner, world.general, "Bands", parent_id=above["id"], level_rank=20)
+    trashed = await page(owner, world.general, "Old", parent_id=root["id"], level_rank=10)
+    await owner.client.delete(f"/pages/{trashed['id']}")
+    outside = await page(owner, world.general, "Elsewhere", level_rank=10)
+    item = (
+        await owner.client.post(
+            "/memory/items",
+            json={"project_id": world.general, "title": "Note", "body": "x", "level_rank": 0},
+        )
+    ).json()
+    shown = await upload(owner, world.general, 10)
+    too_high = await upload(owner, world.general, 20)
+    other_project = await upload(owner, world.secret, 0)
+    thrown = await upload(owner, world.general, 0)
+    assert (await owner.client.delete(f"/attachments/{thrown}")).status_code == 204
+    unreferenced = await upload(owner, world.general, 0)
+
+    await store(
+        root["id"],
+        paragraph(
+            t("Ask Editor first "), person(world.editor), person(world.viewer), cite(item["id"])
+        ),
+        paragraph(link_to(child["id"]), link_to(above["id"]), link_to(outside["id"])),
+        image(attachment_url(shown)),
+        image(attachment_url(too_high)),
+    )
+    await store(
+        child["id"],
+        paragraph(cite(item["id"]), link_to(root["id"])),
+        image(attachment_url(other_project)),
+    )
+    await store(grandchild["id"], image(attachment_url(thrown)), image(attachment_url(shown)))
+    await store(above["id"], image(attachment_url(unreferenced)), paragraph(cite(item["id"])))
+
+    expected = await preview(world.editor, root["id"], include_subpages=True)
+    assert expected == {
+        "title": "Handbook",
+        "level_rank": 10,
+        "include_subpages": True,
+        "subpages": 2,
+        "attachments": 1,
+        "citations": 2,
+        # The page above the link and the one outside it.
+        "page_mentions": 2,
+        # The viewer's name is not written in the page; the editor's is.
+        "people": 1,
+        "workspace_name_shown": False,
+    }
+    without = await preview(world.editor, root["id"])
+    assert (without["subpages"], without["citations"], without["page_mentions"]) == (0, 1, 3)
+
+    token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
+    served = (await read(anonymous, token)).json()
+    assert [(p["title"], p["parent_id"]) for p in served["pages"]] == [
+        ("Handbook", None),
+        ("Onboarding", root["id"]),
+        ("Laptops", child["id"]),
+    ]
+    counts = placeholders(served["content"])
+    attachments = set()
+    for shared in served["pages"][1:]:
+        response = await read(anonymous, token, f"/pages/{shared['id']}")
+        assert response.status_code == 200
+        for name, count in placeholders(response.json()["content"]).items():
+            counts[name] += count
+    assert counts == {
+        "citationPlaceholder": expected["citations"],
+        "mentionPlaceholder": expected["page_mentions"],
+        "personPlaceholder": expected["people"],
+    }
+    for attachment in (shown, too_high, other_project, thrown, unreferenced, str(uuid.uuid4())):
+        response = await read(anonymous, token, f"/attachments/{attachment}")
+        if response.status_code == 200:
+            attachments.add(attachment)
+            assert response.content == b"\x89PNG data"
+        else:
+            assert (response.status_code, response.json()) == (404, GONE)
+    assert attachments == {shown}
+    assert len(attachments) == expected["attachments"]
+    # Pages that are not part of the link are not reachable through it.
+    for hidden in (above, under_above, trashed, outside):
+        await assert_gone(anonymous, token, f"/pages/{hidden['id']}")
+
+
+async def test_every_inline_shape_is_made_safe(world: World, anonymous: AsyncClient) -> None:
+    await allow(world, public_links_show_workspace=True)
+    root = await page(world.owner, world.general, "Handbook", level_rank=10)
+    child = await page(world.owner, world.general, "Child", parent_id=root["id"], level_rank=10)
+    hidden = await page(world.owner, world.general, "Secret plans", level_rank=10)
+    item_id = str(uuid.uuid4())
+    thread_id = str(uuid.uuid4())
+    shown = await upload(world.owner, world.general, 0)
+    hidden_file = await upload(world.owner, world.general, 20)
+    await store(
+        root["id"],
+        paragraph(
+            t("Hello Editor, "),
+            t("bold", {"type": "bold"}),
+            t(
+                " anchored",
+                {"type": "commentAnchor", "attrs": {"threadId": thread_id}},
+                {"type": "italic"},
+            ),
+            t(" overlap", {"type": "commentAnchor--x1", "attrs": {"threadId": thread_id}}),
+            cite(item_id),
+            link_to(child["id"]),
+            link_to(hidden["id"]),
+            person(world.editor),
+            person(world.admin),
+        ),
+        image(attachment_url(shown)),
+        image(f"https://syna.example.com{attachment_url(hidden_file)}"),
+        image("https://example.com/cat.png"),
+    )
+    token = (await publish(world.owner, root["id"], include_subpages=True))["link"]["token"]
+    served = (await read(anonymous, token)).json()
+
+    assert served["workspace_name"] == "Acme"
+    blocks = served["content"]["content"][0]["content"]
+    assert blocks[0]["content"][0]["content"] == [
+        {"type": "text", "text": "Hello Editor, "},
+        {"type": "text", "text": "bold", "marks": [{"type": "bold"}]},
+        {"type": "text", "text": " anchored", "marks": [{"type": "italic"}]},
+        {"type": "text", "text": " overlap"},
+        {"type": "citationPlaceholder"},
+        {"type": "pageMention", "attrs": {"pageId": child["id"]}},
+        {"type": "mentionPlaceholder"},
+        {"type": "text", "text": "Editor"},
+        {"type": "personPlaceholder"},
+    ]
+    assert [block["content"][0]["attrs"]["url"] for block in blocks[1:]] == [
+        f"/api/v1/public/shares/{token}/attachments/{shown}",
+        "",
+        "https://example.com/cat.png",
+    ]
+    dumped = json.dumps(served)
+    for secret in (
+        item_id,
+        thread_id,
+        hidden["id"],
+        hidden_file,
+        "Admin",
+        "Secret plans",
+        world.acme,
+    ):
+        assert secret not in dumped
+    assert "commentAnchor" not in dumped
+
+
+# --- Safety rails ---------------------------------------------------------------
+
+
+async def test_sub_pages_follow_the_level_of_the_shared_page_at_view_time(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    owner = world.owner
+    root = await page(owner, world.general, "Root", level_rank=0)
+    low = await page(owner, world.general, "Low", parent_id=root["id"], level_rank=0)
+    mid = await page(owner, world.general, "Mid", parent_id=root["id"], level_rank=10)
+    token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
+
+    def titles(response: Response) -> list[str]:
+        return [p["title"] for p in response.json()["pages"]]
+
+    assert titles(await read(anonymous, token)) == ["Root", "Low"]
+    # A sub-page raised above the shared page leaves the link at once...
+    await level(owner, low["id"], 10)
+    assert titles(await read(anonymous, token)) == ["Root"]
+    await assert_gone(anonymous, token, f"/pages/{low['id']}")
+    # ...and lowering it again does not publish it again.
+    await level(owner, low["id"], 0)
+    assert titles(await read(anonymous, token)) == ["Root"]
+    # Nor does restoring a trashed sub-page.
+    extra = await page(owner, world.general, "Extra", parent_id=root["id"], level_rank=0)
+    assert titles(await read(anonymous, token)) == ["Root", "Extra"]
+    await owner.client.delete(f"/pages/{extra['id']}")
+    await owner.client.post(f"/pages/{extra['id']}/restore")
+    assert titles(await read(anonymous, token)) == ["Root"]
+    assert (await state(world.editor, mid["id"]))["published"] is False
+
+    # Resuming is a new confirmation of what is public now.
+    resumed = await preview(world.editor, root["id"], include_subpages=True, resume=True)
+    assert resumed["subpages"] == 2
+    assert (await change(world.editor, root["id"], 409, resume=True))["code"] == (
+        "public_link.confirmation_required"
+    )
+    await change(world.editor, root["id"], resume=True, confirm=True)
+    assert titles(await read(anonymous, token)) == ["Root", "Low", "Extra"]
+    assert (await state(world.viewer, low["id"]))["published_via_page_id"] == root["id"]
+
+
+@pytest.mark.parametrize("how", ["raise", "trash", "move", "setting"])
+async def test_changes_to_the_page_stop_the_link_at_once_and_undoing_them_does_not_republish(
+    world: World, anonymous: AsyncClient, how: str
+) -> None:
+    await allow(world)
+    target = await page(world.owner, world.general, level_rank=10)
+    token = (await publish(world.editor, target["id"]))["link"]["token"]
+    assert (await read(anonymous, token)).status_code == 200
+
+    if how == "raise":
+        await level(world.owner, target["id"], 20)
+        await assert_gone(anonymous, token)
+        await level(world.owner, target["id"], 10)
+    elif how == "trash":
+        await world.owner.client.delete(f"/pages/{target['id']}")
+        await assert_gone(anonymous, token)
+        await world.owner.client.post(f"/pages/{target['id']}/restore")
+    elif how == "move":
+        moved = await world.owner.client.post(
+            f"/pages/{target['id']}/move", json={"project_id": world.secret, "parent_id": None}
+        )
+        assert moved.status_code == 200
+        await assert_gone(anonymous, token)
+        await world.owner.client.post(
+            f"/pages/{target['id']}/move", json={"project_id": world.general, "parent_id": None}
+        )
+    else:
+        await allow(world, "off")
+        await assert_gone(anonymous, token)
+        await allow(world, "editors")
+
+    await assert_gone(anonymous, token)
+    current = await state(world.editor, target["id"])
+    reason = {
+        "raise": "level_raised",
+        "trash": "trashed",
+        "move": "moved",
+        "setting": "setting_off",
+    }
+    assert (current["link"]["status"], current["link"]["suspended_reason"]) == (
+        "suspended",
+        reason[how],
+    )
+    assert current["published"] is False
+    await change(world.editor, target["id"], resume=True, confirm=True)
+    assert (await read(anonymous, token)).status_code == 200
+
+
+async def test_a_link_stops_when_who_confirmed_it_can_no_longer_publish(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    target = await page(world.owner, world.general, level_rank=0)
+    token = (await publish(world.editor, target["id"]))["link"]["token"]
+    demoted = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/members/{world.editor.id}", json={"role": "viewer"}
+    )
+    assert demoted.status_code == 200, demoted.text
+    await assert_gone(anonymous, token)
+    assert (await state(world.owner, target["id"]))["link"]["status"] == "unavailable"
+
+
+async def test_expiry_and_revocation(
+    db: AsyncSession, world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    target = await page(world.editor, world.general, level_rank=0)
+    soon = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+    created = await publish(world.editor, target["id"], expires_at=soon)
+    token = created["link"]["token"]
+    assert created["link"]["url"] == f"http://localhost:5180/share/{token}"
+
+    # Extending the expiry shows the page longer: it needs a confirmation; shortening does not.
+    later = (datetime.now(UTC) + timedelta(days=7)).isoformat()
+    assert (await change(world.editor, target["id"], 409, expires_at=later))["code"] == (
+        "public_link.confirmation_required"
+    )
+    assert (await change(world.editor, target["id"], 409, expires_at=None))["code"] == (
+        "public_link.confirmation_required"
+    )
+    sooner = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    await change(world.editor, target["id"], expires_at=sooner)
+
+    await db.execute(update(PublicLink).values(expires_at=datetime.now(UTC) - timedelta(seconds=1)))
+    await db.commit()
+    await assert_gone(anonymous, token)
+    assert (await state(world.editor, target["id"]))["link"]["status"] == "expired"
+
+    revoked = await world.editor.client.delete(f"/pages/{target['id']}/public-link")
+    assert revoked.status_code == 204
+    await assert_gone(anonymous, token)
+    assert (await state(world.editor, target["id"]))["link"] is None
+    assert await db.scalar(select(PublicLink.token_encrypted)) is None
+    # A new link has a new token; the old one stays dead.
+    fresh = (await publish(world.editor, target["id"]))["link"]["token"]
+    assert fresh != token
+    assert (await read(anonymous, fresh)).status_code == 200
+    await assert_gone(anonymous, token)
+
+
+async def test_failures_cannot_be_told_apart(
+    db: AsyncSession, world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    tokens = {}
+    for name in ("expired", "revoked", "suspended", "live"):
+        target = await page(world.editor, world.general, name, level_rank=0)
+        tokens[name] = ((await publish(world.editor, target["id"]))["link"]["token"], target["id"])
+    await db.execute(
+        update(PublicLink)
+        .where(PublicLink.page_id == uuid.UUID(tokens["expired"][1]))
+        .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+    )
+    await db.commit()
+    await world.editor.client.delete(f"/pages/{tokens['revoked'][1]}/public-link")
+    await level(world.owner, tokens["suspended"][1], 10)
+    live = tokens["live"][0]
+
+    responses = [
+        await read(anonymous, "x" * 43),
+        await read(anonymous, tokens["expired"][0]),
+        await read(anonymous, tokens["revoked"][0]),
+        await read(anonymous, tokens["suspended"][0]),
+        await read(anonymous, live, f"/pages/{uuid.uuid4()}"),
+        await read(anonymous, live, "/pages/not-a-uuid"),
+        await read(anonymous, live, f"/attachments/{uuid.uuid4()}"),
+        await read(anonymous, tokens["suspended"][0], f"/attachments/{uuid.uuid4()}"),
+    ]
+    shapes = {
+        (r.status_code, r.text, tuple(sorted((k, v) for k, v in r.headers.items() if k != "date")))
+        for r in responses
+    }
+    assert len(shapes) == 1
+    assert responses[0].json() == GONE
+
+
+async def test_public_answers_are_not_indexed_cached_or_tied_to_a_session(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    target = await page(world.editor, world.general, level_rank=0)
+    token = (await publish(world.editor, target["id"]))["link"]["token"]
+    for client in (anonymous, world.owner.client):
+        response = await read(client, token)
+        assert response.status_code == 200
+        assert response.headers["x-robots-tag"] == "noindex, nofollow"
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["referrer-policy"] == "no-referrer"
+        assert "set-cookie" not in response.headers
+    gone = await read(anonymous, "unknown")
+    assert gone.headers["x-robots-tag"] == "noindex, nofollow"
+    assert gone.headers["cache-control"] == "no-store"
+    info = (await state(world.editor, target["id"]))["link"]
+    assert (info["view_count"], info["last_viewed_at"] is not None) == (2, True)
+
+
+async def test_public_reads_are_limited_per_address(
+    world: World, anonymous: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(public_limiter, "limit", 3)
+    for _ in range(3):
+        assert (await read(anonymous, "unknown")).status_code == 404
+    throttled = await read(anonymous, "unknown")
+    assert throttled.status_code == 429
+    assert throttled.json()["code"] == "public_link.throttled"
+    assert int(throttled.headers["retry-after"]) >= 1
+
+
+# --- Audit, listing and secrecy -------------------------------------------------
+
+
+async def test_changes_are_audited_and_the_token_stays_secret(
+    db: AsyncSession, world: World, api: Api, anonymous: AsyncClient, caplog
+) -> None:
+    await allow(world, "admins")
+    root = await page(world.owner, world.general, "Handbook", level_rank=10)
+    child = await page(world.owner, world.general, "Child", parent_id=root["id"], level_rank=10)
+    created = await publish(world.admin, root["id"])
+    token = created["link"]["token"]
+    assert created["can_manage"] is True
+    await change(world.admin, root["id"], include_subpages=True, confirm=True)
+    await level(world.owner, child["id"], 20)
+    await level(world.owner, root["id"], 20)
+    await change(world.owner, root["id"], resume=True, confirm=True)
+    await world.admin.client.delete(f"/pages/{root['id']}/public-link")
+
+    events = await api.audit(world.owner, world.acme)
+    actions = [event["action"] for event in events if event["action"].startswith("public_link.")]
+    assert actions == [
+        "public_link.revoke",
+        "public_link.resume",
+        "public_link.suspend",
+        "public_link.update",
+        "public_link.update",
+        "public_link.create",
+    ]
+    created_event = next(e for e in events if e["action"] == "public_link.create")
+    assert created_event["actor"]["user_id"] == str(world.admin.id)
+    assert created_event["metadata"]["page_id"] == root["id"]
+    withdrawn = next(e for e in events if e["metadata"].get("withdrawn_page_ids"))
+    assert withdrawn["metadata"]["withdrawn_page_ids"] == [child["id"]]
+    stored = json.dumps([row.details for row in await db.scalars(select(AuditEvent))])
+    assert token not in stored
+    assert "Handbook" not in stored
+
+    # Readers see that the page is public, never the address.
+    target = await page(world.owner, world.general, "Public", level_rank=0)
+    token = (await publish(world.admin, target["id"]))["link"]["token"]
+    for reader in (world.viewer, world.editor):
+        seen = await state(reader, target["id"])
+        assert (seen["published"], seen["can_manage"]) == (True, False)
+        assert (seen["link"]["token"], seen["link"]["url"]) == (None, None)
+        assert token not in json.dumps(seen)
+    token_client, _ = await api.token(world.admin)
+    through_token = (await token_client.get(f"/pages/{target['id']}/public-link")).json()
+    assert through_token["link"]["token"] is None
+    assert (await state(world.admin, target["id"]))["link"]["token"] == token
+
+    # Tokens never reach the access log.
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        "",
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:5000", "GET", f"/api/v1/public/shares/{token}/pages/x", "1.1", 200),
+        None,
+    )
+    RedactShareTokens().filter(record)
+    assert token not in record.getMessage()
+    assert "/public/shares/<token>/pages/x" in record.getMessage()
+
+
+async def test_admins_list_and_revoke_every_link_of_the_workspace(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    mine = await page(world.editor, world.general, "Team page", level_rank=0)
+    await publish(world.editor, mine["id"])
+    confidential = await page(world.owner, world.general, "Board", level_rank=30)
+    token = (await publish(world.owner, confidential["id"]))["link"]["token"]
+
+    listed = await world.admin.client.get(f"/workspaces/{world.acme}/public-links")
+    assert listed.status_code == 200
+    rows = listed.json()
+    # The admin cannot open the board page: its title stays hidden.
+    assert [(row["page_title"], row["created_by"]["name"], row["status"]) for row in rows] == [
+        (None, "Olivia Owner", "active"),
+        ("Team page", "Editor", "active"),
+    ]
+    assert all("token" not in row for row in rows)
+    assert (
+        await world.editor.client.get(f"/workspaces/{world.acme}/public-links")
+    ).status_code == 403
+
+    revoked = await world.admin.client.delete(
+        f"/workspaces/{world.acme}/public-links/{rows[0]['id']}"
+    )
+    assert revoked.status_code == 204
+    await assert_gone(anonymous, token)
+    assert len((await world.admin.client.get(f"/workspaces/{world.acme}/public-links")).json()) == 1
+    other = await world.outsider.client.delete(
+        f"/workspaces/{world.acme}/public-links/{rows[1]['id']}"
+    )
+    assert other.status_code == 404
+
+
+async def test_share_state_and_the_level_change_hook(db: AsyncSession, world: World) -> None:
+    await allow(world)
+    root = await page(world.editor, world.general, "Root", level_rank=0)
+    child = await page(world.editor, world.general, "Child", parent_id=root["id"], level_rank=0)
+    assert not await sharing.has_public_link(db, uuid.UUID(child["id"]))
+    await publish(world.editor, root["id"], include_subpages=True)
+    state_of_child = await sharing.share_state(db, uuid.UUID(child["id"]))
+    assert (state_of_child.published, state_of_child.via_page_id, state_of_child.link) == (
+        True,
+        uuid.UUID(root["id"]),
+        None,
+    )
+    assert await sharing.has_public_link(db, uuid.UUID(child["id"]))
+    assert (await state(world.viewer, root["id"]))["link"]["status"] == "active"

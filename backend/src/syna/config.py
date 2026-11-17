@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     llm_allowed_hosts: Annotated[list[str], NoDecode] = []
     # The same for the identity providers of single sign-on (one on the LAN), over http too.
     oidc_allowed_hosts: Annotated[list[str], NoDecode] = []
+    # Lets workspaces publish pages with public links; false forbids them on the instance.
+    public_links_enabled: bool = True
 
     @field_validator("cors_origins", "llm_allowed_hosts", "oidc_allowed_hosts", mode="before")
     @classmethod
