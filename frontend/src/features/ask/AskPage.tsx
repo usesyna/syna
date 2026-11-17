@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { iconSm } from '@/components/ui/icon'
 import { MemoryDetail } from '@/features/memories/MemoryDetail'
+import { ServiceNotice } from '@/features/notices/ServiceNotice'
 import { canEdit } from '@/features/pages/roles'
 import { DockedPanel } from '@/features/shell/DockedPanel'
 import { useShell } from '@/features/shell/ShellContext'
@@ -303,6 +304,7 @@ export function AskPage() {
       </TopBarSlot>
 
       <div className="mx-auto w-full max-w-[calc(var(--measure)+4rem)] flex-1 px-4 pt-6 pb-10 sm:px-8 sm:pt-10">
+        <ServiceNotice kind="model.ask" workspace={workspace} className="mb-6" />
         {notFound ? (
           <EmptyState
             icon={MessageSquareOff}

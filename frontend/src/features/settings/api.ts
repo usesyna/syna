@@ -30,8 +30,9 @@ export function useWorkspaceSettings(workspaceId: string) {
   })
 }
 
-export function useModels(workspaceId: string) {
+export function useModels(workspaceId: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: settingsKeys.models(workspaceId),
     queryFn: () =>
       unwrap(
