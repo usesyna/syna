@@ -6,7 +6,9 @@ which is ``syna.permissions.content_visible``), so totals and group counts are
 computed under the same predicate as the rows themselves.
 
 Stored properties are filtered and sorted in SQL, on ``database_rows.values``
-(see ``syna.databases.models`` for the storage choice). Formulas and rollups
+(see ``syna.databases.models`` for the storage choice). A stored value whose
+JSON type does not fit its property reads as empty, as in Python
+(``properties.fits``), instead of failing the statement. Formulas and rollups
 are evaluated in Python over the readable rows of the database, at most
 :data:`COMPUTED_ROW_LIMIT` of them: a filter on them becomes the set of
 matching row ids and a sort the order of the row ids, both handed to SQL, so
@@ -40,6 +42,7 @@ from sqlalchemy import (
     Text,
     Uuid,
     and_,
+    case,
     cast,
     exists,
     false,
@@ -67,6 +70,7 @@ from syna.databases.properties import (
     invalid,
     is_empty,
 )
+from syna.errors import ApiError
 from syna.pages.models import Page
 from syna.permissions import Principal
 from syna.storage.models import Attachment
@@ -325,6 +329,26 @@ def _bool(expression: ColumnElement[Any]) -> ColumnElement[bool]:
     return func.coalesce(expression, false())
 
 
+def _of_type(prop: Property, json_type: str) -> ColumnElement[Any]:
+    """The stored value as text when its JSON type is ``json_type``, else null."""
+    stored = DatabaseRow.values[prop.id]
+    return case((func.jsonb_typeof(stored) == json_type, stored.astext))
+
+
+def _number(prop: Property) -> ColumnElement[Any]:
+    return cast(_of_type(prop, "number"), Double())
+
+
+def _checked(prop: Property) -> ColumnElement[bool]:
+    return func.coalesce(cast(_of_type(prop, "boolean"), Boolean()), false())
+
+
+def _list(prop: Property) -> ColumnElement[Any]:
+    """The stored list, or an empty one."""
+    stored = DatabaseRow.values[prop.id]
+    return case((func.jsonb_typeof(stored) == "array", stored), else_=literal([], JSONB))
+
+
 def _like(value: str, pattern: str) -> str:
     escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return pattern.replace("x", escaped, 1)
@@ -332,9 +356,7 @@ def _like(value: str, pattern: str) -> str:
 
 def _references(prop: Property, ctx: _Context, *, files: bool) -> ColumnElement[bool]:
     """Whether a relation or files cell points to something the reader can read."""
-    items = func.jsonb_array_elements_text(
-        func.coalesce(DatabaseRow.values[prop.id], literal([], JSONB))
-    ).table_valued("value")
+    items = func.jsonb_array_elements_text(_list(prop)).table_valued("value")
     if files:
         target = Attachment
         condition = and_(
@@ -400,6 +422,11 @@ def _leaf(leaf: Mapping[str, Any], ctx: _Context) -> ColumnElement[bool]:
     if kind in COMPUTED:
         ids = ctx.computed.get(_leaf_key(leaf), set())
         return Page.id.in_(ids) if ids else false()
+    try:
+        value = _filter_value(prop, operator, value)
+    except ApiError:
+        # A value saved in a view before the type of the property changed.
+        return true()
     if kind in (T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE):
         column = Page.title if kind is T.TITLE else stored.astext
         empty = or_(column.is_(None), column == "")
@@ -415,7 +442,7 @@ def _leaf(leaf: Mapping[str, Any], ctx: _Context) -> ColumnElement[bool]:
         }[operator]
         return not_(_bool(positive)) if operator.startswith("does_not") else _bool(positive)
     if kind in (T.NUMBER, T.UNIQUE_ID):
-        number = DatabaseRow.number if kind is T.UNIQUE_ID else stored.as_float()
+        number = DatabaseRow.number if kind is T.UNIQUE_ID else _number(prop)
         if operator == "is_empty":
             return number.is_(None)
         if operator == "is_not_empty":
@@ -445,7 +472,7 @@ def _leaf(leaf: Mapping[str, Any], ctx: _Context) -> ColumnElement[bool]:
             return _bool(option.in_(value)) if value else false()
         return or_(option.is_(None), option.not_in(value)) if value else true()
     if kind is T.CHECKBOX:
-        checked = func.coalesce(stored.as_boolean(), false())
+        checked = _checked(prop)
         return checked == value if operator == "equals" else checked != value
     if kind in (T.CREATED_BY, T.LAST_EDITED_BY):
         column = Page.created_by_id if kind is T.CREATED_BY else Page.updated_by_id
@@ -468,7 +495,7 @@ def _leaf(leaf: Mapping[str, Any], ctx: _Context) -> ColumnElement[bool]:
         return contains if operator == "contains" else not_(contains)
     # Multi-select and people.
     if operator in ("is_empty", "is_not_empty"):
-        empty = func.coalesce(func.jsonb_array_length(stored), 0) == 0
+        empty = func.jsonb_array_length(_list(prop)) == 0
         return empty if operator == "is_empty" else not_(empty)
     item = str(ctx.user_id) if value == "me" else value
     contains = _bool(DatabaseRow.values.contains({prop.id: [item]}))
@@ -664,7 +691,7 @@ def _sort_keys(
         elif kind in (T.TEXT, T.URL, T.EMAIL, T.PHONE):
             expression, type_ = func.lower(stored.astext), String()
         elif kind is T.NUMBER:
-            expression, type_ = stored.as_float(), Double()
+            expression, type_ = _number(prop), Double()
         elif kind is T.UNIQUE_ID:
             expression, type_ = DatabaseRow.number, Integer()
         elif kind in (T.SELECT, T.STATUS, T.MULTI_SELECT):
@@ -678,7 +705,7 @@ def _sort_keys(
         elif kind is T.DATE:
             expression, type_ = DatabaseRow.values[(prop.id, "start")].astext, String()
         elif kind is T.CHECKBOX:
-            expression, type_ = func.coalesce(stored.as_boolean(), false()), Boolean()
+            expression, type_ = _checked(prop), Boolean()
         elif kind in (T.CREATED_TIME, T.LAST_EDITED_TIME):
             column = Page.created_at if kind is T.CREATED_TIME else Page.updated_at
             expression, type_ = column, DateTime(timezone=True)
@@ -776,7 +803,7 @@ def _group_condition(prop: Property, key: str | None) -> ColumnElement[bool]:
     if prop.type in (T.SELECT, T.STATUS):
         return stored.astext.is_(None) if key is None else _bool(stored.astext == key)
     if key is None:
-        return func.coalesce(func.jsonb_array_length(stored), 0) == 0
+        return func.jsonb_array_length(_list(prop)) == 0
     return _bool(DatabaseRow.values.contains({prop.id: [key]}))
 
 
@@ -789,7 +816,7 @@ async def _group_counts(
         statement = select(rows_.c.key, func.count()).group_by(rows_.c.key)
     else:
         rows_ = matching.with_only_columns(
-            Page.id.label("id"), func.coalesce(stored, literal([], JSONB)).label("elements")
+            Page.id.label("id"), _list(prop).label("elements")
         ).subquery()
         items = func.jsonb_array_elements_text(rows_.c.elements).table_valued("value").lateral()
         statement = (
@@ -943,13 +970,16 @@ async def plan(
 
     ctx = _Context(schema, reader, principal.user_id, moment.date())
     leaves = _leaves(tree)
-    relation_targets = [
-        leaf["value"]
-        for leaf in leaves
-        if (prop := schema.get(leaf["property"])) is not None
-        and prop.type is T.RELATION
-        and leaf["operator"] in ("contains", "does_not_contain")
-    ]
+    relation_targets = []
+    for leaf in leaves:
+        prop = schema.get(leaf["property"])
+        if prop is None or prop.type is not T.RELATION:
+            continue
+        if leaf["operator"] in ("contains", "does_not_contain"):
+            try:
+                relation_targets.append(_uuid_text(leaf["value"], "a row"))
+            except ApiError:
+                continue
     if relation_targets:
         await computer.load_rows(uuid.UUID(target) for target in relation_targets)
         ctx.readable_targets = {

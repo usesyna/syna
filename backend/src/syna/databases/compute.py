@@ -6,14 +6,21 @@ can read:
 
 * a relation cell lists the readable related rows and nothing else (no count
   of the hidden ones);
-* a rollup aggregates over the readable related rows and says ``partial``
-  when some related rows exist but are hidden;
+* a rollup aggregates over the readable related rows only, and nothing in its
+  result tells a related row that is hidden from one that does not exist;
 * a formula sees the same values, so it cannot reveal more than the cells.
 
 Formulas and rollups can depend on each other across relations. Every
 evaluation carries the chain of ``(row, property)`` it comes from: meeting one
 again is a circular reference, and chains are limited to :data:`MAX_CHAIN`.
 Both end as the error value of the cell, never as a failed request.
+
+Rollups over rollups can multiply: twenty rows related to each other, listing
+the list of the level below, grow twenty times at every level. A rollup reads
+at most :data:`MAX_ROLLUP_VALUES` values, and a :class:`Computer` (one request,
+one export, one indexing job) spends at most :data:`EVALUATION_BUDGET` units of
+work on rollups and formulas, counted before the values are gathered. Past
+either limit a cell is the error ``too_large``, and so is every cell reading it.
 """
 
 import uuid
@@ -37,6 +44,7 @@ from syna.databases.properties import (
     PropertyType,
     Schema,
     default_schema,
+    fits,
     format_date,
     render,
 )
@@ -45,6 +53,11 @@ from syna.storage.models import Attachment
 
 T = PropertyType
 MAX_CHAIN = 12
+# Values one rollup reads, once lists are flattened: 500 related rows with 100 items each.
+MAX_ROLLUP_VALUES = 50_000
+# Work for one Computer: one unit per related row read and per value gathered or passed on.
+EVALUATION_BUDGET = 1_000_000
+TOO_LARGE = "too_large"
 # A row that exists but that the reader cannot read.
 HIDDEN = object()
 
@@ -132,6 +145,12 @@ def _uuids(values: Any) -> list[uuid.UUID]:
     return found
 
 
+def fitting_value(row: RowData, prop: Property) -> Any:
+    """The stored value of a cell, or None when it does not fit the type of the property."""
+    value = row.values.get(prop.id)
+    return value if fits(prop, value) else None
+
+
 def _date_value(value: Any) -> date | None:
     if not value:
         return None
@@ -196,6 +215,10 @@ def aggregate(function: str, values: list[Any]) -> formula.Value:
     return min(numbers) if function == "min" else max(numbers)
 
 
+def _too_large() -> FormulaError:
+    return FormulaError("Too large to compute", code=TOO_LARGE)
+
+
 class Computer:
     """Rows, names and computed values for one reader, cached for one request."""
 
@@ -210,8 +233,8 @@ class Computer:
         self.users: dict[uuid.UUID, str] = {}
         self.files: dict[uuid.UUID, dict[str, Any] | None] = {}
         self.results: dict[tuple[uuid.UUID, str], tuple[bool, Any]] = {}
-        self.partial: dict[tuple[uuid.UUID, str], bool] = {}
         self.parsed: dict[str, formula.Node | FormulaError] = {}
+        self.budget = EVALUATION_BUDGET
 
     # --- Loading ----------------------------------------------------------
 
@@ -300,19 +323,16 @@ class Computer:
         await self.load_files(files)
         await self.load_rows(related)
 
-    async def related(self, row: RowData, relation: Property) -> tuple[list[RowData], bool]:
-        """The readable rows a relation cell points to, and whether some are hidden."""
+    async def related(self, row: RowData, relation: Property) -> list[RowData]:
+        """The readable rows a relation cell points to; hidden ones are left out silently."""
         ids = _uuids(row.values.get(relation.id))
         await self.load_rows(ids)
         target = relation.config.get("database_id")
-        readable, hidden = [], False
-        for row_id in ids:
-            found = self.rows.get(row_id)
-            if found is HIDDEN:
-                hidden = True
-            elif isinstance(found, RowData) and str(found.database_id) == str(target):
-                readable.append(found)
-        return readable, hidden
+        return [
+            found
+            for found in (self.rows.get(row_id) for row_id in ids)
+            if isinstance(found, RowData) and str(found.database_id) == str(target)
+        ]
 
     async def readable_files(self, value: Any) -> list[dict[str, Any]]:
         ids = _uuids(value)
@@ -339,7 +359,7 @@ class Computer:
         return {prop.id: await self.cell(row, schema, prop) for prop in props or schema.active}
 
     async def cell(self, row: RowData, schema: Schema, prop: Property) -> Any:
-        stored = row.values.get(prop.id)
+        stored = fitting_value(row, prop)
         kind = prop.type
         if kind is T.TITLE:
             return row.title
@@ -354,9 +374,9 @@ class Computer:
         if kind is T.FILES:
             return await self.readable_files(stored)
         if kind is T.RELATION:
-            readable, _ = await self.related(row, prop)
             return [
-                {"id": str(item.id), "title": item.title, "icon": item.icon} for item in readable
+                {"id": str(item.id), "title": item.title, "icon": item.icon}
+                for item in await self.related(row, prop)
             ]
         if kind is T.CREATED_TIME:
             return iso(row.created_at)
@@ -368,23 +388,19 @@ class Computer:
             return str(row.updated_by_id) if row.updated_by_id else None
         if kind is T.UNIQUE_ID:
             return row.number
-        if kind is T.FORMULA:
+        if kind in COMPUTED:
             try:
                 return formula.to_json(await self.value(row, schema, prop))
             except FormulaError as error:
+                if error.code is not None:
+                    return {"error": error.message, "code": error.code}
                 return {"error": error.message}
-        if kind is T.ROLLUP:
-            try:
-                value = await self.value(row, schema, prop)
-            except FormulaError as error:
-                return {"error": error.message}
-            return {**formula.to_json(value), "partial": self.partial.get((row.id, prop.id), False)}
         return stored
 
     async def text(self, row: RowData, schema: Schema, prop: Property) -> str:
         """A cell as plain text, for export and indexing."""
         kind = prop.type
-        stored = row.values.get(prop.id)
+        stored = fitting_value(row, prop)
         if kind is T.TITLE:
             return row.title
         if kind in COMPUTED:
@@ -410,11 +426,16 @@ class Computer:
         elif kind is T.FILES:
             names = {file["id"]: file["file_name"] for file in await self.readable_files(stored)}
         elif kind is T.RELATION:
-            readable, _ = await self.related(row, prop)
-            names = {str(item.id): item.title for item in readable}
+            names = {str(item.id): item.title for item in await self.related(row, prop)}
         return render(prop, stored, names)
 
     # --- Values, as formulas and rollups read them -------------------------
+
+    def _spend(self, units: int) -> None:
+        """Take work from the budget of this computer; past it, the cell is too large."""
+        self.budget -= units
+        if self.budget < 0:
+            raise _too_large()
 
     def _parse(self, expression: str) -> formula.Node:
         if expression not in self.parsed:
@@ -442,7 +463,7 @@ class Computer:
             ok, result = self.results[key]
             if ok:
                 return result
-            raise FormulaError(result)
+            raise FormulaError(result.message, code=result.code)
         if key in chain:
             raise FormulaError("Circular reference")
         if len(chain) >= MAX_CHAIN:
@@ -453,7 +474,7 @@ class Computer:
             else:
                 result = await self._rollup(row, schema, prop, (*chain, key))
         except FormulaError as error:
-            self.results[key] = (False, error.message)
+            self.results[key] = (False, error)
             raise
         self.results[key] = (True, result)
         return result
@@ -475,8 +496,11 @@ class Computer:
             try:
                 env[name] = await self.value(row, schema, ref, chain)
             except FormulaError as error:
+                if error.code == TOO_LARGE:
+                    raise
                 message = error.message
                 env[name] = Failed(message if message.startswith(name) else f"{name}: {message}")
+        self._spend(1 + sum(len(value) for value in env.values() if isinstance(value, list)))
         return formula.evaluate(node, env, now=self.now)
 
     async def _rollup(
@@ -493,18 +517,26 @@ class Computer:
         target = target_schema.get(prop.config.get("target_property_id") or "")
         if target is None:
             raise FormulaError("The property this rollup reads no longer exists")
-        related, hidden = await self.related(row, relation)
-        self.partial[(row.id, prop.id)] = hidden
         values = []
-        for item in related:
+        size = 0
+        for item in await self.related(row, relation):
+            self._spend(1)
             try:
-                values.append(await self.value(item, target_schema, target, chain))
+                value = await self.value(item, target_schema, target, chain)
             except FormulaError as error:
+                if error.code == TOO_LARGE:
+                    raise
                 raise FormulaError(f"A related value has an error: {error.message}") from error
+            count = len(value) if isinstance(value, list) else 1
+            size += count
+            if size > MAX_ROLLUP_VALUES:
+                raise _too_large()
+            self._spend(count)
+            values.append(value)
         return aggregate(prop.config.get("function", "count"), values)
 
     async def _stored_value(self, row: RowData, prop: Property) -> formula.Value:
-        stored = row.values.get(prop.id)
+        stored = fitting_value(row, prop)
         kind = prop.type
         if kind is T.TITLE:
             return row.title
@@ -526,8 +558,7 @@ class Computer:
         if kind is T.FILES:
             return [file["file_name"] for file in await self.readable_files(stored)]
         if kind is T.RELATION:
-            readable, _ = await self.related(row, prop)
-            return [item.title for item in readable]
+            return [item.title for item in await self.related(row, prop)]
         if kind is T.CREATED_TIME:
             return row.created_at
         if kind is T.LAST_EDITED_TIME:

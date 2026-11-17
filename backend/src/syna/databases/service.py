@@ -7,8 +7,10 @@ database page, changing the schema the editor role in its project.
 A schema change applies to every row, including rows the caller cannot read.
 Nothing the caller cannot read becomes visible through it: a type change
 counts and previews only the readable rows, and it is refused when rows the
-caller cannot read would lose their value or would turn their text into
-options (option names are visible to every reader of the database).
+caller cannot read would lose their value. Options are visible to every reader
+of the database, so a type change only makes them from the rows at the level
+of the database: it is refused when a more confidential row would need one,
+even for a caller who reads that row (who can then name the options).
 """
 
 import uuid
@@ -45,6 +47,7 @@ from syna.databases.properties import (
     convert,
     converted_options,
     default_schema,
+    fits,
     invalid,
     new_id,
     render,
@@ -487,6 +490,7 @@ async def _clear_options(
                     WHERE NOT (item #>> '{{}}') = ANY(CAST(:removed AS text[]))
                 ), '[]'::jsonb))
             WHERE id IN ({rows}) AND values -> CAST(:pid AS text) ?| CAST(:removed AS text[])
+            AND jsonb_typeof(values -> CAST(:pid AS text)) = 'array'
         """
     else:
         statement = f"""
@@ -597,11 +601,12 @@ async def convert_property(
     """Change the type of a property and convert the stored values.
 
     Lossless where the types allow it (see ``properties.convert``); converting
-    plain values to options creates the options from the readable rows.
-    ``dry_run`` reports how many readable rows keep or lose their value
-    without changing anything. The change is refused (``blocked``) when rows
-    the caller cannot read would lose their value or need an option made from
-    their text.
+    plain values to options creates the options from the rows every reader of
+    the database can read (its project, at its level). ``dry_run`` reports how
+    many readable rows keep or lose their value without changing anything.
+    The change is refused (``blocked``) when rows the caller cannot read would
+    lose their value, or when a more confidential row needs an option made
+    from its text.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
     database, schema = await _locked(session, found)
@@ -617,12 +622,15 @@ async def convert_property(
         config["options"] = carried
 
     reader = Reader(principal)
+    # Everyone who opens the database: option names are shown to all of them.
+    audience = Reader(project_id=found.page.project_id, level_rank=found.page.level_rank)
     rows = (
         await session.execute(
             select(
                 DatabaseRow.id,
                 DatabaseRow.values,
                 reader.can_read(Page.project_id, Page.level_rank).label("readable"),
+                audience.can_read(Page.project_id, Page.level_rank).label("shared"),
             )
             .join(Page, Page.id == DatabaseRow.id)
             .where(DatabaseRow.id.in_(_row_ids(found.id)), DatabaseRow.values.has_key(old.id))
@@ -638,17 +646,22 @@ async def convert_property(
         and old.type not in OPTION_TYPES | REFERENCE_TYPES | COMPUTED | AUTOMATIC
         and "options" not in config
     )
+
+    def current(row: Any) -> Any:
+        value = row.values.get(old.id)
+        return value if fits(old, value) else None
+
     hidden_texts: set[str] = set()
     if makes_options:
         options: list[dict[str, Any]] = []
         seen: set[str] = set()
         for row in rows:
-            text_value = render(old, row.values.get(old.id), names_for_render)
+            text_value = render(old, current(row), names_for_render)
             parts = text_value.split(",") if type is T.MULTI_SELECT else [text_value]
             for part in (" ".join(p.split()) for p in parts):
                 if not part or "," in part or len(part) > 100:
                     continue
-                if not row.readable:
+                if not (row.readable and row.shared):
                     hidden_texts.add(part.casefold())
                 elif part.casefold() not in seen and len(options) < 200:
                     seen.add(part.casefold())
@@ -661,7 +674,7 @@ async def convert_property(
     blocked = bool(hidden_texts - {o["name"].casefold() for o in new.options})
     updates = []
     for row in rows:
-        value, was_lost = convert(old, new, row.values.get(old.id), names_for_render, lookup)
+        value, was_lost = convert(old, new, current(row), names_for_render, lookup)
         if row.readable:
             lost += was_lost
             converted += not was_lost
@@ -678,8 +691,10 @@ async def convert_property(
     if applied:
         if blocked:
             raise conflict(
-                "Some rows you cannot read would lose their value: ask someone who can read "
-                "every row of this database to change the type"
+                "Some rows you cannot read would lose their value, or rows more confidential "
+                "than this database hold values that are not options yet: name the options "
+                "yourself, knowing that every reader of the database sees them, or ask someone "
+                "who can read every row to change the type"
             )
         await _write_values(session, updates)
         if old.type is T.RELATION and old.config.get("two_way"):

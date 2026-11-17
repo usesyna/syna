@@ -115,14 +115,23 @@ def _check_trash(page: Page, in_trash: bool | None, what: str) -> None:
 
 
 async def load_database(
-    session: AsyncSession, database_id: uuid.UUID, *, for_update: bool = False
+    session: AsyncSession,
+    database_id: uuid.UUID,
+    *,
+    for_update: bool = False,
+    for_share: bool = False,
 ) -> Database:
     """The schema row of a database page.
 
     A database page created through the pages API has none yet: it reads as
     the default schema, and the first change stores it.
+
+    ``for_update`` locks it for a change of the schema; ``for_share`` for
+    writing values: they are checked against the schema read under the lock,
+    which no schema change can replace before the transaction ends. Locks are
+    taken in one order: the project (page service), the database, its rows.
     """
-    if for_update:
+    if for_update or for_share:
         await session.execute(
             insert(Database)
             .values(id=database_id, properties=default_schema())
@@ -131,7 +140,7 @@ async def load_database(
         return await session.scalar(
             select(Database)
             .where(Database.id == database_id)
-            .with_for_update()
+            .with_for_update(read=not for_update)
             .execution_options(populate_existing=True)
         )
     database = await session.get(Database, database_id, populate_existing=True)

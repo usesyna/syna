@@ -3662,7 +3662,7 @@
         "type": "object"
       },
       "DatabaseRowOut": {
-        "description": "A row with its cells, keyed by property id.\n\nCells: ``title``, ``text``, ``url``, ``email``, ``phone``: string or null;\n``number``: number or null; ``select``, ``status``: option id or null;\n``multi_select``: option ids; ``date``: ``{start, end}`` or null;\n``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,\ncontent_type, size_bytes}]``; ``relation``: ``[{id, title, icon}]``;\n``formula``: ``{type, value}`` or ``{error}``; ``rollup``: ``{type, value,\npartial}`` or ``{error}``; ``created_time``, ``last_edited_time``: ISO\ninstant; ``created_by``, ``last_edited_by``: user id; ``unique_id``: number.\nRelation and files cells only list what the caller can read.",
+        "description": "A row with its cells, keyed by property id.\n\nCells: ``title``, ``text``, ``url``, ``email``, ``phone``: string or null;\n``number``: number or null; ``select``, ``status``: option id or null;\n``multi_select``: option ids; ``date``: ``{start, end}`` or null;\n``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,\ncontent_type, size_bytes}]``; ``relation``: ``[{id, title, icon}]``;\n``formula``, ``rollup``: ``{type, value}`` or ``{error}``, the error with\n``code: \"too_large\"`` when computing it would take too much; ``created_time``,\n``last_edited_time``: ISO instant; ``created_by``, ``last_edited_by``: user\nid; ``unique_id``: number. Relation and files cells only list what the\ncaller can read, and rollups only use it: a related row the caller cannot\nread counts as absent.",
         "properties": {
           "created_at": {
             "format": "date-time",
