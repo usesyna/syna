@@ -1,4 +1,4 @@
-import { ChevronDown, ShieldAlert, UserMinus, UserPlus } from 'lucide-react'
+import { ShieldAlert, UserMinus, UserPlus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
@@ -51,10 +51,9 @@ export function LevelControl({ workspace, page, canChange }: LevelControlProps) 
           aria-haspopup="dialog"
           aria-label={t('level.buttonLabel', { level: levelName(level, tCommon) })}
           onClick={() => setOpen(true)}
-          className="group/level inline-flex shrink-0 cursor-pointer items-center rounded-xs"
+          className="group/level inline-flex shrink-0 cursor-pointer items-center rounded-xs focus-visible:shadow-focus focus-visible:outline-none"
         >
-          <LevelTag level={level} className="pr-1 group-hover/level:brightness-95" />
-          <ChevronDown aria-hidden className="-ml-0.5 size-3 text-fg-subtle" />
+          <LevelTag level={level} chevron />
         </button>
       </Tooltip>
       <Dialog open={open} onOpenChange={setOpen}>

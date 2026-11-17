@@ -1,7 +1,7 @@
 import { cva } from 'class-variance-authority'
 import type { VariantProps } from 'class-variance-authority'
-import { Plus, Shield, X } from 'lucide-react'
-import type { ComponentProps, ReactNode } from 'react'
+import { ChevronDown, Plus, X } from 'lucide-react'
+import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { iconXs } from './icon'
@@ -19,7 +19,7 @@ const badgeVariants = cva(
         danger: 'bg-danger-soft text-danger-text',
         info: 'bg-info-soft text-info-text',
         // Dashed outline: a machine produced this and nobody confirmed it yet.
-        auto: 'border border-dashed border-border-control px-1.25 text-fg-muted',
+        auto: 'border border-dashed border-border-control px-1.25 font-medium text-fg-muted',
       },
     },
     defaultVariants: { tone: 'neutral' },
@@ -59,37 +59,94 @@ const levelClasses: Record<Level, string> = {
   confidential: 'bg-level-confidential-soft text-level-confidential',
 }
 
+/** How full the shield is: one step per level, from an outline to a solid shield. */
+export type ShieldFill = 0 | 1 | 2 | 3
+
+const LEVEL_FILL: Record<Level, ShieldFill> = {
+  public: 0,
+  internal: 1,
+  restricted: 2,
+  confidential: 3,
+}
+
+const SHIELD = 'M12 3.5 19 6v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6Z'
+const SHIELD_FILLS: Record<ShieldFill, string | null> = {
+  0: null,
+  1: 'M6.4 15.5h11.2c-1.2 2.3-3.2 4-5.6 5-2.4-1-4.4-2.7-5.6-5Z',
+  2: 'M5 11.5h14c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9Z',
+  3: SHIELD,
+}
+
+/** The level glyph: a shield that fills up as the level gets more restricted. */
+export function LevelShield({
+  fill,
+  className,
+  style,
+}: {
+  fill: ShieldFill
+  className?: string
+  style?: CSSProperties
+}) {
+  const inner = SHIELD_FILLS[fill]
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 24 24"
+      className={cn(iconXs, 'shrink-0', className)}
+      style={style}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={SHIELD} />
+      {inner ? <path d={inner} fill="currentColor" stroke="none" /> : null}
+    </svg>
+  )
+}
+
+/**
+ * The confidentiality tag, opaque on every material. Three forms: filled; plain,
+ * without the fill, for dense lists; and with a chevron inside a button that
+ * changes it (the button carries group/level).
+ */
+export const levelTagClasses = cn(
+  'inline-flex h-5 shrink-0 items-center gap-1 rounded-xs pr-1.5 pl-1.25 text-xs leading-none font-semibold whitespace-nowrap',
+  'shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_20%,transparent)]',
+  'transition-shadow duration-(--duration-fast) ease-out',
+  'group-hover/level:shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_46%,transparent)]',
+)
+export const levelPlainClasses =
+  'inline-flex shrink-0 items-center gap-0.75 text-xs leading-none font-semibold whitespace-nowrap'
+
+export function LevelChevron() {
+  return <ChevronDown aria-hidden className={cn(iconXs, '-mr-0.75 -ml-px opacity-70')} />
+}
+
 interface LevelBadgeProps {
   level: Level
-  /** Plain drops the fill, for meta lines that already carry other details. */
+  /** Plain drops the fill, for dense lists and meta lines; the label always stays. */
   plain?: boolean
+  /** Adds a chevron, for the tag inside a button that changes the level. */
+  chevron?: boolean
   className?: string
 }
 
-export function LevelBadge({ level, plain = false, className }: LevelBadgeProps) {
+export function LevelBadge({ level, plain = false, chevron = false, className }: LevelBadgeProps) {
   const { t } = useTranslation()
   const label = t(`levels.${level}`)
-  if (plain) {
-    return (
-      <span
-        className={cn(
-          levelClasses[level],
-          'bg-transparent font-medium whitespace-nowrap',
-          className,
-        )}
-        title={t('levels.label')}
-      >
-        {label}
-      </span>
-    )
-  }
   return (
     <span
-      className={cn(badgeVariants(), levelClasses[level], 'pl-1.25', className)}
+      className={cn(
+        levelClasses[level],
+        plain ? cn(levelPlainClasses, 'bg-transparent') : levelTagClasses,
+        className,
+      )}
       title={t('levels.label')}
     >
-      <Shield aria-hidden className={iconXs} />
+      <LevelShield fill={LEVEL_FILL[level]} />
       {label}
+      {chevron ? <LevelChevron /> : null}
     </span>
   )
 }
@@ -161,8 +218,10 @@ export function Count({ value, tone = 'neutral', max = 99, className, ...props }
 }
 
 const chipClasses = cn(
-  'inline-flex h-6 items-center gap-1.5 rounded-sm border border-border-strong bg-surface px-2 text-xs font-medium whitespace-nowrap text-fg',
-  'transition-colors duration-(--duration-fast) ease-out',
+  'inline-flex h-(--control-sm) items-center gap-1 rounded-sm px-2 text-sm font-medium whitespace-nowrap text-fg-muted',
+  'shadow-[inset_0_0_0_1px_var(--color-border-strong)]',
+  'transition-[background-color,box-shadow,color] duration-(--duration-fast) ease-out',
+  '[&>svg]:text-fg-subtle',
 )
 
 interface ChipProps extends ComponentProps<'button'> {
@@ -177,8 +236,9 @@ export function Chip({ pressed, className, type = 'button', ...props }: ChipProp
       aria-pressed={pressed}
       className={cn(
         chipClasses,
-        'cursor-pointer hover:bg-subtle',
-        'aria-pressed:border-transparent aria-pressed:bg-secondary-soft aria-pressed:font-semibold aria-pressed:text-secondary-text',
+        'press cursor-pointer hover:bg-subtle hover:text-fg hover:shadow-[inset_0_0_0_1px_var(--color-border-control)] data-[state=open]:bg-subtle data-[state=open]:text-fg',
+        'focus-visible:shadow-focus focus-visible:outline-none',
+        'aria-pressed:bg-secondary-soft aria-pressed:font-semibold aria-pressed:text-secondary-text aria-pressed:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-secondary-text)_28%,transparent)] aria-pressed:[&>svg]:text-current',
         className,
       )}
       {...props}
@@ -196,13 +256,19 @@ interface RemovableChipProps {
 export function RemovableChip({ children, onRemove, className }: RemovableChipProps) {
   const { t } = useTranslation()
   return (
-    <span className={cn(chipClasses, className)}>
+    <span
+      className={cn(
+        chipClasses,
+        'bg-secondary-soft pr-1 font-semibold text-secondary-text shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-secondary-text)_28%,transparent)]',
+        className,
+      )}
+    >
       {children}
       <button
         type="button"
         aria-label={t('ui.removeFilter')}
         onClick={onRemove}
-        className="-mr-1 grid size-4 cursor-pointer place-items-center rounded-xs text-fg-subtle hover:bg-muted hover:text-fg"
+        className="grid size-5 cursor-pointer place-items-center rounded-xs text-current opacity-80 transition-[background-color,opacity] duration-(--duration-fast) hover:bg-glass-hover hover:opacity-100"
       >
         <X aria-hidden className={iconXs} />
       </button>
