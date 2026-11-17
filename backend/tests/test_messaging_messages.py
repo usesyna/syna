@@ -16,6 +16,7 @@ from syna.messaging import messages as messages_service
 from syna.messaging import tasks
 from syna.messaging.conversations import IN_TIMELINE
 from syna.messaging.models import Conversation, Message, MessageAttachment
+from syna.storage import tasks as storage_tasks
 from syna.storage.models import Attachment
 
 from .conftest import Actor, Api, World
@@ -477,8 +478,21 @@ async def test_only_the_uploader_posts_a_file_once_in_its_conversation(
     assert (await upload(world.outsider, channel)).status_code == 404
 
 
-async def test_files_follow_their_message_to_the_trash(
-    world: World, db: AsyncSession, peer: Actor
+async def test_an_upload_to_a_conversation_has_the_upload_limit(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "request_max_mb", 1)
+    monkeypatch.setattr(get_settings(), "upload_max_mb", 3)
+    channel = await create_channel(world.editor, world.general, "Launch")
+
+    accepted = await upload(world.editor, channel, content=b"x" * 2 * 1024 * 1024)
+    refused = await upload(world.editor, channel, content=b"x" * 4 * 1024 * 1024)
+
+    assert (accepted.status_code, refused.status_code) == (201, 413)
+
+
+async def test_files_are_deleted_with_their_message_and_when_never_posted(
+    world: World, db: AsyncSession, peer: Actor, storage_dir: Path
 ) -> None:
     channel = await create_channel(world.editor, world.general, "Launch")
     posted = (await upload(world.editor, channel)).json()
@@ -494,13 +508,20 @@ async def test_files_follow_their_message_to_the_trash(
         .values(created_at=MessageAttachment.created_at - tasks.UNPOSTED_UPLOAD_LIFETIME)
     )
     await db.commit()
-    await tasks.trash_unposted_uploads.func()
+    await tasks.purge_unposted_uploads.func()
 
+    # Hidden at once, before the blob store has deleted anything.
     assert (await world.editor.client.get(f"{url}/{posted['id']}/content")).status_code == 404
     assert (await world.editor.client.get(f"{url}/{abandoned['id']}/content")).status_code == 404
     assert (await world.editor.client.get(f"{url}/{recent['id']}/content")).status_code == 200
-    trashed = await db.scalars(select(Attachment.id).where(Attachment.trashed_at.is_not(None)))
-    assert {str(attachment_id) for attachment_id in trashed} == {posted["id"], abandoned["id"]}
+    assert _stored_files(storage_dir) == 3
+
+    # The one deletion path of the blob store: blob first, then the row.
+    await storage_tasks.purge.func()
+
+    remaining = await db.scalars(select(Attachment.id))
+    assert [str(attachment_id) for attachment_id in remaining] == [recent["id"]]
+    assert _stored_files(storage_dir) == 1
 
 
 # --- History ----------------------------------------------------------------

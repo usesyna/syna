@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import Select, delete, func, or_, select, update
+from sqlalchemy import Select, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -591,18 +591,11 @@ async def delete_message(
     await session.flush()
     for table in (MessageRevision, MessageReaction, Notification, SavedMessage):
         await session.execute(delete(table).where(table.message_id == message.id))
-    # The files follow the trash of the blob store and are purged with it.
-    await session.execute(
-        update(Attachment)
-        .where(
-            Attachment.id.in_(
-                select(MessageAttachment.attachment_id).where(
-                    MessageAttachment.message_id == message.id
-                )
-            )
-        )
-        .values(trashed_at=func.now())
+    # The files are hidden at once and deleted by the blob store, blob first.
+    files = await session.scalars(
+        select(MessageAttachment.attachment_id).where(MessageAttachment.message_id == message.id)
     )
+    await storage.purge_attachments(session, list(files))
     if root is not None:
         replies = (
             await session.execute(

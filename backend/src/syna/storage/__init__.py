@@ -21,8 +21,9 @@ Public API
 * ``service.create_owned_attachment``: a file that belongs to an object of
   another domain (a message of a conversation) rather than to a project. It
   has no project and no level, so it is out of reach of the access scope and
-  of the attachment endpoints: the owning domain authorizes every read and
-  serves the file with :func:`syna.storage.download.content_response`.
+  of the attachment endpoints: the owning domain authorizes every read,
+  serves the file with :func:`syna.storage.download.content_response` and
+  deletes it with ``purge_attachments``.
 
 Uploads are limited to ``SYNA_UPLOAD_MAX_MB``. File names are sanitized for
 display and never used as paths: storage keys are generated.
