@@ -1,0 +1,205 @@
+{
+  "untitled": "Untitled",
+  "cancel": "Cancel",
+  "close": "Close",
+  "button": {
+    "share": "Share",
+    "public": "Public"
+  },
+  "dialog": {
+    "title": "Share on the web",
+    "loading": "Loading the sharing state"
+  },
+  "options": {
+    "subpages": "Include sub-pages",
+    "subpagesHelp": "Readers can open the pages inside this one, down to its level.",
+    "expiry": "Link works",
+    "date": "Last day the link works",
+    "expiries": {
+      "never": "Until you stop sharing",
+      "1": "For 1 day",
+      "7": "For 7 days",
+      "30": "For 30 days",
+      "date": "Until a date…"
+    }
+  },
+  "preview": {
+    "heading": "Anyone with the link can read this page without signing in.",
+    "headingChange": "With this change, anyone with the link can read:",
+    "headingResume": "Resuming makes this public again, as the page is now:",
+    "subpages_one": "and {{count}} sub-page",
+    "subpages_other": "and {{count}} sub-pages",
+    "noSubpages": "No sub-page can be shared at this level",
+    "attachments_one": "{{count}} file or image can be opened and downloaded",
+    "attachments_other": "{{count}} files and images can be opened and downloaded",
+    "noAttachments": "No files or images",
+    "hidden": "Kept private, shown as a placeholder:",
+    "citations_one": "{{count}} memory citation",
+    "citations_other": "{{count}} memory citations",
+    "pageMentions_one": "{{count}} link to a page outside the link",
+    "pageMentions_other": "{{count}} links to pages outside the link",
+    "people_one": "{{count}} mention of a person",
+    "people_other": "{{count}} mentions of people",
+    "workspaceShown": "The name {{name}} is shown.",
+    "workspaceHidden": "The workspace name is not shown.",
+    "expires": "The link stops working on {{date}}.",
+    "noExpiry": "The link works until you stop sharing.",
+    "comments": "Comments always stay private.",
+    "headingTakeOver": "Taking over publishes this, as the page is now, under your name:",
+    "headingPending": "Publishing them makes this public:",
+    "newOnes": "New to the link: {{what}}."
+  },
+  "create": {
+    "lead": "Publish a read-only copy of this page on the web. It follows your edits; sub-pages and files added later stay private until you review and publish them. You can stop sharing at any time.",
+    "submit": "Publish",
+    "done": "The page is public",
+    "doneBody": "The link is copied to the clipboard."
+  },
+  "manage": {
+    "address": "Public link",
+    "open": "Open the public page",
+    "views_one": "{{count}} view",
+    "views_other": "{{count}} views",
+    "lastViewed": "last {{time}}",
+    "sharedBy": "shared by {{name}} on {{date}}",
+    "settings": "Link settings",
+    "save": "Save changes",
+    "saved": "Link updated",
+    "resume": "Share again",
+    "resumed": "The page is public again",
+    "stop": "Stop sharing",
+    "stopped": "Sharing stopped",
+    "stoppedBody": "The link no longer works.",
+    "takeOver": "Take over this link",
+    "takenOver": "You now publish this page",
+    "published": "Published"
+  },
+  "stop": {
+    "title": "Stop sharing this page?",
+    "body": "The link stops working at once. Anyone who opens it sees that it is no longer available.",
+    "again": "Sharing again later creates a new link: the old one never comes back.",
+    "confirm": "Stop sharing"
+  },
+  "status": {
+    "active": "Public.",
+    "activeForever": "Anyone with the link can read it, until you stop sharing.",
+    "activeUntil": "Anyone with the link can read it until {{date}}.",
+    "suspendedLabel": "Paused",
+    "expiredLabel": "Expired",
+    "unavailableLabel": "Not served",
+    "suspended": {
+      "level_raised": "The page was raised above the level it was shared at, so the link stopped. Check what it contains, then share it again.",
+      "trashed": "The page went to the trash, so the link stopped.",
+      "moved": "The page moved to another project, so the link stopped. Share it again if it should stay public.",
+      "setting_off": "Public links were turned off for this workspace, so the link stopped.",
+      "other": "The link stopped after a change to the page.",
+      "cannot_publish": "{{name}} confirmed this link and can no longer publish this page, so it is not being served. Someone who can publish it can take it over."
+    },
+    "expired": "The link expired on {{date}}. Choose a new end date to share it again.",
+    "unavailable": "The link exists but is not served right now: public links are turned off on this Syna server.",
+    "someone": "Someone"
+  },
+  "above": {
+    "body": "It is published through the link of <a>{{title}}</a>, which includes its sub-pages. Change or stop sharing there.",
+    "bodyHidden": "It is published through the link of a page above it, which includes its sub-pages."
+  },
+  "reader": {
+    "public": "This page is public: anyone with its link can read it without signing in.",
+    "manageHint": "Only people who can share pages in this workspace see the link and can stop sharing."
+  },
+  "cannot": {
+    "title": "You can't share this page on the web",
+    "instance": "Public links are turned off on this Syna server. The person who runs the server can turn them on.",
+    "workspace": "Public links are turned off in this workspace. A workspace admin can turn them on in Settings, Sharing.",
+    "workspaceAdmin": "Public links are turned off in this workspace. You can turn them on in <a>Settings, Sharing</a>.",
+    "admins": "In this workspace only admins can share pages on the web. Ask a workspace admin.",
+    "editors": "Only people who can edit this page can share it on the web. Ask an editor of the project.",
+    "clearance": "This page is above your clearance, so you can't publish it.",
+    "trash": "Pages in the trash can't be shared. Restore it first.",
+    "other": "Ask a workspace admin."
+  },
+  "public": {
+    "loading": "Loading the page",
+    "loadingTitle": "Loading…",
+    "goneTitle": "This page isn't available",
+    "goneBody": "The link may have expired or been turned off, or it isn't complete. Ask whoever sent it for a new one.",
+    "throttledTitle": "Too many requests",
+    "throttledBody": "This page was asked for too often. Wait a minute, then reload.",
+    "publishedWith": "Published with Syna",
+    "breadcrumb": "Where this page is",
+    "pages": "Pages",
+    "pagesCount_one": "{{count}} page",
+    "pagesCount_other": "{{count}} pages",
+    "subpages": "Pages inside",
+    "checked": "Done",
+    "unchecked": "Not done",
+    "privatePage": "Private page",
+    "source": "Source",
+    "someone": "Someone",
+    "file": "File"
+  },
+  "levelWarning": {
+    "raise": "This page is public. Raising its level takes it off its public link until someone shares it again.",
+    "lower": "This page is public. Lowering its level does not widen the link: it keeps showing only what was shared."
+  },
+  "admin": {
+    "title": "Sharing",
+    "lead": "Pages published on the web with a link anyone can open, and who may publish them.",
+    "who": "Who can share pages on the web",
+    "whoHelp": "Publishing always shows a preview of what becomes public and is recorded in the activity log.",
+    "modes": {
+      "off": "Nobody",
+      "offHelp": "Pages can't be published. Turning this on later doesn't bring back paused links by itself.",
+      "admins": "Admins",
+      "adminsHelp": "Owners and admins can publish pages they can read.",
+      "editors": "Editors and admins",
+      "editorsHelp": "Anyone who can edit a page can publish it, up to their clearance."
+    },
+    "saved": {
+      "off": "Public links are turned off",
+      "admins": "Admins can share pages on the web",
+      "editors": "Editors and admins can share pages on the web"
+    },
+    "showName": "Show the workspace name on public pages",
+    "showNameHelp": "Readers see {{name}} above the title.",
+    "nameSaved": "Saved",
+    "instanceOff": "Public links are turned off on this Syna server: nobody can publish, whatever this setting says. The person who runs the server can turn them on.",
+    "offTitle": "Turn off public links?",
+    "offBody_one": "{{count}} page is public right now. Its link stops working at once and stays paused until someone shares it again.",
+    "offBody_other": "{{count}} pages are public right now. Their links stop working at once and stay paused until someone shares them again.",
+    "offConfirm": "Turn off and stop sharing",
+    "links": "Public links",
+    "empty": "No page is shared on the web",
+    "emptyHint": "Links appear here when someone publishes a page from its Share button.",
+    "hiddenPage": "A page you can't open",
+    "sharedBy": "Shared by {{name}} on {{date}}",
+    "sharedOn": "Shared on {{date}}",
+    "expires": "ends {{date}}",
+    "noExpiry": "no end date",
+    "viewed_one": "{{count}} view, last {{time}}",
+    "viewed_other": "{{count}} views, last {{time}}",
+    "notViewed": "not opened yet",
+    "withSubpages": "with sub-pages",
+    "status": {
+      "active": "Public",
+      "suspended": "Paused",
+      "expired": "Expired",
+      "unavailable": "Not served"
+    },
+    "scopeNote": "Only links of pages you can open are listed: links of pages above your level are not."
+  },
+  "pending": {
+    "review": "Review and publish them",
+    "publish": "Publish them",
+    "and": " and ",
+    "both": "{{pages}} and {{files}} are not public yet.",
+    "pages_one": "{{count}} new sub-page",
+    "pages_other": "{{count}} new sub-pages",
+    "files_one": "{{count}} new file",
+    "files_other": "{{count}} new files",
+    "onlyPages_one": "{{count}} new sub-page is not public yet.",
+    "onlyPages_other": "{{count}} new sub-pages are not public yet.",
+    "onlyFiles_one": "{{count}} new file is not public yet.",
+    "onlyFiles_other": "{{count}} new files are not public yet."
+  }
+}

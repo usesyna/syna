@@ -22,6 +22,7 @@ import {
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { PublicLinkNotice } from '@/features/sharing/PublicLinkNotice'
 import { useToast } from '@/lib/toast'
 import { useChangeLevel, useLevelPreview, usePage } from '../api'
 import type { PageOut } from '../api'
@@ -137,6 +138,8 @@ export interface AudiencePreview {
   to_rank: number
   gained_access: { name: string }[]
   lost_access: { name: string }[]
+  /** Pages only: it is published on the web, by its own link or one above it. */
+  has_public_link?: boolean
 }
 
 interface LevelFormProps<Body> {
@@ -253,6 +256,7 @@ export function LevelForm<
             {note}
           </Audience>
         ) : null}
+        {changed && preview.data?.has_public_link ? <PublicLinkNotice lowering={lowering} /> : null}
         {changed && lowering && preview.data ? (
           <Checkbox
             checked={understood}

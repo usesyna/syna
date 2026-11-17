@@ -8,6 +8,7 @@
     "access": "Accessi",
     "levels": "Livelli",
     "models": "Modelli e consumi",
+    "sharing": "Condivisione",
     "activity": "Attività"
   },
   "forbidden": {
@@ -69,9 +70,6 @@
     "gain_one": "{{count}} persona in più potrà aprire questo progetto e tutto ciò che contiene, fino al suo livello di accesso:",
     "gain_other": "{{count}} persone in più potranno aprire questo progetto e tutto ciò che contiene, fino al loro livello di accesso:",
     "gain_zero": "Nessuno ottiene un nuovo accesso: tutti nello spazio di lavoro possono già aprirlo.",
-    "wideningConfirm_one": "Conferma ancora una volta: {{count}} persona in più potrà aprire questo progetto e tutto ciò che contiene, fino al suo livello di accesso.",
-    "wideningConfirm_other": "Conferma ancora una volta: {{count}} persone in più potranno aprire questo progetto e tutto ciò che contiene, fino al loro livello di accesso.",
-    "wideningConfirm_zero": "Conferma ancora una volta: nessuno ottiene un nuovo accesso, il progetto si apre a tutto lo spazio di lavoro.",
     "lose_one": "{{count}} persona perderà subito l'accesso a questo progetto:",
     "lose_other": "{{count}} persone perderanno subito l'accesso a questo progetto:",
     "lose_zero": "Nessuno perde l'accesso: chi oggi può aprirlo è proprietario, amministratore o membro del progetto.",
@@ -106,7 +104,9 @@
     "everyoneAdded": "Tutti i membri dello spazio di lavoro sono già elencati qui.",
     "addSubmit": "Aggiungi al progetto",
     "added": "{{name}} aggiunto a {{project}}",
-    "cancel": "Annulla"
+    "cancel": "Annulla",
+    "everyLevel": "tutti i livelli",
+    "upTo": "fino a {{level}}"
   },
   "access": {
     "title": "Accessi",

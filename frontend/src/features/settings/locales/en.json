@@ -8,6 +8,7 @@
     "access": "Access",
     "levels": "Levels",
     "models": "Models and usage",
+    "sharing": "Sharing",
     "activity": "Activity"
   },
   "forbidden": {
@@ -69,9 +70,6 @@
     "gain_one": "{{count}} more person will be able to open this project and everything in it up to their clearance:",
     "gain_other": "{{count}} more people will be able to open this project and everything in it up to their clearance:",
     "gain_zero": "Nobody new gains access: everyone in the workspace can already open it.",
-    "wideningConfirm_one": "Confirm once more: {{count}} more person will be able to open this project and everything in it up to their clearance.",
-    "wideningConfirm_other": "Confirm once more: {{count}} more people will be able to open this project and everything in it up to their clearance.",
-    "wideningConfirm_zero": "Confirm once more: nobody new gains access, the project opens to the whole workspace.",
     "lose_one": "{{count}} person will lose access to this project at once:",
     "lose_other": "{{count}} people will lose access to this project at once:",
     "lose_zero": "Nobody loses access: everyone who can open it now is an owner, an admin or a member of the project.",
@@ -106,7 +104,9 @@
     "everyoneAdded": "Every member of the workspace is already listed here.",
     "addSubmit": "Add to project",
     "added": "{{name}} added to {{project}}",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "everyLevel": "every level",
+    "upTo": "up to {{level}}"
   },
   "access": {
     "title": "Access",

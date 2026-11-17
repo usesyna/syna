@@ -11,13 +11,14 @@ import {
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { identityFor } from '@/components/ui/Avatar'
+import { CommentsInEditor } from '@/features/comments/CommentsInEditor'
 import { watchSync } from '../page/watchSync'
 import './editor.css'
 import { BlockSideMenu } from './BlockMenu'
 import { getSession, holdSession } from './realtimeSession'
 import type { RealtimeSession } from './realtimeSession'
 import { ReferenceMenu } from './ReferenceMenu'
-import { pageSchema } from './schema'
+import { pageExtensions, pageSchema } from './schema'
 import { slashMenuItems, suggestionMenus } from './suggestionMenus'
 import { editorTheme } from './theme'
 import type { CollaborativeEditorProps, PagePerson } from './types'
@@ -74,6 +75,7 @@ function BoundEditor({
   const editor = useCreateBlockNote(
     withCollaboration({
       schema: pageSchema,
+      extensions: pageExtensions,
       dictionary: language === 'it' ? it : en,
       uploadFile,
       collaboration: {
@@ -138,10 +140,13 @@ function BoundEditor({
       slashMenu={false}
       sideMenu={false}
       portalElements={FLOATING_ON_BODY}
+      formattingToolbar={false}
       className="syna-editor"
     >
       <BlockSideMenu />
       <PortalElementOverride target={document.body}>
+        {/* The selection toolbar, with its comment button, floats on the body too. */}
+        <CommentsInEditor />
         <SuggestionMenuController
           triggerCharacter="/"
           getItems={async (query) => filterSuggestionItems(slashMenuItems(editor, t), query)}

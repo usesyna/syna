@@ -318,9 +318,6 @@ test('change the settings and the members of a project', async () => {
   await expect(open).toContainText('1 more person will be able to open this project')
   await expect(open).toContainText('Bob Marley')
   await open.getByRole('button', { name: 'Open to everyone' }).click()
-  // The server counts the people who gain access and asks for an explicit yes.
-  await expect(open).toContainText('Confirm once more: 1 more person will be able to open')
-  await open.getByRole('button', { name: 'Open to everyone' }).click()
   await expect(open).toBeHidden()
 
   await page.getByRole('radio', { name: /^Only people you add/ }).check()
