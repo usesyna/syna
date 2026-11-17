@@ -18,6 +18,12 @@ async function identity(body: Record<string, unknown>) {
   expect(response.ok).toBe(true)
 }
 
+/** Opens the actions menu of a provider and picks one. */
+async function providerAction(provider: string, action: 'Edit' | 'Remove') {
+  await adminPage.getByRole('button', { name: `Actions for ${provider}` }).click()
+  await adminPage.getByRole('menuitem', { name: action }).click()
+}
+
 test.beforeAll(async ({ browser }) => {
   admin = await browser.newContext()
   await signInAdmin(admin.request)
@@ -109,7 +115,7 @@ test('a failure is explained in plain words, and the destination is not lost', a
 
 test('a provider is edited, kept secret, disabled and removed', async ({ browser }) => {
   await adminPage.goto('/admin/sign-in')
-  await adminPage.getByRole('button', { name: 'Edit Fake IdP' }).click()
+  await providerAction('Fake IdP', 'Edit')
   const dialog = adminPage.getByRole('dialog', { name: 'Edit provider' })
   await expect(dialog.getByText('Set', { exact: true })).toBeVisible()
   await expect(dialog.getByLabel('Client secret')).toHaveCount(0)
@@ -118,7 +124,7 @@ test('a provider is edited, kept secret, disabled and removed', async ({ browser
   await expect(adminPage.getByRole('row', { name: /Acme Identity/ })).toBeVisible()
 
   // Disabled: the sign-in page no longer offers it, and the settings stay.
-  await adminPage.getByRole('button', { name: 'Edit Acme Identity' }).click()
+  await providerAction('Acme Identity', 'Edit')
   await adminPage.getByRole('switch', { name: 'Enabled' }).click()
   await adminPage.getByRole('button', { name: 'Save changes' }).click()
   await expect(adminPage.getByRole('row', { name: /Acme Identity/ })).toContainText('Disabled')
@@ -129,7 +135,7 @@ test('a provider is edited, kept secret, disabled and removed', async ({ browser
   await expect(login.getByRole('link', { name: /Continue with/ })).toHaveCount(0)
   await anonymous.close()
 
-  await adminPage.getByRole('button', { name: 'Remove Acme Identity' }).click()
+  await providerAction('Acme Identity', 'Remove')
   const confirm = adminPage.getByRole('dialog', { name: 'Remove Acme Identity?' })
   await expect(confirm).toContainText('Accounts and their sessions stay as they are')
   await confirm.getByRole('button', { name: 'Remove provider' }).click()

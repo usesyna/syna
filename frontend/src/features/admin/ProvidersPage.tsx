@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, KeyRound, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Ellipsis, ExternalLink, KeyRound, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '@/api/client'
@@ -9,7 +9,14 @@ import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { StackedField, StackedItem, StackedList } from '@/components/StackedList'
 import { Badge } from '@/components/ui/Badge'
-import { Button } from '@/components/ui/Button'
+import { Button, IconButton } from '@/components/ui/Button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
 import { EmptyState } from '@/components/ui/EmptyState'
 import {
   Table,
@@ -109,7 +116,7 @@ export function ProvidersPage() {
                 {list.map((provider) => (
                   <TableRow key={provider.id}>
                     <TableCell className="font-semibold text-fg">{provider.name}</TableCell>
-                    <TableCell className="max-w-60 break-all text-fg-muted">
+                    <TableCell className="max-w-48 truncate text-fg-muted" title={provider.issuer}>
                       {provider.issuer}
                     </TableCell>
                     <TableCell>
@@ -170,7 +177,7 @@ function Actions({
 }) {
   const { t } = useTranslation('admin')
   return (
-    <span className="inline-flex gap-1">
+    <span className="inline-flex items-center gap-1">
       {provider.enabled ? (
         <Button asChild size="sm" variant="ghost">
           <a
@@ -184,24 +191,23 @@ function Actions({
           </a>
         </Button>
       ) : null}
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={t('providers.editLabel', { name: provider.name })}
-        onClick={onEdit}
-      >
-        <Pencil aria-hidden />
-        {t('providers.edit')}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={t('providers.removeLabel', { name: provider.name })}
-        onClick={onRemove}
-      >
-        <Trash2 aria-hidden />
-        {t('providers.remove')}
-      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <IconButton
+            label={t('providers.actions', { name: provider.name })}
+            icon={<Ellipsis aria-hidden />}
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem icon={<Pencil aria-hidden />} onSelect={onEdit}>
+            {t('providers.edit')}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem icon={<Trash2 aria-hidden />} danger onSelect={onRemove}>
+            {t('providers.remove')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </span>
   )
 }

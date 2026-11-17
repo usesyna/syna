@@ -241,17 +241,23 @@ function ProviderForm({
             />
           </FormField>
         ) : null}
-        <FormField
-          label={t('providers.form.scopes')}
-          help={t('providers.form.scopesHelp')}
-          error={shown('scopes')}
-        >
-          <Input
-            spellCheck={false}
-            value={scopes}
-            onChange={(event) => setScopes(event.target.value)}
-          />
-        </FormField>
+        <details open={showErrors && Boolean(errors.scopes)} className="group -mt-1">
+          <summary className="cursor-pointer text-sm font-semibold text-fg-muted hover:text-fg">
+            {t('providers.form.advanced')}
+          </summary>
+          <FormField
+            className="mt-3"
+            label={t('providers.form.scopes')}
+            help={t('providers.form.scopesHelp')}
+            error={shown('scopes')}
+          >
+            <Input
+              spellCheck={false}
+              value={scopes}
+              onChange={(event) => setScopes(event.target.value)}
+            />
+          </FormField>
+        </details>
         <div className="grid gap-1">
           <Switch
             label={<span className="font-semibold">{t('providers.form.enabled')}</span>}
