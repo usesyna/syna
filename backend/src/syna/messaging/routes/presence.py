@@ -45,7 +45,11 @@ async def clear_my_status(principal: PrincipalDep, session: SessionDep) -> None:
     await session.commit()
 
 
-@router.post("/conversations/{conversation_id}/typing", status_code=status.HTTP_204_NO_CONTENT)
+@router.post(
+    "/conversations/{conversation_id}/typing",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(429),
+)
 async def send_typing(payload: TypingIn, access: ConversationDep, session: SessionDep) -> None:
     """Tell the readers of the conversation that the caller is typing (also possible on
     the realtime stream)."""

@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime
 from syna.errors import ApiError
-from syna.messaging import conversations, notifications
+from syna.messaging import conversations, notifications, throttle
 from syna.messaging.access import (
     ConversationAccess,
     get_access,
@@ -511,6 +511,7 @@ async def post_message(
 ) -> Message:
     """Post as the caller. Posting in a public channel joins it."""
     _require_writable(access.conversation)
+    throttle.admit(throttle.posts, access.user_id)
     joining = access.member is None
     # Announced after the message is written: nothing is published before the last write.
     access = await conversations.ensure_member(session, access, announce=False)

@@ -49,7 +49,7 @@ MessageDep = Annotated[tuple[Message, ConversationAccess], Depends(message_acces
 @router.post(
     "/conversations/{conversation_id}/messages",
     status_code=status.HTTP_201_CREATED,
-    responses=responses(404, 409, 422),
+    responses=responses(404, 409, 422, 429),
 )
 async def post_message(
     payload: MessageCreate, access: ConversationDep, session: SessionDep

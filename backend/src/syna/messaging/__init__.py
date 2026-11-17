@@ -24,6 +24,9 @@ Modules
   notified of a message; read positions, unread counts, the notifications list.
 * :mod:`~syna.messaging.presence`: custom status and typing indicators.
 * :mod:`~syna.messaging.search`: full-text search of messages.
+* :mod:`~syna.messaging.throttle`: how many messages and typing signals a
+  person sends per minute (429 ``messaging.rate_limited``); it does not apply
+  to ``messages.create_message``.
 
 For other domains
 -----------------

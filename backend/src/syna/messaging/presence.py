@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions, realtime
 from syna.errors import ApiError
+from syna.messaging import throttle
 from syna.messaging.access import ConversationAccess, recipients, require_access
 from syna.messaging.models import UserStatus
 from syna.messaging.schemas import PresenceOut, StatusOut, StatusUpdate, TypingIn
@@ -107,6 +108,7 @@ async def typing(
 
     Clients show it for a few seconds and send it again while the person keeps typing.
     """
+    throttle.admit(throttle.typing, access.user_id)
     conversation = access.conversation
     await realtime.publish_ephemeral(
         session,

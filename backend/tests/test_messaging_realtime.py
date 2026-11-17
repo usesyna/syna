@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import realtime
+from syna.messaging import throttle
 from syna.realtime.hub import CLOSE_TRY_AGAIN
 from syna.realtime.models import RealtimeEvent
 
@@ -249,6 +250,36 @@ async def test_typing_reaches_the_readers_of_the_conversation(
 
 
 # --- Conversations and members ----------------------------------------------
+
+
+async def test_posts_and_typing_are_limited_per_person(
+    world: World, peer: Actor, streams: Streams, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(throttle.posts, "limit", 2)
+    monkeypatch.setattr(throttle.typing, "limit", 1)
+    channel = await create_channel(world.editor, world.general, "Launch")
+    await join(peer, channel)
+    stream = await streams.connect(world.editor)
+
+    posted = [
+        await world.editor.client.post(
+            f"/conversations/{channel['id']}/messages", json={"body": f"message {n}"}
+        )
+        for n in range(3)
+    ]
+    await stream.send(type="typing", conversation_id=channel["id"])
+    await stream.send(type="typing", conversation_id=channel["id"])
+    over_rest = await world.editor.client.post(f"/conversations/{channel['id']}/typing", json={})
+
+    assert [response.status_code for response in posted] == [201, 201, 429]
+    refused = posted[2].json()
+    assert refused["code"] == "messaging.rate_limited"
+    assert refused["params"] == {"retry_after": int(posted[2].headers["retry-after"])}
+    over_stream = (await stream.expect("error"))["data"]
+    assert (over_stream["request"], over_stream["code"]) == ("typing", "messaging.rate_limited")
+    assert (over_rest.status_code, over_rest.json()["code"]) == (429, "messaging.rate_limited")
+    # Everyone has their own allowance.
+    assert (await post(peer, channel, "mine"))["body"] == "mine"
 
 
 async def test_conversation_and_membership_changes_are_announced_to_its_readers(
