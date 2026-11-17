@@ -366,7 +366,7 @@ test('a living block made in a new, empty column list keeps the columns', async 
   await page.getByRole('option', { name: /^2 columns/ }).click()
   await expect(columnsOf(page)).toHaveCount(6)
   await page.keyboard.type('/living')
-  await expect(page.getByText('Answers a question from memory')).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Living block' })).toBeVisible()
   await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Add a living block' })
   await dialog.getByRole('textbox', { name: 'What should it answer?' }).fill('launch risks')
