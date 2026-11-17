@@ -200,6 +200,41 @@
         "title": "AttachmentOut",
         "type": "object"
       },
+      "AudienceOut": {
+        "description": "How many people can read the item before and after a level change.",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "integer"
+          },
+          "before": {
+            "title": "Before",
+            "type": "integer"
+          },
+          "from_level_rank": {
+            "title": "From Level Rank",
+            "type": "integer"
+          },
+          "gained": {
+            "description": "People who gain access; negative when the level is raised.",
+            "title": "Gained",
+            "type": "integer"
+          },
+          "to_level_rank": {
+            "title": "To Level Rank",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from_level_rank",
+          "to_level_rank",
+          "before",
+          "after",
+          "gained"
+        ],
+        "title": "AudienceOut",
+        "type": "object"
+      },
       "AuditActor": {
         "properties": {
           "email": {
@@ -425,6 +460,53 @@
         "title": "AuthStatus",
         "type": "object"
       },
+      "AuthorOut": {
+        "properties": {
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Identifier of the author in the source.",
+            "title": "External Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the author is a user of Syna.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "name",
+          "external_id",
+          "user_id"
+        ],
+        "title": "AuthorOut",
+        "type": "object"
+      },
       "Body_upload_attachment": {
         "properties": {
           "file": {
@@ -497,6 +579,14 @@
         ],
         "title": "DayUsage",
         "type": "object"
+      },
+      "FactOrigin": {
+        "enum": [
+          "auto",
+          "manual"
+        ],
+        "title": "FactOrigin",
+        "type": "string"
       },
       "FactReviewMode": {
         "enum": [
@@ -629,6 +719,252 @@
           "status"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "IngestBatch": {
+        "additionalProperties": false,
+        "properties": {
+          "client_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Name"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IngestItem"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "IngestBatch",
+        "type": "object"
+      },
+      "IngestBatchResult": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/IngestResult"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "IngestBatchResult",
+        "type": "object"
+      },
+      "IngestItem": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "Text or Markdown.",
+            "maxLength": 1000000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your identifier of the item. Sending it again updates the item you ingested before instead of creating another one.",
+            "title": "External Id"
+          },
+          "item_type": {
+            "default": "document",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Item Type",
+            "type": "string"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to the level of the project; never above your clearance. Ignored when the item already exists: ingesting never changes a level.",
+            "title": "Level Rank"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "default": {},
+            "title": "Metadata",
+            "type": "object"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "project_id",
+          "title",
+          "body"
+        ],
+        "title": "IngestItem",
+        "type": "object"
+      },
+      "IngestRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "Text or Markdown.",
+            "maxLength": 1000000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "client_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the program that sends the item, kept as provenance.",
+            "title": "Client Name"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your identifier of the item. Sending it again updates the item you ingested before instead of creating another one.",
+            "title": "External Id"
+          },
+          "item_type": {
+            "default": "document",
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Item Type",
+            "type": "string"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to the level of the project; never above your clearance. Ignored when the item already exists: ingesting never changes a level.",
+            "title": "Level Rank"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "default": {},
+            "title": "Metadata",
+            "type": "object"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "project_id",
+          "title",
+          "body"
+        ],
+        "title": "IngestRequest",
+        "type": "object"
+      },
+      "IngestResult": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/MemoryItemOut"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/UpsertOutcome"
+          }
+        },
+        "required": [
+          "outcome",
+          "item"
+        ],
+        "title": "IngestResult",
         "type": "object"
       },
       "InstanceInfo": {
@@ -1258,6 +1594,187 @@
         "title": "InviteSkipped",
         "type": "object"
       },
+      "ItemCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 1000000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "evidence_ids": {
+            "default": [],
+            "description": "Facts only: the items the fact comes from.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Evidence Ids",
+            "type": "array"
+          },
+          "kind": {
+            "default": "note",
+            "description": "A note is a source item written by hand.",
+            "enum": [
+              "note",
+              "fact"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "labels": {
+            "default": [],
+            "items": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Labels",
+            "type": "array"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to the level of the project or, for a fact, to the highest level of its evidence, below which it cannot go.",
+            "title": "Level Rank"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required, except for a fact with evidence: it lives with it.",
+            "title": "Project Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Notes only.",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "ItemCreate",
+        "type": "object"
+      },
+      "ItemUpdate": {
+        "additionalProperties": false,
+        "description": "Only the fields present in the body change. A null title or URL clears it.",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "maxLength": 1000000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Labels"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "title": "ItemUpdate",
+        "type": "object"
+      },
+      "JsonValue": {},
+      "LevelChangeOut": {
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/AudienceOut"
+          },
+          "item": {
+            "$ref": "#/components/schemas/MemoryItemOut"
+          }
+        },
+        "required": [
+          "item",
+          "audience"
+        ],
+        "title": "LevelChangeOut",
+        "type": "object"
+      },
       "LevelCreate": {
         "properties": {
           "color": {
@@ -1547,6 +2064,720 @@
         ],
         "title": "MembershipStatus",
         "type": "string"
+      },
+      "MemoryItemDetail": {
+        "properties": {
+          "audience_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when only the participants of a private conversation can read the item.",
+            "title": "Audience Id"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "body_format": {
+            "title": "Body Format",
+            "type": "string"
+          },
+          "connection_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "evidence": {
+            "description": "Facts: the items the fact was derived from.",
+            "items": {
+              "$ref": "#/components/schemas/RelatedItem"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "evidence_changed": {
+            "description": "The evidence was edited after the fact was derived or last verified.",
+            "title": "Evidence Changed",
+            "type": "boolean"
+          },
+          "evidence_lost": {
+            "description": "Some of the evidence was removed for good.",
+            "title": "Evidence Lost",
+            "type": "boolean"
+          },
+          "excerpt": {
+            "description": "The beginning of the body.",
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "facts": {
+            "description": "Sources and pages: the facts derived from it.",
+            "items": {
+              "$ref": "#/components/schemas/RelatedItem"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_type": {
+            "title": "Item Type",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MemoryKind"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Facts only: auto-extracted or written by hand."
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelatedItem"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The item this one replies to."
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/ProvenanceOut"
+          },
+          "purge_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When an item in the trash is removed for good.",
+            "title": "Purge At"
+          },
+          "review_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Facts only."
+          },
+          "source_created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Created At"
+          },
+          "source_type": {
+            "description": "A connector key, or ingest, manual, mcp, page.",
+            "title": "Source Type",
+            "type": "string"
+          },
+          "source_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Updated At"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "trashed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trashed At"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "verified": {
+            "description": "Confirmed by a human.",
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          },
+          "verified_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified By Id"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "workspace_id",
+          "project_id",
+          "level_rank",
+          "audience_id",
+          "source_type",
+          "connection_id",
+          "external_id",
+          "url",
+          "item_type",
+          "title",
+          "summary",
+          "excerpt",
+          "author",
+          "labels",
+          "metadata",
+          "occurred_at",
+          "source_created_at",
+          "source_updated_at",
+          "created_at",
+          "updated_at",
+          "parent_id",
+          "provenance",
+          "origin",
+          "review_status",
+          "verified",
+          "verified_by_id",
+          "verified_at",
+          "evidence_changed",
+          "evidence_lost",
+          "trashed_at",
+          "purge_at",
+          "body",
+          "body_format",
+          "parent",
+          "evidence",
+          "facts"
+        ],
+        "title": "MemoryItemDetail",
+        "type": "object"
+      },
+      "MemoryItemOut": {
+        "properties": {
+          "audience_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when only the participants of a private conversation can read the item.",
+            "title": "Audience Id"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "connection_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "evidence_changed": {
+            "description": "The evidence was edited after the fact was derived or last verified.",
+            "title": "Evidence Changed",
+            "type": "boolean"
+          },
+          "evidence_lost": {
+            "description": "Some of the evidence was removed for good.",
+            "title": "Evidence Lost",
+            "type": "boolean"
+          },
+          "excerpt": {
+            "description": "The beginning of the body.",
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_type": {
+            "title": "Item Type",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MemoryKind"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Facts only: auto-extracted or written by hand."
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/ProvenanceOut"
+          },
+          "purge_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When an item in the trash is removed for good.",
+            "title": "Purge At"
+          },
+          "review_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Facts only."
+          },
+          "source_created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Created At"
+          },
+          "source_type": {
+            "description": "A connector key, or ingest, manual, mcp, page.",
+            "title": "Source Type",
+            "type": "string"
+          },
+          "source_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Updated At"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "trashed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trashed At"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "verified": {
+            "description": "Confirmed by a human.",
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          },
+          "verified_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified By Id"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "workspace_id",
+          "project_id",
+          "level_rank",
+          "audience_id",
+          "source_type",
+          "connection_id",
+          "external_id",
+          "url",
+          "item_type",
+          "title",
+          "summary",
+          "excerpt",
+          "author",
+          "labels",
+          "metadata",
+          "occurred_at",
+          "source_created_at",
+          "source_updated_at",
+          "created_at",
+          "updated_at",
+          "parent_id",
+          "provenance",
+          "origin",
+          "review_status",
+          "verified",
+          "verified_by_id",
+          "verified_at",
+          "evidence_changed",
+          "evidence_lost",
+          "trashed_at",
+          "purge_at"
+        ],
+        "title": "MemoryItemOut",
+        "type": "object"
+      },
+      "MemoryKind": {
+        "enum": [
+          "source",
+          "fact",
+          "page"
+        ],
+        "title": "MemoryKind",
+        "type": "string"
+      },
+      "MemoryLevelUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "level_rank": {
+            "title": "Level Rank",
+            "type": "integer"
+          },
+          "lowering": {
+            "default": false,
+            "description": "Must be true to lower the level: it widens the audience and is recorded in the audit log. Preview the change first.",
+            "title": "Lowering",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "level_rank"
+        ],
+        "title": "MemoryLevelUpdate",
+        "type": "object"
+      },
+      "MemoryPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass it as `cursor` to get the next page. Null on the last page.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "MemoryPage",
+        "type": "object"
       },
       "MigrationStatus": {
         "properties": {
@@ -2805,6 +4036,54 @@
         "title": "ProjectVisibility",
         "type": "string"
       },
+      "ProvenanceOut": {
+        "description": "Who wrote the item into the memory.",
+        "properties": {
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Name"
+          },
+          "token_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when written with an access token.",
+            "title": "Token Id"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "user_id",
+          "token_id",
+          "client_name"
+        ],
+        "title": "ProvenanceOut",
+        "type": "object"
+      },
       "QueueDepth": {
         "properties": {
           "failed": {
@@ -2837,6 +4116,546 @@
         ],
         "title": "QueueDepth",
         "type": "object"
+      },
+      "ReferenceState": {
+        "enum": [
+          "available",
+          "restricted",
+          "removed"
+        ],
+        "title": "ReferenceState",
+        "type": "string"
+      },
+      "RelatedItem": {
+        "description": "An item referenced by another one.\n\nOnly an ``available`` reference has fields. ``restricted`` stands for\neverything the caller cannot access and ``removed`` for what was deleted:\neach appears at most once in a list, whatever the number of items behind it.",
+        "properties": {
+          "changed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Evidence only: its content changed since the fact was derived.",
+            "title": "Changed"
+          },
+          "excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excerpt"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "item_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Type"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Rank"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReferenceState"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "RelatedItem",
+        "type": "object"
+      },
+      "ReportCreate": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReportReason"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ReportCreate",
+        "type": "object"
+      },
+      "ReportOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReportReason"
+          },
+          "reporter_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reporter Id"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "resolved_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved By Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReportStatus"
+          }
+        },
+        "required": [
+          "id",
+          "item_id",
+          "reason",
+          "note",
+          "status",
+          "reporter_id",
+          "created_at",
+          "resolved_by_id",
+          "resolved_at"
+        ],
+        "title": "ReportOut",
+        "type": "object"
+      },
+      "ReportReason": {
+        "enum": [
+          "wrong",
+          "outdated"
+        ],
+        "title": "ReportReason",
+        "type": "string"
+      },
+      "ReportResolve": {
+        "properties": {
+          "resolution": {
+            "enum": [
+              "resolved",
+              "dismissed"
+            ],
+            "title": "Resolution",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resolution"
+        ],
+        "title": "ReportResolve",
+        "type": "object"
+      },
+      "ReportStatus": {
+        "enum": [
+          "open",
+          "resolved",
+          "dismissed"
+        ],
+        "title": "ReportStatus",
+        "type": "string"
+      },
+      "ReviewBatch": {
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewBatchItem"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Decisions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decisions"
+        ],
+        "title": "ReviewBatch",
+        "type": "object"
+      },
+      "ReviewBatchItem": {
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "maxLength": 1000000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Correct the text before deciding.",
+            "title": "Body"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ReviewDecision"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Correct the title before deciding.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "decision",
+          "item_id"
+        ],
+        "title": "ReviewBatchItem",
+        "type": "object"
+      },
+      "ReviewBatchOutcome": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why this decision was not applied.",
+            "title": "Error"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryItemOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "item_id",
+          "ok"
+        ],
+        "title": "ReviewBatchOutcome",
+        "type": "object"
+      },
+      "ReviewBatchResult": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewBatchOutcome"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "ReviewBatchResult",
+        "type": "object"
+      },
+      "ReviewDecision": {
+        "enum": [
+          "approve",
+          "reject"
+        ],
+        "title": "ReviewDecision",
+        "type": "string"
+      },
+      "ReviewEntry": {
+        "description": "Something waiting for an editor: a pending fact, or an item somebody reported.",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "evidence": {
+            "description": "With an excerpt of each item.",
+            "items": {
+              "$ref": "#/components/schemas/RelatedItem"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "item": {
+            "$ref": "#/components/schemas/MemoryItemOut"
+          },
+          "reports": {
+            "description": "Open reports on the item.",
+            "items": {
+              "$ref": "#/components/schemas/ReportOut"
+            },
+            "title": "Reports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "item",
+          "body",
+          "evidence",
+          "reports"
+        ],
+        "title": "ReviewEntry",
+        "type": "object"
+      },
+      "ReviewPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ReviewPage",
+        "type": "object"
+      },
+      "ReviewRequest": {
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "maxLength": 1000000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Correct the text before deciding.",
+            "title": "Body"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ReviewDecision"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Correct the title before deciding.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "ReviewRequest",
+        "type": "object"
+      },
+      "ReviewStatus": {
+        "enum": [
+          "approved",
+          "pending",
+          "rejected"
+        ],
+        "title": "ReviewStatus",
+        "type": "string"
       },
       "Role": {
         "enum": [
@@ -2943,6 +4762,12 @@
             ],
             "title": "Expires At"
           },
+          "include_conversations": {
+            "default": false,
+            "description": "Let the token read content restricted to the participants of a private channel or a direct conversation its owner is part of.",
+            "title": "Include Conversations",
+            "type": "boolean"
+          },
           "max_level_rank": {
             "anyOf": [
               {
@@ -3027,6 +4852,11 @@
             "title": "Id",
             "type": "string"
           },
+          "include_conversations": {
+            "description": "Whether the token reads the private conversations of its owner.",
+            "title": "Include Conversations",
+            "type": "boolean"
+          },
           "last_used_at": {
             "anyOf": [
               {
@@ -3101,6 +4931,7 @@
           "read_only",
           "project_ids",
           "max_level_rank",
+          "include_conversations",
           "expires_at",
           "last_used_at",
           "created_at",
@@ -3132,6 +4963,11 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "include_conversations": {
+            "description": "Whether the token reads the private conversations of its owner.",
+            "title": "Include Conversations",
+            "type": "boolean"
           },
           "last_used_at": {
             "anyOf": [
@@ -3202,6 +5038,7 @@
           "read_only",
           "project_ids",
           "max_level_rank",
+          "include_conversations",
           "expires_at",
           "last_used_at",
           "created_at"
@@ -3267,6 +5104,16 @@
         ],
         "title": "TrashedPage",
         "type": "object"
+      },
+      "UpsertOutcome": {
+        "enum": [
+          "created",
+          "updated",
+          "unchanged",
+          "stale"
+        ],
+        "title": "UpsertOutcome",
+        "type": "string"
       },
       "UsageTotals": {
         "properties": {
@@ -3375,6 +5222,19 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VerifiedUpdate": {
+        "properties": {
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "verified"
+        ],
+        "title": "VerifiedUpdate",
         "type": "object"
       },
       "WorkerHeartbeat": {
@@ -4163,6 +6023,111 @@
         ]
       }
     },
+    "/api/v1/ingest": {
+      "post": {
+        "description": "Push a text into the memory of a project (editors, with a session or a read-write token).\n\nThe text is stored as a source item and treated as untrusted data.",
+        "operationId": "ingest_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The external id was ingested before: see `outcome`."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Ingest Item",
+        "tags": [
+          "memory",
+          "ingest"
+        ]
+      }
+    },
+    "/api/v1/ingest/batch": {
+      "post": {
+        "description": "Push up to 100 texts at once. All of them are stored, or none.",
+        "operationId": "ingest_items",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestBatchResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Ingest Items",
+        "tags": [
+          "memory",
+          "ingest"
+        ]
+      }
+    },
     "/api/v1/instance": {
       "get": {
         "description": "Public. The frontend shows or hides screens from this.",
@@ -4729,6 +6694,1170 @@
         "summary": "Update Instance User",
         "tags": [
           "instance"
+        ]
+      }
+    },
+    "/api/v1/memory/items": {
+      "get": {
+        "description": "What the caller can read in the memory, most recent first.\n\nWithout `workspace_id` or `project_id` the list spans every workspace of\nthe caller. Results depend on the caller's access.",
+        "operationId": "list_memory_items",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MemoryKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Type"
+            }
+          },
+          {
+            "description": "Display name, case-insensitive.",
+            "in": "query",
+            "name": "author",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Display name, case-insensitive.",
+              "title": "Author"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author_user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author User Id"
+            }
+          },
+          {
+            "description": "Replies to this item.",
+            "in": "query",
+            "name": "parent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Replies to this item.",
+              "title": "Parent Id"
+            }
+          },
+          {
+            "description": "Occurred at or after.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Occurred at or after.",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Occurred before.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Occurred before.",
+              "title": "Until"
+            }
+          },
+          {
+            "description": "Facts with this status. Pending and rejected facts are listed only in the projects the caller can edit.",
+            "in": "query",
+            "name": "review_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ReviewStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Facts with this status. Pending and rejected facts are listed only in the projects the caller can edit.",
+              "title": "Review Status"
+            }
+          },
+          {
+            "description": "Facts confirmed by a human, or not.",
+            "in": "query",
+            "name": "verified",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Facts confirmed by a human, or not.",
+              "title": "Verified"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Memory Items",
+        "tags": [
+          "memory"
+        ]
+      },
+      "post": {
+        "description": "Write a note or a fact by hand (editors).\n\nA fact lives in the project of its evidence and takes the highest level\namong it; evidence from more than one project is refused.",
+        "operationId": "create_memory_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Memory Item",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/items/{item_id}": {
+      "delete": {
+        "description": "Move an item to the trash (editors). It is removed for good after the retention.",
+        "operationId": "trash_memory_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Trash Memory Item",
+        "tags": [
+          "memory"
+        ]
+      },
+      "get": {
+        "description": "One item with its evidence (a fact) or the facts derived from it (a source or a page).\n\nRelated items the caller cannot access are a single `restricted`\nplaceholder with no title, excerpt or count.",
+        "operationId": "get_memory_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryItemDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Memory Item",
+        "tags": [
+          "memory"
+        ]
+      },
+      "patch": {
+        "description": "Edit a note, an ingested item or a fact (editors).\n\nImported items are changed in their source. Editing a verified fact clears\nits verification.",
+        "operationId": "update_memory_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Memory Item",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/items/{item_id}/level": {
+      "put": {
+        "description": "Raise the level (editors, within their clearance) or, with `lowering`, lower it.\n\nLowering widens the audience: it must be asked explicitly, is recorded in\nthe audit log and answers with how many more people can read the item. A\nfact never goes below its evidence.",
+        "operationId": "change_memory_item_level",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryLevelUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LevelChangeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Change Memory Item Level",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/items/{item_id}/level-change": {
+      "get": {
+        "description": "How many people could read the item at another level. Changes nothing.",
+        "operationId": "preview_memory_item_level",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "level_rank",
+            "required": true,
+            "schema": {
+              "title": "Level Rank",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudienceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Preview Memory Item Level",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/items/{item_id}/reports": {
+      "post": {
+        "description": "Tell the editors that an item or a fact is wrong or outdated.",
+        "operationId": "report_memory_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Report Memory Item",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/items/{item_id}/restore": {
+      "post": {
+        "description": "Take an item out of the trash with what went there with it (editors).",
+        "operationId": "restore_memory_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Restore Memory Item",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/items/{item_id}/review": {
+      "post": {
+        "description": "Approve or reject a fact, optionally correcting its text first (editors).",
+        "operationId": "review_memory_fact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Review Memory Fact",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/items/{item_id}/verified": {
+      "put": {
+        "description": "Mark a fact as confirmed by a human, or take the mark back (editors).",
+        "operationId": "set_memory_item_verified",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifiedUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set Memory Item Verified",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/reports/{report_id}/resolve": {
+      "post": {
+        "description": "Close a report once the item is fixed, or dismiss it (editors).",
+        "operationId": "resolve_memory_report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportResolve"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Resolve Memory Report",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/review": {
+      "get": {
+        "description": "The review inbox of the projects the caller can edit, newest first.\n\nIt holds the facts waiting for approval, with an excerpt of their evidence,\nand the items somebody reported as wrong or outdated.",
+        "operationId": "list_memory_review",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Memory Review",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/review/decisions": {
+      "post": {
+        "description": "Decide several facts at once. Each decision succeeds or fails on its own.",
+        "operationId": "review_memory_facts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewBatchResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Review Memory Facts",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/trash": {
+      "get": {
+        "description": "The trash of the projects the caller can edit, most recently deleted first.",
+        "operationId": "list_memory_trash",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Memory Trash",
+        "tags": [
+          "memory"
         ]
       }
     },
