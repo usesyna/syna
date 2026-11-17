@@ -16,7 +16,7 @@ import {
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { Avatar, AvatarStack } from '@/components/ui/Avatar'
+import { AvatarStack } from '@/components/ui/Avatar'
 import { IconButton } from '@/components/ui/Button'
 import {
   DropdownMenu,
@@ -42,7 +42,10 @@ import type { PeopleDirectory } from '../people'
 import { PresenceDot } from '../presence/PresenceDot'
 import { formatTime, fullMoment } from '../time'
 import type { TimelineMessage } from '../timeline'
+import { GuestTag } from '@/features/guests/GuestTag'
 import { Attachments } from './Attachments'
+import { AuthorAvatar, AuthorTag, authorOf } from './author'
+import { LinkPreviews } from './LinkPreviews'
 import { MessageBody } from './MessageBody'
 import { Reactions } from './Reactions'
 
@@ -93,7 +96,8 @@ export const MessageRow = memo(function MessageRow({
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [picking, setPicking] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const author = people.name(message.author_id) ?? t('people.formerMember')
+  const writer = authorOf(message, people, t('people.formerMember'), t('author.unnamedBot'))
+  const author = writer.name
   const mine = message.author_id === people.me
   const deleted = Boolean(message.deleted_at)
   const outgoing = message.outgoing
@@ -289,8 +293,8 @@ export const MessageRow = memo(function MessageRow({
         </time>
       ) : (
         <span className="relative mt-0.5 self-start">
-          <Avatar name={author} size={compact ? 'md' : 'lg'} decorative />
-          {message.author_id && !compact ? (
+          <AuthorAvatar author={writer} size={compact ? 'md' : 'lg'} />
+          {writer.kind === 'person' && message.author_id && !compact ? (
             <PresenceDot
               presence={people.presence(message.author_id)}
               className="absolute -right-0.5 -bottom-0.5 [--dot-ring:var(--color-surface)]"
@@ -308,7 +312,11 @@ export const MessageRow = memo(function MessageRow({
         {grouped ? null : (
           <div className="flex items-baseline gap-2 leading-snug">
             <span className="truncate font-semibold text-fg">{author}</span>
-            {message.author_id && people.status(message.author_id)?.emoji ? (
+            <AuthorTag kind={writer.kind} className="self-center" />
+            {writer.guest ? <GuestTag className="self-center" /> : null}
+            {writer.kind === 'person' &&
+            message.author_id &&
+            people.status(message.author_id)?.emoji ? (
               <Tooltip content={people.status(message.author_id)?.text || author}>
                 <span className="text-xs">{people.status(message.author_id)?.emoji}</span>
               </Tooltip>
@@ -339,6 +347,13 @@ export const MessageRow = memo(function MessageRow({
                 {message.edited_at ? <EditedMark message={message} /> : null}
               </div>
             ) : null}
+            <LinkPreviews
+              previews={message.link_previews}
+              compact={compact}
+              onRemove={
+                mine && !outgoing ? (url) => actions.removePreview(message, url) : undefined
+              }
+            />
             {message.attachments.length ? (
               <Attachments
                 conversationId={message.conversation_id}

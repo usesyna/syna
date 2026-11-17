@@ -5,7 +5,8 @@
     "profile": "Profilo",
     "security": "Sicurezza",
     "capture": "Cattura",
-    "tokens": "Token di accesso"
+    "tokens": "Token di accesso",
+    "notifications": "Notifiche"
   },
   "profile": {
     "title": "Profilo",

@@ -7,10 +7,12 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import type { Conversation } from '../api'
+import { EphemeralLines } from '../commands/EphemeralLines'
 import { Composer } from '../composer/Composer'
 import type { ComposerHandle } from '../composer/Composer'
 import { useTyping } from '../events'
 import { MessageRow } from '../message/MessageRow'
+import { sameAuthor } from '../message/author'
 import type { RowContext } from '../message/MessageRow'
 import { conversationTitle } from '../names'
 import { TypingLine } from './TypingLine'
@@ -128,7 +130,7 @@ export function ThreadPanel({
                   const previous = thread.items[index - 1]
                   const grouped = Boolean(
                     previous &&
-                    previous.author_id === reply.author_id &&
+                    sameAuthor(previous, reply) &&
                     Date.parse(reply.created_at) - Date.parse(previous.created_at) < 5 * 60_000,
                   )
                   return (
@@ -153,6 +155,12 @@ export function ThreadPanel({
       <TypingLine userIds={typing} people={people} className="px-4" />
       {thread && !conversation.archived_at ? (
         <div className="shrink-0 px-3 pb-3">
+          <EphemeralLines
+            conversationId={conversation.id}
+            threadRootId={rootId}
+            me={people.me}
+            className="mb-2"
+          />
           <Composer
             conversation={conversation}
             rootId={rootId}

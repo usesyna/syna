@@ -1,4 +1,5 @@
 import type { TimelineMessage } from '../timeline'
+import { sameAuthor } from '../message/author'
 
 /*
  * The rows of a conversation as the list draws them: messages, the day they
@@ -98,7 +99,7 @@ export function buildRows(items: TimelineMessage[], options: RowOptions): Row[] 
     const last = previous as TimelineMessage | null
     const grouped = Boolean(
       last &&
-      last.author_id === message.author_id &&
+      sameAuthor(last, message) &&
       !last.deleted_at &&
       !message.deleted_at &&
       !message.broadcast &&

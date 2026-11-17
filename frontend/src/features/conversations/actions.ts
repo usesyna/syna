@@ -14,6 +14,7 @@ import {
   postMessage,
   setFollowing,
   setPinned,
+  removeLinkPreview,
   setReaction,
   setSaved,
 } from './api'
@@ -298,6 +299,26 @@ export function useMessageActions(conversation: Conversation, me: string) {
     [queryClient, conversationId, me, fail, t],
   )
 
+  const removePreview = useCallback(
+    (message: Message, url: string) => {
+      const change = (keep: (preview: Message['link_previews'][number]) => boolean) =>
+        changeMessage(queryClient, conversationId, message.id, message.thread_root_id, (item) => ({
+          ...item,
+          link_previews: item.link_previews.filter(keep),
+        }))
+      change((preview) => preview.url !== url)
+      removeLinkPreview(message.id, url).catch((error: unknown) => {
+        // Put back what was taken away, then say why.
+        changeMessage(queryClient, conversationId, message.id, message.thread_root_id, (item) => ({
+          ...item,
+          link_previews: message.link_previews,
+        }))
+        fail(t('actions.previewFailed'))(error)
+      })
+    },
+    [queryClient, conversationId, fail, t],
+  )
+
   const pin = useCallback(
     (message: Message) => {
       const pinned = !message.pinned_at
@@ -370,8 +391,34 @@ export function useMessageActions(conversation: Conversation, me: string) {
   )
 
   return useMemo(
-    () => ({ send, retry, discard, edit, remove, react, pin, save, follow, readUpTo, unreadFrom }),
-    [send, retry, discard, edit, remove, react, pin, save, follow, readUpTo, unreadFrom],
+    () => ({
+      send,
+      retry,
+      discard,
+      edit,
+      remove,
+      react,
+      removePreview,
+      pin,
+      save,
+      follow,
+      readUpTo,
+      unreadFrom,
+    }),
+    [
+      send,
+      retry,
+      discard,
+      edit,
+      remove,
+      react,
+      removePreview,
+      pin,
+      save,
+      follow,
+      readUpTo,
+      unreadFrom,
+    ],
   )
 }
 

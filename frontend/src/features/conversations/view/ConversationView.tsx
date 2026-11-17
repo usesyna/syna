@@ -19,6 +19,7 @@ import { useMessageActions } from '../actions'
 import { useConversationAction, useConversations, useMembers, useSavedMessages } from '../api'
 import type { Conversation, Message } from '../api'
 import { audienceSentence, useReadable } from '../audience'
+import { EphemeralLines } from '../commands/EphemeralLines'
 import { Composer } from '../composer/Composer'
 import type { ComposerHandle } from '../composer/Composer'
 import { lastOwn, inTimeline } from '../timeline'
@@ -309,6 +310,7 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
             className="absolute inset-x-2 bottom-2 z-(--z-bar) sm:inset-x-6 sm:bottom-4"
           >
             <div className={cn(COLUMN, 'sm:max-w-[52rem]')}>
+              <EphemeralLines conversationId={conversation.id} me={people.me} className="mb-2" />
               {archived ? (
                 <div className="flex flex-wrap items-center gap-3 glass rounded-xl px-4 py-3 text-sm text-fg-muted">
                   <Archive aria-hidden className="size-4 text-fg-subtle" />

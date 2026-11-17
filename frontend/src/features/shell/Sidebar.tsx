@@ -123,6 +123,8 @@ interface SidebarProps {
   /** Where to connect the first source, linked while there is none. */
   sourcesHref?: string
   sourcesCurrent?: boolean
+  /** A guest: only the conversations, no projects or sources. */
+  conversationsOnly?: boolean
   user: SidebarUser
   onOpenSettings?: () => void
   onOpenAccount?: () => void
@@ -160,6 +162,7 @@ export function Sidebar({
   onAddSource,
   sourcesHref,
   sourcesCurrent,
+  conversationsOnly = false,
   user,
   onOpenSettings,
   onOpenAccount,
@@ -235,49 +238,53 @@ export function Sidebar({
 
         {conversations}
 
-        <SectionHead
-          title={t('shell.projects')}
-          actionLabel={t('shell.newProject')}
-          onAction={onCreateProject}
-        />
-        <div className="grid gap-px">
-          {projectsLoading ? (
-            <div aria-busy className="grid gap-3 px-2 py-2">
-              <span className="sr-only">{t('ui.loading')}</span>
-              <Skeleton className="w-3/4" />
-              <Skeleton className="w-1/2" />
-            </div>
-          ) : (
-            projects.map((project) =>
-              project.node ? (
-                <Fragment key={project.id}>{project.node}</Fragment>
+        {conversationsOnly ? null : (
+          <>
+            <SectionHead
+              title={t('shell.projects')}
+              actionLabel={t('shell.newProject')}
+              onAction={onCreateProject}
+            />
+            <div className="grid gap-px">
+              {projectsLoading ? (
+                <div aria-busy className="grid gap-3 px-2 py-2">
+                  <span className="sr-only">{t('ui.loading')}</span>
+                  <Skeleton className="w-3/4" />
+                  <Skeleton className="w-1/2" />
+                </div>
               ) : (
-                <ProjectTree key={project.id} project={project} />
-              ),
-            )
-          )}
-        </div>
+                projects.map((project) =>
+                  project.node ? (
+                    <Fragment key={project.id}>{project.node}</Fragment>
+                  ) : (
+                    <ProjectTree key={project.id} project={project} />
+                  ),
+                )
+              )}
+            </div>
 
-        <SectionHead
-          title={t('shell.sources')}
-          actionLabel={t('shell.addSource')}
-          onAction={onAddSource}
-        />
-        <div className="grid gap-px">
-          {sources.map((source) => (
-            <SourceRow key={source.id} source={source} />
-          ))}
-          {sources.length === 0 && sourcesHref ? (
-            <Link
-              to={sourcesHref}
-              aria-current={sourcesCurrent ? 'page' : undefined}
-              className={rowClasses}
-            >
-              <Plug aria-hidden />
-              <span className="min-w-0 flex-1 truncate">{t('shell.connectSource')}</span>
-            </Link>
-          ) : null}
-        </div>
+            <SectionHead
+              title={t('shell.sources')}
+              actionLabel={t('shell.addSource')}
+              onAction={onAddSource}
+            />
+            <div className="grid gap-px">
+              {sources.map((source) => (
+                <SourceRow key={source.id} source={source} />
+              ))}
+              {sources.length === 0 && sourcesHref ? (
+                <Link
+                  to={sourcesHref}
+                  aria-current={sourcesCurrent ? 'page' : undefined}
+                  className={rowClasses}
+                >
+                  <Plug aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">{t('shell.connectSource')}</span>
+                </Link>
+              ) : null}
+            </div>
+          </>
+        )}
       </div>
 
       <UserFooter

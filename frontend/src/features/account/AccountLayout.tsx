@@ -24,6 +24,9 @@ export function AccountLayout() {
         <NavLink to={capturePaths.settings} className={navTabClasses}>
           {t('tabs.capture')}
         </NavLink>
+        <NavLink to={paths.notificationSettings} className={navTabClasses}>
+          {t('tabs.notifications')}
+        </NavLink>
         <NavLink to={paths.tokens} className={navTabClasses}>
           {t('tabs.tokens')}
         </NavLink>

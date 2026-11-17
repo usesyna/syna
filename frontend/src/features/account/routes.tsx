@@ -21,6 +21,13 @@ export default {
           }),
         },
         {
+          path: 'notifications',
+          lazy: async () => ({
+            Component: (await import('@/features/notifications/settings/NotificationSettingsPage'))
+              .NotificationSettingsPage,
+          }),
+        },
+        {
           path: 'tokens',
           lazy: async () => ({ Component: (await import('./TokensPage')).TokensPage }),
         },

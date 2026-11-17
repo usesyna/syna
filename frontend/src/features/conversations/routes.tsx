@@ -20,6 +20,12 @@ export default {
       lazy: async () => ({ Component: (await import('./pages/ListPages')).ThreadsPage }),
     },
     {
+      path: 'c/scheduled',
+      lazy: async () => ({
+        Component: (await import('./scheduled/ScheduledPage')).ScheduledPage,
+      }),
+    },
+    {
       path: 'c/saved',
       lazy: async () => ({ Component: (await import('./pages/ListPages')).SavedPage }),
     },

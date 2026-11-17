@@ -6,6 +6,7 @@ import { errorMessage } from '@/api/errors'
 import { useProjects } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { ListLoading } from '@/components/ListLoading'
+import { isGuest } from '@/features/guests/access'
 import { Page } from '@/components/Page'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -81,7 +82,8 @@ export function HomePage() {
     return <Navigate to={paths.conversation(workspace.slug, last)} replace />
   }
 
-  const canCreate = workspace.role !== 'viewer'
+  const guest = isGuest(workspace)
+  const canCreate = workspace.role !== 'viewer' && !guest
   const actions = (
     <>
       {canCreate ? (
@@ -94,10 +96,12 @@ export function HomePage() {
         <MessageSquarePlus aria-hidden className="size-4" />
         {t('sidebar.newMessage')}
       </Button>
-      <Button variant="ghost" onClick={() => openDialog('browse')}>
-        <Compass aria-hidden className="size-4" />
-        {t('sidebar.browse')}
-      </Button>
+      {guest ? null : (
+        <Button variant="ghost" onClick={() => openDialog('browse')}>
+          <Compass aria-hidden className="size-4" />
+          {t('sidebar.browse')}
+        </Button>
+      )}
     </>
   )
 

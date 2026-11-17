@@ -1,0 +1,48 @@
+import { AlertTriangle, AtSign, Check, CornerDownRight, MessageSquare, Plus } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+
+/*
+ * What each kind of notification says. The sentence lives in the strings
+ * (`kinds.<kind>`, with `kinds.<kind>_place` when the place is known); a kind
+ * the app does not know yet still reads as plain activity.
+ */
+export const KNOWN = [
+  'mention',
+  'direct_message',
+  'thread_reply',
+  'message',
+  'conversation_added',
+  'comment_mention',
+  'comment_reply',
+  'comment_thread_opened',
+  'comment_thread_resolved',
+  'scheduled_message_failed',
+] as const
+
+export type KnownKind = (typeof KNOWN)[number]
+
+export function kindOf(kind: string): KnownKind | 'other' {
+  return (KNOWN as readonly string[]).includes(kind) ? (kind as KnownKind) : 'other'
+}
+
+const ICONS: Record<KnownKind | 'other', LucideIcon> = {
+  mention: AtSign,
+  direct_message: MessageSquare,
+  thread_reply: CornerDownRight,
+  message: MessageSquare,
+  conversation_added: Plus,
+  comment_mention: AtSign,
+  comment_reply: CornerDownRight,
+  comment_thread_opened: MessageSquare,
+  comment_thread_resolved: Check,
+  scheduled_message_failed: AlertTriangle,
+  other: MessageSquare,
+}
+
+export function KindIcon({ kind, className }: { kind: string; className?: string }) {
+  const Icon = ICONS[kindOf(kind)]
+  return <Icon aria-hidden className={className} />
+}
+
+/** Failed sends need the person; the rest only inform them. */
+export const isProblem = (kind: string): boolean => kind === 'scheduled_message_failed'

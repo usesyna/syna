@@ -16,6 +16,8 @@ const COMPANY: Section[] = [
   'models',
   'sharing',
   'data',
+  'emoji',
+  'bots',
   'activity',
 ]
 // A personal workspace has no roles or levels to manage; its pages can still be published.

@@ -26,13 +26,15 @@ interface TopBarProps {
   presence?: ReactNode
   /** Page actions on the right, such as Share and a menu. */
   actions?: ReactNode
+  /** The notification bell, last before the panel toggle. */
+  bell?: ReactNode
 }
 
 /**
  * The glass bar over the top of the sheet. Content scrolls under it; its hairline
  * appears only then (the sheet carries data-scrolled).
  */
-export function TopBar({ breadcrumb, level, levelControl, presence, actions }: TopBarProps) {
+export function TopBar({ breadcrumb, level, levelControl, presence, actions, bell }: TopBarProps) {
   const { t } = useTranslation()
   const {
     sidebarIsDrawer,
@@ -108,6 +110,7 @@ export function TopBar({ breadcrumb, level, levelControl, presence, actions }: T
       <div className="ml-auto flex shrink-0 items-center gap-2">
         {presence ? <div className="hidden sm:contents">{presence}</div> : null}
         {actions ? <div className="flex items-center gap-1">{actions}</div> : null}
+        {bell}
         {hasPanel && !panelOpen ? (
           <IconButton
             label={t('shell.showPanel', { name: panelLabel })}

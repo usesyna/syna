@@ -21,6 +21,11 @@ import {
 import { FormField } from '@/components/ui/FormField'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { ConvertDialog } from '@/features/guests/ConvertDialog'
+import { GuestTag } from '@/features/guests/GuestTag'
+import { InviteGuests } from '@/features/guests/InviteGuests'
+import { isAdminRole } from '@/api/hooks'
+import { ChannelIntegrations } from '@/features/bots/ChannelIntegrations'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
@@ -42,7 +47,7 @@ import type { PeopleDirectory } from '../people'
 import { PresenceDot } from '../presence/PresenceDot'
 import { PeoplePicker } from './PeoplePicker'
 
-export type DetailsTab = 'about' | 'members' | 'notifications' | 'access'
+export type DetailsTab = 'about' | 'members' | 'notifications' | 'access' | 'integrations'
 
 interface DetailsProps {
   conversation: Conversation
@@ -69,6 +74,7 @@ export function ConversationDetails({
   onClose,
 }: DetailsProps) {
   const { t } = useTranslation('conversations')
+  const tBots = useTranslation('bots').t
   const channel = conversation.kind === 'channel'
   const manage = Boolean(conversation.can_manage)
   return (
@@ -85,6 +91,9 @@ export function ConversationDetails({
             <TabsTrigger value="members">{t('details.members')}</TabsTrigger>
             {channel && manage ? (
               <TabsTrigger value="access">{t('details.access')}</TabsTrigger>
+            ) : null}
+            {channel ? (
+              <TabsTrigger value="integrations">{tBots('channel.tab')}</TabsTrigger>
             ) : null}
             {conversation.membership ? (
               <TabsTrigger value="notifications">{t('details.notifications')}</TabsTrigger>
@@ -107,6 +116,11 @@ export function ConversationDetails({
             {channel && manage ? (
               <TabsContent value="access">
                 <Access conversation={conversation} project={project} />
+              </TabsContent>
+            ) : null}
+            {channel ? (
+              <TabsContent value="integrations">
+                <ChannelIntegrations conversation={conversation} />
               </TabsContent>
             ) : null}
             {conversation.membership ? (
@@ -306,7 +320,10 @@ function Members({
   const removeMember = useRemoveMember(conversation.id)
   const openDirect = useOpenDirect(workspace.id)
   const [adding, setAdding] = useState(false)
+  const [inviting, setInviting] = useState(false)
+  const [converting, setConverting] = useState<{ id: string; name: string } | null>(null)
   const [picked, setPicked] = useState<string[]>([])
+  const tGuests = useTranslation('guests').t
   const channel = conversation.kind === 'channel'
   const manage = Boolean(conversation.can_manage) && channel
   const ids = members.data?.map((member) => member.user_id) ?? []
@@ -342,6 +359,10 @@ function Members({
     )
   }
   if (members.isError) return <FormAlert>{errorMessage(members.error)}</FormAlert>
+
+  if (inviting) {
+    return <InviteGuests conversation={conversation} onClose={() => setInviting(false)} />
+  }
 
   if (adding) {
     return (
@@ -394,6 +415,11 @@ function Members({
           <Users aria-hidden className="mr-1.5 inline size-4 align-[-3px] text-fg-subtle" />
           {t('members.count', { count: members.data.length })}
         </h3>
+        {manage && !conversation.archived_at ? (
+          <Button size="sm" variant="ghost" onClick={() => setInviting(true)}>
+            {tGuests('invite.title')}
+          </Button>
+        ) : null}
         {canAdd && !conversation.archived_at ? (
           <Button size="sm" onClick={() => setAdding(true)}>
             <UserPlus aria-hidden className="size-3.5" />
@@ -415,8 +441,9 @@ function Members({
                 />
               </span>
               <span className="min-w-0 flex-1 leading-snug">
-                <span className="block truncate text-sm font-medium">
-                  {self ? t('composer.you', { name }) : name}
+                <span className="flex items-center gap-1.5 text-sm font-medium">
+                  <span className="truncate">{self ? t('composer.you', { name }) : name}</span>
+                  {people.person(member.user_id)?.role === 'guest' ? <GuestTag /> : null}
                 </span>
                 <span className="block truncate text-xs text-fg-subtle">
                   {member.is_manager ? t('members.manager') : t('members.member')}
@@ -427,6 +454,16 @@ function Members({
               </span>
               {manage && !self ? (
                 <span className="flex items-center gap-1">
+                  {people.person(member.user_id)?.role === 'guest' &&
+                  isAdminRole(workspace.role) ? (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => setConverting({ id: member.user_id, name })}
+                    >
+                      {tGuests('people.makeMember')}
+                    </Button>
+                  ) : null}
                   <Button
                     size="xs"
                     variant="ghost"
@@ -456,6 +493,14 @@ function Members({
           )
         })}
       </ul>
+      {converting ? (
+        <ConvertDialog
+          workspaceId={workspace.id}
+          userId={converting.id}
+          name={converting.name}
+          onClose={() => setConverting(null)}
+        />
+      ) : null}
       {channel && !conversation.is_private ? (
         <p className="text-xs text-fg-subtle">{t('members.publicNote')}</p>
       ) : null}

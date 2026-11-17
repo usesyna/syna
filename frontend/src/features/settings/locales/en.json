@@ -10,7 +10,9 @@
     "models": "Models and usage",
     "data": "Data",
     "sharing": "Sharing",
-    "activity": "Activity"
+    "activity": "Activity",
+    "emoji": "Emoji",
+    "bots": "Bots"
   },
   "forbidden": {
     "title": "Only owners and admins can change settings",
