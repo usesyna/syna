@@ -9,7 +9,8 @@ import uuid
 from dataclasses import dataclass
 
 import pytest
-from sqlalchemy import update
+from httpx import AsyncClient
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
@@ -18,9 +19,11 @@ from syna.graph import service
 from syna.memory import service as memory
 from syna.memory.content import SourceItem
 from syna.memory.models import FactOrigin, MemoryItem
+from syna.messaging import tasks as messaging_tasks
 
-from .conftest import Actor, World
+from .conftest import Actor, Api, World
 from .database_support import create_database, create_row
+from .messaging import create_channel, post
 from .test_page_memory import create, mirror_of, note, settle
 from .test_two_step_domains import require_two_step
 from .test_whiteboards import create as create_board
@@ -239,6 +242,41 @@ async def test_hidden_nodes_are_not_found(world: World, scene: Scene, db: AsyncS
     await around(world.outsider, world, f"page:{scene.a}", 404)
     response = await world.outsider.client.get(f"/workspaces/{world.acme}/graph")
     assert response.status_code == 404
+
+
+async def test_what_a_conversation_mirrors_is_a_node_only_for_who_reads_it(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    public = await create_channel(world.editor, world.general, "Launch", level_rank=0)
+    private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
+    nodes = {}
+    for name, conversation in (("public", public), ("private", private)):
+        await post(world.editor, conversation, f"the falcon of the {name} channel")
+        await messaging_tasks.sync_memory.func(conversation_id=conversation["id"])
+        item_id = await db.scalar(
+            select(MemoryItem.id).where(MemoryItem.connection_id == uuid.UUID(conversation["id"]))
+        )
+        nodes[name] = f"item:{item_id}"
+    plain, _ = await api.token(world.editor)
+    opted, _ = await api.token(world.editor, include_conversations=True)
+
+    async def reached(client: AsyncClient) -> set[str]:
+        found = set()
+        for name, node in nodes.items():
+            response = await client.get(f"/workspaces/{world.acme}/graph/nodes/{node}")
+            assert response.status_code in (200, 404), response.text
+            if response.status_code == 200:
+                found.add(name)
+        whole = await client.get(f"/workspaces/{world.acme}/graph", params={"limit": 200})
+        assert {name for name, node in nodes.items() if node in ids(whole.json())} <= found
+        return found
+
+    assert await reached(world.editor.client) == {"public", "private"}
+    # No role opens a private channel; a token needs the conversations option for any of it.
+    assert await reached(world.owner.client) == {"public"}
+    assert await reached(world.viewer.client) == {"public"}
+    assert await reached(opted) == {"public", "private"}
+    assert await reached(plain) == set()
 
 
 async def test_people_appear_only_as_members_of_the_workspace(

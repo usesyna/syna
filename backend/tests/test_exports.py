@@ -20,9 +20,11 @@ from syna.config import get_settings
 from syna.exports import service, tasks
 from syna.exports.models import Export
 from syna.memory import service as memory
+from syna.messaging import tasks as messaging_tasks
 
 from .conftest import Actor, Api, World
 from .database_support import add_property, create_database, create_row
+from .messaging import create_channel, post
 from .test_page_memory import create, mirror_of, note, settle
 from .test_two_step_domains import require_two_step
 from .test_whiteboards import create as create_board
@@ -201,6 +203,33 @@ async def test_an_export_holds_what_the_requester_can_read(
     assert [event["target_id"] for event in events] == [export["id"]]
     [downloaded] = await api.audit(world.owner, world.acme, action="export.download")
     assert downloaded["actor"]["user_id"] == str(world.admin.id)
+
+
+async def test_conversations_are_exported_only_as_what_they_add_to_the_memory_of_the_requester(
+    world: World,
+) -> None:
+    public = await create_channel(world.editor, world.general, "Launch", level_rank=0)
+    theirs = await create_channel(world.editor, world.general, "Reorg", is_private=True)
+    mine = await create_channel(world.admin, world.general, "Board", is_private=True)
+    for conversation, word in ((public, "kestrel"), (theirs, "heron"), (mine, "osprey")):
+        author = world.admin if conversation is mine else world.editor
+        await post(author, conversation, f"the {word} supplier is late")
+        await messaging_tasks.sync_memory.func(conversation_id=conversation["id"])
+
+    archive = await download(world.admin, await build(await request(world.admin, world.acme)))
+
+    everything = b"".join(archive.read(name) for name in archive.namelist()).decode(
+        errors="replace"
+    )
+    assert "kestrel" in everything
+    assert "osprey" in everything
+    # A private channel the requester is not in: neither its text nor its name or id.
+    assert "heron" not in everything
+    assert "Reorg" not in everything
+    assert theirs["id"] not in everything
+    # Only the memory holds conversation text: the conversations are not exported.
+    holding = {name for name in archive.namelist() if b"kestrel" in archive.read(name)}
+    assert holding == {"memory/items.jsonl"}
 
 
 async def test_the_owner_in_the_audience_gets_everything(db: AsyncSession, world: World) -> None:
