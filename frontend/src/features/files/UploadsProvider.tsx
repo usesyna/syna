@@ -1,5 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query'
-import { useMe } from '@/api/hooks'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryKeys } from '@/api/hooks'
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { isActive, UploadManager } from './uploads'
@@ -15,7 +15,8 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const [manager] = useState(() => new UploadManager(queryClient))
   const busy = useUploadEntries(manager).some(isActive)
-  const signedOut = useMe().data === null
+  // Only watches who is signed in: asking here would reach the public pages too.
+  const signedOut = useQuery({ queryKey: queryKeys.me, enabled: false }).data === null
 
   // What one person uploaded is not for the next one to see.
   useEffect(() => {
