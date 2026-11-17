@@ -1,10 +1,11 @@
 """Link previews: the title, description and site name of the pages a message links to.
 
 Links to Syna itself (``SYNA_PUBLIC_BASE_URL``) are never fetched. Those that
-name a page, a memory or a conversation (a path ending in ``/pages/<id>``,
-``/memories/<id>`` or ``/memory/<id>``, ``/conversations/<id>`` or
-``/channels/<id>``) become references of the message (``mentions``), which
-every reader resolves with their own access like ``[[page:<id>]]``.
+name a page, a database, a whiteboard, a memory or a conversation (a path
+ending in ``/pages/<id>``, ``/whiteboards/<id>``, ``/memories/<id>`` or
+``/memory/<id>``, ``/conversations/<id>`` or ``/channels/<id>``) become
+references of the message (``mentions``), which every reader resolves with
+their own access like ``[[page:<id>]]``.
 
 Other links get a preview, at most :data:`MAX_PREVIEWS` per message, from a
 background job that runs after the message is posted or edited:
@@ -70,10 +71,11 @@ MAX_URL_LENGTH = 2048
 _URL = re.compile(r"https?://[^\s<>()\[\]\"'`]+", re.IGNORECASE)
 _UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 _INTERNAL = re.compile(
-    rf"/(pages|memories|memory|conversations|channels)/({_UUID})/?$", re.IGNORECASE
+    rf"/(pages|whiteboards|memories|memory|conversations|channels)/({_UUID})/?$", re.IGNORECASE
 )
 _INTERNAL_TYPES = {
     "pages": "page",
+    "whiteboards": "whiteboard",
     "memories": "memory",
     "memory": "memory",
     "conversations": "channel",
@@ -103,11 +105,17 @@ def _is_internal(url: str) -> bool:
 
 
 # The kinds of ``syna.weblinks.reference`` as references of a message.
-_LINKED = {"conversation": "channel", "page": "page", "memory": "memory"}
+_LINKED = {
+    "conversation": "channel",
+    "page": "page",
+    "memory": "memory",
+    "whiteboard": "whiteboard",
+}
 
 
 def internal_references(body: str) -> list[dict[str, Any]]:
-    """Links to Syna's own pages, memories and conversations, as message references."""
+    """Links to Syna's own pages, whiteboards, memories and conversations, as message
+    references."""
     references = []
     for url in _links(body):
         if not _is_internal(url):
