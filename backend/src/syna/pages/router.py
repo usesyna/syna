@@ -10,7 +10,7 @@ from sqlalchemy import select
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.pages import document, realtime, service
-from syna.pages.models import Page, PageKind, PageRevision, PageRevisionKind
+from syna.pages.models import DOCUMENT_KINDS, Page, PageRevision, PageRevisionKind
 from syna.pages.realtime import rooms
 from syna.pages.schemas import (
     PageContent,
@@ -56,9 +56,10 @@ Purgeable = Annotated[PageAccess, Depends(_page(Role.ADMIN, in_trash=True))]
 
 
 def _require_doc(found: PageAccess) -> None:
-    if found.page.kind is not PageKind.DOC:
+    if found.page.kind not in DOCUMENT_KINDS:
         raise HTTPException(
-            status.HTTP_409_CONFLICT, "Only the content of a doc page can be replaced over HTTP"
+            status.HTTP_409_CONFLICT,
+            "Only the content of a doc page or a row can be replaced over HTTP",
         )
 
 
@@ -271,7 +272,7 @@ async def get_page_revision(
 ) -> PageRevisionDetail:
     revision, created_by_name = await service.get_revision(session, found.page.id, revision_id)
     text, content = "", None
-    if found.page.kind is PageKind.DOC:
+    if found.page.kind in DOCUMENT_KINDS:
         text, content = document.derive(document.load(revision.state))
     return PageRevisionDetail(
         **service.revision_out(revision, created_by_name).model_dump(), text=text, content=content

@@ -32,6 +32,10 @@ class PageKind(enum.StrEnum):
     ROW = "row"
 
 
+# Kinds whose document is a BlockNote doc: the body of a database row is one too.
+DOCUMENT_KINDS = frozenset({PageKind.DOC, PageKind.ROW})
+
+
 class PageRevisionKind(enum.StrEnum):
     # Kept by the server while the page is edited.
     AUTO = "auto"

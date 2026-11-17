@@ -52,7 +52,7 @@ from syna.auth.principal import SESSION_COOKIE, principal_from_session_token
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.pages import document, service
-from syna.pages.models import Page, PageKind
+from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
 from syna.workspaces.models import Role
 
 log = logging.getLogger(__name__)
@@ -258,7 +258,7 @@ class Room:
         self.dirty = False
         state = self.doc.get_update()
         # Other kinds of page lay out their document on their own: nothing to derive yet.
-        text, snapshot = document.derive(self.doc) if self.kind is PageKind.DOC else ("", None)
+        text, snapshot = document.derive(self.doc) if self.kind in DOCUMENT_KINDS else ("", None)
         try:
             async with SessionLocal() as session:
                 version = await service.store_content(
