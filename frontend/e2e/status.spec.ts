@@ -158,7 +158,8 @@ test('pausing notifications shows a quiet mark and a hint in the direct conversa
   await shot(katePage, 'direct-paused')
 
   await accountMenu(adaPage).click()
-  await expect(adaPage.getByRole('menu')).toContainText(/Paused until \d{2}:\d{2}/)
+  // A time of day, said with the day when the pause runs past midnight.
+  await expect(adaPage.getByRole('menu')).toContainText(/Paused until (tomorrow at )?\d{1,2}:\d{2}/)
   await adaPage.getByRole('menuitem', { name: /^Notifications paused/ }).click()
   await adaPage.getByRole('menuitem', { name: 'Resume notifications' }).click()
   await expect(katePage.getByText('Ada Lovelace has paused notifications.')).toBeHidden()
