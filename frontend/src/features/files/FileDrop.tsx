@@ -1,6 +1,7 @@
 import { Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { cn } from '@/lib/cn'
 
 export interface Dropped {
@@ -105,27 +106,32 @@ interface DropOverlayProps {
   className?: string
 }
 
-/** Covers the area a file is about to be dropped on, so the drop has an obvious target. */
+/**
+ * Over the whole window while a file is dragged in, so the drop has an obvious
+ * target: the flat veil, and one glass card that says what happens next. It
+ * never takes the pointer, so the window itself receives the drop.
+ */
 export function DropOverlay({ visible, title, hint, className }: DropOverlayProps) {
   if (!visible) return null
-  return (
+  return createPortal(
     <div
       className={cn(
-        'pointer-events-none absolute inset-0 z-30 grid place-items-center p-4',
-        'transition-opacity duration-(--duration-fast) ease-out starting:opacity-0 motion-reduce:transition-none',
+        'veil pointer-events-none fixed inset-0 z-(--z-modal) grid place-items-center p-4 anim-fade',
         className,
       )}
     >
-      <div className="absolute inset-3 rounded-lg border-2 border-dashed border-secondary bg-secondary-soft sm:inset-4" />
-      <div className="relative grid max-w-80 justify-items-center gap-2 text-center">
-        <span className="grid size-12 place-items-center rounded-full bg-secondary text-on-secondary">
-          <Upload aria-hidden />
-        </span>
-        <p className="font-display text-xl leading-snug font-semibold tracking-heading text-fg">
-          {title}
-        </p>
-        <p className="text-sm text-fg-muted">{hint}</p>
+      <div className="glass w-full max-w-96 rounded-xl p-2 anim-pop">
+        <div className="grid justify-items-center gap-1.5 rounded-lg border-[1.5px] border-dashed border-secondary bg-glass-accent px-6 py-10 text-center">
+          <span className="mb-1.5 grid size-11 place-items-center rounded-full bg-secondary text-on-secondary shadow-control">
+            <Upload aria-hidden />
+          </span>
+          <p className="font-display text-xl leading-snug font-semibold tracking-heading text-fg">
+            {title}
+          </p>
+          <p className="max-w-72 text-sm text-fg-muted">{hint}</p>
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
