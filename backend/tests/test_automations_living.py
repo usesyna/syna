@@ -416,3 +416,69 @@ async def test_a_living_block_sends_only_passages_within_the_ceiling(
     [call] = [call for call in calls if call.feature == "automation.living_block"]
     assert call.max_level_rank == max(item.level_rank for item in sendable) == 10
     assert call.ceiling_rank == 10
+
+
+def now_at_risk(body: dict) -> dict:
+    return {"statements": [{"text": "Now at risk.", "source_ids": FakeModel.source_ids(body)}]}
+
+
+async def test_a_rule_writes_only_pages_its_owner_can_still_edit(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    raised = await create(world.editor, world.general, "Raised")
+    moved = await create(world.editor, world.general, "Moved")
+    await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract")
+    blocks = [await add_block(world.editor, raised), await add_block(world.editor, moved)]
+    await run_due()
+    for page in (raised, moved):
+        assert "Everything is on track." in (await content(world.owner, page))["text"]
+
+    # Above the owner's clearance, and into a private project they are not a member of.
+    level = await world.owner.client.put(f"/pages/{raised['id']}/level", json={"level_rank": 20})
+    assert level.status_code == 200, level.text
+    move = await world.owner.client.post(
+        f"/pages/{moved['id']}/move", json={"project_id": world.secret, "parent_id": None}
+    )
+    assert move.status_code == 200, move.text
+    model.replies += [now_at_risk] * 2
+    for rule in blocks:
+        assert (await world.owner.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+
+    for page, rule in zip((raised, moved), blocks, strict=True):
+        assert "Now at risk." not in (await content(world.owner, page))["text"]
+        last = (await runs_of(rule["id"]))[-1]
+        assert (last.written_count, last.skipped) == (0, {"page_unavailable": 1})
+
+
+async def test_a_digest_keeps_no_page_its_owner_can_no_longer_edit(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.admin, world.general, "Weekly")
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "digest", "page_id": page["id"]},
+    )
+    await note(db, world.admin, world.general, "Roadmap", "Q3 roadmap.")
+    await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    first = await content(world.owner, page)
+    assert living_blocks(first["content"])[0]["status"] == "ready"
+
+    level = await world.owner.client.put(f"/pages/{page['id']}/level", json={"level_rank": 30})
+    assert level.status_code == 200, level.text
+    await note(db, world.owner, world.general, "Hiring", "Two new hires.")
+    model.replies.append(now_at_risk)
+    again = await world.owner.client.post(f"/automation-rules/{rule['id']}/run")
+    assert again.is_success, again.text
+    await run_due()
+
+    assert "Now at risk." not in (await content(world.owner, page))["text"]
+    last = (await runs_of(rule["id"]))[-1]
+    assert (last.written_count, last.skipped) == (0, {"page_unavailable": 1})

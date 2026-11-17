@@ -574,12 +574,37 @@ async def _usable_page(ctx: RunContext, page_id: uuid.UUID) -> Page | None:
     return page
 
 
+async def _editable_page(ctx: RunContext, page_id: uuid.UUID, *, lock: bool = False) -> Page | None:
+    """The page when the rule's owner may edit it now (project, level, trash), else None.
+
+    With ``lock``, level changes, moves and trash of the page wait until the
+    run's transaction ends (``pages.lock_for_content``), so that the check
+    still holds when the room writes the page.
+    """
+    try:
+        found = await pages.get_page(
+            ctx.session, ctx.principal, page_id, Role.EDITOR, in_trash=False
+        )
+        if lock:
+            found = await pages.lock_for_content(ctx.session, found)
+    except HTTPException:
+        return None
+    return found.page if found.page.workspace_id == ctx.workspace.id else None
+
+
 async def _record_write(
     ctx: RunContext,
     binding: AutomationPageBlock,
+    page: Page,
     statements: list[tuple[str, list[uuid.UUID]]],
     empty_message: str,
 ) -> None:
+    """Write the block, if the owner may still edit the page where the sources were chosen."""
+    chosen_for = (page.project_id, page.level_rank)
+    fresh = await _editable_page(ctx, binding.page_id, lock=True)
+    if fresh is None or (fresh.project_id, fresh.level_rank) != chosen_for:
+        await ctx.session.commit()
+        return ctx.skip("page_unavailable")
     status = "ready" if statements else "empty"
     blocks = (
         living.statement_blocks(statements) if statements else living.message_blocks(empty_message)
@@ -589,16 +614,19 @@ async def _record_write(
     outcome = await living.write_block(
         binding.page_id, ctx.rule.id, blocks=blocks, sources=sources, status=status, digest=digest
     )
+    if outcome == "written":
+        binding.source_ids = sources
+        binding.content_hash = digest
+        binding.generated_at = datetime.now(UTC)
+        ctx.written += 1
+    # Ends the lock on the page's project.
+    await ctx.session.commit()
     if outcome == "unchanged":
-        return ctx.skip("unchanged")
-    if outcome in ("gone", "too_large"):
-        return ctx.skip("page_unavailable")
-    if outcome == "missing":
+        ctx.skip("unchanged")
+    elif outcome in ("gone", "too_large"):
+        ctx.skip("page_unavailable")
+    elif outcome == "missing":
         raise BlockRemoved()
-    binding.source_ids = sources
-    binding.content_hash = digest
-    binding.generated_at = datetime.now(UTC)
-    ctx.written += 1
 
 
 class BlockRemoved(Exception):
@@ -619,7 +647,10 @@ async def living_block(ctx: RunContext) -> None:
             AutomationPageBlock.page_id == action.page_id,
         )
     )
-    page = await _usable_page(ctx, action.page_id)
+    if ctx.dry_run:
+        page = await _usable_page(ctx, action.page_id)
+    else:
+        page = await _editable_page(ctx, action.page_id)
     if page is None or (binding is None and not ctx.dry_run):
         return ctx.skip("page_unavailable")
     scope = await page_scope(
@@ -691,7 +722,7 @@ async def living_block(ctx: RunContext) -> None:
         ctx.written += 1
         return
     assert binding is not None
-    await _record_write(ctx, binding, statements, NOTHING_FOUND)
+    await _record_write(ctx, binding, page, statements, NOTHING_FOUND)
 
 
 async def _digest_targets(
@@ -747,6 +778,9 @@ async def _digest_page(
             level_rank=None,
         )
         page_id = page.id
+    elif await _editable_page(ctx, page_id) is None:
+        ctx.skip("page_unavailable")
+        return None
     binding = AutomationPageBlock(
         rule_id=ctx.rule.id,
         workspace_id=ctx.workspace.id,
@@ -757,7 +791,12 @@ async def _digest_page(
     await ctx.session.flush()
     # The room that writes the block reads the page from its own session.
     await ctx.session.commit()
+    if await _editable_page(ctx, page_id, lock=True) is None:
+        await ctx.session.commit()
+        ctx.skip("page_unavailable")
+        return None
     await living.insert_block(page_id, ctx.rule.id)
+    await ctx.session.commit()
     return binding
 
 
@@ -797,7 +836,7 @@ async def digest(ctx: RunContext) -> None:
             binding = await _digest_page(ctx, project_id, existing)
             if binding is None:
                 continue
-            page = await _usable_page(ctx, binding.page_id)
+            page = await _editable_page(ctx, binding.page_id)
             if page is None:
                 ctx.skip("page_unavailable")
                 continue
@@ -852,7 +891,8 @@ async def digest(ctx: RunContext) -> None:
         if ctx.dry_run or binding is None:
             ctx.written += 1
             continue
-        await _record_write(ctx, binding, statements, NOTHING_CHANGED)
+        assert page is not None
+        await _record_write(ctx, binding, page, statements, NOTHING_CHANGED)
 
 
 PAGE_ACTIONS = {"living_block": living_block, "digest": digest}
