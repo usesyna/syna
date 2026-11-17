@@ -52,3 +52,23 @@ async def test_integrations_audit_neither_direct_conversations_nor_private_chann
         if row.target_id == direct["id"]
         or (row.details or {}).get("conversation_id") == direct["id"]
     ]
+
+
+async def test_webhook_events_are_listed_only_to_readers_of_their_channel(
+    api: Api, world: World
+) -> None:
+    private = await create_channel(world.editor, world.general, "inner", is_private=True)
+    created = await world.editor.client.post(
+        f"/conversations/{private['id']}/webhooks", json={"name": "CI", "auth": "header"}
+    )
+    assert created.status_code == 201, created.text
+    hook = created.json()
+    await world.editor.client.patch(f"/webhooks/{hook['id']}", json={"paused": True})
+    # The owner is no member of the channel: nothing of it is listed to them.
+    listed = str(await api.audit(world.owner, world.acme))
+    assert private["id"] not in listed
+    assert hook["id"] not in listed
+    assert "webhook." not in listed
+    assert (await add_member(world.editor, private, world.owner)).status_code == 200
+    actions = [e["action"] for e in await api.audit(world.owner, world.acme)]
+    assert {"webhook.create", "webhook.pause"} <= set(actions)

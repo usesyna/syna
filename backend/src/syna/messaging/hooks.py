@@ -228,14 +228,15 @@ def webhook_out(webhook: IncomingWebhook) -> IncomingWebhookOut:
 
 
 async def _emit(session: AsyncSession, action: str, webhook: IncomingWebhook, **metadata) -> None:
-    """Audited with ids only: the name of a webhook can tell what a private channel is about."""
+    """Audited with ids only: the name of a webhook can tell what a private channel is about.
+    The event is one of its channel's, listed only to who can read the channel."""
     await events.emit(
         session,
         action,
         workspace_id=webhook.workspace_id,
-        target_type="webhook",
-        target_id=webhook.id,
-        metadata={"conversation_id": webhook.conversation_id, **metadata},
+        target_type="conversation",
+        target_id=webhook.conversation_id,
+        metadata={"webhook_id": webhook.id, **metadata},
     )
 
 
