@@ -547,7 +547,7 @@ async def test_agent_written_fact_follows_the_review_mode_and_records_the_client
         project_id=uuid.UUID(world.general),
         origin=FactOrigin.AUTO,
         source_type="mcp",
-        client_name="claude-desktop",
+        client_name="desktop-agent",
     )
 
     assert (fact.review_status, fact.origin, fact.source_type) == (
@@ -558,7 +558,7 @@ async def test_agent_written_fact_follows_the_review_mode_and_records_the_client
     assert (fact.created_by_user_id, fact.created_by_token_id, fact.client_name) == (
         world.editor.id,
         token_id,
-        "claude-desktop",
+        "desktop-agent",
     )
     # It takes the default level of the project, and is not signed as written by hand.
     assert (fact.level_rank, fact.author_user_id) == (10, None)
