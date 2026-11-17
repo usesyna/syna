@@ -1,0 +1,3 @@
+"""Whiteboards."""
+
+CAPABILITIES = ("whiteboards",)
