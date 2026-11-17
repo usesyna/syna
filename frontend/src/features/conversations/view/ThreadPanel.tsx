@@ -11,6 +11,7 @@ import { EphemeralLines } from '../commands/EphemeralLines'
 import { Composer } from '../composer/Composer'
 import type { ComposerHandle } from '../composer/Composer'
 import { useTyping } from '../events'
+import { StartCallButton } from '@/features/calls/StartCall'
 import { MessageRow } from '../message/MessageRow'
 import { sameAuthor } from '../message/author'
 import type { RowContext } from '../message/MessageRow'
@@ -68,6 +69,7 @@ export function ThreadPanel({
         <h2 className="font-display text-lg font-semibold tracking-heading">{t('thread.title')}</h2>
         <span className="min-w-0 truncate text-sm text-fg-subtle">{title}</span>
         <span className="ml-auto flex items-center gap-0.5">
+          <StartCallButton conversation={conversation} threadRootId={rootId} />
           {thread ? (
             <IconButton
               label={thread.following ? t('thread.unfollow') : t('thread.follow')}

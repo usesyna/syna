@@ -82,6 +82,7 @@
     "conversationArchive": "{{actor}} ha archiviato {{name}}",
     "conversationArchiveAuto": "{{name}} è stato archiviato perché non è rimasto nessuno",
     "conversationUnarchive": "{{actor}} ha riportato {{name}} fuori dall'archivio",
+    "conversationCall": "{{actor}} ha avviato una chiamata in {{name}} su {{host}}",
     "conversationLevel": "{{actor}} ha cambiato il livello del canale {{name}} da {{from}} a {{to}}",
     "conversationPrivate": "{{actor}} ha reso privato {{name}}",
     "conversationPublic": "{{actor}} ha reso pubblico {{name}}",

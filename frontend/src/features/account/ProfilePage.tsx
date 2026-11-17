@@ -19,6 +19,7 @@ import type { Language } from '@/i18n'
 import { useTheme } from '@/lib/theme'
 import type { ThemePreference } from '@/lib/theme'
 import { useToast } from '@/lib/toast'
+import { MeetingLinkSection } from '@/features/calls/MeetingLinkSection'
 import { useChooseLanguage } from './language'
 import { AccountSection } from './Section'
 
@@ -40,6 +41,7 @@ export function ProfilePage() {
       <AccountSection title={t('appearance.title')} lead={t('appearance.lead')}>
         <ThemeChoice />
       </AccountSection>
+      <MeetingLinkSection />
     </div>
   )
 }
