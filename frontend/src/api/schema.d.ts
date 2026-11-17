@@ -859,6 +859,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/bots/me/users/{user_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Member Name
+     * @description The display name of a member of one of the calling bot's conversations. Anyone else,
+     *     existing or not, answers the same 404 `user.not_found`.
+     */
+    get: operations['get_member_name']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/bots/{bot_id}': {
     parameters: {
       query?: never
@@ -977,6 +998,9 @@ export interface paths {
      *     `X-Syna-Delivery`, `X-Syna-Event`, `X-Syna-Timestamp` and `X-Syna-Signature`
      *     (`sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>` keyed with the
      *     secret); receivers refuse timestamps more than 300 seconds away from their clock.
+     *
+     *     Needs a browser session and, with two-step verification on, a recent second step
+     *     (`POST /auth/two-step/confirm`). A new address drops the events still waiting.
      */
     put: operations['configure_bot_events']
     post?: never
@@ -1002,6 +1026,7 @@ export interface paths {
     /**
      * Resume Bot Events
      * @description Send events again after an automatic pause. What happened meanwhile is not sent.
+     *     Needs a browser session.
      */
     post: operations['resume_bot_events']
     delete?: never
@@ -1021,7 +1046,8 @@ export interface paths {
     put?: never
     /**
      * Rotate Bot Events Secret
-     * @description A new signing secret, shown once: requests are signed with it from now on.
+     * @description A new signing secret, shown once: requests are signed with it from now on. Needs a
+     *     browser session and a recent second step, as setting the address does.
      */
     post: operations['rotate_bot_events_secret']
     delete?: never
@@ -1042,6 +1068,7 @@ export interface paths {
     /**
      * Send Bot Test Event
      * @description Send a `ping` event now (`data`: `{"bot_id"}`), also while paused, and tell how it went.
+     *     Needs a browser session.
      */
     post: operations['send_bot_test_event']
     delete?: never
@@ -1059,7 +1086,11 @@ export interface paths {
     }
     get?: never
     put?: never
-    /** Reactivate Bot */
+    /**
+     * Reactivate Bot
+     * @description Bring the bot back with its conversations, private ones included: it takes a browser
+     *     session (403 ``auth.session_required`` for a token).
+     */
     post: operations['reactivate_bot']
     delete?: never
     options?: never
@@ -1144,6 +1175,8 @@ export interface paths {
      * @description Drop a link, selected text, a title or a note into your inbox.
      *
      *     A link without selected text is read in the background: follow `fetch.state`.
+     *     A person adds at most a few hundred captures an hour (429 `capture.rate_limited`)
+     *     and has at most 20 pages being read at a time (429 `capture.too_many_pending`).
      */
     post: operations['create_capture']
     delete?: never
@@ -1375,7 +1408,8 @@ export interface paths {
     }
     /**
      * List My Comment Threads
-     * @description Open threads the caller opened, replied to or was mentioned in.
+     * @description Threads the caller opened, replied to or was mentioned in, latest activity first, with
+     *     the title of what they are on, the last comment and what the caller has not read.
      */
     get: operations['list_my_comment_threads']
     put?: never
@@ -1403,6 +1437,32 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/comment-threads/{thread_id}/anchor': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Anchor Comment Thread
+     * @description Mark the passage of a thread in the page, for someone who can only view it.
+     *
+     *     Whoever opened the thread asks, with the block and the range of the passage they
+     *     quoted (`quote` of the thread must be the text there: 409
+     *     `comment_thread.anchor_mismatch` otherwise, when the page changed meanwhile). The server
+     *     writes the anchor mark through its own write path and changes nothing else in the page.
+     *     Doing it again changes nothing.
+     */
+    post: operations['anchor_comment_thread']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/comment-threads/{thread_id}/comments': {
     parameters: {
       query?: never
@@ -1421,6 +1481,26 @@ export interface paths {
      * @description Reply in a thread. Replying to a resolved thread opens it again.
      */
     post: operations['reply_to_comment_thread']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/comment-threads/{thread_id}/read': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Mark Comment Thread Read
+     * @description The caller has read the thread: its comments written so far are no longer unread.
+     */
+    post: operations['mark_comment_thread_read']
     delete?: never
     options?: never
     head?: never
@@ -2022,6 +2102,27 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/conversations/{conversation_id}/can-read': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Check Conversation Readers
+     * @description Whether these people can read the conversation, to warn "they will not see this"
+     *     before a mention is sent. Answers yes or no for the members of the workspace only.
+     */
+    post: operations['check_conversation_readers']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/conversations/{conversation_id}/commands': {
     parameters: {
       query?: never
@@ -2079,7 +2180,10 @@ export interface paths {
     }
     get?: never
     put?: never
-    /** Leave Conversation */
+    /**
+     * Leave Conversation
+     * @description Leave a channel or a group conversation (which keeps at least two people).
+     */
     post: operations['leave_conversation']
     delete?: never
     options?: never
@@ -2114,13 +2218,22 @@ export interface paths {
     get?: never
     /**
      * Set Conversation Member
-     * @description Add a person to a channel, or change whether they manage it.
+     * @description Add a person to a channel or to a group conversation, or change whether they manage a
+     *     channel.
      *
-     *     Adding someone to a private channel and making someone a manager need a browser session.
+     *     Adding someone to a private channel, adding a guest anywhere and making someone a
+     *     manager need a browser session.
+     *     So does adding someone to a group, where `confirm_widening` states that they read
+     *     everything already said (without it: 409 `conversation.confirmation_required`, with the
+     *     number of `messages`); a group has at most 9 people and anyone in it may add.
      */
     put: operations['set_conversation_member']
     post?: never
-    /** Remove Conversation Member */
+    /**
+     * Remove Conversation Member
+     * @description Remove a person from a channel (its managers) or from a group conversation (who
+     *     started it).
+     */
     delete: operations['remove_conversation_member']
     options?: never
     head?: never
@@ -2224,7 +2337,9 @@ export interface paths {
     put?: never
     /**
      * Schedule Message
-     * @description Write a message to be posted later, as the caller, at `send_at`.
+     * @description Write a message to be posted later, as the caller, at `send_at`. Scheduled with an
+     *     access token, it is posted only while that token still works (else it fails with
+     *     `no_access`).
      */
     post: operations['schedule_message']
     delete?: never
@@ -2307,7 +2422,8 @@ export interface paths {
     /**
      * Create Channel Webhook
      * @description Create an address where an external system posts in the channel. The secret is shown
-     *     once. Posts appear as the webhook (`author_kind` `integration`), never as a person.
+     *     once. Posts appear as the webhook (`author_kind` `integration`), never as a person. In a
+     *     private channel it takes a browser session (403 `auth.session_required` for a token).
      */
     post: operations['create_channel_webhook']
     delete?: never
@@ -2847,7 +2963,11 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    /** Get Export */
+    /**
+     * Get Export
+     * @description One of your exports, while you may still export its workspace or project and,
+     *     once ready, still reach everything in it; otherwise 404 `export.not_found`.
+     */
     get: operations['get_export']
     put?: never
     post?: never
@@ -2866,7 +2986,8 @@ export interface paths {
     }
     /**
      * Download Export
-     * @description Download a ready export: only the person who requested it, with a browser session.
+     * @description Download a ready export: only the person who requested it, with a browser session,
+     *     while they may still export and still reach everything in it (404 otherwise).
      */
     get: operations['download_export']
     put?: never
@@ -3690,6 +3811,31 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/message-references': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Resolve Message References
+     * @description The people, channels, pages, whiteboards and memory items a page of messages refers
+     *     to, in one call.
+     *
+     *     Each comes once with its name or title, kind, level and state. What the caller
+     *     cannot open is `restricted` without any detail and what is in the trash (or a person
+     *     who left the workspace) is `removed`. Messages the caller cannot read are ignored.
+     */
+    post: operations['resolve_message_references']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/messages/{message_id}': {
     parameters: {
       query?: never
@@ -4058,7 +4204,9 @@ export interface paths {
     put?: never
     /**
      * Subscribe To Push
-     * @description Register this device (the browser's push subscription) for the caller.
+     * @description Register this device (the browser's push subscription) for the caller. A browser
+     *     session only (403 `auth.session_required`); the device is removed when that session
+     *     ends.
      */
     post: operations['subscribe_to_push']
     delete?: never
@@ -4138,6 +4286,9 @@ export interface paths {
     /**
      * Update Notification Settings
      * @description Change the settings present in the body; the others keep their value.
+     *
+     *     `push_enabled` and `message_text` decide what leaves the server towards devices: a
+     *     browser session only (403 `auth.session_required` for an access token).
      */
     patch: operations['update_notification_settings']
     trace?: never
@@ -5853,6 +6004,10 @@ export interface paths {
     /**
      * List Exports
      * @description Your exports of this workspace, newest first.
+     *
+     *     `download_path` is null for an export that holds something you no longer
+     *     reach (a lower clearance, a private channel you left): it cannot be
+     *     downloaded, and `GET /exports/{id}` answers 404 for it.
      */
     get: operations['list_exports']
     put?: never
@@ -5863,7 +6018,9 @@ export interface paths {
      *     It contains what you can read at your clearance when it is built: say so in
      *     the interface, whatever the workspace holds. At most two exports are prepared
      *     for a person at a time (409 `export.too_many`), one per workspace or project
-     *     (409 `export.in_progress`). Follow it with
+     *     (409 `export.in_progress`). Exports ready to download or being prepared are
+     *     limited per person (409 `export.too_many_ready`) and per workspace (409
+     *     `export.workspace_too_many_ready`), `params.limit` saying how many. Follow it with
      *     `GET /exports/{id}`; the file is kept for `SYNA_EXPORT_RETENTION_HOURS`.
      */
     post: operations['request_export']
@@ -5931,7 +6088,8 @@ export interface paths {
     /**
      * Invite Guests
      * @description Invite people as guests of some channels: admins, or channel managers when the workspace
-     *     setting `guests` is `managers`. Each invitation link is shown once.
+     *     setting `guests` is `managers`, from a browser session. Each invitation link is shown
+     *     once.
      */
     post: operations['invite_guests']
     delete?: never
@@ -5955,7 +6113,8 @@ export interface paths {
     put?: never
     /**
      * Convert Guest
-     * @description Make a guest a member of the workspace. Requires `confirm`, after the preview.
+     * @description Make a guest a member of the workspace. Requires `confirm`, after the preview, and a
+     *     browser session.
      */
     post: operations['convert_guest']
     delete?: never
@@ -6340,7 +6499,9 @@ export interface paths {
      * Remove Sample Workspace
      * @description Delete a sample workspace with all its content, for good. Owners only.
      *
-     *     Refused for any workspace that is not a sample.
+     *     Refused for any workspace that is not a sample. While its content is still being
+     *     written in the background the removal is tried again; 409 `sample.busy` when it
+     *     keeps losing: ask again in a moment.
      */
     delete: operations['remove_sample_workspace']
     options?: never
@@ -6499,6 +6660,27 @@ export interface paths {
      * @description Back to the default sidebar.
      */
     delete: operations['reset_sidebar_layout']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/threads': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List My Threads
+     * @description The threads the caller wrote, replied in or follows, latest activity first, with their
+     *     unread counts. A thread of a conversation the caller cannot read now is not listed.
+     */
+    get: operations['list_my_threads']
+    put?: never
+    post?: never
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -7182,7 +7364,7 @@ export interface components {
      * @description Who wrote a message. Text of bots and integrations is untrusted input.
      * @enum {string}
      */
-    AuthorKind: 'person' | 'bot' | 'integration' | 'assistant'
+    AuthorKind: 'person' | 'bot' | 'integration' | 'assistant' | 'system'
     /** AuthorOut */
     AuthorOut: {
       /**
@@ -7644,7 +7826,7 @@ export interface components {
       rule_id: string
       /**
        * Skipped
-       * @description Reason to count: confidentiality (above the external processing ceiling), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable, connection_paused.
+       * @description Reason to count: confidentiality (above the external processing ceiling, or not readable by every reader of the target channel), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable, channel_unavailable, connection_paused.
        */
       skipped: {
         [key: string]: number
@@ -8043,6 +8225,19 @@ export interface components {
       /** Name */
       name?: string | null
     }
+    /**
+     * BotUserName
+     * @description A person of one of the bot's conversations, as the bot may name them.
+     */
+    BotUserName: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Name */
+      name: string
+    }
     /** CaptureCreate */
     CaptureCreate: {
       /**
@@ -8363,6 +8558,27 @@ export interface components {
        * @description The passage as it reads now: shown when the anchor is gone.
        */
       quote: string
+    }
+    /**
+     * CommentAnchorWrite
+     * @description Where a thread's passage is in the page, for the server to mark it.
+     */
+    CommentAnchorWrite: {
+      /**
+       * Block Id
+       * @description The `id` of the `blockContainer` of the passage.
+       */
+      block_id: string
+      /**
+       * End
+       * @description Where the passage ends: `end` > `start`.
+       */
+      end: number
+      /**
+       * Start
+       * @description Position of the passage in the text of the block, in UTF-16 units.
+       */
+      start: number
     }
     /** CommentCitation */
     CommentCitation: {
@@ -11854,7 +12070,15 @@ export interface components {
     }
     /** MemberAdd */
     MemberAdd: {
-      /** Is Manager */
+      /**
+       * Confirm Widening
+       * @description Group conversations: confirm that the person reads everything already said in it. Without it the answer is 409 `conversation.confirmation_required` with the number of `messages` they would read.
+       */
+      confirm_widening?: boolean
+      /**
+       * Is Manager
+       * @description Channels only: a group conversation has no managers.
+       */
       is_manager?: boolean
     }
     /** MemberOut */
@@ -12334,7 +12558,7 @@ export interface components {
       attachments: components['schemas']['MessageAttachmentOut'][]
       /** Author Id */
       author_id: string | null
-      /** @description Who wrote it: a `person`, a `bot` of the workspace (`author_id` is its account), an `integration` (an incoming webhook or a connection, see `integration`) or the built-in `assistant`. Show every kind but `person` with its own label: text from bots and integrations is untrusted input. */
+      /** @description Who wrote it: a `person`, a `bot` of the workspace (`author_id` is its account), an `integration` (an incoming webhook or a connection, see `integration`) the built-in `assistant`, or the conversation itself (`system`, see `system`). Show every kind but `person` with its own label: text from bots and integrations is untrusted input. */
       author_kind: components['schemas']['AuthorKind']
       /**
        * Body
@@ -12397,6 +12621,8 @@ export interface components {
        * @description Position in the conversation: the cursor of the history.
        */
       seq: number
+      /** @description Set when `author_kind` is `system`: what happened, for the client to translate. Such a message has no text, no author, no thread and no reactions that matter; it never notifies anyone and does not count as unread. */
+      system: components['schemas']['SystemEventOut'] | null
       /**
        * Thread Root Id
        * @description Set on a reply.
@@ -12553,9 +12779,14 @@ export interface components {
     }
     /**
      * MyCommentThread
-     * @description An open thread the caller started, replied to or was mentioned in.
+     * @description A thread the caller started, replied to or was mentioned in, on something they can
+     *     read now.
      */
     MyCommentThread: {
+      /** Anchored */
+      anchored: boolean
+      /** Comment Count */
+      comment_count: number
       /**
        * Id
        * Format: uuid
@@ -12566,20 +12797,75 @@ export interface components {
        * Format: date-time
        */
       last_activity_at: string
-      /** Mentioned */
+      /** @description The latest comment that was not deleted. */
+      last_comment: components['schemas']['CommentOut'] | null
+      /**
+       * Last Read At
+       * @description Up to when the caller has read the thread; null when never.
+       */
+      last_read_at: string | null
+      /**
+       * Mentioned
+       * @description Whether a comment of the thread mentions the caller.
+       */
       mentioned: boolean
+      /**
+       * Quote
+       * @description The passage the thread was opened on, if any.
+       */
+      quote: string | null
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'open' | 'resolved'
       /**
        * Target Id
        * Format: uuid
        */
       target_id: string
+      /**
+       * Target Kind
+       * @description The kind of the page (`doc`, `database`, `row`) or of the memory item (`source`, `fact`).
+       */
+      target_kind: string | null
       /** Target Type */
       target_type: string
+      /**
+       * Title
+       * @description The title of the page or item, as the caller may read it.
+       */
+      title: string | null
+      /**
+       * Unread Count
+       * @description Comments of other people written after `last_read_at`, not deleted.
+       */
+      unread_count: number
       /**
        * Workspace Id
        * Format: uuid
        */
       workspace_id: string
+    }
+    /** MyCommentThreadPage */
+    MyCommentThreadPage: {
+      /**
+       * Items
+       * @description Latest activity first.
+       */
+      items: components['schemas']['MyCommentThread'][]
+      /**
+       * Next Cursor
+       * @description Pass it as `cursor` for the next page; null on the last one.
+       */
+      next_cursor: string | null
+      /** @description What the last comments mention, resolved for the caller. */
+      references: components['schemas']['CommentReferences']
+      /**
+       * Unread Count
+       * @description How many threads have unread comments, among the 200 threads of the caller most recently active that match `status` and that they can read.
+       */
+      unread_count: number
     }
     /**
      * NodeType
@@ -14077,6 +14363,32 @@ export interface components {
       /** Unread Count */
       unread_count: number
     }
+    /** ReaderOut */
+    ReaderOut: {
+      /** Can Read */
+      can_read: boolean
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string
+    }
+    /** ReadersCheck */
+    ReadersCheck: {
+      /**
+       * User Ids
+       * @description The people about to be mentioned.
+       */
+      user_ids: string[]
+    }
+    /** ReadersOut */
+    ReadersOut: {
+      /**
+       * People
+       * @description Each member of the workspace asked about, once, in the order asked. Anyone else is left out.
+       */
+      people: components['schemas']['ReaderOut'][]
+    }
     /** RecoveryCodes */
     RecoveryCodes: {
       /**
@@ -14124,6 +14436,49 @@ export interface components {
       title: string
     }
     /**
+     * ReferenceOut
+     * @description Something a message refers to, as the caller may see it. Only an `available`
+     *     reference has more than its type, id and state.
+     */
+    ReferenceOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Kind
+       * @description `channel`, `whiteboard`, the kind of the page (`database` for a database) or of the memory item.
+       */
+      kind: string | null
+      /** Level Rank */
+      level_rank: number | null
+      /**
+       * Page Id
+       * @description For a memory item that mirrors a page: the page to open.
+       */
+      page_id: string | null
+      /** Project Id */
+      project_id: string | null
+      /** @description `restricted`: out of the caller's reach (or not there at all); `removed`: a page or item in the trash, or a person who left the workspace. */
+      state: components['schemas']['ReferenceState']
+      /**
+       * Title
+       * @description The name of a person or channel, the title of a page or item.
+       */
+      title: string | null
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: 'user' | 'channel' | 'page' | 'whiteboard' | 'memory'
+      /**
+       * Whiteboard Id
+       * @description For a memory item that mirrors a whiteboard: the whiteboard to open (`page_id` is then null).
+       */
+      whiteboard_id: string | null
+    }
+    /**
      * ReferenceState
      * @enum {string}
      */
@@ -14133,6 +14488,22 @@ export interface components {
      * @enum {string}
      */
     ReferenceTarget: 'memory_item' | 'page' | 'whiteboard'
+    /** ReferencesLookup */
+    ReferencesLookup: {
+      /**
+       * Message Ids
+       * @description The messages shown on a page; the ones the caller cannot read are ignored.
+       */
+      message_ids: string[]
+    }
+    /** ReferencesOut */
+    ReferencesOut: {
+      /**
+       * References
+       * @description Each reference once, in the order of the messages and of the text.
+       */
+      references: components['schemas']['ReferenceOut'][]
+    }
     /** ReindexRequest */
     ReindexRequest: {
       /**
@@ -14481,12 +14852,20 @@ export interface components {
     }
     /**
      * RuleDigestAction
-     * @description Write what changed in the scope since the last run into a page, with citations.
+     * @description Write what changed in the scope since the last run, with citations, into a page
+     *     (``target`` ``page``) or post it in a channel (``target`` ``channel``).
      *
-     *     ``target`` is ``page`` for now; posting to a conversation is a later target.
-     *     With ``per_project`` a workspace-wide rule keeps one page per project.
+     *     With ``per_project`` a workspace-wide rule keeps one page per project. In a
+     *     channel the digest is a message of the rule (``author_kind`` ``integration``)
+     *     built only from what every reader of the channel can read; nothing is posted
+     *     when nothing changed.
      */
     RuleDigestAction: {
+      /**
+       * Conversation Id
+       * @description The channel of a `channel` digest.
+       */
+      conversation_id?: string | null
       /** Max Items */
       max_items?: number
       /**
@@ -14498,9 +14877,9 @@ export interface components {
       per_project?: boolean
       /**
        * Target
-       * @constant
+       * @enum {string}
        */
-      target?: 'page'
+      target?: 'page' | 'channel'
       /** Title */
       title?: string
       /**
@@ -14511,6 +14890,11 @@ export interface components {
     }
     /** RuleDigestActionOut */
     RuleDigestActionOut: {
+      /**
+       * Conversation Id
+       * @description The channel of a `channel` digest.
+       */
+      conversation_id: string | null
       /**
        * Max Items
        * @default 40
@@ -14529,9 +14913,9 @@ export interface components {
       /**
        * Target
        * @default page
-       * @constant
+       * @enum {string}
        */
-      target: 'page'
+      target: 'page' | 'channel'
       /**
        * Title
        * @default Weekly digest
@@ -14677,19 +15061,33 @@ export interface components {
     }
     /**
      * RuleNotifyAction
-     * @description Emit a notification for these people (those who can read the item) when the rule matches.
+     * @description When the rule matches, emit a notification for these people (those who can read the
+     *     item) and, with ``conversation_id``, post a reference to the item in that channel.
+     *
+     *     The message is the rule's (``author_kind`` ``integration``) and carries the item's
+     *     id only; it is posted only when every reader of the channel can read the item.
      */
     RuleNotifyAction: {
+      /**
+       * Conversation Id
+       * @description Also post in this channel.
+       */
+      conversation_id?: string | null
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
       type: 'notify'
       /** User Ids */
-      user_ids: string[]
+      user_ids?: string[]
     }
     /** RuleNotifyActionOut */
     RuleNotifyActionOut: {
+      /**
+       * Conversation Id
+       * @description Also post in this channel.
+       */
+      conversation_id: string | null
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
@@ -15510,6 +15908,45 @@ export interface components {
      * @enum {string}
      */
     SuspendReason: 'level_raised' | 'trashed' | 'moved' | 'setting_off' | 'cannot_publish'
+    /**
+     * SystemEventOut
+     * @description What happened to the conversation, as data to translate. It carries no text: names
+     *     of channels are never kept in a history.
+     */
+    SystemEventOut: {
+      /**
+       * Actor Id
+       * @description Who did it: the person who joined or left, who added or removed someone, who changed the channel.
+       */
+      actor_id: string | null
+      /**
+       * Event
+       * @enum {string}
+       */
+      event:
+        | 'member.joined'
+        | 'member.left'
+        | 'member.added'
+        | 'member.removed'
+        | 'conversation.renamed'
+        | 'conversation.level_changed'
+        | 'conversation.visibility_changed'
+      /**
+       * From
+       * @description The level rank, or `public` or `private`, before the change.
+       */
+      from: string | number | null
+      /**
+       * To
+       * @description The level rank, or `public` or `private`, after it.
+       */
+      to: string | number | null
+      /**
+       * User Id
+       * @description The person who joined, left, was added or removed.
+       */
+      user_id: string | null
+    }
     /** ThreadOut */
     ThreadOut: {
       /**
@@ -15527,6 +15964,44 @@ export interface components {
        */
       replies: components['schemas']['MessageOut'][]
       root: components['schemas']['MessageOut']
+    }
+    /** ThreadSummaryOut */
+    ThreadSummaryOut: {
+      /**
+       * Conversation Id
+       * Format: uuid
+       */
+      conversation_id: string
+      /**
+       * Following
+       * @description Whether the caller is notified of new replies: false for a thread they wrote or replied in without following it explicitly (see `PUT /messages/{id}/follow`).
+       */
+      following: boolean
+      /** @description The newest reply that was not deleted. */
+      last_reply: components['schemas']['MessageOut'] | null
+      /** Last Reply At */
+      last_reply_at: string | null
+      /** Reply Count */
+      reply_count: number
+      root: components['schemas']['MessageOut']
+      /**
+       * Unread Count
+       * @description The caller's unread notifications about replies in the thread: they stop when it is marked as read (`POST /notifications/read` with `thread_id`).
+       */
+      unread_count: number
+    }
+    /** ThreadSummaryPage */
+    ThreadSummaryPage: {
+      /**
+       * Items
+       * @description Latest activity first.
+       */
+      items: components['schemas']['ThreadSummaryOut'][]
+      /**
+       * Next Cursor
+       * @description Pass it as `cursor` for the next page; null on the last one.
+       */
+      next_cursor: string | null
     }
     /** TokenCreate */
     TokenCreate: {
@@ -16366,6 +16841,11 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /**
+       * Index Direct Messages
+       * @description Whether direct and group conversations are mirrored into the memory, which the conversation screens tell everyone about (the other settings are for admins: `/settings`). Null for a guest, who is never in an audience of the memory.
+       */
+      index_direct_messages: boolean | null
       /**
        * Is Sample
        * @description Filled with sample content, to try Syna; it can be removed in one action.
@@ -18718,6 +19198,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
     }
   }
   matches_of_automation_rule: {
@@ -19267,6 +19756,55 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_member_name: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        user_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BotUserName']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
         headers: {
           [name: string]: unknown
         }
@@ -20379,6 +20917,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
     }
   }
   get_capture_bookmarklet: {
@@ -20843,6 +21390,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
     }
   }
   file_capture: {
@@ -21164,6 +21720,9 @@ export interface operations {
     parameters: {
       query?: {
         workspace_id?: string | null
+        status?: 'open' | 'resolved' | 'all'
+        /** @description `next_cursor` of the last page. */
+        cursor?: string | null
         limit?: number
       }
       header?: never
@@ -21178,11 +21737,20 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['MyCommentThread'][]
+          'application/json': components['schemas']['MyCommentThreadPage']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
@@ -21232,6 +21800,86 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  anchor_comment_thread: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        thread_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CommentAnchorWrite']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CommentThreadDetail']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The content is too large. */
+      413: {
         headers: {
           [name: string]: unknown
         }
@@ -21326,6 +21974,62 @@ export interface operations {
         content: {
           'application/json': components['schemas']['CommentPosted']
         }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  mark_comment_thread_read: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        thread_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
@@ -23160,6 +23864,68 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  check_conversation_readers: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        conversation_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReadersCheck']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReadersOut']
+        }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
@@ -28572,6 +29338,57 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  resolve_message_references: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReferencesLookup']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReferencesOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }
@@ -35256,6 +36073,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
     }
   }
   matches_of_unsaved_automation_rule: {
@@ -36024,6 +36850,15 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }
@@ -38626,6 +39461,68 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_my_threads: {
+    parameters: {
+      query?: {
+        /** @description `next_cursor` of the last page. */
+        cursor?: string | null
+        limit?: number
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ThreadSummaryPage']
+        }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
