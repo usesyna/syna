@@ -1,0 +1,1358 @@
+"""Writing the memory. See the package docstring for the map of this module.
+
+Functions add and flush; the caller commits. A function that takes a
+``principal`` checks what that caller may do through ``syna.permissions``; a
+function without one is for trusted callers (the connector engine, jobs, the
+pages domain), which decided the audience before calling.
+"""
+
+import enum
+import uuid
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy import ColumnElement, delete, or_, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+from sqlalchemy.orm.attributes import set_committed_value
+
+from syna import events, permissions
+from syna.auth.models import User
+from syna.config import get_settings
+from syna.memory.access import audience_size, get_manageable, get_readable, readable_items
+from syna.memory.content import Provenance, SourceItem, content_hash
+from syna.memory.errors import Conflict, ItemNotFound, RuleViolation
+from syna.memory.models import (
+    FactEvidence,
+    FactOrigin,
+    MemoryItem,
+    MemoryKind,
+    MemoryReport,
+    ReportReason,
+    ReportStatus,
+    ReviewStatus,
+    TrashReason,
+)
+from syna.permissions import Principal, ProjectAccess, Role
+from syna.workspaces.models import FactReviewMode, Project
+from syna.workspaces.service import ensure_level_exists
+
+__all__ = [
+    "EDITABLE_FIELDS",
+    "AudienceChange",
+    "LevelChange",
+    "ReviewDecision",
+    "UpsertOutcome",
+    "UpsertResult",
+    "create_fact",
+    "create_note",
+    "delete_source_item",
+    "ingest",
+    "lower_level",
+    "mirror_page",
+    "preview_level_change",
+    "purge_connection_items",
+    "purge_expired",
+    "purge_item",
+    "raise_level",
+    "remove_page_mirror",
+    "report_item",
+    "resolve_report",
+    "restore_item",
+    "review_fact",
+    "set_audience",
+    "set_summary",
+    "set_verified",
+    "sweep_connection",
+    "trash_item",
+    "update_item",
+    "upsert_source_item",
+]
+
+INGEST_SOURCE_TYPE = "ingest"
+MANUAL_SOURCE_TYPE = "manual"
+AUTOMATION_SOURCE_TYPE = "automation"
+PAGE_SOURCE_TYPE = "page"
+
+# What an editor may change on an item that is not imported by a connection.
+EDITABLE_FIELDS = frozenset({"title", "body", "url", "labels"})
+
+
+# --- Building blocks --------------------------------------------------------
+
+
+async def _emit(session: AsyncSession, verb: str, item: MemoryItem, **metadata: Any) -> None:
+    """Announce a change to an item. The metadata never carries content."""
+    await events.emit(
+        session,
+        f"memory_item.{verb}",
+        workspace_id=item.workspace_id,
+        target_type="memory_item",
+        target_id=item.id,
+        metadata={
+            "kind": item.kind,
+            "project_id": item.project_id,
+            "source_type": item.source_type,
+            "level_rank": item.level_rank,
+            "audience_id": item.audience_id,
+            **metadata,
+        },
+    )
+
+
+async def _project(session: AsyncSession, project_id: uuid.UUID) -> Project:
+    project = await session.get(Project, project_id)
+    if project is None:
+        raise ItemNotFound("Project not found")
+    return project
+
+
+async def _user_name(session: AsyncSession, user_id: uuid.UUID | None) -> str | None:
+    if user_id is None:
+        return None
+    return await session.scalar(select(User.name).where(User.id == user_id))
+
+
+async def _level_for_new_item(
+    session: AsyncSession, project: Project, requested: int | None, access: ProjectAccess | None
+) -> int:
+    """The requested level, or the default of the project; never above the caller's clearance."""
+    if requested is None:
+        if access is not None and project.default_level_rank > access.clearance_rank:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "The default level of this project is above your clearance: "
+                "choose a level within your clearance",
+            )
+        return project.default_level_rank
+    await ensure_level_exists(session, project.workspace_id, requested)
+    if access is not None:
+        permissions.ensure_can_assign_level(access, requested)
+    return requested
+
+
+def _item_hash(item: MemoryItem) -> str:
+    return content_hash(
+        item_type=item.item_type,
+        title=item.title,
+        body=item.body,
+        body_format=item.body_format,
+        url=item.url,
+        author_name=item.author_name,
+        author_external_id=item.author_external_id,
+        labels=item.labels,
+        metadata=item.meta,
+        parent_external_id=item.parent_external_id,
+    )
+
+
+def _ensure_not_page(item: MemoryItem) -> None:
+    if item.kind is MemoryKind.PAGE:
+        raise RuleViolation("This item mirrors a page: change the page instead")
+
+
+def _ensure_fact(item: MemoryItem) -> None:
+    if item.kind is not MemoryKind.FACT:
+        raise RuleViolation("Only facts can be reviewed and verified")
+
+
+async def _derived_facts(
+    session: AsyncSession, source_ids: Collection[uuid.UUID]
+) -> list[MemoryItem]:
+    """The facts that have any of these items as evidence, locked."""
+    derived = select(FactEvidence.fact_id).where(FactEvidence.source_id.in_(source_ids))
+    return list(
+        await session.scalars(
+            select(MemoryItem).where(MemoryItem.id.in_(derived)).with_for_update()
+        )
+    )
+
+
+async def _refresh_evidence_changed(
+    session: AsyncSession, source_ids: Collection[uuid.UUID]
+) -> None:
+    """Flag the facts whose evidence no longer has the content they were derived from."""
+    facts = await _derived_facts(session, source_ids)
+    if not facts:
+        return
+    source = aliased(MemoryItem)
+    outdated = set(
+        await session.scalars(
+            select(FactEvidence.fact_id)
+            .join(source, source.id == FactEvidence.source_id)
+            .where(
+                FactEvidence.fact_id.in_([fact.id for fact in facts]),
+                FactEvidence.content_hash != source.content_hash,
+            )
+        )
+    )
+    for fact in facts:
+        fact.evidence_changed = fact.id in outdated
+    await session.flush()
+
+
+async def _descendant_ids(
+    session: AsyncSession, root_ids: Collection[uuid.UUID]
+) -> list[uuid.UUID]:
+    """Every item below the roots in the parent tree, roots excluded."""
+    tree = select(MemoryItem.id).where(MemoryItem.parent_id.in_(root_ids)).cte(recursive=True)
+    # UNION, not UNION ALL: a source can describe a cycle of parents.
+    tree = tree.union(select(MemoryItem.id).where(MemoryItem.parent_id == tree.c.id))
+    return [
+        item_id for item_id in await session.scalars(select(tree.c.id)) if item_id not in root_ids
+    ]
+
+
+def _unverify(fact: MemoryItem) -> None:
+    fact.verified = False
+    fact.verified_by_id = None
+    fact.verified_at = None
+
+
+# --- Trash, restore and purge -----------------------------------------------
+
+
+async def _trash(
+    session: AsyncSession, item_ids: Collection[uuid.UUID], reason: TrashReason
+) -> int:
+    """Move items to the trash together with the unverified auto facts derived from them.
+
+    Everything trashed by one call shares the same ``trashed_at``, which is how
+    a restore finds what went with an item.
+    """
+    items = list(
+        await session.scalars(
+            select(MemoryItem)
+            .where(MemoryItem.id.in_(item_ids), MemoryItem.trashed_at.is_(None))
+            .with_for_update()
+        )
+    )
+    if not items:
+        return 0
+    trashed = {item.id for item in items}
+    facts = [
+        fact
+        for fact in await _derived_facts(session, trashed)
+        if fact.id not in trashed
+        and fact.trashed_at is None
+        and fact.origin is FactOrigin.AUTO
+        and not fact.verified
+    ]
+    now = datetime.now(UTC)
+    for item in (*items, *facts):
+        item.trashed_at = now
+        item.trash_reason = reason
+    await session.flush()
+    for item in items:
+        await _emit(session, "trash", item, reason=reason)
+    for fact in facts:
+        await _emit(session, "trash", fact, reason=reason, cause="evidence_trashed")
+    return len(items) + len(facts)
+
+
+async def _restore(session: AsyncSession, item: MemoryItem) -> None:
+    """Take an item out of the trash with its descendants and facts that went with it."""
+    tree = [item.id, *await _descendant_ids(session, [item.id])]
+    derived = select(FactEvidence.fact_id).where(FactEvidence.source_id.in_(tree))
+    batch = list(
+        await session.scalars(
+            select(MemoryItem)
+            .where(
+                MemoryItem.trashed_at == item.trashed_at,
+                or_(MemoryItem.id.in_(tree), MemoryItem.id.in_(derived)),
+            )
+            .with_for_update()
+        )
+    )
+    for restored in batch:
+        restored.trashed_at = None
+        restored.trash_reason = None
+    await session.flush()
+    for restored in batch:
+        await _emit(session, "restore", restored)
+
+
+async def _detach_derived_facts(
+    session: AsyncSession, source_ids: Collection[uuid.UUID], reason: str
+) -> int:
+    """These items stop being evidence: purge their unverified auto facts, flag the others."""
+    doomed = []
+    for fact in await _derived_facts(session, source_ids):
+        if fact.id in source_ids:
+            continue
+        if fact.origin is FactOrigin.AUTO and not fact.verified:
+            doomed.append(fact.id)
+        else:
+            fact.evidence_lost = True
+    await session.flush()
+    await session.execute(delete(FactEvidence).where(FactEvidence.source_id.in_(source_ids)))
+    return await _delete(session, doomed, reason)
+
+
+async def _delete(session: AsyncSession, item_ids: Collection[uuid.UUID], reason: str) -> int:
+    items = list(await session.scalars(select(MemoryItem).where(MemoryItem.id.in_(item_ids))))
+    for item in items:
+        await _emit(session, "purge", item, reason=reason)
+    await session.execute(delete(MemoryItem).where(MemoryItem.id.in_(item_ids)))
+    return len(items)
+
+
+async def _purge(session: AsyncSession, item_ids: Collection[uuid.UUID], reason: str) -> int:
+    """Delete items for good, with what was derived from them. Returns how many rows went."""
+    item_ids = set(item_ids)
+    if not item_ids:
+        return 0
+    facts = await _detach_derived_facts(session, item_ids, "evidence_purged")
+    return facts + await _delete(session, item_ids, reason)
+
+
+async def trash_item(session: AsyncSession, principal: Principal, item_id: uuid.UUID) -> MemoryItem:
+    """Move an item to the trash, with its replies and the unverified auto facts derived from it.
+
+    Requires the editor role. Manual and verified facts stay: they are flagged
+    only when their evidence is purged.
+    """
+    item, _ = await get_manageable(session, principal, item_id)
+    _ensure_not_page(item)
+    await _trash(session, [item.id, *await _descendant_ids(session, [item.id])], TrashReason.USER)
+    return item
+
+
+async def restore_item(
+    session: AsyncSession, principal: Principal, item_id: uuid.UUID
+) -> MemoryItem:
+    """Take an item out of the trash with everything that went there with it (editor role)."""
+    item, _ = await get_manageable(session, principal, item_id, trashed=True)
+    _ensure_not_page(item)
+    await _restore(session, item)
+    return item
+
+
+async def purge_item(session: AsyncSession, item_id: uuid.UUID, *, reason: str = "manual") -> int:
+    """Delete an item for good, whether or not it is in the trash, with its descendants.
+
+    Auto facts derived from what is purged go too, unless verified; manual and
+    verified facts stay and are flagged ``evidence_lost``. Returns the number of
+    rows removed.
+    """
+    return await _purge(session, [item_id, *await _descendant_ids(session, [item_id])], reason)
+
+
+async def purge_expired(
+    session: AsyncSession, *, now: datetime | None = None, limit: int = 1000
+) -> int:
+    """Purge what has been in the trash longer than ``SYNA_TRASH_RETENTION_DAYS``.
+
+    For a scheduler: call it periodically and commit. At most ``limit`` trashed
+    items are purged per call; call again while it returns that many or more.
+    """
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=get_settings().trash_retention_days)
+    expired = await session.scalars(
+        select(MemoryItem.id)
+        .where(MemoryItem.trashed_at < cutoff)
+        .order_by(MemoryItem.trashed_at)
+        .limit(limit)
+    )
+    return await _purge(session, list(expired), "expired")
+
+
+# --- Source items: connectors and the ingest API ----------------------------
+
+
+class UpsertOutcome(enum.StrEnum):
+    CREATED = "created"
+    UPDATED = "updated"
+    # Same content as stored.
+    UNCHANGED = "unchanged"
+    # Older than what is stored: ignored.
+    STALE = "stale"
+
+
+@dataclass(frozen=True, slots=True)
+class UpsertResult:
+    item: MemoryItem
+    outcome: UpsertOutcome
+
+
+def _source_hash(item: SourceItem) -> str:
+    return content_hash(
+        item_type=item.type,
+        title=item.title,
+        body=item.body,
+        body_format=item.body_format,
+        url=item.url,
+        author_name=item.author.name if item.author else None,
+        author_external_id=item.author.external_id if item.author else None,
+        labels=item.labels,
+        metadata=item.metadata,
+        parent_external_id=item.parent_external_id,
+    )
+
+
+async def _find_source(
+    session: AsyncSession, match: Sequence[ColumnElement[bool]]
+) -> MemoryItem | None:
+    return await session.scalar(select(MemoryItem).where(*match).with_for_update())
+
+
+async def _resolve_parent(
+    session: AsyncSession,
+    connection_id: uuid.UUID | None,
+    project_id: uuid.UUID,
+    external_id: str | None,
+) -> uuid.UUID | None:
+    if connection_id is None or external_id is None:
+        return None
+    return await session.scalar(
+        select(MemoryItem.id).where(
+            MemoryItem.connection_id == connection_id,
+            MemoryItem.external_id == external_id,
+            MemoryItem.project_id == project_id,
+        )
+    )
+
+
+async def _insert_source(
+    session: AsyncSession,
+    *,
+    project: Project,
+    level_rank: int,
+    source_type: str,
+    connection_id: uuid.UUID | None,
+    item: SourceItem,
+    provenance: Provenance,
+    seen_at: datetime | None,
+    match: Sequence[ColumnElement[bool]] | None,
+    audience_id: uuid.UUID | None = None,
+) -> MemoryItem | None:
+    """Insert the item; None when another transaction stored what ``match`` finds first."""
+    row = MemoryItem(
+        kind=MemoryKind.SOURCE,
+        workspace_id=project.workspace_id,
+        project_id=project.id,
+        level_rank=level_rank,
+        audience_id=audience_id,
+        source_type=source_type,
+        connection_id=connection_id,
+        external_id=item.external_id,
+        url=item.url,
+        item_type=item.type,
+        title=item.title,
+        body=item.body,
+        body_format=item.body_format,
+        author_name=item.author.name if item.author else None,
+        author_external_id=item.author.external_id if item.author else None,
+        labels=list(item.labels),
+        meta=item.metadata,
+        occurred_at=item.created_at or item.updated_at or datetime.now(UTC),
+        source_created_at=item.created_at,
+        source_updated_at=item.updated_at,
+        content_hash=_source_hash(item),
+        last_seen_at=seen_at,
+        parent_id=await _resolve_parent(
+            session, connection_id, project.id, item.parent_external_id
+        ),
+        parent_external_id=item.parent_external_id,
+        created_by_user_id=provenance.user_id,
+        created_by_token_id=provenance.token_id,
+        client_name=provenance.client_name,
+    )
+    try:
+        async with session.begin_nested():
+            session.add(row)
+            await session.flush()
+    except IntegrityError:
+        if match is None or await _find_source(session, match) is None:
+            raise
+        return None
+    if connection_id is not None:
+        # Children that arrived first were waiting for this parent.
+        await session.execute(
+            update(MemoryItem)
+            .where(
+                MemoryItem.connection_id == connection_id,
+                MemoryItem.parent_external_id == item.external_id,
+                MemoryItem.parent_id.is_(None),
+                MemoryItem.project_id == project.id,
+                MemoryItem.id != row.id,
+            )
+            .values(parent_id=row.id, updated_at=MemoryItem.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+    await _emit(session, "create", row, item_type=row.item_type)
+    return row
+
+
+async def _update_source(
+    session: AsyncSession, existing: MemoryItem, item: SourceItem, seen_at: datetime | None
+) -> UpsertOutcome:
+    if seen_at is not None:
+        # Not a change of the item: leave its updated_at alone.
+        await session.execute(
+            update(MemoryItem)
+            .where(MemoryItem.id == existing.id)
+            .values(last_seen_at=seen_at, updated_at=MemoryItem.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        set_committed_value(existing, "last_seen_at", seen_at)
+    if (
+        item.updated_at is not None
+        and existing.source_updated_at is not None
+        and item.updated_at < existing.source_updated_at
+    ):
+        return UpsertOutcome.STALE
+
+    outcome = UpsertOutcome.UNCHANGED
+    if item.updated_at is not None and item.updated_at != existing.source_updated_at:
+        existing.source_updated_at = item.updated_at
+    if item.created_at is not None and item.created_at != existing.source_created_at:
+        existing.source_created_at = item.created_at
+        existing.occurred_at = item.created_at
+    new_hash = _source_hash(item)
+    if new_hash != existing.content_hash:
+        outcome = UpsertOutcome.UPDATED
+        if item.parent_external_id != existing.parent_external_id:
+            existing.parent_external_id = item.parent_external_id
+            existing.parent_id = await _resolve_parent(
+                session, existing.connection_id, existing.project_id, item.parent_external_id
+            )
+        existing.url = item.url
+        existing.item_type = item.type
+        existing.title = item.title
+        existing.body = item.body
+        existing.body_format = item.body_format
+        existing.author_name = item.author.name if item.author else None
+        existing.author_external_id = item.author.external_id if item.author else None
+        existing.labels = list(item.labels)
+        existing.meta = item.metadata
+        existing.content_hash = new_hash
+    await session.flush()
+    if existing.trash_reason is TrashReason.SOURCE:
+        # The source has it again: the deletion that trashed it is undone.
+        await _restore(session, existing)
+    if outcome is UpsertOutcome.UPDATED:
+        await _refresh_evidence_changed(session, [existing.id])
+        if existing.trashed_at is None:
+            await _emit(session, "update", existing, changed=["content"])
+    return outcome
+
+
+async def upsert_source_item(
+    session: AsyncSession,
+    *,
+    connection_id: uuid.UUID,
+    project_id: uuid.UUID,
+    level_rank: int,
+    source_type: str,
+    item: SourceItem,
+    provenance: Provenance | None = None,
+    seen_at: datetime | None = None,
+    audience_id: uuid.UUID | None = None,
+) -> UpsertResult:
+    """Create or update the item of a connection with this external id. Idempotent.
+
+    ``project_id``, ``level_rank`` and ``audience_id`` (who may read what the
+    caller imports; the audience is for private channels and conversations)
+    apply when the item is created. An existing item keeps its project, level
+    and audience: an import never moves content, changes a level or opens a
+    private item. :func:`set_audience` is the explicit way to change the last.
+
+    * An update whose ``updated_at`` is older than the stored one is ignored
+      (``STALE``); the same content is detected by hash (``UNCHANGED``) and emits
+      nothing.
+    * ``parent_external_id`` is resolved inside the connection. A parent that
+      arrives later adopts its children; one that never arrives leaves them
+      without a parent.
+    * A changed item flags the facts derived from it (``evidence_changed``).
+    * An item trashed because the source deleted it comes back when the source
+      emits it again; one trashed by a person is updated but stays in the trash.
+    * ``seen_at`` (default now) is stored for :func:`sweep_connection`.
+    """
+    if item.external_id is None:
+        raise ValueError("An item of a connection needs an external id")
+    seen_at = seen_at or datetime.now(UTC)
+    match = (MemoryItem.connection_id == connection_id, MemoryItem.external_id == item.external_id)
+    existing = await _find_source(session, match)
+    if existing is None:
+        created = await _insert_source(
+            session,
+            project=await _project(session, project_id),
+            level_rank=level_rank,
+            source_type=source_type,
+            connection_id=connection_id,
+            item=item,
+            provenance=provenance or Provenance(),
+            seen_at=seen_at,
+            match=match,
+            audience_id=audience_id,
+        )
+        if created is not None:
+            return UpsertResult(created, UpsertOutcome.CREATED)
+        existing = await _find_source(session, match)
+    return UpsertResult(existing, await _update_source(session, existing, item, seen_at))
+
+
+async def delete_source_item(
+    session: AsyncSession, *, connection_id: uuid.UUID, external_id: str, purge: bool = False
+) -> int:
+    """The source deleted an item: remove it with its descendants (by parent).
+
+    By default they move to the trash, where they are hidden from every reader
+    and purged after the retention; ``purge=True`` deletes them at once. Returns
+    the number of rows affected, 0 when the external id is unknown.
+    """
+    root = await _find_source(
+        session, (MemoryItem.connection_id == connection_id, MemoryItem.external_id == external_id)
+    )
+    if root is None:
+        return 0
+    item_ids = [root.id, *await _descendant_ids(session, [root.id])]
+    if purge:
+        return await _purge(session, item_ids, "source_deleted")
+    return await _trash(session, item_ids, TrashReason.SOURCE)
+
+
+async def sweep_connection(
+    session: AsyncSession, *, connection_id: uuid.UUID, seen_before: datetime, purge: bool = False
+) -> int:
+    """After a full sync: remove the items of the connection the run did not emit.
+
+    ``seen_before`` is the time the run started, read from the same clock as
+    the ``seen_at`` of its upserts. Items upserted since then (by the run or by
+    a webhook) are kept. Removal is the one of :func:`delete_source_item`,
+    without descendants: a reply the run emitted stays.
+    """
+    unseen = list(
+        await session.scalars(
+            select(MemoryItem.id).where(
+                MemoryItem.connection_id == connection_id,
+                MemoryItem.trashed_at.is_(None),
+                or_(MemoryItem.last_seen_at.is_(None), MemoryItem.last_seen_at < seen_before),
+            )
+        )
+    )
+    if purge:
+        return await _purge(session, unseen, "source_deleted")
+    return await _trash(session, unseen, TrashReason.SOURCE)
+
+
+async def purge_connection_items(session: AsyncSession, connection_id: uuid.UUID) -> int:
+    """Delete for good everything a connection imported (removing a connection with purge)."""
+    imported = await session.scalars(
+        select(MemoryItem.id).where(MemoryItem.connection_id == connection_id)
+    )
+    return await _purge(session, list(imported), "connection_removed")
+
+
+async def ingest(
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    project_id: uuid.UUID,
+    item: SourceItem,
+    level_rank: int | None = None,
+    client_name: str | None = None,
+) -> UpsertResult:
+    """Store text pushed by a caller as a source item with their provenance (editor role).
+
+    The level defaults to the project's and is never above the caller's
+    clearance. With an ``external_id`` the call is idempotent per project and
+    writer: repeating it updates the item they ingested before, whose level is
+    left as it is.
+    """
+    access = await permissions.require_project_access(session, principal, project_id, Role.EDITOR)
+    project = await _project(session, project_id)
+    match = (
+        MemoryItem.kind == MemoryKind.SOURCE,
+        MemoryItem.connection_id.is_(None),
+        MemoryItem.project_id == project_id,
+        MemoryItem.source_type == INGEST_SOURCE_TYPE,
+        MemoryItem.created_by_user_id == principal.user_id,
+        MemoryItem.external_id == item.external_id,
+    )
+    existing = await _find_source(session, match) if item.external_id is not None else None
+    if existing is None:
+        created = await _insert_source(
+            session,
+            project=project,
+            level_rank=await _level_for_new_item(session, project, level_rank, access),
+            source_type=INGEST_SOURCE_TYPE,
+            connection_id=None,
+            item=item,
+            provenance=Provenance.of(principal, client_name),
+            seen_at=None,
+            match=match if item.external_id is not None else None,
+        )
+        if created is not None:
+            return UpsertResult(created, UpsertOutcome.CREATED)
+        existing = await _find_source(session, match)
+    try:
+        await get_manageable(
+            session, principal, existing.id, trashed=existing.trashed_at is not None
+        )
+    except ItemNotFound:
+        # Their own item, above what this credential can reach (a token with a level limit).
+        raise Conflict("This external id belongs to an item this credential cannot reach") from None
+    return UpsertResult(existing, await _update_source(session, existing, item, None))
+
+
+# --- Notes and edits --------------------------------------------------------
+
+
+async def create_note(
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    project_id: uuid.UUID,
+    title: str | None,
+    body: str,
+    level_rank: int | None = None,
+    url: str | None = None,
+    labels: Sequence[str] = (),
+    client_name: str | None = None,
+) -> MemoryItem:
+    """A note written by hand: a source item of type ``note`` (editor role)."""
+    access = await permissions.require_project_access(session, principal, project_id, Role.EDITOR)
+    project = await _project(session, project_id)
+    note = MemoryItem(
+        kind=MemoryKind.SOURCE,
+        workspace_id=project.workspace_id,
+        project_id=project.id,
+        level_rank=await _level_for_new_item(session, project, level_rank, access),
+        source_type=MANUAL_SOURCE_TYPE,
+        item_type="note",
+        title=title,
+        body=body,
+        body_format="markdown",
+        url=url,
+        labels=list(labels),
+        meta={},
+        author_name=await _user_name(session, principal.user_id),
+        author_user_id=principal.user_id,
+        created_by_user_id=principal.user_id,
+        created_by_token_id=principal.token_id,
+        client_name=client_name,
+    )
+    note.content_hash = _item_hash(note)
+    session.add(note)
+    await session.flush()
+    await _emit(session, "create", note, item_type=note.item_type)
+    return note
+
+
+def _apply_edit(item: MemoryItem, changes: Mapping[str, Any]) -> list[str]:
+    """Set the changed fields; an edited fact is no longer the text someone verified."""
+    unknown = changes.keys() - EDITABLE_FIELDS
+    if unknown:
+        raise ValueError(f"Not editable: {sorted(unknown)}")
+    changed = [field for field, value in changes.items() if getattr(item, field) != value]
+    for field in changed:
+        setattr(item, field, changes[field])
+    if changed:
+        item.content_hash = _item_hash(item)
+        if item.verified:
+            _unverify(item)
+    return changed
+
+
+async def update_item(
+    session: AsyncSession, principal: Principal, item_id: uuid.UUID, changes: Mapping[str, Any]
+) -> MemoryItem:
+    """Edit a note, an ingested item or a fact (editor role). Keys: :data:`EDITABLE_FIELDS`.
+
+    Items imported by a connection are changed in their source, page mirrors
+    through their page. Editing a verified fact clears its verification; editing
+    evidence flags the facts derived from it.
+    """
+    item, _ = await get_manageable(session, principal, item_id)
+    _ensure_not_page(item)
+    if item.connection_id is not None:
+        raise RuleViolation("This item is imported by a connection: change it in its source")
+    changed = _apply_edit(item, changes)
+    if changed:
+        await session.flush()
+        await _refresh_evidence_changed(session, [item.id])
+        await _emit(session, "update", item, changed=changed)
+    return item
+
+
+async def set_summary(session: AsyncSession, item_id: uuid.UUID, summary: str | None) -> MemoryItem:
+    """Store the summary of an item. It lives on the item, so it has its project and level."""
+    item = await session.get(MemoryItem, item_id, with_for_update=True)
+    if item is None:
+        raise ItemNotFound()
+    if item.summary != summary:
+        item.summary = summary
+        await session.flush()
+        await _emit(session, "update", item, changed=["summary"])
+    return item
+
+
+# --- Facts ------------------------------------------------------------------
+
+
+async def _load_evidence(
+    session: AsyncSession, principal: Principal | None, evidence_ids: Collection[uuid.UUID]
+) -> list[MemoryItem]:
+    """The evidence, locked against a concurrent level change. All of it must be reachable."""
+    if not evidence_ids:
+        return []
+    if principal is None:
+        stmt = select(MemoryItem).where(MemoryItem.trashed_at.is_(None))
+    else:
+        stmt = readable_items(principal)
+    evidence = list(
+        await session.scalars(
+            stmt.where(MemoryItem.id.in_(evidence_ids)).with_for_update(read=True, of=MemoryItem)
+        )
+    )
+    if len(evidence) != len(evidence_ids):
+        raise ItemNotFound("Evidence not found")
+    if any(item.kind is MemoryKind.FACT for item in evidence):
+        raise RuleViolation("A fact cannot be the evidence of another fact")
+    return evidence
+
+
+async def create_fact(
+    session: AsyncSession,
+    principal: Principal | None,
+    *,
+    body: str,
+    title: str | None = None,
+    evidence_ids: Iterable[uuid.UUID] = (),
+    project_id: uuid.UUID | None = None,
+    level_rank: int | None = None,
+    origin: FactOrigin = FactOrigin.MANUAL,
+    source_type: str | None = None,
+    labels: Sequence[str] = (),
+    metadata: Mapping[str, Any] | None = None,
+    client_name: str | None = None,
+) -> MemoryItem:
+    """Create a fact under the derived-content rule.
+
+    * The fact lives in the project of its evidence (source or page items).
+      Evidence from different projects is refused, and so is a ``project_id``
+      that is not the one of the evidence. Without evidence, ``project_id`` is
+      required.
+    * Its level is the highest among the evidence. ``level_rank`` may raise it,
+      never lower it. Without evidence it defaults to the project's.
+    * It takes the audience of its evidence: restricted evidence makes a fact
+      for the same audience only. Evidence of two different audiences is refused.
+    * ``origin=MANUAL`` (a person wrote it) is saved approved. ``origin=AUTO``
+      (extraction, or an agent through MCP) follows the ``fact_review_mode`` of
+      the project: approved in ``auto``, pending in ``queue``.
+
+    With a ``principal`` the caller must be an editor of the project, read all
+    the evidence and stay within their clearance; the fact records their
+    provenance (pass the MCP client as ``client_name``). ``principal=None`` is
+    for automations, which can only write ``AUTO`` facts.
+    """
+    if principal is None and origin is FactOrigin.MANUAL:
+        raise ValueError("A manual fact needs the principal who wrote it")
+    evidence = await _load_evidence(session, principal, set(evidence_ids))
+    projects = {item.project_id for item in evidence}
+    if len(projects) > 1:
+        raise RuleViolation("The evidence of a fact must belong to one project")
+    if project_id is not None and projects and projects != {project_id}:
+        raise RuleViolation("A fact lives in the project of its evidence")
+    if project_id is None and not projects:
+        raise RuleViolation("A fact without evidence needs a project")
+    project_id = project_id or projects.pop()
+    audiences = {item.audience_id for item in evidence} - {None}
+    if len(audiences) > 1:
+        raise RuleViolation("The evidence of a fact must belong to one audience")
+    audience_id = audiences.pop() if audiences else None
+
+    access = None
+    if principal is not None:
+        access = await permissions.require_project_access(
+            session, principal, project_id, Role.EDITOR
+        )
+    project = await _project(session, project_id)
+    if evidence:
+        floor = max(item.level_rank for item in evidence)
+        if level_rank is not None and level_rank < floor:
+            raise RuleViolation("A fact cannot have a level below its evidence")
+        level_rank = await _level_for_new_item(
+            session, project, floor if level_rank is None else level_rank, access
+        )
+    else:
+        level_rank = await _level_for_new_item(session, project, level_rank, access)
+
+    if origin is FactOrigin.MANUAL or project.fact_review_mode is FactReviewMode.AUTO:
+        review_status = ReviewStatus.APPROVED
+    else:
+        review_status = ReviewStatus.PENDING
+    if source_type is None:
+        source_type = MANUAL_SOURCE_TYPE if origin is FactOrigin.MANUAL else AUTOMATION_SOURCE_TYPE
+    written_by_hand = principal is not None and origin is FactOrigin.MANUAL
+    fact = MemoryItem(
+        kind=MemoryKind.FACT,
+        workspace_id=project.workspace_id,
+        project_id=project.id,
+        level_rank=level_rank,
+        audience_id=audience_id,
+        source_type=source_type,
+        item_type="fact",
+        title=title,
+        body=body,
+        body_format="markdown",
+        labels=list(labels),
+        meta=dict(metadata or {}),
+        author_name=await _user_name(session, principal.user_id) if written_by_hand else None,
+        author_user_id=principal.user_id if written_by_hand else None,
+        created_by_user_id=principal.user_id if principal else None,
+        created_by_token_id=principal.token_id if principal else None,
+        client_name=client_name,
+        origin=origin,
+        review_status=review_status,
+    )
+    fact.content_hash = _item_hash(fact)
+    session.add(fact)
+    await session.flush()
+    session.add_all(
+        FactEvidence(
+            project_id=project.id,
+            fact_id=fact.id,
+            source_id=item.id,
+            content_hash=item.content_hash,
+        )
+        for item in evidence
+    )
+    await session.flush()
+    await _emit(
+        session,
+        "create",
+        fact,
+        item_type=fact.item_type,
+        origin=origin,
+        review_status=review_status,
+    )
+    return fact
+
+
+class ReviewDecision(enum.StrEnum):
+    APPROVE = "approve"
+    REJECT = "reject"
+
+
+async def review_fact(
+    session: AsyncSession,
+    principal: Principal,
+    fact_id: uuid.UUID,
+    decision: ReviewDecision,
+    *,
+    title: str | None = None,
+    body: str | None = None,
+) -> MemoryItem:
+    """Approve or reject a fact (editor role), optionally correcting its text first.
+
+    Only approved facts are readable outside the review inbox. Deciding again
+    is allowed: a rejected fact can be approved later and the other way round.
+    """
+    fact, _ = await get_manageable(session, principal, fact_id)
+    _ensure_fact(fact)
+    edits = {key: value for key, value in (("title", title), ("body", body)) if value is not None}
+    changed = _apply_edit(fact, edits)
+    previous = fact.review_status
+    fact.review_status = (
+        ReviewStatus.APPROVED if decision is ReviewDecision.APPROVE else ReviewStatus.REJECTED
+    )
+    await session.flush()
+    if changed or fact.review_status is not previous:
+        await _emit(session, decision.value, fact, previous=previous, edited=changed)
+    return fact
+
+
+async def set_verified(
+    session: AsyncSession, principal: Principal, fact_id: uuid.UUID, verified: bool
+) -> MemoryItem:
+    """Mark an approved fact as confirmed by a human, or take the mark back (editor role).
+
+    Verifying confirms the fact against its evidence as it is now: the
+    ``evidence_changed`` flag is cleared.
+    """
+    fact, _ = await get_manageable(session, principal, fact_id)
+    _ensure_fact(fact)
+    if verified and fact.review_status is not ReviewStatus.APPROVED:
+        raise RuleViolation("Approve the fact before verifying it")
+    if verified:
+        fact.verified = True
+        fact.verified_by_id = principal.user_id
+        fact.verified_at = datetime.now(UTC)
+        fact.evidence_changed = False
+        source = aliased(MemoryItem)
+        await session.execute(
+            update(FactEvidence)
+            .where(FactEvidence.fact_id == fact.id, FactEvidence.source_id == source.id)
+            .values(content_hash=source.content_hash)
+            .execution_options(synchronize_session=False)
+        )
+    else:
+        _unverify(fact)
+    await session.flush()
+    await _emit(session, "verify" if verified else "unverify", fact)
+    return fact
+
+
+# --- Levels -----------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class AudienceChange:
+    """How many people can read an item before and after a level change."""
+
+    from_level_rank: int
+    to_level_rank: int
+    before: int
+    after: int
+
+    @property
+    def gained(self) -> int:
+        return self.after - self.before
+
+
+@dataclass(frozen=True, slots=True)
+class LevelChange:
+    item: MemoryItem
+    audience: AudienceChange
+
+
+async def _audience_change(
+    session: AsyncSession, item: MemoryItem, level_rank: int
+) -> AudienceChange:
+    return AudienceChange(
+        from_level_rank=item.level_rank,
+        to_level_rank=level_rank,
+        before=await audience_size(
+            session, item.workspace_id, item.project_id, item.level_rank, item.audience_id
+        ),
+        after=await audience_size(
+            session, item.workspace_id, item.project_id, level_rank, item.audience_id
+        ),
+    )
+
+
+async def _evidence_floor(session: AsyncSession, fact: MemoryItem) -> int | None:
+    """The highest level among the evidence of a fact, trashed evidence included."""
+    source = aliased(MemoryItem)
+    levels = await session.scalars(
+        select(source.level_rank)
+        .join(FactEvidence, FactEvidence.source_id == source.id)
+        .where(FactEvidence.fact_id == fact.id)
+        .with_for_update(read=True, of=source)
+    )
+    return max(levels, default=None)
+
+
+async def _load_for_level_change(
+    session: AsyncSession, principal: Principal, item_id: uuid.UUID, level_rank: int
+) -> tuple[MemoryItem, ProjectAccess]:
+    item, access = await get_manageable(session, principal, item_id)
+    _ensure_not_page(item)
+    await ensure_level_exists(session, item.workspace_id, level_rank)
+    return item, access
+
+
+async def preview_level_change(
+    session: AsyncSession, principal: Principal, item_id: uuid.UUID, level_rank: int
+) -> AudienceChange:
+    """The audience an item would have at another level, without changing it (editor role)."""
+    item, _ = await _load_for_level_change(session, principal, item_id, level_rank)
+    return await _audience_change(session, item, level_rank)
+
+
+async def raise_level(
+    session: AsyncSession, principal: Principal, item_id: uuid.UUID, level_rank: int
+) -> LevelChange:
+    """Raise the level of an item (editor role, up to their clearance).
+
+    The facts derived from the item are raised with it when they would end
+    below: a fact is never below its evidence.
+    """
+    item, access = await _load_for_level_change(session, principal, item_id, level_rank)
+    if level_rank == item.level_rank:
+        raise RuleViolation("The item already has this level")
+    if level_rank < item.level_rank:
+        raise RuleViolation(
+            "This would lower the level: lowering widens the audience and must be asked explicitly"
+        )
+    permissions.ensure_can_assign_level(access, level_rank)
+    audience = await _audience_change(session, item, level_rank)
+    item.level_rank = level_rank
+    await session.flush()
+    await _emit(
+        session,
+        "raise_level",
+        item,
+        **{"from": audience.from_level_rank, "to": level_rank},
+        audience_before=audience.before,
+        audience_after=audience.after,
+    )
+    await _raise_derived_facts(session, item)
+    return LevelChange(item, audience)
+
+
+async def _raise_derived_facts(session: AsyncSession, evidence: MemoryItem) -> None:
+    for fact in await _derived_facts(session, [evidence.id]):
+        if fact.level_rank < evidence.level_rank:
+            previous, fact.level_rank = fact.level_rank, evidence.level_rank
+            await session.flush()
+            await _emit(
+                session,
+                "raise_level",
+                fact,
+                **{"from": previous, "to": fact.level_rank},
+                cause="evidence_raised",
+            )
+
+
+async def lower_level(
+    session: AsyncSession, principal: Principal, item_id: uuid.UUID, level_rank: int
+) -> LevelChange:
+    """Lower the level of an item: the explicit, audited widening of its audience.
+
+    Requires the editor role. A fact cannot go below the highest level of its
+    evidence. Facts derived from the item keep their level. The returned
+    audience says how many more people can read the item; the same numbers are
+    in the audit event ``memory_item.lower_level``.
+    """
+    item, _ = await _load_for_level_change(session, principal, item_id, level_rank)
+    if level_rank >= item.level_rank:
+        raise RuleViolation("This is not a lower level than the one the item has")
+    if item.kind is MemoryKind.FACT:
+        floor = await _evidence_floor(session, item)
+        if floor is not None and level_rank < floor:
+            raise RuleViolation("A fact cannot have a level below its evidence")
+    audience = await _audience_change(session, item, level_rank)
+    item.level_rank = level_rank
+    await session.flush()
+    await _emit(
+        session,
+        "lower_level",
+        item,
+        **{"from": audience.from_level_rank, "to": level_rank},
+        audience_before=audience.before,
+        audience_after=audience.after,
+        gained=audience.gained,
+    )
+    return LevelChange(item, audience)
+
+
+# --- Audiences --------------------------------------------------------------
+
+
+async def set_audience(
+    session: AsyncSession, item_ids: Collection[uuid.UUID], audience_id: uuid.UUID | None
+) -> int:
+    """Restrict source or page items to an audience, or clear it with ``None``.
+
+    For the domain that owns the content, when a conversation becomes private
+    or stops being so; no endpoint reaches it. Clearing or replacing an
+    audience widens who can read: every change emits
+    ``memory_item.change_audience``. The facts derived from the items follow
+    their evidence; the change is refused when it would leave a fact with
+    evidence of two audiences. Returns the number of items changed, facts
+    included.
+    """
+    items = list(
+        await session.scalars(
+            select(MemoryItem).where(MemoryItem.id.in_(item_ids)).with_for_update()
+        )
+    )
+    if any(item.kind is MemoryKind.FACT for item in items):
+        raise RuleViolation("A fact takes the audience of its evidence")
+    changes = [(item, item.audience_id) for item in items if item.audience_id != audience_id]
+    for item, _ in changes:
+        item.audience_id = audience_id
+    await session.flush()
+    source = aliased(MemoryItem)
+    for fact in await _derived_facts(session, [item.id for item, _ in changes]):
+        audiences = set(
+            await session.scalars(
+                select(source.audience_id)
+                .join(FactEvidence, FactEvidence.source_id == source.id)
+                .where(FactEvidence.fact_id == fact.id)
+            )
+        ) - {None}
+        if len(audiences) > 1:
+            raise RuleViolation("A fact would be left with evidence of different audiences")
+        inherited = audiences.pop() if audiences else None
+        if fact.audience_id != inherited:
+            changes.append((fact, fact.audience_id))
+            fact.audience_id = inherited
+    await session.flush()
+    for item, previous in changes:
+        await _emit(session, "change_audience", item, **{"from": previous, "to": item.audience_id})
+    return len(changes)
+
+
+# --- Page mirrors -----------------------------------------------------------
+
+
+async def _find_page_mirror(session: AsyncSession, page_id: uuid.UUID) -> MemoryItem | None:
+    return await session.scalar(
+        select(MemoryItem)
+        .where(MemoryItem.kind == MemoryKind.PAGE, MemoryItem.external_id == str(page_id))
+        .with_for_update()
+    )
+
+
+async def mirror_page(
+    session: AsyncSession,
+    *,
+    page_id: uuid.UUID,
+    project_id: uuid.UUID,
+    level_rank: int,
+    title: str | None,
+    body: str,
+    url: str | None = None,
+    author_user_id: uuid.UUID | None = None,
+    updated_at: datetime | None = None,
+) -> MemoryItem:
+    """Create or refresh the memory item that mirrors a page (kind ``page``).
+
+    The page decides everything: the mirror takes its project, level and plain
+    text as given, and the pages domain is the one that audits a level or
+    project change of the page. What follows here is the derived-content rule:
+    raising the level raises the facts derived from the mirror, and moving it
+    to another project detaches them as a purge would. A mirror removed without
+    purge comes back with the next call.
+    """
+    project = await _project(session, project_id)
+    mirror = await _find_page_mirror(session, page_id)
+    if mirror is None:
+        mirror = MemoryItem(
+            kind=MemoryKind.PAGE,
+            workspace_id=project.workspace_id,
+            project_id=project.id,
+            level_rank=level_rank,
+            source_type=PAGE_SOURCE_TYPE,
+            external_id=str(page_id),
+            item_type="page",
+            title=title,
+            body=body,
+            body_format="text",
+            url=url,
+            labels=[],
+            meta={},
+            author_name=await _user_name(session, author_user_id),
+            author_user_id=author_user_id,
+            created_by_user_id=author_user_id,
+            source_updated_at=updated_at,
+        )
+        mirror.content_hash = _item_hash(mirror)
+        session.add(mirror)
+        await session.flush()
+        await _emit(session, "create", mirror, item_type=mirror.item_type)
+        return mirror
+
+    if mirror.workspace_id != project.workspace_id:
+        raise RuleViolation("Content cannot be moved across workspaces")
+    changed = []
+    if mirror.project_id != project.id:
+        await _detach_derived_facts(session, [mirror.id], "evidence_moved")
+        mirror.project_id = project.id
+        changed.append("project")
+    raised = level_rank > mirror.level_rank
+    if mirror.level_rank != level_rank:
+        mirror.level_rank = level_rank
+        changed.append("level")
+    if (mirror.title, mirror.body, mirror.url) != (title, body, url):
+        mirror.title, mirror.body, mirror.url = title, body, url
+        mirror.content_hash = _item_hash(mirror)
+        changed.append("content")
+    if updated_at is not None:
+        mirror.source_updated_at = updated_at
+    await session.flush()
+    if mirror.trashed_at is not None:
+        await _restore(session, mirror)
+    if raised:
+        await _raise_derived_facts(session, mirror)
+    if changed:
+        await _refresh_evidence_changed(session, [mirror.id])
+        await _emit(session, "update", mirror, changed=changed)
+    return mirror
+
+
+async def remove_page_mirror(
+    session: AsyncSession, page_id: uuid.UUID, *, purge: bool = False
+) -> bool:
+    """Take the mirror of a page out of the memory. False when the page has none.
+
+    Call it without ``purge`` when the page goes to the trash (the mirror is
+    hidden and :func:`mirror_page` brings it back) and with ``purge=True`` when
+    the page is purged.
+    """
+    mirror = await _find_page_mirror(session, page_id)
+    if mirror is None:
+        return False
+    if purge:
+        await _purge(session, [mirror.id], "page_removed")
+    else:
+        await _trash(session, [mirror.id], TrashReason.SOURCE)
+    return True
+
+
+# --- Reports ----------------------------------------------------------------
+
+
+async def report_item(
+    session: AsyncSession,
+    principal: Principal,
+    item_id: uuid.UUID,
+    *,
+    reason: ReportReason,
+    note: str | None = None,
+) -> MemoryReport:
+    """Say that an item or a fact is wrong or outdated. Anyone who can read it may report it."""
+    item = await get_readable(session, principal, item_id)
+    report = MemoryReport(item_id=item.id, reporter_id=principal.user_id, reason=reason, note=note)
+    session.add(report)
+    await session.flush()
+    await events.emit(
+        session,
+        "memory_report.create",
+        workspace_id=item.workspace_id,
+        target_type="memory_report",
+        target_id=report.id,
+        metadata={"item_id": item.id, "project_id": item.project_id, "reason": reason},
+    )
+    return report
+
+
+async def resolve_report(
+    session: AsyncSession,
+    principal: Principal,
+    report_id: uuid.UUID,
+    resolution: ReportStatus,
+) -> MemoryReport:
+    """Close a report as resolved or dismissed (editor role on the reported item)."""
+    if resolution is ReportStatus.OPEN:
+        raise ValueError("A report is closed as resolved or dismissed")
+    report = await session.get(MemoryReport, report_id, with_for_update=True)
+    if report is None:
+        raise ItemNotFound("Report not found")
+    try:
+        item, _ = await get_manageable(session, principal, report.item_id)
+    except ItemNotFound:
+        raise ItemNotFound("Report not found") from None
+    if report.status is not ReportStatus.OPEN:
+        raise Conflict("This report is already closed")
+    report.status = resolution
+    report.resolved_by_id = principal.user_id
+    report.resolved_at = datetime.now(UTC)
+    await session.flush()
+    await events.emit(
+        session,
+        "memory_report.resolve",
+        workspace_id=item.workspace_id,
+        target_type="memory_report",
+        target_id=report.id,
+        metadata={"item_id": item.id, "project_id": item.project_id, "resolution": resolution},
+    )
+    return report

@@ -59,5 +59,8 @@ class PersonalAccessToken(Base):
     # projects that no longer exist simply match nothing, so the limit never widens.
     project_ids: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid))
     max_level_rank: Mapped[int | None] = mapped_column(Integer)
+    # Content restricted to an audience (private channels, direct conversations) is
+    # out of reach of a token unless it was created with this option.
+    include_conversations: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

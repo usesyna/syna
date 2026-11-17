@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     setup_token: SecretStr | None = None
     session_lifetime_days: int = Field(default=30, gt=0)
     invite_lifetime_days: int = Field(default=7, gt=0)
+    # Days a deleted item stays in the trash before it is purged.
+    trash_retention_days: int = Field(default=30, gt=0)
     cors_origins: Annotated[list[str], NoDecode] = []
     embedding_dimensions: int = Field(default=1536, gt=0)
     # Blob store of the local storage backend (attachments and files).
