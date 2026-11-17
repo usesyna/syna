@@ -21,7 +21,7 @@ import { hasFilters, readFilters, writeFilters } from './filters'
 import type { MemoryFilters } from './filters'
 import { useShortcuts } from './keys'
 import { MemoryDetail } from './MemoryDetail'
-import { focusRow, MemoryList, MemoryListSkeleton } from './MemoryList'
+import { focusFirstVisible, MemoryList, MemoryListSkeleton } from './MemoryList'
 import { NoteDialog } from './NoteDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import type { ShortcutGroup } from './ShortcutsDialog'
@@ -115,8 +115,8 @@ export function MemoriesPage() {
       undo?.undo()
       setUndo(null)
     },
-    j: () => focusRow(scroller, 0),
-    ArrowDown: () => focusRow(scroller, 0),
+    j: () => focusFirstVisible(scroller),
+    ArrowDown: () => focusFirstVisible(scroller),
   })
 
   const shortcutGroups: ShortcutGroup[] = [

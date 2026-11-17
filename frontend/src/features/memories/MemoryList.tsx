@@ -34,9 +34,21 @@ interface MemoryListProps {
   onEndReached?: () => void
 }
 
-/** Moves focus to a row by index, scrolling it into view first when it is not rendered. */
+/** Moves focus to a rendered row by index. */
 export function focusRow(container: HTMLElement | null, index: number) {
   container?.querySelector<HTMLElement>(`[data-row][data-index="${index}"]`)?.focus()
+}
+
+/** Puts the keyboard on the first row in view, wherever the list is scrolled. */
+export function focusFirstVisible(container: HTMLElement | null) {
+  if (!container) return
+  // Below the sticky column header.
+  const top = container.getBoundingClientRect().top + 32
+  const rows = Array.from(container.querySelectorAll<HTMLElement>('[data-row]'))
+  rows
+    .sort((a, b) => Number(a.dataset.index) - Number(b.dataset.index))
+    .find((row) => row.getBoundingClientRect().top >= top - 1)
+    ?.focus()
 }
 
 export function MemoryList({
