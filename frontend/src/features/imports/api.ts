@@ -1,6 +1,6 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { api, unwrap } from '@/api/client'
+import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { postForm } from '@/api/upload'
 
@@ -98,9 +98,23 @@ function useStore() {
   }
 }
 
+/**
+ * A 409 means another tab or person confirmed, cancelled or changed the import
+ * meanwhile: reading it again shows the step it is really at.
+ */
+function useRefreshOnConflict(importId: string) {
+  const queryClient = useQueryClient()
+  return (error: unknown) => {
+    if (isApiError(error, 409)) {
+      void queryClient.invalidateQueries({ queryKey: importKeys.one(importId) })
+    }
+  }
+}
+
 /** Another parent page or level, before the import is confirmed. */
 export function useChangeTarget(importId: string) {
   const store = useStore()
+  const refresh = useRefreshOnConflict(importId)
   return useMutation({
     mutationFn: (changes: { parent_page_id?: string | null; level_rank?: number }) =>
       unwrap(
@@ -110,11 +124,13 @@ export function useChangeTarget(importId: string) {
         }),
       ),
     onSuccess: store,
+    onError: refresh,
   })
 }
 
 export function useConfirmImport(importId: string) {
   const store = useStore()
+  const refresh = useRefreshOnConflict(importId)
   return useMutation({
     mutationFn: () =>
       unwrap(
@@ -123,11 +139,13 @@ export function useConfirmImport(importId: string) {
         }),
       ),
     onSuccess: store,
+    onError: refresh,
   })
 }
 
 export function useCancelImport(importId: string) {
   const store = useStore()
+  const refresh = useRefreshOnConflict(importId)
   return useMutation({
     mutationFn: () =>
       unwrap(
@@ -136,6 +154,7 @@ export function useCancelImport(importId: string) {
         }),
       ),
     onSuccess: store,
+    onError: refresh,
   })
 }
 
