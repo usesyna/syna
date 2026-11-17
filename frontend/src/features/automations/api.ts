@@ -22,8 +22,13 @@ export type LivingBlockCreate = Schemas['AutomationLivingBlockCreate']
 
 export const automationKeys = {
   all: ['automations'] as const,
-  rules: (workspaceId: string) => ['automations', 'rules', workspaceId] as const,
-  overview: (workspaceId: string) => ['automations', 'overview', workspaceId] as const,
+  /** Every list of rules of a workspace; with a project, the rules that act in it. */
+  rules: (workspaceId: string, projectId?: string) =>
+    projectId
+      ? (['automations', 'rules', workspaceId, projectId] as const)
+      : (['automations', 'rules', workspaceId] as const),
+  overview: (workspaceId: string, projectId?: string) =>
+    ['automations', 'overview', workspaceId, projectId ?? 'all'] as const,
   rule: (ruleId: string) => ['automations', 'rule', ruleId] as const,
   runs: (ruleId: string, limit: number) => ['automations', 'rule', ruleId, 'runs', limit] as const,
   blocks: (pageId: string) => ['automations', 'blocks', pageId] as const,
@@ -51,25 +56,26 @@ export function isItemAction(type: ActionType): boolean {
   return ITEM_ACTIONS.includes(type)
 }
 
-export function useRules(workspaceId: string) {
+/** The rules the person can see; with a project, those that act in it. */
+export function useRules(workspaceId: string, projectId?: string) {
   return useQuery({
-    queryKey: automationKeys.rules(workspaceId),
+    queryKey: automationKeys.rules(workspaceId, projectId),
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/automation-rules', {
-          params: { path: { workspace_id: workspaceId } },
+          params: { path: { workspace_id: workspaceId }, query: { project_id: projectId } },
         }),
       ),
   })
 }
 
-export function useOverview(workspaceId: string, enabled = true) {
+export function useOverview(workspaceId: string, enabled = true, projectId?: string) {
   return useQuery({
-    queryKey: automationKeys.overview(workspaceId),
+    queryKey: automationKeys.overview(workspaceId, projectId),
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/workspaces/{workspace_id}/automation-overview', {
-          params: { path: { workspace_id: workspaceId } },
+          params: { path: { workspace_id: workspaceId }, query: { project_id: projectId } },
         }),
       ),
     enabled,
@@ -140,8 +146,9 @@ export function usePutRule() {
   const queryClient = useQueryClient()
   return (rule: Rule) => {
     queryClient.setQueryData(automationKeys.rule(rule.id), rule)
-    queryClient.setQueryData<Rule[]>(automationKeys.rules(rule.workspace_id), (rules) =>
-      rules?.map((item) => (item.id === rule.id ? rule : item)),
+    queryClient.setQueriesData<Rule[]>(
+      { queryKey: automationKeys.rules(rule.workspace_id) },
+      (rules) => rules?.map((item) => (item.id === rule.id ? rule : item)),
     )
   }
 }

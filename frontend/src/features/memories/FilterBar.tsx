@@ -108,6 +108,8 @@ export function FilterMenu({
 interface FilterBarProps {
   filters: MemoryFilters
   onChange: (filters: MemoryFilters) => void
+  /** The list is fixed to one project (a project's tab): no project filter. */
+  fixedProject?: boolean
 }
 
 /** The text filter: beside the page title on wide screens, above the chips on a phone. */
@@ -131,7 +133,7 @@ export function FilterSearch({
   )
 }
 
-export function FilterBar({ filters, onChange }: FilterBarProps) {
+export function FilterBar({ filters, onChange, fixedProject = false }: FilterBarProps) {
   const { t } = useTranslation('memories')
   const { t: tCommon } = useTranslation()
   const workspace = useCurrentWorkspace()
@@ -148,7 +150,7 @@ export function FilterBar({ filters, onChange }: FilterBarProps) {
         aria-label={t('filters.label')}
         className="flex flex-wrap gap-1.5 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4 max-sm:py-0.5 max-sm:[scrollbar-width:none] max-sm:*:shrink-0"
       >
-        {projects.length > 1 ? (
+        {projects.length > 1 && !fixedProject ? (
           <FilterMenu
             label={t('filters.project')}
             value={filters.project}

@@ -1,6 +1,7 @@
 {
   "title": "Memories",
   "leadShort": "Everything this workspace knows: what your sources bring in, the notes people write and the facts drawn from them.",
+  "leadProject": "What {{name}} knows: its notes, sources, pages and the facts drawn from them. Syna answers from it and cites it.",
   "source": {
     "ingest": "Ingest API",
     "manual": "Written in Syna",
@@ -88,7 +89,9 @@
     "factsBody": "Short statements are drawn from what comes in, each linked to where it was said.",
     "viewer": "You can read here but not add: ask an editor of the workspace to connect a source.",
     "filesTitle": "Upload files",
-    "filesBody": "PDFs, Word documents, spreadsheets, notes. Their text is read and findable."
+    "filesBody": "PDFs, Word documents, spreadsheets, notes. Their text is read and findable.",
+    "projectTitle": "Nothing remembered in this project yet",
+    "projectBody": "{{name}} learns from the sources connected to it, the notes and files people add and the facts drawn from them. The more it holds, the better Syna answers about it."
   },
   "noMatch": {
     "title": "Nothing matches",

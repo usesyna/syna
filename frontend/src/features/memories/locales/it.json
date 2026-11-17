@@ -1,6 +1,7 @@
 {
   "title": "Ricordi",
   "leadShort": "Tutto ciò che questo spazio sa: quello che arriva dalle fonti, le note scritte dalle persone e i fatti che se ne ricavano.",
+  "leadProject": "Quello che {{name}} sa: note, fonti, pagine e i fatti ricavati da loro. Syna risponde a partire da qui e lo cita.",
   "source": {
     "ingest": "API di importazione",
     "manual": "Scritto in Syna",
@@ -88,7 +89,9 @@
     "factsBody": "Da ciò che entra si ricavano frasi brevi, ognuna collegata al punto in cui è stata detta.",
     "viewer": "Qui puoi leggere ma non aggiungere: chiedi a chi modifica lo spazio di collegare una fonte.",
     "filesTitle": "Carica file",
-    "filesBody": "PDF, documenti Word, fogli di calcolo, appunti. Il testo viene letto e reso ricercabile."
+    "filesBody": "PDF, documenti Word, fogli di calcolo, appunti. Il testo viene letto e reso ricercabile.",
+    "projectTitle": "Ancora nessun ricordo in questo progetto",
+    "projectBody": "{{name}} impara dalle fonti collegate, dalle note e dai file che le persone aggiungono e dai fatti ricavati da loro. Più contiene, meglio Syna risponde su questo progetto."
   },
   "noMatch": {
     "title": "Nessun risultato",

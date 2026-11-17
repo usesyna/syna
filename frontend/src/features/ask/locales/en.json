@@ -201,6 +201,8 @@
     "emptyOtherBody": "Questions you mark as addressed or dismiss are kept here, in case they need another look.",
     "forbiddenTitle": "For admins and editors",
     "forbiddenBody": "Unanswered questions are shown to workspace admins and to the editors of each project. Ask a workspace admin if you need to see them.",
-    "backToAsk": "Back to Ask Syna"
+    "backToAsk": "Back to Ask Syna",
+    "backToProject": "Back to the project",
+    "emptyBodyProject": "When Ask Syna can't answer a question about {{name}}, or someone marks an answer as unhelpful, it shows up here so you can fill the gap."
   }
 }

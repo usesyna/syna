@@ -1,8 +1,13 @@
 {
   "title": "Grafo della conoscenza",
   "nav": "Grafo della conoscenza",
-  "action": { "showInGraph": "Mostra nel grafo" },
-  "crumbs": { "label": "Dove sei nel grafo", "all": "Tutti i progetti" },
+  "action": {
+    "showInGraph": "Mostra nel grafo"
+  },
+  "crumbs": {
+    "label": "Dove sei nel grafo",
+    "all": "Tutti i progetti"
+  },
   "search": {
     "label": "Cerca qualcosa nel grafo",
     "placeholder": "Cerca una pagina o un ricordo…",
@@ -10,7 +15,11 @@
     "searching": "Ricerca…",
     "kind": "Apri il suo grafo"
   },
-  "depth": { "label": "Quanto lontano guardare", "one": "Diretti", "two": "Due passaggi" },
+  "depth": {
+    "label": "Quanto lontano guardare",
+    "one": "Diretti",
+    "two": "Due passaggi"
+  },
   "canvas": {
     "role": "grafo",
     "clusters": "Progetti dello spazio di lavoro",
@@ -24,6 +33,7 @@
     "items_one": "{{formatted}} elemento",
     "items_other": "{{formatted}} elementi",
     "hint": "Ogni bolla è un progetto, grande quanto ciò che contiene. Aprine una per vedere come sono collegate le cose.",
+    "projectHint": "Gli elementi più collegati di questo progetto, con i legami verso ciò che puoi leggere altrove. Scegline uno per vedere cosa lo circonda.",
     "bridges": "Le linee tra le bolle sono collegamenti tra progetti.",
     "emptyTitle": "Ancora niente da mappare",
     "emptyBody": "Il grafo mostra come sono collegati pagine, ricordi, fonti e persone, non appena ce ne sono. Mostra solo ciò a cui hai accesso."

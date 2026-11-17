@@ -1,6 +1,7 @@
 {
   "title": "Review inbox",
   "leadShort": "Facts drawn from your sources wait here for a person, and so does anything someone reported. Only approved facts are used in answers.",
+  "leadProject": "Facts drawn from the sources of {{name}} wait here for a person, and so does anything someone reported in it. Only approved facts are used in answers.",
   "left_one": "{{count}} left",
   "left_other": "{{count}} left",
   "leftMore_one": "{{count}}+ left",
@@ -58,11 +59,13 @@
     "title": "You're all caught up",
     "afterTitle_one": "Done: {{count}} reviewed",
     "afterTitle_other": "Done: {{count}} reviewed",
-    "body": "New facts from projects that review before using them, and anything people report, will wait here for you."
+    "body": "New facts from projects that review before using them, and anything people report, will wait here for you.",
+    "bodyProject": "When {{name}} reviews facts before using them, new ones wait here for you, and so does anything people report in it."
   },
   "noAccess": {
     "title": "Reviewing is for editors",
-    "body": "Facts and reports are reviewed by the editors of each project. You can still read and report memories."
+    "body": "Facts and reports are reviewed by the editors of each project. You can still read and report memories.",
+    "bodyProject": "Facts and reports of this project are reviewed by its editors. You can still read and report its memories."
   },
   "keys": {
     "title": "Keyboard shortcuts",

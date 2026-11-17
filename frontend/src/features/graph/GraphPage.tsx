@@ -11,7 +11,8 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { Spinner } from '@/components/ui/Spinner'
 import { ToolPage } from '@/features/shell/ToolPage'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { useNeighbourhood, useOverview } from './api'
@@ -51,13 +52,27 @@ export function GraphPage() {
   const phone = useMediaQuery(PHONE)
   const projects = useProjects(workspace.id).data ?? []
   const levels = useLevels(workspace.kind === 'personal' ? undefined : workspace.id).data
-  usePageTitle(t('title'))
+  // In a project's tab the graph starts from the project and stays in the tab.
+  const scope = useProjectScope()
+  useScopedTitle(t('title'))
+  const home = scope
+    ? paths.projectTab(workspace.slug, scope.slug, 'graph')
+    : graphPaths.home(workspace.slug)
+  const nodePath = (id: string) => `${home}?node=${encodeURIComponent(id)}`
+  const projectPath = (id: string) => {
+    if (!scope) return graphPaths.project(workspace.slug, id)
+    if (id === scope.id) return home
+    const other = projects.find((project) => project.id === id)
+    return other
+      ? paths.projectTab(workspace.slug, other.slug, 'graph')
+      : graphPaths.project(workspace.slug, id)
+  }
 
   // A project is never a node of its own: its address is its overview.
   const rawNode = params.get('node')
   const projectNode = rawNode?.startsWith('project:') ? rawNode.slice('project:'.length) : null
   const nodeParam = projectNode ? null : rawNode
-  const projectParam = projectNode ?? params.get('project')
+  const projectParam = scope ? scope.id : (projectNode ?? params.get('project'))
   const depth: 1 | 2 = params.get('depth') === '2' ? 2 : 1
   const mode: Mode = nodeParam ? 'focus' : projectParam ? 'project' : 'clusters'
 
@@ -165,8 +180,8 @@ export function GraphPage() {
     mode === 'clusters' && selectedId ? (bubbleById.get(selectedId) ?? null) : null
 
   const goTo = (url: string) => void navigate(url, { state: { graph: true } })
-  const exploreNode = (id: string) => goTo(graphPaths.node(workspace.slug, id))
-  const openProject = (id: string) => goTo(graphPaths.project(workspace.slug, id))
+  const exploreNode = (id: string) => goTo(nodePath(id))
+  const openProject = (id: string) => goTo(projectPath(id))
   const targetFor = (node: GraphNode) => targetOf(workspace.slug, node, projects)
 
   /** Escape: back to where the person came from in the graph, else one level up. */
@@ -174,7 +189,7 @@ export function GraphPage() {
     if (selectedId && selectedId !== defaultSelection) return select(defaultSelection)
     if ((location.state as { graph?: boolean } | null)?.graph) return void navigate(-1)
     if (mode === 'focus' && center?.project_id) return openProject(center.project_id)
-    if (mode !== 'clusters') void navigate(graphPaths.home(workspace.slug))
+    if (mode !== 'clusters' && !(scope && mode === 'project')) void navigate(home)
   }
 
   function move(arrow: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight') {
@@ -271,33 +286,38 @@ export function GraphPage() {
       >
         {mode === 'clusters' ? (
           <>
-            <h1 className="sr-only">{t('title')}</h1>
+            <h2 className="sr-only">{t('title')}</h2>
             <p className="text-fg-muted sm:truncate">{t('overview.hint')}</p>
+          </>
+        ) : scope && mode === 'project' ? (
+          <>
+            <h2 className="sr-only">{t('title')}</h2>
+            <p className="text-fg-muted sm:truncate">{t('overview.projectHint')}</p>
           </>
         ) : (
           <>
             <Link
-              to={graphPaths.home(workspace.slug)}
+              to={home}
               className="shrink-0 rounded-xs font-medium text-fg-muted underline-offset-2 hover:text-fg hover:underline focus-visible:shadow-focus focus-visible:outline-none"
             >
-              {t('crumbs.all')}
+              {scope ? scope.name : t('crumbs.all')}
             </Link>
             {mode === 'project' ? (
               <>
                 <span aria-hidden className="text-fg-subtle">
                   /
                 </span>
-                <h1 className="truncate font-semibold">{projectName(projectParam) ?? '…'}</h1>
+                <h2 className="truncate font-semibold">{projectName(projectParam) ?? '…'}</h2>
               </>
             ) : center ? (
               <>
-                {center.project_id ? (
+                {center.project_id && center.project_id !== scope?.id ? (
                   <>
                     <span aria-hidden className="text-fg-subtle">
                       /
                     </span>
                     <Link
-                      to={graphPaths.project(workspace.slug, center.project_id)}
+                      to={projectPath(center.project_id)}
                       className="min-w-0 shrink-[3] truncate rounded-xs font-medium text-fg-muted underline-offset-2 hover:text-fg hover:underline focus-visible:shadow-focus focus-visible:outline-none"
                     >
                       {projectName(center.project_id)}
@@ -307,7 +327,7 @@ export function GraphPage() {
                 <span aria-hidden className="text-fg-subtle">
                   /
                 </span>
-                <h1 className="min-w-0 truncate font-semibold">{center.label}</h1>
+                <h2 className="min-w-0 truncate font-semibold">{center.label}</h2>
               </>
             ) : null}
           </>
@@ -318,10 +338,10 @@ export function GraphPage() {
           label={t('depth.label')}
           value={String(depth) as '1' | '2'}
           onValueChange={(next) =>
-            void navigate(
-              `${graphPaths.node(workspace.slug, nodeParam!)}${next === '2' ? '&depth=2' : ''}`,
-              { replace: true, state: location.state },
-            )
+            void navigate(`${nodePath(nodeParam!)}${next === '2' ? '&depth=2' : ''}`, {
+              replace: true,
+              state: location.state,
+            })
           }
           options={[
             { value: '1', label: t('depth.one') },
@@ -347,7 +367,7 @@ export function GraphPage() {
             description={t('error.notFoundBody')}
             actions={
               <Button asChild variant="primary">
-                <Link to={graphPaths.home(workspace.slug)}>{t('error.back')}</Link>
+                <Link to={home}>{t('error.back')}</Link>
               </Button>
             }
           />

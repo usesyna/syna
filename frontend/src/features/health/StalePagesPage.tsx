@@ -15,9 +15,10 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Select } from '@/components/ui/Input'
 import { PageIcon } from '@/features/pages/PageIcon'
 import { pagePaths } from '@/features/pages/paths'
-import { canEdit } from '@/features/pages/roles'
+import { canEdit, canEditIn } from '@/features/pages/roles'
+import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
 import { timeAgo } from '@/features/pages/time'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { formatDate, formatNumber } from '@/lib/format'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -30,10 +31,13 @@ export function StalePagesPage() {
   const { t, i18n } = useTranslation('health')
   const workspace = useCurrentWorkspace()
   const projects = useProjects(workspace.id)
-  const [projectId, setProjectId] = useState('')
-  const allowed = canEdit(workspace.role)
+  const scope = useProjectScope()
+  const [chosen, setChosen] = useState('')
+  // In a project's tab the list is its own, for the people who edit it.
+  const projectId = scope?.id ?? chosen
+  const allowed = scope ? canEditIn(scope) : canEdit(workspace.role)
   const list = useStalePages(workspace.id, projectId, allowed)
-  usePageTitle(t('title'), t('pages.title'))
+  useScopedTitle(t('title'), t('pages.title'))
 
   if (!allowed) {
     return (
@@ -44,7 +48,15 @@ export function StalePagesPage() {
           description={t('forbidden.body')}
           actions={
             <Button asChild variant="primary">
-              <Link to={paths.workspace(workspace.slug)}>{t('forbidden.back')}</Link>
+              <Link
+                to={
+                  scope
+                    ? paths.project(workspace.slug, scope.slug)
+                    : paths.workspace(workspace.slug)
+                }
+              >
+                {scope ? t('forbidden.backProject') : t('forbidden.back')}
+              </Link>
             </Button>
           }
         />
@@ -55,7 +67,7 @@ export function StalePagesPage() {
   const first = list.data?.pages[0]
   const items = list.data?.pages.flatMap((page) => page.items) ?? []
   const days = first?.threshold_days
-  const multipleProjects = (projects.data?.length ?? 0) > 1
+  const multipleProjects = !scope && (projects.data?.length ?? 0) > 1
 
   return (
     <HealthFrame title={t('pages.title')} lead={t('pages.lead')}>
@@ -83,8 +95,8 @@ export function StalePagesPage() {
         {multipleProjects ? (
           <Select
             aria-label={t('pages.project')}
-            value={projectId}
-            onChange={(event) => setProjectId(event.target.value)}
+            value={chosen}
+            onChange={(event) => setChosen(event.target.value)}
             className="w-auto min-w-44"
           >
             <option value="">{t('pages.allProjects')}</option>
@@ -122,7 +134,11 @@ export function StalePagesPage() {
           titleAs="h2"
           className="mt-8"
           title={t('pages.emptyTitle')}
-          description={t('pages.emptyBody', { count: days ?? 0 })}
+          description={
+            scope
+              ? t('pages.emptyBodyProject', { count: days ?? 0, name: scope.name })
+              : t('pages.emptyBody', { count: days ?? 0 })
+          }
         />
       ) : (
         <>
