@@ -13,7 +13,7 @@ import {
   Smile,
   SquarePen,
 } from 'lucide-react'
-import { Fragment, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
@@ -35,6 +35,10 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import { rowClasses } from '@/features/shell/Sidebar'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
+import { ArrangeMenu, useRowMenu, yieldsToActions } from '@/features/sidebar/ArrangeMenu'
+import { useSidebarArrangement } from '@/features/sidebar/context'
+import { useArrangeSlot } from '@/features/sidebar/slot'
+import { useSortable } from '@/features/sidebar/sortable'
 import { useConversations, useMyStatus } from '../api'
 import type { Conversation } from '../api'
 import { draftKey, useDrafts } from '../composer/drafts'
@@ -44,24 +48,17 @@ import { usePeopleDirectory } from '../people'
 import { PresenceDot } from '../presence/PresenceDot'
 import { useCollapsedSections } from '../recent'
 import { prefetchTimeline } from '../view/useTimeline'
+import { DIRECT_GROUP, conversationGroups, unreadOf } from './groups'
+import type { ConversationGroup } from './groups'
 
 const ghostOnCanvas = 'hover:not-disabled:bg-glass-hover active:not-disabled:bg-glass-active'
 
-/** What is waiting in a conversation for the person. */
-export function unreadOf(conversation: Conversation) {
-  const membership = conversation.membership
-  if (!membership || conversation.archived_at) return { unread: false, count: 0 }
-  const direct = conversation.kind !== 'channel'
-  return {
-    unread: membership.unread_count > 0,
-    // Direct messages count every message; channels only what mentions the person.
-    count: direct ? membership.unread_count : membership.mention_count,
-  }
-}
+export { unreadOf }
 
 /** The conversations of the workspace in the sidebar: channels by project, then direct ones. */
 export function ConversationsSection({ workspace }: { workspace: Workspace }) {
   const { t } = useTranslation('conversations')
+  const { t: tSidebar } = useTranslation('sidebar')
   const { pathname } = useLocation()
   const people = usePeopleDirectory()
   const conversations = useConversations(workspace.id)
@@ -75,30 +72,25 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
   const canCreate = workspace.role !== 'viewer'
   const status = useMyStatus().data
 
+  const arranging = useSidebarArrangement()
+  const slot = useArrangeSlot()
   const groups = useMemo(() => {
-    const live = (conversations.data ?? []).filter((item) => !item.archived_at)
-    const channels = live.filter((item) => item.kind === 'channel')
-    const byProject = new Map<string, Conversation[]>()
-    for (const channel of channels) {
-      const list = byProject.get(channel.project_id!) ?? []
-      list.push(channel)
-      byProject.set(channel.project_id!, list)
-    }
-    const ordered = (projects ?? [])
-      .filter((project) => byProject.has(project.id))
-      .map((project) => ({
-        project,
-        channels: byProject
-          .get(project.id)!
-          .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')),
-      }))
-    const direct = live
-      .filter((item) => item.kind !== 'channel')
-      .sort((a, b) =>
-        (b.last_message_at ?? b.created_at).localeCompare(a.last_message_at ?? a.created_at),
-      )
-    return { ordered, direct }
-  }, [conversations.data, projects])
+    const all = conversationGroups(conversations.data, projects)
+    if (!arranging) return all
+    const { arrangement } = arranging
+    const byKey = new Map(all.map((group) => [group.key, group]))
+    return arrangement.conversationGroups.order.flatMap((key) => {
+      const group = byKey.get(key)
+      const shown = arrangement.conversations[key]?.visible
+      if (!group || !shown) return []
+      const byId = new Map(group.conversations.map((item) => [item.id, item]))
+      const visible = shown.flatMap((id) => byId.get(id) ?? [])
+      // A group whose conversations are all hidden is left out with them.
+      return visible.length ? [{ ...group, conversations: visible }] : []
+    })
+  }, [conversations.data, projects, arranging])
+  const total = (conversations.data ?? []).filter((item) => !item.archived_at).length
+  const allHidden = Boolean(arranging) && total > 0 && groups.length === 0
 
   const currentId = /\/c\/([0-9a-f-]{36})/.exec(pathname)?.[1]
   const prefetch = (id: string) => prefetchTimeline(queryClient, id)
@@ -107,6 +99,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
     conversation: Conversation,
     icon: ReactNode,
     label: string,
+    group: ConversationGroup,
     trailing?: ReactNode,
   ) => {
     const { unread, count } = unreadOf(conversation)
@@ -114,37 +107,43 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
     const hasDraft = drafts.has(draftKey(conversation.id))
     const current = conversation.id === currentId
     return (
-      <Link
-        key={conversation.id}
-        to={paths.conversation(ws, conversation.id)}
-        aria-current={current ? 'page' : undefined}
-        onPointerEnter={() => prefetch(conversation.id)}
-        onFocus={() => prefetch(conversation.id)}
-        aria-label={[
-          label,
-          count ? t('sidebar.unreadCount', { count }) : unread ? t('sidebar.unread') : '',
-          hasDraft ? t('sidebar.draft') : '',
-          muted ? t('sidebar.muted') : '',
-        ]
-          .filter(Boolean)
-          .join(', ')}
-        className={cn(
-          rowClasses,
-          'pl-6.5',
-          unread && !muted && 'font-semibold text-fg [&>svg]:text-fg',
-          muted && !current && 'opacity-60',
+      <ArrangedRow key={conversation.id} group={group} id={conversation.id} name={label}>
+        {(handle, yields) => (
+          <Link
+            {...handle}
+            to={paths.conversation(ws, conversation.id)}
+            aria-current={current ? 'page' : undefined}
+            onPointerEnter={() => prefetch(conversation.id)}
+            onFocus={() => prefetch(conversation.id)}
+            aria-label={[
+              label,
+              count ? t('sidebar.unreadCount', { count }) : unread ? t('sidebar.unread') : '',
+              hasDraft ? t('sidebar.draft') : '',
+              muted ? t('sidebar.muted') : '',
+            ]
+              .filter(Boolean)
+              .join(', ')}
+            className={cn(
+              rowClasses,
+              'pl-6.5',
+              unread && !muted && 'font-semibold text-fg [&>svg]:text-fg',
+              muted && !current && 'opacity-60',
+            )}
+          >
+            {icon}
+            <span className="min-w-0 flex-1 truncate">{label}</span>
+            <span className={cn('inline-flex items-center gap-2', yields)}>
+              {trailing}
+              {hasDraft && !current ? (
+                <Tooltip content={t('sidebar.draft')}>
+                  <PenLine aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+                </Tooltip>
+              ) : null}
+              {count > 0 && !muted ? <Count value={count} tone="accent" aria-hidden /> : null}
+            </span>
+          </Link>
         )}
-      >
-        {icon}
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        {trailing}
-        {hasDraft && !current ? (
-          <Tooltip content={t('sidebar.draft')}>
-            <PenLine aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
-          </Tooltip>
-        ) : null}
-        {count > 0 && !muted ? <Count value={count} tone="accent" aria-hidden /> : null}
-      </Link>
+      </ArrangedRow>
     )
   }
 
@@ -154,16 +153,54 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
     return level ? <LevelTag level={level} plain className="shrink-0 text-2xs" /> : null
   }
 
+  const directRow = (conversation: Conversation, group: ConversationGroup) => {
+    const others = othersOf(conversation, people.me)
+    const title = conversationTitle(conversation, people, t)
+    const icon =
+      others.length === 1 ? (
+        <span className="relative inline-flex">
+          <Avatar name={title} size="xs" decorative />
+          <PresenceDot
+            presence={people.presence(others[0]!)}
+            className="absolute -right-0.5 -bottom-0.5 size-1.75"
+          />
+        </span>
+      ) : others.length === 0 ? (
+        <SquarePen aria-hidden className={iconSm} />
+      ) : (
+        <span className="grid size-4.5 place-items-center rounded-full bg-muted text-2xs font-bold text-fg-muted">
+          {others.length + 1}
+        </span>
+      )
+    const status = others.length === 1 ? people.status(others[0]!) : null
+    return row(
+      conversation,
+      icon,
+      title,
+      group,
+      status?.emoji ? (
+        <span aria-hidden className="text-xs">
+          {status.emoji}
+        </span>
+      ) : undefined,
+    )
+  }
+
   const viewHref = (view: 'threads' | 'saved') => paths.conversations(ws, view)
 
   return (
     <>
-      <div className="mt-4 flex h-6.5 items-center justify-between pr-1 pl-2 text-xs font-semibold text-fg-subtle">
-        <h2>
-          <Link to={paths.conversations(ws)} className="hover:text-fg">
+      <div
+        {...slot?.rowProps}
+        {...slot?.handle}
+        className="group/row flex h-6.5 items-center justify-between gap-1 pr-1 pl-2 text-xs font-semibold text-fg-subtle"
+      >
+        <h2 className="min-w-0 flex-1 truncate">
+          <Link to={paths.conversations(ws)} draggable={false} className="hover:text-fg">
             {t('nav.title')}
           </Link>
         </h2>
+        {slot?.menu}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <IconButton
@@ -237,73 +274,42 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
             <Skeleton className="w-1/2" />
           </div>
         ) : null}
-        {groups.ordered.map(({ project, channels }) => (
-          <Group
-            key={project.id}
-            id={`project-${project.id}`}
-            label={project.name}
-            collapsed={sections.isCollapsed(project.id)}
-            onToggle={() => sections.toggle(project.id)}
-            unread={channels.some(
-              (channel) => unreadOf(channel).unread && !channel.membership?.muted,
-            )}
-          >
-            {channels.map((channel) =>
-              row(
-                channel,
-                channel.is_private ? (
-                  <Lock aria-hidden className={iconSm} />
-                ) : (
-                  <Hash aria-hidden className={iconSm} />
-                ),
-                channel.name ?? '',
-                projectTag(channel, project),
-              ),
-            )}
-          </Group>
-        ))}
-        {groups.direct.length ? (
-          <Group
-            id="direct"
-            label={t('sidebar.direct')}
-            collapsed={sections.isCollapsed('direct')}
-            onToggle={() => sections.toggle('direct')}
-            unread={groups.direct.some((item) => unreadOf(item).unread && !item.membership?.muted)}
-          >
-            {groups.direct.map((conversation) => {
-              const others = othersOf(conversation, people.me)
-              const title = conversationTitle(conversation, people, t)
-              const icon =
-                others.length === 1 ? (
-                  <span className="relative inline-flex">
-                    <Avatar name={title} size="xs" decorative />
-                    <PresenceDot
-                      presence={people.presence(others[0]!)}
-                      className="absolute -right-0.5 -bottom-0.5 size-1.75"
-                    />
-                  </span>
-                ) : others.length === 0 ? (
-                  <SquarePen aria-hidden className={iconSm} />
-                ) : (
-                  <span className="grid size-4.5 place-items-center rounded-full bg-muted text-2xs font-bold text-fg-muted">
-                    {others.length + 1}
-                  </span>
-                )
-              const status = others.length === 1 ? people.status(others[0]!) : null
-              return row(
-                conversation,
-                icon,
-                title,
-                status?.emoji ? (
-                  <span aria-hidden className="text-xs">
-                    {status.emoji}
-                  </span>
-                ) : undefined,
-              )
-            })}
-          </Group>
+        {groups.map((group) => {
+          const collapseKey = group.project?.id ?? DIRECT_GROUP
+          return (
+            <Group
+              key={group.key}
+              groupKey={group.key}
+              id={group.project ? `project-${group.project.id}` : DIRECT_GROUP}
+              label={group.project?.name ?? t('sidebar.direct')}
+              collapsed={sections.isCollapsed(collapseKey)}
+              onToggle={() => sections.toggle(collapseKey)}
+              unread={group.conversations.some(
+                (item) => unreadOf(item).unread && !item.membership?.muted,
+              )}
+            >
+              {group.conversations.map((conversation) =>
+                group.project
+                  ? row(
+                      conversation,
+                      conversation.is_private ? (
+                        <Lock aria-hidden className={iconSm} />
+                      ) : (
+                        <Hash aria-hidden className={iconSm} />
+                      ),
+                      conversation.name ?? '',
+                      group,
+                      projectTag(conversation, group.project),
+                    )
+                  : directRow(conversation, group),
+              )}
+            </Group>
+          )
+        })}
+        {allHidden ? (
+          <p className="py-1 pr-2 pl-6.5 text-xs text-fg-subtle">{tSidebar('allHidden')}</p>
         ) : null}
-        {!conversations.isPending && !groups.ordered.length && !groups.direct.length ? (
+        {!conversations.isPending && total === 0 ? (
           <button
             type="button"
             onClick={() => dialogs.open(canCreate ? 'channel' : 'browse')}
@@ -321,6 +327,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
 }
 
 function Group({
+  groupKey,
   id,
   label,
   collapsed,
@@ -328,6 +335,7 @@ function Group({
   unread,
   children,
 }: {
+  groupKey: string
   id: string
   label: string
   collapsed: boolean
@@ -337,27 +345,101 @@ function Group({
 }) {
   const Chevron = collapsed ? ChevronRight : ChevronDown
   const [branch] = useState(() => `conversations-${id}`)
+  const arranging = useSidebarArrangement()
+  const menu = useRowMenu()
+  const list = arranging?.arrangement.conversationGroups
+  const sortable = useSortable({
+    kind: 'conversationGroup',
+    scope: 'groups',
+    id: groupKey,
+    label,
+    enabled: Boolean(arranging?.canDrag),
+    onMove: (key, placement, label) =>
+      arranging?.place('conversationGroup', list!, key, placement, label),
+  })
   return (
-    <Fragment>
-      <button
-        type="button"
-        aria-expanded={!collapsed}
-        aria-controls={branch}
-        onClick={onToggle}
-        className={cn(
-          rowClasses,
-          'mt-1 w-full cursor-pointer text-left text-xs text-fg-subtle',
-          unread && collapsed && 'font-semibold text-fg',
-        )}
-      >
-        <Chevron aria-hidden className="-mr-0.75 -ml-0.5 size-3.5" />
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-      </button>
+    <div className={cn('relative grid gap-px', sortable.indicator)} {...sortable.target}>
+      <div className="group/row relative" {...(arranging ? menu.rowProps : {})}>
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          aria-controls={branch}
+          onClick={onToggle}
+          {...sortable.handle}
+          className={cn(
+            rowClasses,
+            'mt-1 w-full cursor-pointer text-left text-xs text-fg-subtle',
+            unread && collapsed && 'font-semibold text-fg',
+          )}
+        >
+          <Chevron aria-hidden className="-mr-0.75 -ml-0.5 size-3.5" />
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+        </button>
+        {arranging && list ? (
+          <ArrangeMenu
+            open={menu.open}
+            onOpenChange={menu.setOpen}
+            kind="conversationGroup"
+            list={list}
+            id={groupKey}
+            name={label}
+            className="top-[calc(50%+2px)]"
+          />
+        ) : null}
+      </div>
       {collapsed ? null : (
         <div id={branch} className="grid gap-px">
           {children}
         </div>
       )}
-    </Fragment>
+    </div>
+  )
+}
+
+/** A conversation row: dragged within its group, with its "…" to move or hide it. */
+function ArrangedRow({
+  group,
+  id,
+  name,
+  children,
+}: {
+  group: ConversationGroup
+  id: string
+  name: string
+  children: (
+    handle: ReturnType<typeof useSortable>['handle'] | Record<string, never>,
+    yields: string,
+  ) => ReactNode
+}) {
+  const arranging = useSidebarArrangement()
+  const menu = useRowMenu()
+  const list = arranging?.arrangement.conversations[group.key]
+  const sortable = useSortable({
+    kind: 'conversation',
+    scope: group.key,
+    id,
+    label: name,
+    enabled: Boolean(arranging?.canDrag),
+    onMove: (key, placement, label) =>
+      arranging?.place('conversation', list!, key, placement, label),
+  })
+  if (!arranging || !list) return children({}, '')
+  return (
+    <div
+      className={cn('group/row relative', sortable.indicator)}
+      {...sortable.target}
+      {...menu.rowProps}
+    >
+      {children(sortable.handle, yieldsToActions)}
+      <ArrangeMenu
+        open={menu.open}
+        onOpenChange={menu.setOpen}
+        kind="conversation"
+        list={list}
+        id={id}
+        name={name}
+        hideAs="conversation"
+      />
+    </div>
   )
 }

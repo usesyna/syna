@@ -1,38 +1,21 @@
 import {
-  Bot,
   FolderClosed,
-  GitFork,
-  HeartPulse,
-  House,
-  Inbox,
   KeyRound,
   LogOut,
   MessageCircle,
-  Network,
   PanelLeftClose,
   PanelLeftOpen,
   PenLine,
-  Search,
-  ServerCog,
-  Settings,
   ShieldCheck,
   Upload,
   UserRound,
-  Users,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { errorMessage } from '@/api/errors'
-import {
-  hasCapability,
-  isAdminRole,
-  personalWorkspace,
-  useInstance,
-  useMe,
-  useProjects,
-} from '@/api/hooks'
+import { isAdminRole, personalWorkspace, useInstance, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
@@ -47,14 +30,16 @@ import { ActivityDock } from '@/features/files/ActivityDock'
 import { useImportCommands } from '@/features/imports/useImportCommands'
 import { useAutomationShell } from '@/features/automations/useAutomationShell'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
-import { graphPaths } from '@/features/graph/paths'
-import { healthPaths } from '@/features/health/paths'
-import { canEdit } from '@/features/pages/roles'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { useSyncLanguage } from '@/features/account/useSyncLanguage'
 import { WorkspaceUnavailable } from '@/features/account/WorkspaceUnavailable'
 import { PaletteSearch } from '@/features/search/PaletteSearch'
+import { SidebarArrangementProvider } from '@/features/sidebar/context'
+import { SECTION_KEYS } from '@/features/sidebar/layout'
+import type { SectionKey } from '@/features/sidebar/layout'
+import { MoreGroup } from '@/features/sidebar/MoreGroup'
+import { isCurrentTool, useToolEntries } from '@/features/sidebar/registry'
 import { useSourceShell } from '@/features/sources/useSourceShell'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { useWhiteboards } from '@/features/whiteboards/api'
@@ -78,6 +63,8 @@ import { ShellPageContext } from './WorkspaceContext'
 import type { ShellPageValue, TopBarSlots } from './WorkspaceContext'
 import { useWorkspaceLabel } from './workspaceLabel'
 
+const PERSONAL_SECTIONS: SectionKey[] = SECTION_KEYS.filter((key) => key !== 'conversations')
+
 // ⌘K finds conversations and people too, before pages and memories.
 const ShellPaletteSearch = withConversations(PaletteSearch)
 
@@ -87,7 +74,6 @@ export function ShellLayout() {
   const { t: tShell } = useTranslation('shell')
   const { t: tWhiteboards } = useTranslation('whiteboards')
   const { t: tFiles } = useTranslation('files')
-  const { t: tGraph } = useTranslation('graph')
   const { workspace: slug } = useParams()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -140,7 +126,7 @@ export function ShellLayout() {
   )
 
   const projects = useProjects(workspace?.id)
-  const agentsOn = hasCapability(useInstance().data, 'mcp')
+  const instance = useInstance()
   const pageCommands = usePageCommands(workspace, pathname)
   const sourceShell = useSourceShell(workspace, pathname)
   const whiteboardCommands = useWhiteboardCommands(workspace, pathname)
@@ -158,6 +144,10 @@ export function ShellLayout() {
   )
   useSidebarShortcut(!phone, toggleSidebar)
   const conversationCommands = useConversationCommands(workspace)
+  const toolEntries = useToolEntries(workspace, {
+    automations: automationShell.navItem,
+    capture: captureShell.navItem,
+  })
 
   if (!workspace || !pageValue) {
     // Every account has a personal workspace; this only happens if it was removed.
@@ -167,91 +157,9 @@ export function ShellLayout() {
   const ws = workspace.slug
   const isPersonal = workspace.kind === 'personal'
 
-  const navItems: (Omit<SidebarNavItem, 'current'> & { exact?: boolean })[] = [
-    {
-      id: 'home',
-      label: t('nav.home'),
-      icon: <House aria-hidden />,
-      href: paths.workspace(ws),
-      exact: true,
-    },
-    {
-      id: 'ask',
-      label: t('nav.ask'),
-      icon: <MessageCircle aria-hidden />,
-      href: paths.ask(ws),
-      hint: <Kbd aria-hidden>{modKeyLabel()}J</Kbd>,
-    },
-    { id: 'search', label: t('nav.search'), icon: <Search aria-hidden />, href: paths.search(ws) },
-    {
-      id: 'memories',
-      label: t('nav.memories'),
-      icon: <GitFork aria-hidden />,
-      href: paths.memories(ws),
-    },
-    {
-      id: 'graph',
-      label: tGraph('nav'),
-      icon: <Network aria-hidden />,
-      href: graphPaths.home(ws),
-    },
-    { id: 'review', label: t('nav.review'), icon: <Inbox aria-hidden />, href: paths.review(ws) },
-    captureShell.navItem,
-    ...(canEdit(workspace.role)
-      ? [
-          {
-            id: 'health',
-            label: tShell('health'),
-            icon: <HeartPulse aria-hidden />,
-            href: healthPaths.pages(ws),
-          },
-        ]
-      : []),
-    ...(isPersonal
-      ? []
-      : [
-          {
-            id: 'people',
-            label: tShell('people'),
-            icon: <Users aria-hidden />,
-            href: paths.people(ws),
-          },
-        ]),
-    ...(automationShell.navItem ? [automationShell.navItem] : []),
-    ...(agentsOn
-      ? [
-          {
-            id: 'agents',
-            label: tShell('agents'),
-            icon: <Bot aria-hidden />,
-            href: paths.connectAgent(),
-          },
-        ]
-      : []),
-    ...(isAdminRole(workspace.role)
-      ? [
-          {
-            id: 'settings',
-            label: tShell('settings'),
-            icon: <Settings aria-hidden />,
-            href: paths.settings(ws),
-          },
-        ]
-      : []),
-    ...(me.user.is_instance_admin
-      ? [
-          {
-            id: 'admin',
-            label: tShell('instance'),
-            icon: <ServerCog aria-hidden />,
-            href: paths.admin(),
-          },
-        ]
-      : []),
-  ]
-  const nav: SidebarNavItem[] = navItems.map(({ exact, ...item }) => ({
-    ...item,
-    current: exact ? pathname === item.href : pathname.startsWith(item.href),
+  const nav: SidebarNavItem[] = toolEntries.map((entry) => ({
+    ...entry,
+    current: isCurrentTool(entry, pathname),
   }))
 
   const sidebarProjects: SidebarProject[] = (projects.data ?? []).map((project) => {
@@ -397,56 +305,67 @@ export function ShellLayout() {
 
   return (
     <ShellPageContext.Provider value={pageValue}>
-      <AppShell
-        commands={commands}
-        paletteSearch={ShellPaletteSearch}
-        sidebarCollapsed={sidebarCollapsed}
-        onSidebarCollapsedChange={setSidebarCollapsed}
-        sidebar={
-          <Sidebar
-            workspace={{ id: workspace.id, name: workspaceName }}
-            workspaces={workspaces.map((item) => ({ id: item.id, name: label(item) }))}
-            onWorkspaceSelect={(id) => {
-              const target = workspaces.find((item) => item.id === id)
-              if (target) void navigate(paths.workspace(target.slug))
-            }}
-            onCreateWorkspace={() => setCreatingWorkspace(true)}
-            nav={nav}
-            conversations={isPersonal ? undefined : <ConversationsSection workspace={workspace} />}
-            projects={sidebarProjects}
-            onCreateProject={
-              isAdminRole(workspace.role) ? () => setCreatingProject(true) : undefined
-            }
-            projectsLoading={projects.isPending}
-            sources={sourceShell.sources}
-            onAddSource={sourceShell.onAdd}
-            sourcesHref={sourcesHref}
-            sourcesCurrent={pathname.startsWith(sourcesHref)}
-            user={{
-              name: me.user.name,
-              role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
-            }}
-            onOpenAccount={() => void navigate(paths.account)}
-            onOpenSettings={
-              isAdminRole(workspace.role) ? () => void navigate(paths.settings(ws)) : undefined
-            }
-            onSignOut={doSignOut}
-          />
-        }
-        topBar={
-          <TopBar
-            breadcrumb={crumbs.length ? crumbs : [{ label: workspaceName }]}
-            levelControl={<span ref={setLevelSlot} className="contents" />}
-            presence={<span ref={setPresenceSlot} className="contents" />}
-            actions={<span ref={setActionsSlot} className="contents" />}
-          />
-        }
+      <SidebarArrangementProvider
+        workspace={workspace}
+        sections={isPersonal ? PERSONAL_SECTIONS : [...SECTION_KEYS]}
+        tools={toolEntries}
+        toolsSettled={instance.isSuccess && projects.isSuccess}
+        canDrag={!phone}
       >
-        <CloseDrawerOnNavigate pathname={pathname} />
-        {/* Inside the shell, so it can keep the end of the page clear; it renders in a portal. */}
-        <ActivityDock />
-        {unknownWorkspace ? <WorkspaceUnavailable slug={slug!} /> : <Outlet />}
-      </AppShell>
+        <AppShell
+          commands={commands}
+          paletteSearch={ShellPaletteSearch}
+          sidebarCollapsed={sidebarCollapsed}
+          onSidebarCollapsedChange={setSidebarCollapsed}
+          sidebar={
+            <Sidebar
+              workspace={{ id: workspace.id, name: workspaceName }}
+              workspaces={workspaces.map((item) => ({ id: item.id, name: label(item) }))}
+              onWorkspaceSelect={(id) => {
+                const target = workspaces.find((item) => item.id === id)
+                if (target) void navigate(paths.workspace(target.slug))
+              }}
+              onCreateWorkspace={() => setCreatingWorkspace(true)}
+              nav={nav}
+              conversations={
+                isPersonal ? undefined : <ConversationsSection workspace={workspace} />
+              }
+              projects={sidebarProjects}
+              onCreateProject={
+                isAdminRole(workspace.role) ? () => setCreatingProject(true) : undefined
+              }
+              projectsLoading={projects.isPending}
+              sources={sourceShell.sources}
+              onAddSource={sourceShell.onAdd}
+              sourcesHref={sourcesHref}
+              sourcesCurrent={pathname.startsWith(sourcesHref)}
+              user={{
+                name: me.user.name,
+                role: isPersonal ? me.user.email : t(`roles.${workspace.role}`),
+              }}
+              onOpenAccount={() => void navigate(paths.account)}
+              onOpenSettings={
+                isAdminRole(workspace.role) ? () => void navigate(paths.settings(ws)) : undefined
+              }
+              onSignOut={doSignOut}
+              more={<MoreGroup workspaceSlug={ws} />}
+            />
+          }
+          topBar={
+            <TopBar
+              breadcrumb={crumbs.length ? crumbs : [{ label: workspaceName }]}
+              levelControl={<span ref={setLevelSlot} className="contents" />}
+              presence={<span ref={setPresenceSlot} className="contents" />}
+              actions={<span ref={setActionsSlot} className="contents" />}
+            />
+          }
+        >
+          <CloseDrawerOnNavigate pathname={pathname} />
+          {/* Inside the shell, so it can keep the end of the page clear; it renders in a portal. */}
+          <ActivityDock />
+          {unknownWorkspace ? <WorkspaceUnavailable slug={slug!} /> : <Outlet />}
+        </AppShell>
+      </SidebarArrangementProvider>
       <CreateWorkspaceDialog open={creatingWorkspace} onOpenChange={setCreatingWorkspace} />
       <CreateProjectDialog
         workspace={workspace}

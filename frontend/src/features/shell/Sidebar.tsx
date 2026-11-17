@@ -17,7 +17,7 @@ import {
   UserRound,
 } from 'lucide-react'
 import { Fragment, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { DragEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Avatar } from '@/components/ui/Avatar'
@@ -41,6 +41,12 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { SOURCE_STYLES } from '@/components/ui/sources'
 import type { SourceKind } from '@/components/ui/sources'
 import { SUPPORTED_LANGUAGES } from '@/i18n'
+import { ArrangeMenu, useRowMenu, yieldsToActions } from '@/features/sidebar/ArrangeMenu'
+import { useSidebarArrangement } from '@/features/sidebar/context'
+import { SECTION_KEYS } from '@/features/sidebar/layout'
+import type { SectionKey } from '@/features/sidebar/layout'
+import { ArrangeSlot } from '@/features/sidebar/slot'
+import { useSortable } from '@/features/sidebar/sortable'
 import { cn } from '@/lib/cn'
 import { useTheme } from '@/lib/theme'
 import type { ThemePreference, TransparencyPreference } from '@/lib/theme'
@@ -57,6 +63,8 @@ export interface SidebarNavItem {
   countLabel?: string
   /** Trailing detail when there is no count, such as a keyboard shortcut. */
   hint?: ReactNode
+  /** Entries of the same group sit together; a quiet line separates the groups. */
+  group?: string
 }
 
 export type ProjectItemKind = 'page' | 'database' | 'whiteboard'
@@ -127,6 +135,16 @@ interface SidebarProps {
   onOpenSettings?: () => void
   onOpenAccount?: () => void
   onSignOut?: () => void
+  /** Only the Conversations section, with nothing to arrange (a guest's sidebar). */
+  conversationsOnly?: boolean
+  /** What the person hid, at the bottom of the list. */
+  more?: ReactNode
+}
+
+/** The entries of `items` named by `ids`, in that order. */
+function pick<T extends { id: string }>(items: T[], ids: string[]): T[] {
+  const byId = new Map(items.map((item) => [item.id, item]))
+  return ids.flatMap((id) => byId.get(id) ?? [])
 }
 
 const KIND_ICONS: Record<ProjectItemKind, typeof FileText> = {
@@ -164,10 +182,35 @@ export function Sidebar({
   onOpenSettings,
   onOpenAccount,
   onSignOut,
+  conversationsOnly = false,
+  more,
 }: SidebarProps) {
   const { t } = useTranslation()
   const { openCommandPalette, canCollapseSidebar, sidebarCollapsed, setSidebarCollapsed } =
     useShell()
+  const arranged = useSidebarArrangement()
+  // A guest's sidebar is their conversations, and nothing in it is arranged.
+  const arranging = conversationsOnly ? null : arranged
+  const available = conversationsOnly
+    ? (['conversations'] as SectionKey[])
+    : SECTION_KEYS.filter((key) => key !== 'conversations' || conversations)
+  const sections = arranging
+    ? arranging.arrangement.sections.visible.filter((key) => available.includes(key))
+    : available
+  const tools = arranging ? pick(nav, arranging.arrangement.tools.visible) : nav
+  const shownProjects = arranging
+    ? pick(projects, arranging.arrangement.projects.visible)
+    : projects
+  // The quiet groups of the default order; once the person orders entries their way, none.
+  const dividers = !arranging || arranging.arrangement.layout.tools.length === 0
+
+  // Dragging near the top or bottom edge scrolls the list.
+  function scrollNearEdges(event: DragEvent<HTMLDivElement>) {
+    const box = event.currentTarget.getBoundingClientRect()
+    const edge = 40
+    if (event.clientY < box.top + edge) event.currentTarget.scrollBy({ top: -14 })
+    else if (event.clientY > box.bottom - edge) event.currentTarget.scrollBy({ top: 14 })
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -209,75 +252,64 @@ export function Sidebar({
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-3">
-        <nav aria-label={t('shell.nav')} className="grid gap-px">
-          {nav.map((item) => (
-            <Link
-              key={item.id}
-              to={item.href}
-              aria-current={item.current ? 'page' : undefined}
-              className={rowClasses}
-            >
-              {item.icon}
-              <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              {item.count ? (
-                <Count
-                  value={item.count}
-                  tone="accent"
-                  aria-label={item.countLabel ?? String(item.count)}
-                />
-              ) : (
-                item.hint
-              )}
-            </Link>
-          ))}
-        </nav>
-
-        {conversations}
-
-        <SectionHead
-          title={t('shell.projects')}
-          actionLabel={t('shell.newProject')}
-          onAction={onCreateProject}
-        />
-        <div className="grid gap-px">
-          {projectsLoading ? (
-            <div aria-busy className="grid gap-3 px-2 py-2">
-              <span className="sr-only">{t('ui.loading')}</span>
-              <Skeleton className="w-3/4" />
-              <Skeleton className="w-1/2" />
-            </div>
-          ) : (
-            projects.map((project) =>
-              project.node ? (
-                <Fragment key={project.id}>{project.node}</Fragment>
-              ) : (
-                <ProjectTree key={project.id} project={project} />
-              ),
-            )
-          )}
-        </div>
-
-        <SectionHead
-          title={t('shell.sources')}
-          actionLabel={t('shell.addSource')}
-          onAction={onAddSource}
-        />
-        <div className="grid gap-px">
-          {sources.map((source) => (
-            <SourceRow key={source.id} source={source} />
-          ))}
-          {sources.length === 0 && sourcesHref ? (
-            <Link
-              to={sourcesHref}
-              aria-current={sourcesCurrent ? 'page' : undefined}
-              className={rowClasses}
-            >
-              <Plug aria-hidden />
-              <span className="min-w-0 flex-1 truncate">{t('shell.connectSource')}</span>
-            </Link>
-          ) : null}
-        </div>
+      <div onDragOver={scrollNearEdges} className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-3">
+        {sections.map((key, index) => (
+          <SectionBlock
+            key={key}
+            id={key}
+            first={index === 0}
+            custom={key === 'conversations'}
+            headless={key === 'tools'}
+            title={key === 'projects' ? t('shell.projects') : t('shell.sources')}
+            actionLabel={key === 'projects' ? t('shell.newProject') : t('shell.addSource')}
+            onAction={key === 'projects' ? onCreateProject : onAddSource}
+            allHidden={key === 'projects' && Boolean(arranging?.arrangement.projects.allHidden)}
+          >
+            {key === 'tools' ? (
+              <nav aria-label={t('shell.nav')} className="grid gap-px">
+                {tools.map((item, index) => (
+                  <Fragment key={item.id}>
+                    {dividers && index > 0 && tools[index - 1]!.group !== item.group ? (
+                      <div aria-hidden className="mx-2 my-1.5 h-px bg-glass-divider" />
+                    ) : null}
+                    <NavRow item={item} />
+                  </Fragment>
+                ))}
+              </nav>
+            ) : key === 'conversations' ? (
+              conversations
+            ) : key === 'projects' ? (
+              <div className="grid gap-px">
+                {projectsLoading ? (
+                  <div aria-busy className="grid gap-3 px-2 py-2">
+                    <span className="sr-only">{t('ui.loading')}</span>
+                    <Skeleton className="w-3/4" />
+                    <Skeleton className="w-1/2" />
+                  </div>
+                ) : (
+                  shownProjects.map((project) => <ProjectSlot key={project.id} project={project} />)
+                )}
+              </div>
+            ) : (
+              <div className="grid gap-px">
+                {sources.map((source) => (
+                  <SourceRow key={source.id} source={source} />
+                ))}
+                {sources.length === 0 && sourcesHref ? (
+                  <Link
+                    to={sourcesHref}
+                    aria-current={sourcesCurrent ? 'page' : undefined}
+                    className={rowClasses}
+                  >
+                    <Plug aria-hidden />
+                    <span className="min-w-0 flex-1 truncate">{t('shell.connectSource')}</span>
+                  </Link>
+                ) : null}
+              </div>
+            )}
+          </SectionBlock>
+        ))}
+        {conversationsOnly ? null : more}
       </div>
 
       <UserFooter
@@ -351,27 +383,190 @@ function WorkspaceSwitcher({
   )
 }
 
-function SectionHead({
+/**
+ * A section of the sidebar: dragged by its header, moved and hidden from its
+ * "…". The tools block has no header: other sections move around it, and its
+ * entries can hide it. Conversations draws its own header, from the slot.
+ */
+function SectionBlock({
+  id,
+  first,
+  headless = false,
+  custom = false,
   title,
   actionLabel,
   onAction,
+  allHidden = false,
+  children,
 }: {
+  id: SectionKey
+  first: boolean
+  headless?: boolean
+  custom?: boolean
   title: string
   actionLabel: string
   onAction?: () => void
+  allHidden?: boolean
+  children: ReactNode
 }) {
+  const { t } = useTranslation('sidebar')
+  const arranging = useSidebarArrangement()
+  const menu = useRowMenu()
+  const sections = arranging?.arrangement.sections
+  const sortable = useSortable({
+    kind: 'section',
+    scope: 'sections',
+    id,
+    label: t(`sections.${id}`),
+    enabled: Boolean(arranging?.canDrag),
+    onMove: (key, placement, label) =>
+      arranging?.place('section', sections!, key, placement, label),
+  })
+  const arrangeMenu =
+    arranging && sections ? (
+      <ArrangeMenu
+        open={menu.open}
+        onOpenChange={menu.setOpen}
+        kind="section"
+        list={sections}
+        id={id}
+        name={t(`sections.${id}`)}
+        hideAs="section"
+        section
+        placement="header"
+      />
+    ) : null
   return (
-    <div className="mt-4 flex h-6.5 items-center justify-between pr-1 pl-2 text-xs font-semibold text-fg-subtle">
-      <h2>{title}</h2>
-      {onAction ? (
-        <IconButton
-          size="xs"
-          label={actionLabel}
-          icon={<Plus aria-hidden className={iconSm} />}
-          onClick={onAction}
-          className={ghostOnCanvas}
+    <div className={cn('relative', !first && 'mt-4', sortable.indicator)} {...sortable.target}>
+      {custom ? (
+        <ArrangeSlot
+          value={{
+            handle: sortable.handle,
+            rowProps: menu.rowProps,
+            menu: arrangeMenu,
+          }}
+        >
+          {children}
+        </ArrangeSlot>
+      ) : (
+        <>
+          {headless ? null : (
+            <div
+              {...(arranging ? menu.rowProps : {})}
+              {...sortable.handle}
+              className="group/row flex h-6.5 items-center justify-between gap-1 pr-1 pl-2 text-xs font-semibold text-fg-subtle"
+            >
+              <h2 className="min-w-0 flex-1 truncate">{title}</h2>
+              {arrangeMenu}
+              {onAction ? (
+                <IconButton
+                  size="xs"
+                  label={actionLabel}
+                  icon={<Plus aria-hidden className={iconSm} />}
+                  onClick={onAction}
+                  className={ghostOnCanvas}
+                />
+              ) : null}
+            </div>
+          )}
+          {allHidden ? <p className="px-2 py-1 text-xs text-fg-subtle">{t('allHidden')}</p> : null}
+          {children}
+        </>
+      )}
+    </div>
+  )
+}
+
+/** A tool entry: a link, dragged among the others, with its "…". */
+function NavRow({ item }: { item: SidebarNavItem }) {
+  const { t } = useTranslation('sidebar')
+  const arranging = useSidebarArrangement()
+  const menu = useRowMenu()
+  const list = arranging?.arrangement.tools
+  const sortable = useSortable({
+    kind: 'tool',
+    scope: 'tools',
+    id: item.id,
+    label: item.label,
+    enabled: Boolean(arranging?.canDrag),
+    onMove: (key, placement, label) => arranging?.place('tool', list!, key, placement, label),
+  })
+  const trailing = item.count ? (
+    <Count value={item.count} tone="accent" aria-label={item.countLabel ?? String(item.count)} />
+  ) : (
+    item.hint
+  )
+  return (
+    <div
+      className={cn('group/row relative', sortable.indicator)}
+      {...sortable.target}
+      {...(arranging ? menu.rowProps : {})}
+    >
+      <Link
+        to={item.href}
+        aria-current={item.current ? 'page' : undefined}
+        className={rowClasses}
+        {...sortable.handle}
+      >
+        {item.icon}
+        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+        {trailing ? (
+          <span className={cn('inline-flex', arranging && yieldsToActions)}>{trailing}</span>
+        ) : null}
+      </Link>
+      {arranging && list ? (
+        <ArrangeMenu
+          open={menu.open}
+          onOpenChange={menu.setOpen}
+          kind="tool"
+          list={list}
+          id={item.id}
+          name={item.label}
+          hideAs="tool"
+          sectionOf={{ key: 'tools', name: t('sections.tools') }}
         />
       ) : null}
+    </div>
+  )
+}
+
+/** A project: dragged by its row among the other projects, with its "…" in the row. */
+function ProjectSlot({ project }: { project: SidebarProject }) {
+  const arranging = useSidebarArrangement()
+  const menu = useRowMenu()
+  const list = arranging?.arrangement.projects
+  const sortable = useSortable({
+    kind: 'project',
+    scope: 'projects',
+    id: project.id,
+    label: project.name,
+    enabled: Boolean(arranging?.canDrag),
+    onMove: (key, placement, label) => arranging?.place('project', list!, key, placement, label),
+  })
+  const body = project.node ?? <ProjectTree project={project} />
+  if (!arranging || !list) return body
+  return (
+    <div className={cn('relative', sortable.indicator)} {...sortable.target}>
+      <ArrangeSlot
+        value={{
+          handle: sortable.handle,
+          rowProps: menu.rowProps,
+          menu: (
+            <ArrangeMenu
+              open={menu.open}
+              onOpenChange={menu.setOpen}
+              kind="project"
+              list={list}
+              id={project.id}
+              name={project.name}
+              hideAs="project"
+              placement="inline"
+            />
+          ),
+        }}
+      >
+        {body}
+      </ArrangeSlot>
     </div>
   )
 }

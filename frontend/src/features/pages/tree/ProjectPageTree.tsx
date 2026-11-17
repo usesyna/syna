@@ -43,6 +43,7 @@ import { pagePaths } from '../paths'
 import { pageIdIn, usePageActions } from '../usePageActions'
 import { canEditIn } from '../roles'
 import { useCreateDatabase } from '@/features/databases/useCreateDatabase'
+import { useArrangeSlot } from '@/features/sidebar/slot'
 import { dropPosition, dropTarget, stepTarget } from './drop'
 import type { DropPosition, DropRow } from './drop'
 import { MoveDialog } from './MoveDialog'
@@ -137,6 +138,8 @@ export function ProjectPageTree({
   const actions = usePageActions(workspace, project)
   const moveMutation = useMovePage()
   const active = usePage(activeId ?? undefined)
+  // The sidebar's own handle and "…" for the project row: reorder and hide.
+  const arrange = useArrangeSlot()
 
   const [expanded, setExpanded] = useState<boolean | null>(null)
   const [choices, setChoices] = useState<Map<string, boolean>>(() => new Map())
@@ -211,6 +214,7 @@ export function ProjectPageTree({
         onDragOver={onProjectDragOver}
         onDragLeave={() => setDropping(false)}
         onDrop={onProjectDrop}
+        {...arrange?.rowProps}
       >
         <button
           type="button"
@@ -226,62 +230,66 @@ export function ProjectPageTree({
           to={href}
           aria-current={pathname === href ? 'page' : undefined}
           className="-ml-1.5 flex min-w-0 flex-1 items-center gap-2 self-stretch outline-offset-[-2px]"
+          {...arrange?.handle}
         >
           <Avatar name={project.name} size="xs" shape="square" decorative />
           <span className="min-w-0 flex-1 truncate">{project.name}</span>
         </Link>
-        {canEdit ? (
+        {canEdit || arrange?.menu ? (
           <span className={hoverActions}>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <IconButton
-                  size="xs"
-                  label={t('tree.addTo', { name: project.name })}
-                  icon={<Plus aria-hidden className={iconSm} />}
-                  disabled={actions.creating || databases.creating}
-                  className={ghostOnCanvas}
-                />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="min-w-44">
-                <DropdownMenuItem
-                  icon={<FilePlus aria-hidden />}
-                  disabled={actions.creating}
-                  onSelect={() => {
-                    setExpanded(true)
-                    actions.createPage(null)
-                  }}
-                >
-                  {t('project.newPage')}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  icon={<Table2 aria-hidden />}
-                  onSelect={() => {
-                    setExpanded(true)
-                    context.createDatabase(null)
-                  }}
-                >
-                  {tDb('tree.newDatabase')}
-                </DropdownMenuItem>
-                {newItems.map((item) => (
+            {arrange?.menu}
+            {canEdit ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <IconButton
+                    size="xs"
+                    label={t('tree.addTo', { name: project.name })}
+                    icon={<Plus aria-hidden className={iconSm} />}
+                    disabled={actions.creating || databases.creating}
+                    className={ghostOnCanvas}
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="min-w-44">
                   <DropdownMenuItem
-                    key={item.id}
-                    icon={item.icon}
+                    icon={<FilePlus aria-hidden />}
+                    disabled={actions.creating}
                     onSelect={() => {
                       setExpanded(true)
-                      item.onSelect()
+                      actions.createPage(null)
                     }}
                   >
-                    {item.label}
+                    {t('project.newPage')}
                   </DropdownMenuItem>
-                ))}
-                <DropdownMenuItem
-                  icon={<FileUp aria-hidden />}
-                  onSelect={() => void navigate(importPaths.start(workspace.slug, project.slug))}
-                >
-                  {tImports('entry.intoProject')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  <DropdownMenuItem
+                    icon={<Table2 aria-hidden />}
+                    onSelect={() => {
+                      setExpanded(true)
+                      context.createDatabase(null)
+                    }}
+                  >
+                    {tDb('tree.newDatabase')}
+                  </DropdownMenuItem>
+                  {newItems.map((item) => (
+                    <DropdownMenuItem
+                      key={item.id}
+                      icon={item.icon}
+                      onSelect={() => {
+                        setExpanded(true)
+                        item.onSelect()
+                      }}
+                    >
+                      {item.label}
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuItem
+                    icon={<FileUp aria-hidden />}
+                    onSelect={() => void navigate(importPaths.start(workspace.slug, project.slug))}
+                  >
+                    {tImports('entry.intoProject')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
           </span>
         ) : null}
       </div>
