@@ -652,28 +652,35 @@ async def upsert_source_item(
 
 
 async def delete_source_item(
-    session: AsyncSession, *, connection_id: uuid.UUID, external_id: str, purge: bool = False
+    session: AsyncSession,
+    *,
+    connection_id: uuid.UUID,
+    external_id: str,
+    purge: bool = False,
+    prefix: bool = False,
 ) -> int:
     """The source deleted an item: remove it with its descendants (by parent).
 
     The children of a parent that was never stored (a channel, a page the
     connection does not import) go too: they name it as ``parent_external_id``.
-    By default they move to the trash, where they are hidden from every reader
-    and purged after the retention; ``purge=True`` deletes them at once. Returns
-    the number of rows affected, 0 when the external id is unknown.
+    With ``prefix``, every item whose external id (or missing parent's) starts
+    with ``external_id`` is removed that way. By default they move to the
+    trash, where they are hidden from every reader and purged after the
+    retention; ``purge=True`` deletes them at once. Returns the number of rows
+    affected, 0 when the external id is unknown.
     """
+    if prefix:
+        own = MemoryItem.external_id.startswith(external_id, autoescape=True)
+        parent = MemoryItem.parent_external_id.startswith(external_id, autoescape=True)
+    else:
+        own = MemoryItem.external_id == external_id
+        parent = MemoryItem.parent_external_id == external_id
     roots = list(
         await session.scalars(
             select(MemoryItem.id)
             .where(
                 MemoryItem.connection_id == connection_id,
-                or_(
-                    MemoryItem.external_id == external_id,
-                    and_(
-                        MemoryItem.parent_external_id == external_id,
-                        MemoryItem.parent_id.is_(None),
-                    ),
-                ),
+                or_(own, and_(parent, MemoryItem.parent_id.is_(None))),
             )
             .with_for_update()
         )

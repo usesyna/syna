@@ -7,6 +7,7 @@ from syna_connector_sdk import (
     Capability,
     Checkpoint,
     Item,
+    ItemDelete,
     ItemType,
     Manifest,
     is_compatible,
@@ -117,3 +118,10 @@ def test_manifest_ties_discovery_to_a_config_field():
 def test_items_are_not_restricted_unless_flagged():
     assert Item(external_id="1", type="note").restricted is False
     assert Item(external_id="1", type="note", restricted=True).restricted is True
+
+
+def test_a_prefix_delete_needs_a_prefix():
+    assert ItemDelete("42#", prefix=True).prefix is True
+    assert ItemDelete("42#1") == ItemDelete("42#1", prefix=False)
+    with pytest.raises(ValueError, match="non-empty prefix"):
+        ItemDelete("", prefix=True)
