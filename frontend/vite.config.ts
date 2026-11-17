@@ -3,8 +3,10 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
-// The end-to-end suite points the proxy at its own API with SYNA_API_URL.
+// The end-to-end suite points the proxy at its own API with SYNA_API_URL, and
+// a second checkout can run on its own ports with SYNA_WEB_PORT.
 const backend = process.env.SYNA_API_URL ?? 'http://localhost:8010'
+const port = Number(process.env.SYNA_WEB_PORT ?? 5180)
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -12,10 +14,11 @@ export default defineConfig({
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
   server: {
-    port: 5180,
+    port,
     strictPort: true,
     proxy: {
-      '/api': backend,
+      // ws: the realtime endpoint of pages is a WebSocket under /api.
+      '/api': { target: backend, ws: true },
       '/mcp': backend,
     },
   },

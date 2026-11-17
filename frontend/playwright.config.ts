@@ -1,9 +1,11 @@
 import { defineConfig } from '@playwright/test'
 
 // An isolated stack: its own database (syna_e2e), API and web server, on ports
-// that never collide with the development ones (8010 and 5180).
-const API_PORT = 8020
-const WEB_PORT = 5190
+// that never collide with the development ones (8010 and 5180). The environment
+// can move all three, so that two checkouts run their suites at the same time.
+const API_PORT = Number(process.env.SYNA_E2E_API_PORT ?? 8020)
+const WEB_PORT = Number(process.env.SYNA_E2E_WEB_PORT ?? 5190)
+const DATABASE = process.env.SYNA_E2E_DATABASE ?? 'syna_e2e'
 const WEB_URL = `http://localhost:${WEB_PORT}`
 
 export default defineConfig({
@@ -29,7 +31,11 @@ export default defineConfig({
       // Sync the backend dependencies first: the backend changes often under this suite.
       command: 'uv sync && uv run --directory ../backend python ../frontend/e2e/stack.py',
       url: `http://localhost:${API_PORT}/api/v1/health`,
-      env: { SYNA_E2E_API_PORT: String(API_PORT), SYNA_E2E_WEB_URL: WEB_URL },
+      env: {
+        SYNA_E2E_API_PORT: String(API_PORT),
+        SYNA_E2E_WEB_URL: WEB_URL,
+        SYNA_E2E_DATABASE: DATABASE,
+      },
       reuseExistingServer: false,
       timeout: 120_000,
       stdout: 'ignore',

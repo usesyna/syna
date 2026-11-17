@@ -1,9 +1,10 @@
 """The backend of the end-to-end suite, isolated from the development one.
 
-Recreates the ``syna_e2e`` database on the PostgreSQL server of
-``SYNA_DATABASE_URL``, applies the migrations and serves the API on port 8020
-with a known setup token. Run it from the backend environment, after syncing
-its dependencies (playwright.config.ts does both):
+Recreates the ``syna_e2e`` database (or ``SYNA_E2E_DATABASE``) on the
+PostgreSQL server of ``SYNA_DATABASE_URL``, applies the migrations and serves
+the API on port 8020 (or ``SYNA_E2E_API_PORT``) with a known setup token. Run
+it from the backend environment, after syncing its dependencies
+(playwright.config.ts does both):
 
     uv sync && uv run --directory ../backend python ../frontend/e2e/stack.py
 """
@@ -18,7 +19,7 @@ from sqlalchemy import make_url
 
 from syna.config import Settings
 
-DATABASE = "syna_e2e"
+DATABASE = os.environ.get("SYNA_E2E_DATABASE", "syna_e2e")
 API_PORT = os.environ.get("SYNA_E2E_API_PORT", "8020")
 WEB_URL = os.environ.get("SYNA_E2E_WEB_URL", "http://localhost:5190")
 SETUP_TOKEN = "e2e-setup-token"
