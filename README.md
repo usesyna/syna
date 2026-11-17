@@ -136,7 +136,7 @@ Team conversations live next to the knowledge they are about.
 - Pages keep revisions that can be restored.
 - Files and attachments live in a blob store: a local volume by default, behind a small storage interface.
 - Request bodies are refused above `SYNA_REQUEST_MAX_MB` (uploads: `SYNA_UPLOAD_MAX_MB`) as they arrive, before anything parses them; a reverse proxy in front of the API should enforce the same ceiling.
-- A workspace can be exported (Markdown, JSON and attachments, with levels and citations).
+- A workspace can be exported (Markdown, JSON and attachments, with levels and citations). Conversations themselves are not exported: an export holds only what they contributed to the memory, within the audiences the requester belongs to.
 - A backup is the database dump, the blob store and the secret key. `syna backup create` writes the first two into one archive with a manifest (versions, counts, checksums, a fingerprint of the key); the key is never in it and is kept separately. `syna backup verify` and `syna backup restore` read the archive (see "Backup and restore" under Install), and startup refuses to run with a secret key that cannot decrypt the stored secrets.
 
 ### Search and embeddings
@@ -275,7 +275,7 @@ The API runs as a single process (see Realtime): do not scale the `api` service.
 
 ### Backup and restore
 
-A backup is one archive with the database, every stored file and a manifest. It never contains `SYNA_SECRET_KEY`: keep the key separately (a password manager), because a restore needs it and encrypted settings cannot be read without it (model provider keys, connection secrets, single sign-on client secrets, members' two-step verification, public links). A backup can be taken while Syna runs. The commands run in a one-off container of the backend image, which has the PostgreSQL client tools; the containers run as user id 10001, so the host folder must be writable by it:
+A backup is one archive with the database, every stored file and a manifest. It never contains `SYNA_SECRET_KEY`: keep the key separately (a password manager), because a restore needs it and encrypted settings cannot be read without it (model provider keys, connection secrets, single sign-on client secrets, members' two-step verification, public links, the secrets of bots' outgoing events and of incoming webhooks, push subscription keys). A backup can be taken while Syna runs. The commands run in a one-off container of the backend image, which has the PostgreSQL client tools; the containers run as user id 10001, so the host folder must be writable by it:
 
 ```bash
 mkdir -p backups && sudo chown 10001:10001 backups   # once

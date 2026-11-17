@@ -89,7 +89,8 @@ KEY_ADVICE = (
     "The backup does not contain SYNA_SECRET_KEY: keep the key separately and safely "
     "(a password manager, not next to the backups). A restore needs it: without it the "
     "encrypted settings cannot be read: model provider keys, connection secrets, single "
-    "sign-on client secrets, two-step verification of every member and public links."
+    "sign-on client secrets, two-step verification of every member, public links, the "
+    "secrets of bots and incoming webhooks and push subscription keys."
 )
 
 
