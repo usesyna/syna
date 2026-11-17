@@ -125,7 +125,7 @@ interface SidebarProps {
   /** The person's favourites; left out while they have none. */
   favourites?: ReactNode
   /** The first row of Projects: the workspace-wide page with the tabs of every project. */
-  allProjects?: { href: string; current: boolean }
+  allProjects?: { href: string; current: boolean; count?: number }
   projects: SidebarProject[]
   onCreateProject?: () => void
   /** Shows placeholder rows while the projects load. */
@@ -574,12 +574,27 @@ function NavRow({ item }: { item: SidebarNavItem }) {
  * The first row of Projects, always there: it is not dragged or hidden with the
  * projects, and the section's header is what moves or hides it.
  */
-function AllProjectsRow({ href, current }: { href: string; current: boolean }) {
+function AllProjectsRow({
+  href,
+  current,
+  count,
+}: {
+  href: string
+  current: boolean
+  count?: number
+}) {
   const { t } = useTranslation('sidebar')
+  const { t: tProjects } = useTranslation('projects')
   return (
     <Link to={href} aria-current={current ? 'page' : undefined} className={rowClasses}>
       <FolderTree aria-hidden />
       <span className="min-w-0 flex-1 truncate">{t('allProjects')}</span>
+      {count ? (
+        <>
+          <Count aria-hidden value={count} />
+          <span className="sr-only">{tProjects('tabs.reviewWaiting', { count })}</span>
+        </>
+      ) : null}
     </Link>
   )
 }

@@ -67,6 +67,8 @@ import type { SidebarNavItem, SidebarProject } from './Sidebar'
 import { GuestGate } from '@/features/guests/GuestGate'
 import { isGuest } from '@/features/guests/access'
 import { NotificationBell } from '@/features/notifications/NotificationBell'
+import { workspaceTabs } from '@/features/projects/tabs'
+import { useReviewCount } from '@/features/review/api'
 import { TopBar } from './TopBar'
 import type { Crumb } from './TopBar'
 import { useShell } from './ShellContext'
@@ -146,6 +148,10 @@ export function ShellLayout() {
   )
 
   const projects = useProjects(workspace?.id)
+  // What waits for review across the workspace, on the "All projects" row, for those who review.
+  const reviews =
+    Boolean(workspace) && workspaceTabs(workspace!, projects.data ?? []).includes('review')
+  const reviewCount = useReviewCount(workspace?.id ?? '', undefined, reviews).data
   const instance = useInstance()
   const pageCommands = usePageCommands(workspace, pathname)
   const sourceShell = useSourceShell(workspace, pathname)
@@ -374,6 +380,7 @@ export function ShellLayout() {
                 allProjects={{
                   href: placePaths.allProjects(ws),
                   current: isAllProjectsCurrent(pathname, ws),
+                  count: reviews ? reviewCount : undefined,
                 }}
                 projects={sidebarProjects}
                 onCreateProject={
