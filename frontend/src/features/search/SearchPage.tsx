@@ -1,5 +1,4 @@
-import { Dialog as DialogPrimitive } from 'radix-ui'
-import { History, MessageCircle, Search, SearchX, X } from 'lucide-react'
+import { ArrowRight, History, MessageCircle, Search, SearchX, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -17,6 +16,7 @@ import { askPaths } from '@/features/ask/paths'
 import { FilterMenu } from '@/features/memories/FilterBar'
 import { useSourceName } from '@/features/memories/marks'
 import { MemoryDetail } from '@/features/memories/MemoryDetail'
+import { DockedPanel } from '@/features/shell/DockedPanel'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
@@ -38,8 +38,6 @@ import { forgetSearch, recentSearches, rememberSearch } from './recent'
 import { focusResult, ResultList, ResultSkeleton } from './ResultList'
 import { queryWords } from './Snippet'
 
-// The detail docks beside the results from this width, and floats over them below.
-const PANEL_DOCKED = '(min-width: 80rem)'
 // Long enough to skip the keystrokes in between, short enough to feel immediate.
 const TYPING_MS = 180
 
@@ -51,7 +49,6 @@ export function SearchPage() {
   const state = readSearch(params)
   const selectedId = params.get('item')
   const narrow = useMediaQuery(NARROW_SCREEN)
-  const docked = useMediaQuery(PANEL_DOCKED)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
   const [recent, setRecent] = useState(() => recentSearches(workspace.id))
@@ -185,49 +182,50 @@ export function SearchPage() {
   ) : null
 
   return (
-    <div className="flex h-full min-h-0">
-      <div className="relative min-w-0 flex-1 overflow-y-auto">
-        <header className="z-2 border-b border-border bg-surface px-5 pt-6 pb-3 sm:sticky sm:top-0 sm:px-8 sm:pt-8">
-          <div className="flex items-center gap-3">
-            <label className="relative flex min-w-0 flex-1 items-center gap-3">
-              <span className="sr-only">{t('field.label')}</span>
-              {search.isFetching && !search.isFetchingNextPage ? (
-                <Spinner className="size-5 shrink-0 text-fg-subtle" />
-              ) : (
-                <Search aria-hidden className="size-5 shrink-0 text-fg-subtle" />
-              )}
-              <input
-                ref={inputRef}
-                type="search"
-                autoFocus
-                enterKeyHint="search"
-                autoComplete="off"
-                spellCheck={false}
-                value={draft}
-                placeholder={t('field.placeholder')}
-                onChange={(event) => type(event.target.value)}
-                onKeyDown={onInputKeyDown}
-                aria-describedby="search-help"
-                className="h-11 min-w-0 flex-1 bg-transparent font-display text-2xl font-semibold tracking-heading text-fg caret-accent outline-none placeholder:font-normal placeholder:text-fg-subtle [&::-webkit-search-cancel-button]:appearance-none"
-              />
-            </label>
-            {draft ? (
-              <IconButton
-                label={t('field.clear')}
-                size="sm"
-                icon={<X aria-hidden />}
-                onClick={() => {
-                  commit('')
-                  inputRef.current?.focus()
-                }}
-              />
+    <div className="min-w-0">
+      {/* The query and its filters stay under the top bar while the results scroll the sheet. */}
+      <header className="z-2 border-b border-border bg-surface px-4 pt-4 pb-3 sm:sticky sm:top-0 sm:px-8 sm:pt-6">
+        <div className="flex items-center gap-3">
+          <label className="relative flex min-w-0 flex-1 items-center gap-3">
+            <span className="sr-only">{t('field.label')}</span>
+            {search.isFetching && !search.isFetchingNextPage ? (
+              <Spinner className="size-5 shrink-0 text-fg-subtle" />
             ) : (
-              <Kbd className="hidden sm:inline-flex">/</Kbd>
+              <Search aria-hidden className="size-5 shrink-0 text-fg-subtle" />
             )}
-          </div>
-          <p id="search-help" className="sr-only">
-            {t('field.help')}
-          </p>
+            <input
+              ref={inputRef}
+              type="search"
+              autoFocus
+              enterKeyHint="search"
+              autoComplete="off"
+              spellCheck={false}
+              value={draft}
+              placeholder={t('field.placeholder')}
+              onChange={(event) => type(event.target.value)}
+              onKeyDown={onInputKeyDown}
+              aria-describedby="search-help"
+              className="h-11 min-w-0 flex-1 bg-transparent font-display text-2xl font-semibold tracking-heading text-fg outline-none placeholder:font-normal placeholder:text-fg-subtle [&::-webkit-search-cancel-button]:appearance-none"
+            />
+          </label>
+          {draft ? (
+            <IconButton
+              label={t('field.clear')}
+              size="sm"
+              icon={<X aria-hidden />}
+              onClick={() => {
+                commit('')
+                inputRef.current?.focus()
+              }}
+            />
+          ) : (
+            <Kbd className="hidden sm:inline-flex">/</Kbd>
+          )}
+        </div>
+        <p id="search-help" className="sr-only">
+          {t('field.help')}
+        </p>
+        {multipleWorkspaces || state.q ? (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {multipleWorkspaces ? (
               <SegmentedControl
@@ -245,120 +243,125 @@ export function SearchPage() {
             {state.q ? (
               <FilterChips state={state} facets={first?.facets} onChange={update} />
             ) : null}
-            {state.q ? (
-              <Button asChild size="sm" variant="ghost" className="ml-auto">
-                <Link to={askPaths.question(workspace.slug, state.q)}>
-                  <MessageCircle aria-hidden />
-                  {t('askAbout', { query: state.q })}
-                </Link>
-              </Button>
-            ) : null}
           </div>
-        </header>
+        ) : null}
+      </header>
 
-        <div aria-live="polite" className="sr-only">
-          {first && !stale
-            ? hits.length
-              ? t('results.announce', { count: total })
-              : t('empty.announce')
-            : ''}
-        </div>
-
-        {!state.q && !draft.trim() ? (
-          <FirstUse
-            recent={recent}
-            onPick={commit}
-            onForget={(value) => setRecent(forgetSearch(workspace.id, value))}
-          />
-        ) : search.isError && !hits.length ? (
-          <LoadError error={search.error} onRetry={() => void search.refetch()} />
-        ) : !first ? (
-          <ResultSkeleton />
-        ) : (
-          <div
-            className={cn(
-              'transition-opacity duration-(--duration-base) ease-out motion-reduce:transition-none',
-              stale && 'opacity-60',
-            )}
-          >
-            <StatusLine
-              results={first}
-              total={hits.length ? total : 0}
-              canManage={isAdminRole(workspace.role)}
-              settingsHref={paths.settings(workspace.slug, 'models')}
-            />
-            {hits.length ? (
-              <>
-                <ResultList
-                  hits={hits}
-                  words={words}
-                  hrefFor={hrefFor}
-                  selectedId={selectedId}
-                  showWorkspace={state.all}
-                  onOpen={remember}
-                  inputRef={inputRef}
-                  listRef={listRef}
-                />
-                <div
-                  ref={sentinel}
-                  className="flex h-16 items-center justify-center gap-2 px-5 text-xs text-fg-subtle"
-                >
-                  {isFetchingNextPage ? (
-                    <>
-                      <Spinner /> {t('results.loadingMore')}
-                    </>
-                  ) : hasNextPage ? (
-                    <Button size="sm" variant="ghost" onClick={() => void fetchNextPage()}>
-                      {t('results.loadMore')}
-                    </Button>
-                  ) : (
-                    t('results.end')
-                  )}
-                </div>
-              </>
-            ) : (
-              <NoResults
-                state={state}
-                filters={filters}
-                multipleWorkspaces={multipleWorkspaces}
-                onChange={update}
-              />
-            )}
-          </div>
-        )}
+      <div aria-live="polite" className="sr-only">
+        {first && !stale
+          ? hits.length
+            ? t('results.announce', { count: total })
+            : t('empty.announce')
+          : ''}
       </div>
 
-      {showPanel && docked ? (
-        <aside
-          aria-label={t('detail')}
-          className="w-120 shrink-0 overflow-y-auto border-l border-border bg-panel transition-[opacity,translate] duration-(--duration-base) ease-out starting:translate-x-3 starting:opacity-0 motion-reduce:transition-none"
-        >
-          {detail}
-        </aside>
+      {state.q ? (
+        <AskRow query={state.q} href={askPaths.question(workspace.slug, state.q)} />
       ) : null}
-      {!docked && !narrow ? (
-        <DialogPrimitive.Root
-          open={showPanel}
-          onOpenChange={(open) => {
-            if (!open) closePanel()
-          }}
+
+      {!state.q && !draft.trim() ? (
+        <FirstUse
+          recent={recent}
+          onPick={commit}
+          onForget={(value) => setRecent(forgetSearch(workspace.id, value))}
+        />
+      ) : search.isError && !hits.length ? (
+        <LoadError error={search.error} onRetry={() => void search.refetch()} />
+      ) : !first ? (
+        <ResultSkeleton />
+      ) : (
+        <div
+          className={cn(
+            'transition-opacity duration-(--duration-base) ease-out motion-reduce:transition-none',
+            stale && 'opacity-60',
+          )}
         >
-          <DialogPrimitive.Portal>
-            <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-overlay" />
-            <DialogPrimitive.Content
-              data-memory-sheet
-              aria-describedby={undefined}
-              className="fixed inset-y-0 right-0 z-40 w-120 max-w-full overflow-y-auto bg-panel shadow-dialog outline-none transition-[opacity,translate] duration-(--duration-base) ease-out starting:translate-x-4 starting:opacity-0 motion-reduce:transition-none"
-            >
-              <DialogPrimitive.Title className="sr-only">{t('detail')}</DialogPrimitive.Title>
-              {detail}
-            </DialogPrimitive.Content>
-          </DialogPrimitive.Portal>
-        </DialogPrimitive.Root>
-      ) : null}
+          <StatusLine
+            results={first}
+            total={hits.length ? total : 0}
+            canManage={isAdminRole(workspace.role)}
+            settingsHref={paths.settings(workspace.slug, 'models')}
+          />
+          {hits.length ? (
+            <>
+              <ResultList
+                hits={hits}
+                words={words}
+                hrefFor={hrefFor}
+                selectedId={selectedId}
+                showWorkspace={state.all}
+                onOpen={remember}
+                inputRef={inputRef}
+                listRef={listRef}
+              />
+              <div
+                ref={sentinel}
+                className="flex h-16 items-center justify-center gap-2 px-4 text-xs text-fg-subtle"
+              >
+                {isFetchingNextPage ? (
+                  <>
+                    <Spinner /> {t('results.loadingMore')}
+                  </>
+                ) : hasNextPage ? (
+                  <Button size="sm" variant="ghost" onClick={() => void fetchNextPage()}>
+                    {t('results.loadMore')}
+                  </Button>
+                ) : (
+                  t('results.end')
+                )}
+              </div>
+            </>
+          ) : (
+            <NoResults
+              state={state}
+              filters={filters}
+              multipleWorkspaces={multipleWorkspaces}
+              onChange={update}
+            />
+          )}
+        </div>
+      )}
+
+      <DockedPanel
+        label={t('detail')}
+        open={showPanel}
+        onOpenChange={(open) => {
+          if (!open) closePanel()
+        }}
+      >
+        {detail}
+      </DockedPanel>
       {selectedId && narrow ? (
         <NarrowRedirect to={paths.memory(workspace.slug, selectedId)} />
       ) : null}
+    </div>
+  )
+}
+
+/** Hands the query over to Ask Syna: the one coral thing on the screen. */
+function AskRow({ query, href }: { query: string; href: string }) {
+  const { t } = useTranslation('search')
+  return (
+    <div className="px-2 pt-2 sm:px-6">
+      <Link
+        to={href}
+        className="press group/ask flex h-11 items-center gap-3 rounded-md px-2 text-md font-medium text-fg outline-none transition-colors duration-(--duration-fast) ease-out hover:bg-subtle focus-visible:bg-subtle focus-visible:shadow-focus"
+      >
+        <span
+          aria-hidden
+          className="grid size-6 shrink-0 place-items-center rounded-sm bg-accent text-on-accent"
+        >
+          <MessageCircle className={iconSm} />
+        </span>
+        <span className="min-w-0 truncate">{t('askAbout', { query })}</span>
+        <ArrowRight
+          aria-hidden
+          className={cn(
+            iconSm,
+            'ml-auto shrink-0 text-fg-subtle transition-transform duration-(--duration-fast) ease-out group-hover/ask:translate-x-0.5',
+          )}
+        />
+      </Link>
     </div>
   )
 }
@@ -472,7 +475,7 @@ function StatusLine({
 }) {
   const { t } = useTranslation('search')
   return (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 pt-3 pb-2 text-xs text-fg-subtle sm:px-8">
+    <div className="flex min-h-8 flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border-strong px-4 pt-3 pb-2 text-xs text-fg-subtle sm:px-8">
       {total ? (
         <span className="font-semibold text-fg-muted tabular-nums">
           {t('results.count', { count: total })}
@@ -512,7 +515,7 @@ function FirstUse({
 }) {
   const { t } = useTranslation('search')
   return (
-    <div className="grid max-w-(--measure) gap-10 px-5 py-10 sm:px-8">
+    <div className="grid max-w-(--measure) gap-10 px-4 py-10 sm:px-8">
       {recent.length ? (
         <section aria-labelledby="recent-searches">
           <h2 id="recent-searches" className="text-xs font-semibold text-fg-subtle">
@@ -592,7 +595,7 @@ function NoResults({
 }) {
   const { t } = useTranslation('search')
   return (
-    <div className="px-5 py-10 sm:px-8">
+    <div className="px-4 py-10 sm:px-8">
       <EmptyState
         icon={SearchX}
         titleAs="h2"

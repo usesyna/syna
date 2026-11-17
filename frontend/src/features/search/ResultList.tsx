@@ -3,7 +3,9 @@ import type { KeyboardEvent, RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useWorkspaces } from '@/api/hooks'
-import { iconSm, iconXs } from '@/components/ui/icon'
+import { DotSeparator } from '@/components/ui/Citation'
+import { iconXs } from '@/components/ui/icon'
+import { skeletonClasses } from '@/components/ui/Skeleton'
 import { usePrefetchItem } from '@/features/memories/api'
 import {
   ItemIcon,
@@ -129,14 +131,14 @@ function ResultRow({
             'transition-colors duration-(--duration-fast) ease-out hover:bg-subtle',
             'focus-visible:bg-subtle focus-visible:shadow-[inset_2px_0_0_var(--color-focus)]',
             selected &&
-              'bg-secondary-soft shadow-[inset_2px_0_0_var(--color-secondary)] hover:bg-secondary-soft focus-visible:bg-secondary-soft',
+              'bg-[color-mix(in_srgb,var(--color-secondary-soft)_62%,var(--color-surface))] hover:bg-secondary-soft focus-visible:bg-secondary-soft',
           )}
         >
           <span className="sr-only">{title}</span>
         </Link>
       ) : null}
-      <div className="pointer-events-none relative grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 px-5 py-3 sm:px-8">
-        <ItemIcon item={hit} className={cn(iconSm, 'mt-1 shrink-0')} />
+      <div className="pointer-events-none relative grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 px-4 py-3 sm:px-8">
+        <ItemIcon item={hit} className="mt-0.5 shrink-0" />
         <div className="min-w-0">
           <p
             aria-hidden
@@ -148,25 +150,32 @@ function ResultRow({
             <HighlightedTitle title={title} words={words} />
           </p>
           <Snippet parts={hit.snippet} id={`result-${hit.item_id}`} className="mt-0.5" />
-          <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-subtle">
-            <span className="min-w-0 truncate">
-              {showWorkspace ? `${hit.workspace_name} › ` : ''}
-              {hit.project_name}
-            </span>
-            <span aria-hidden>·</span>
-            <span>{hit.kind === 'source' ? `${source} · ${typeName(hit)}` : typeName(hit)}</span>
-            {hit.author_name ? (
-              <>
-                <span aria-hidden>·</span>
-                <span className="truncate">{hit.author_name}</span>
-              </>
-            ) : null}
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-fg-subtle">
+            {[
+              `${showWorkspace ? `${hit.workspace_name} › ` : ''}${hit.project_name}`,
+              hit.kind === 'source' ? `${source} · ${typeName(hit)}` : typeName(hit),
+              hit.author_name,
+            ]
+              .filter(Boolean)
+              .map((part, index) => (
+                // On a phone the author gives way, so the line never wraps after a dot.
+                <span
+                  key={index}
+                  className={cn(
+                    'flex min-w-0 items-center gap-1.5',
+                    part === hit.author_name && 'max-sm:hidden',
+                  )}
+                >
+                  {index ? <DotSeparator /> : null}
+                  <span className="truncate">{part}</span>
+                </span>
+              ))}
             {personal ? null : (
               <ItemLevel
                 rank={hit.level_rank}
                 workspaceId={hit.workspace_id}
                 plain
-                className="ml-0.5"
+                className="ml-1.5"
               />
             )}
             {hit.private ? (
@@ -218,20 +227,20 @@ export function ResultSkeleton({ rows = 6 }: { rows?: number }) {
       {Array.from({ length: rows }, (_, index) => (
         <div
           key={index}
-          className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 border-b border-border px-5 py-3 sm:px-8"
+          className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 border-b border-border px-4 py-3 sm:px-8"
           style={{ opacity: 1 - index * 0.12 }}
         >
-          <span className="mt-1 size-3.5 rounded-xs bg-muted" />
+          <span className={cn(skeletonClasses, 'mt-0.5 size-4')} />
           <span className="grid gap-2 pt-1">
             <span
-              className="h-3.5 rounded-xs bg-muted"
+              className={cn(skeletonClasses, 'h-3.5')}
               style={{ width: `${[54, 38, 61, 45, 33, 50][index % 6]}%` }}
             />
-            <span className="h-2.5 w-11/12 rounded-xs bg-muted" />
-            <span className="h-2.5 w-2/3 rounded-xs bg-muted" />
-            <span className="mt-1 h-2 w-40 rounded-xs bg-muted" />
+            <span className={cn(skeletonClasses, 'h-2.5 w-11/12')} />
+            <span className={cn(skeletonClasses, 'h-2.5 w-2/3')} />
+            <span className={cn(skeletonClasses, 'mt-1 h-2 w-40')} />
           </span>
-          <span className="mt-1 h-2.5 w-10 rounded-xs bg-muted" />
+          <span className={cn(skeletonClasses, 'mt-1 h-2.5 w-10')} />
         </div>
       ))}
     </div>
