@@ -69,7 +69,8 @@ class FavouriteOut(BaseModel):
     conversation_kind: Literal["channel", "direct", "group"] | None = None
     is_private: bool | None = Field(default=None, description="For a conversation.")
     project: FavouriteProject | None = Field(
-        default=None, description="Where it lives; None for a project and a direct conversation."
+        default=None,
+        description="Where it lives (a project: itself); None for a direct conversation.",
     )
     path: list[str] = Field(
         default_factory=list,
