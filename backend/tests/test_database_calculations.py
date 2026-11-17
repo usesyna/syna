@@ -285,7 +285,7 @@ async def test_read_access_is_enough_and_strangers_find_nothing(world: World, sh
 
 
 async def test_a_read_only_token_calculates_with_get(world: World, api, shop: dict) -> None:
-    client, _ = await api.token(world.editor, scopes=["read"])
+    client, _ = await api.token(world.editor, read_only=True)
     database, price = shop["database"], shop["props"]["Price"]
     query = json.dumps({"calculations": {price["id"]: "sum"}})
 
