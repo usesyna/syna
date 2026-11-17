@@ -5,6 +5,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from syna.workspaces.models import Role
+from syna.workspaces.schemas import ContentMoveChange
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
 
@@ -38,6 +39,24 @@ class WhiteboardUpdate(BaseModel):
 
 class WhiteboardMove(BaseModel):
     project_id: uuid.UUID = Field(description="Another project of the same workspace.")
+    dry_run: bool = Field(
+        default=False,
+        description="Change nothing: answer with who would gain access (`move_change`).",
+    )
+    confirm_widening: bool = Field(
+        default=False,
+        description="Needed when the move lets more people read the whiteboard "
+        "(`move_change.widening`); needs a browser session.",
+    )
+
+
+class WhiteboardMoved(WhiteboardOut):
+    """The whiteboard after the move, or as it is for a ``dry_run``."""
+
+    applied: bool = Field(description="False for a dry run: nothing changed.")
+    move_change: ContentMoveChange | None = Field(
+        description="Who gains access, for a move to another project; null otherwise."
+    )
 
 
 class WhiteboardLevelUpdate(BaseModel):

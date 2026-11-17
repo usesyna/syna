@@ -219,12 +219,17 @@ async def confirm_session(session: AsyncSession, session_id: uuid.UUID) -> None:
     )
 
 
+async def is_enabled(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    return bool(
+        await session.scalar(
+            select(User.two_step_enabled_at.is_not(None)).where(User.id == user_id)
+        )
+    )
+
+
 async def ensure_recently_confirmed(session: AsyncSession, principal: Principal) -> None:
     """Refuse a sensitive change of an enrolled account without a recent second step."""
-    enabled = await session.scalar(
-        select(User.two_step_enabled_at.is_not(None)).where(User.id == principal.user_id)
-    )
-    if not enabled:
+    if not await is_enabled(session, principal.user_id):
         return
     confirmed_at = await session.scalar(
         select(UserSession.two_step_at).where(UserSession.id == principal.session_id)

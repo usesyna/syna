@@ -36,7 +36,12 @@ from syna.pages.schemas import (
 )
 from syna.permissions import Principal, ProjectAccess
 from syna.workspaces.models import Project, Role
-from syna.workspaces.service import ensure_level_exists
+from syna.workspaces.schemas import ContentMoveChange
+from syna.workspaces.service import (
+    ensure_level_exists,
+    ensure_widening_confirmed,
+    move_change,
+)
 
 # How long a page stays in the trash before `purge_expired_trash` deletes it.
 TRASH_RETENTION = timedelta(days=get_settings().trash_retention_days)
@@ -470,12 +475,18 @@ async def move_page(
     project_id: uuid.UUID | None,
     parent_id: uuid.UUID | None,
     before_id: uuid.UUID | None,
-) -> list[uuid.UUID]:
+    dry_run: bool = False,
+    confirm_widening: bool = False,
+) -> tuple[list[uuid.UUID], ContentMoveChange | None]:
     """Move a page with its subtree, or reorder it among its siblings.
 
     Under a more confidential parent the page and the descendants below that
-    level are raised to it. Returns the ids of the pages whose audience changed:
-    the ones raised, or the whole subtree when it went to another project.
+    level are raised to it. Returns the ids of the pages whose audience changed
+    (the ones raised, or the whole subtree when it went to another project) and,
+    for another project, who gains access. ``dry_run`` checks the move and
+    returns who would gain access without changing anything; a move that widens
+    who reads the subtree needs ``confirm_widening`` and a person at a browser
+    (``ensure_widening_confirmed``), so neither tokens nor background work make one.
     """
     target_project = project_id or found.page.project_id
     found = await _relock(
@@ -506,10 +517,32 @@ async def move_page(
         if before.parent_id != parent_id or before.id == page.id:
             raise _conflict("The page to place this one before is not under the new parent")
 
-    affected: list[uuid.UUID] = []
+    change = None
     if target_project != page.project_id:
         # The members of the target project would reach the whole subtree.
         await _ensure_subtree_reachable(session, principal, page)
+        floor = parent.level_rank if parent is not None else 0
+        levels = list(
+            await session.scalars(
+                select(Page.level_rank).where(Page.id.in_(select(_subtree(page.id).c.id)))
+            )
+        )
+        change = await move_change(
+            session,
+            page.workspace_id,
+            page.project_id,
+            target_project,
+            {max(rank, floor) for rank in levels},
+            len(levels),
+        )
+    if dry_run:
+        return [], change
+    ensure_widening_confirmed(
+        principal, change, confirm_widening, "page.widening_confirmation_required"
+    )
+
+    affected: list[uuid.UUID] = []
+    if target_project != page.project_id:
         # Detached first: at every statement a child is in the project of its parent.
         page.parent_id = None
         await session.flush()
@@ -541,7 +574,15 @@ async def move_page(
             workspace_id=page.workspace_id,
             target_type="page",
             target_id=page.id,
-            metadata={"from": origin, "to": {"project_id": target_project, "parent_id": parent_id}},
+            metadata={
+                "from": origin,
+                "to": {"project_id": target_project, "parent_id": parent_id},
+                **(
+                    {"gained_access": change.gained_total, "pages": change.items}
+                    if change is not None
+                    else {}
+                ),
+            },
         )
     if raised:
         await events.emit(
@@ -553,7 +594,7 @@ async def move_page(
             metadata={"from": old_level, "to": page.level_rank, "reason": "move"},
             payload={"page_ids": raised},
         )
-    return affected or raised
+    return affected or raised, change
 
 
 # --- Confidentiality level --------------------------------------------------
@@ -620,6 +661,8 @@ async def change_level(
             raise _conflict(
                 "Lowering the level lets more people open the page: confirm it explicitly"
             )
+        if lowering:
+            permissions.ensure_browser_session(principal)
         page.level_rank = level_rank
         await session.flush()
         changed = [page.id, *await _raise_descendants(session, page)]

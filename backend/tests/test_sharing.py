@@ -21,12 +21,14 @@ from syna.audit.models import AuditEvent
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.pages import document, service
+from syna.pages.models import Page
 from syna.sharing import service as sharing
 from syna.sharing.limits import public_limiter
 from syna.sharing.models import PublicLink
 from syna.sharing.router import RedactShareTokens
 
-from .conftest import Actor, Api, World
+from .conftest import PASSWORD, Actor, Api, World
+from .test_two_step import enrol
 
 
 @pytest.fixture(autouse=True)
@@ -129,7 +131,25 @@ async def preview(actor: Actor, page_id: str, expect: int = 200, **body) -> dict
     return response.json()
 
 
+def scope_of(shown: dict) -> dict:
+    """What a confirmation sends back of the preview it confirms."""
+    return {
+        name: shown[name] for name in ("page_ids", "attachment_ids", "level_rank", "project_id")
+    }
+
+
+async def _current_scope(actor: Actor, page_id: str, include_subpages: bool) -> dict:
+    """The scope of a fresh preview, when the actor may see one."""
+    response = await actor.client.post(
+        f"/pages/{page_id}/public-link/preview", json={"include_subpages": include_subpages}
+    )
+    return scope_of(response.json()) if response.status_code == 200 else {}
+
+
 async def publish(actor: Actor, page_id: str, expect: int = 201, **body) -> dict:
+    """Preview, then confirm that preview (unless the body says what it confirms)."""
+    if "page_ids" not in body:
+        body = {**await _current_scope(actor, page_id, body.get("include_subpages", False)), **body}
     response = await actor.client.post(
         f"/pages/{page_id}/public-link", json={"confirm": True, **body}
     )
@@ -144,6 +164,13 @@ async def state(actor: Actor, page_id: str) -> dict:
 
 
 async def change(actor: Actor, page_id: str, expect: int = 200, **body) -> dict:
+    """Change a link; a confirmation again sends a fresh preview unless the body has one."""
+    if (body.get("resume") or body.get("include_subpages")) and "page_ids" not in body:
+        include = body.get("include_subpages")
+        if include is None:
+            current = await actor.client.get(f"/pages/{page_id}/public-link")
+            include = bool((current.json().get("link") or {}).get("include_subpages"))
+        body = {**await _current_scope(actor, page_id, include), **body}
     response = await actor.client.patch(f"/pages/{page_id}/public-link", json=body)
     assert response.status_code == expect, response.text
     return response.json()
@@ -247,7 +274,10 @@ async def test_personal_workspaces_allow_public_links_by_default(api: Api, world
 async def test_creating_needs_the_confirmation_of_the_preview(world: World) -> None:
     await allow(world)
     target = await page(world.editor, world.general, level_rank=0)
-    refused = await world.editor.client.post(f"/pages/{target['id']}/public-link", json={})
+    shown = await preview(world.editor, target["id"])
+    refused = await world.editor.client.post(
+        f"/pages/{target['id']}/public-link", json=scope_of(shown)
+    )
     assert (refused.status_code, refused.json()["code"]) == (
         409,
         "public_link.confirmation_required",
@@ -308,6 +338,7 @@ async def test_the_preview_says_exactly_what_the_public_reads(
     expected = await preview(world.editor, root["id"], include_subpages=True)
     assert expected == {
         "title": "Handbook",
+        "project_id": world.general,
         "level_rank": 10,
         "include_subpages": True,
         "subpages": 2,
@@ -648,21 +679,222 @@ async def test_pages_and_files_added_after_publishing_wait_for_a_new_confirmatio
     assert (await change(world.editor, root["id"], 409, resume=True))["code"] == (
         "public_link.confirmation_required"
     )
-    await page(owner, world.general, "After the preview", parent_id=root["id"], level_rank=0)
-    await change(
-        world.editor,
-        root["id"],
-        resume=True,
-        confirm=True,
-        page_ids=shown_preview["page_ids"],
-        attachment_ids=shown_preview["attachment_ids"],
+    # A page added after the preview: the preview is stale, the fresh one comes back.
+    after = await page(
+        owner, world.general, "After the preview", parent_id=root["id"], level_rank=0
     )
+    stale = await change(
+        world.editor, root["id"], 409, resume=True, confirm=True, **scope_of(shown_preview)
+    )
+    assert stale["code"] == "public_link.preview_stale"
+    fresh = stale["params"]["preview"]
+    assert set(fresh["page_ids"]) == {*shown_preview["page_ids"], after["id"]}
+    await change(world.editor, root["id"], resume=True, confirm=True, **scope_of(fresh))
     served = await read(anonymous, token)
-    assert titles(served) == ["Root", "Child", "Moved later", "Created later"]
+    assert titles(served) == ["Root", "Child", "Moved later", "Created later", "After the preview"]
     assert urls(served)[1] == f"/api/v1/public/shares/{token}/attachments/{pasted}"
     assert (await read(anonymous, token, f"/attachments/{pasted}")).status_code == 200
     link = (await state(world.editor, root["id"]))["link"]
-    assert (link["pending_subpages"], link["pending_attachments"]) == (1, 0)
+    assert (link["pending_subpages"], link["pending_attachments"]) == (0, 0)
+
+
+async def test_a_confirmation_publishes_only_the_preview_it_sends_back(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Root", level_rank=10)
+    child = await page(world.owner, world.general, "Child", parent_id=root["id"], level_rank=10)
+    url = f"/pages/{root['id']}/public-link"
+    shown = await preview(world.admin, root["id"], include_subpages=True)
+
+    async def refused(body: dict, expect: tuple[int, str], method: str = "post") -> dict:
+        response = await getattr(world.admin.client, method)(url, json=body)
+        assert (response.status_code, response.json()["code"]) == expect, response.text
+        return response.json()
+
+    # Either list, the level or the project left out: nothing is defaulted.
+    confirm = {"confirm": True, "include_subpages": True, **scope_of(shown)}
+    for missing in ("page_ids", "attachment_ids", "level_rank", "project_id"):
+        body = {name: value for name, value in confirm.items() if name != missing}
+        await refused(body, (422, "public_link.scope_required"))
+
+    # The level rises between the preview and the confirmation.
+    solo = await page(world.owner, world.general, "Solo", level_rank=10)
+    solo_preview = await preview(world.admin, solo["id"])
+    await level(world.owner, solo["id"], 20)
+    response = await world.admin.client.post(
+        f"/pages/{solo['id']}/public-link", json={"confirm": True, **scope_of(solo_preview)}
+    )
+    assert (response.status_code, response.json()["code"]) == (409, "public_link.preview_stale")
+    assert response.json()["params"]["preview"]["level_rank"] == 20
+    assert (await state(world.admin, solo["id"]))["link"] is None
+    # A sub-page is added in between.
+    added = await page(world.owner, world.general, "Added", parent_id=root["id"], level_rank=10)
+    stale = await refused(confirm, (409, "public_link.preview_stale"))
+    assert added["id"] in stale["params"]["preview"]["page_ids"]
+    # A narrower list is not the preview either.
+    narrower = {**confirm, "page_ids": [root["id"], child["id"]]}
+    await refused(narrower, (409, "public_link.preview_stale"))
+    token = (
+        await publish(
+            world.admin, root["id"], include_subpages=True, **scope_of(stale["params"]["preview"])
+        )
+    )["link"]["token"]
+    assert (await read(anonymous, token)).status_code == 200
+
+    # Resuming, and taking the link over, are bound to their preview the same way.
+    await level(world.owner, root["id"], 20)
+    await level(world.owner, root["id"], 10)
+    shown = await preview(world.editor, root["id"], include_subpages=True)
+    await page(world.owner, world.general, "Later", parent_id=root["id"], level_rank=10)
+    resume = {"resume": True, "confirm": True}
+    await refused(resume, (422, "public_link.scope_required"), "patch")
+    for actor in (world.admin, world.editor):
+        response = await actor.client.patch(url, json={**resume, **scope_of(shown)})
+        assert (response.status_code, response.json()["code"]) == (409, "public_link.preview_stale")
+    await assert_gone(anonymous, token)
+    taken = await change(world.editor, root["id"], resume=True, confirm=True)
+    assert taken["link"]["confirmed_by"]["id"] == str(world.editor.id)
+    assert (await read(anonymous, token)).status_code == 200
+
+
+def page_titles(response: Response) -> list[str]:
+    return [p["title"] for p in response.json()["pages"]]
+
+
+def file_urls(response: Response) -> list[str]:
+    blocks = response.json()["content"]["content"][0]["content"]
+    return [b["content"][0]["attrs"]["url"] for b in blocks if b["content"][0]["type"] == "image"]
+
+
+async def move(actor: Actor, page_id: str, **body) -> None:
+    response = await actor.client.post(f"/pages/{page_id}/move", json=body)
+    assert response.status_code == 200, response.text
+
+
+async def test_confirmed_pages_that_leave_the_link_need_a_new_confirmation(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Root", level_rank=10)
+    children = {
+        name: await page(world.owner, world.general, name, parent_id=root["id"], level_rank=10)
+        for name in ("Moved", "Raised", "Trashed")
+    }
+    token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
+    assert page_titles(await read(anonymous, token)) == ["Root", "Moved", "Raised", "Trashed"]
+
+    # Out of the shared subtree within the project, edited privately, then back.
+    await move(world.owner, children["Moved"]["id"], parent_id=None)
+    await store(children["Moved"]["id"], paragraph(t("Private draft")))
+    await move(world.owner, children["Moved"]["id"], parent_id=root["id"])
+    # Above the shared page, then down again.
+    await level(world.owner, children["Raised"]["id"], 20)
+    await level(world.owner, children["Raised"]["id"], 10)
+    # Trashed, then restored.
+    assert (
+        await world.owner.client.delete(f"/pages/{children['Trashed']['id']}")
+    ).status_code == 204
+    restored = await world.owner.client.post(f"/pages/{children['Trashed']['id']}/restore")
+    assert restored.status_code == 200, restored.text
+
+    assert page_titles(await read(anonymous, token)) == ["Root"]
+    for child in children.values():
+        await assert_gone(anonymous, token, f"/pages/{child['id']}")
+    link = (await state(world.editor, root["id"]))["link"]
+    assert (link["status"], link["pending_subpages"]) == ("active", 3)
+
+    # Confirmed again; then the shared page goes below its sub-pages and back up.
+    await change(world.editor, root["id"], resume=True, confirm=True)
+    assert len(page_titles(await read(anonymous, token))) == 4
+    await level(world.owner, root["id"], 0)
+    await level(world.owner, root["id"], 10)
+    assert page_titles(await read(anonymous, token)) == ["Root"]
+
+
+async def test_confirmed_files_that_leave_the_link_need_a_new_confirmation(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Root", level_rank=10)
+    uploaded = await world.owner.client.post(
+        f"/projects/{world.general}/files",
+        files=[("files", ("notes.png", b"\x89PNG notes", "image/png"))],
+        data={"level_rank": "10"},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    [memory_file] = uploaded.json()
+    item_id, raised = memory_file["item"]["id"], memory_file["attachment_id"]
+    kept = await upload(world.owner, world.general, 10, "kept.png")
+    removed = await upload(world.owner, world.general, 10, "removed.png")
+    files = (raised, kept, removed)
+    await store(root["id"], *(image(attachment_url(file)) for file in files))
+    token = (await publish(world.editor, root["id"]))["link"]["token"]
+    for file in files:
+        assert (await read(anonymous, token, f"/attachments/{file}")).status_code == 200
+
+    # The file of a memory item raised above the link, then lowered again.
+    item_level = f"/memory/items/{item_id}/level"
+    up = await world.owner.client.put(item_level, json={"level_rank": 20})
+    assert up.status_code == 200, up.text
+    down = await world.owner.client.put(item_level, json={"level_rank": 10, "lowering": True})
+    assert down.status_code == 200, down.text
+    # A file taken out of the page, then put back.
+    await store(root["id"], image(attachment_url(raised)), image(attachment_url(kept)))
+    await store(root["id"], *(image(attachment_url(file)) for file in files))
+
+    assert (await read(anonymous, token, f"/attachments/{kept}")).status_code == 200
+    await assert_gone(anonymous, token, f"/attachments/{raised}")
+    await assert_gone(anonymous, token, f"/attachments/{removed}")
+    assert file_urls(await read(anonymous, token)) == [
+        "",
+        f"/api/v1/public/shares/{token}/attachments/{kept}",
+        "",
+    ]
+    assert (await state(world.editor, root["id"]))["link"]["pending_attachments"] == 2
+
+
+async def test_a_confirmed_sub_page_moved_to_another_project_and_back_stays_private(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Root", level_rank=10)
+    child = await page(world.owner, world.general, "Child", parent_id=root["id"], level_rank=10)
+    token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
+    assert page_titles(await read(anonymous, token)) == ["Root", "Child"]
+
+    # Into the private project: fewer readers, nothing to confirm.
+    await move(world.owner, child["id"], project_id=world.secret, parent_id=None)
+    await store(child["id"], paragraph(t("Private draft")))
+    # Back under the shared page: a widening move, confirmed, and still not public.
+    back = {"project_id": world.general, "parent_id": root["id"]}
+    refused = await world.owner.client.post(f"/pages/{child['id']}/move", json=back)
+    assert refused.json()["code"] == "page.widening_confirmation_required"
+    await move(world.owner, child["id"], **back, confirm_widening=True)
+    assert page_titles(await read(anonymous, token)) == ["Root"]
+    await assert_gone(anonymous, token, f"/pages/{child['id']}")
+    assert (await state(world.editor, root["id"]))["link"]["pending_subpages"] == 1
+
+
+async def test_a_view_withdraws_what_it_finds_no_longer_qualifying(
+    db: AsyncSession, world: World, anonymous: AsyncClient
+) -> None:
+    """The safety net for a change that reached no event."""
+    await allow(world)
+    root = await page(world.owner, world.general, "Root", level_rank=10)
+    child = await page(world.owner, world.general, "Child", parent_id=root["id"], level_rank=10)
+    token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
+    child_id = uuid.UUID(child["id"])
+
+    await db.execute(update(Page).where(Page.id == child_id).values(parent_id=None))
+    await db.commit()
+    assert page_titles(await read(anonymous, token)) == ["Root"]
+    await db.execute(
+        update(Page).where(Page.id == child_id).values(parent_id=uuid.UUID(root["id"]))
+    )
+    await db.commit()
+    assert page_titles(await read(anonymous, token)) == ["Root"]
+    assert (await state(world.editor, root["id"]))["link"]["pending_subpages"] == 1
 
 
 @pytest.mark.parametrize("how", ["raise", "trash", "move", "setting"])
@@ -688,9 +920,11 @@ async def test_changes_to_the_page_stop_the_link_at_once_and_undoing_them_does_n
         )
         assert moved.status_code == 200
         await assert_gone(anonymous, token)
-        await world.owner.client.post(
-            f"/pages/{target['id']}/move", json={"project_id": world.general, "parent_id": None}
+        back = await world.owner.client.post(
+            f"/pages/{target['id']}/move",
+            json={"project_id": world.general, "parent_id": None, "confirm_widening": True},
         )
+        assert back.status_code == 200, back.text
     else:
         await allow(world, "off")
         await assert_gone(anonymous, token)
@@ -726,6 +960,36 @@ async def test_a_link_stops_when_who_confirmed_it_can_no_longer_publish(
     await assert_gone(anonymous, token)
     link = (await state(world.owner, target["id"]))["link"]
     assert (link["status"], link["suspended_reason"]) == ("suspended", "cannot_publish")
+
+
+async def test_a_link_stops_while_its_confirmer_misses_the_required_second_step(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await enrol(world.owner)
+    await enrol(world.editor)
+    await allow(world, require_two_step=True)
+    target = await page(world.owner, world.general, level_rank=0)
+    token = (await publish(world.editor, target["id"]))["link"]["token"]
+    assert (await read(anonymous, token)).status_code == 200
+
+    # The instance admin turns the editor's two-step verification off: the
+    # workspace no longer lets them in, so their link stops too.
+    reset = await world.owner.client.post(
+        f"/instance/users/{world.editor.id}/two-step/reset", json={"password": PASSWORD}
+    )
+    assert reset.status_code == 204, reset.text
+    await assert_gone(anonymous, token)
+    link = (await state(world.owner, target["id"]))["link"]
+    assert (link["status"], link["suspended_reason"]) == ("suspended", "cannot_publish")
+
+    # Once they could publish again, the link serves what was confirmed.
+    signed_in = await world.editor.client.post(
+        "/auth/login", json={"email": world.editor.email, "password": PASSWORD}
+    )
+    assert signed_in.status_code == 200, signed_in.text
+    await enrol(world.editor)
+    assert (await read(anonymous, token)).status_code == 200
+    assert (await state(world.owner, target["id"]))["link"]["status"] == "active"
 
 
 async def test_links_follow_the_current_publishing_rule_and_can_be_taken_over(

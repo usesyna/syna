@@ -25,16 +25,27 @@ publish again silently:
 * the shared page raised above the confirmed level, trashed, or moved to
   another project: the link is suspended until someone resumes it with a new
   confirmation;
-* a sub-page raised above the shared page, or trashed: it is withdrawn from the
-  link (with its subtree) until the link is confirmed again;
+* a confirmed sub-page or file that stops qualifying, for any reason (moved out
+  of the shared subtree in the same project or to another one, raised above the
+  shared page, the shared page lowered below it, trashed, purged; a file no
+  longer shown by a served page, raised, trashed or purged): its confirmation is
+  withdrawn for good, with the sub-pages it carried. Coming back makes it a
+  pending addition that needs a new confirmation;
 * the workspace setting turned ``off``: every link of the workspace is suspended.
 
+The public endpoints withdraw too, as a safety net, any confirmed page or file
+they find not qualifying at the time of a view or a download.
+
 A link is also suspended, decided at every request, while the person who
-confirmed it could not create it now: their current role in the project
-against the workspace's current rule, their membership and their clearance
-for the confirmed level (reason ``cannot_publish``). Someone else who may
-publish takes it over by confirming it again. A link stops serving, without
-being suspended, when it expires and when the instance forbids public links.
+confirmed it could not create it now: their access to the project as a request
+of theirs would get it (``principal_of_user``: an active account and membership,
+and the workspace's two-step requirement), their current role there against the
+workspace's current rule and their clearance for the confirmed level (reason
+``cannot_publish``). Being computed, it ends by itself once the person could
+publish again (two-step verification turned back on, say), with the scope that
+was confirmed. Someone else who may publish takes it over by confirming it
+again. A link stops serving, without being suspended, when it expires and when
+the instance forbids public links.
 
 For other domains: :func:`share_state` (is a page public, and through which
 link) and :func:`has_public_link`, for the level-change preview of pages.
@@ -42,19 +53,24 @@ link) and :func:`has_public_link`, for the level-change preview of pages.
 
 import secrets
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import CTE, Select, exists, literal, select, update
+from sqlalchemy import CTE, Select, func, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from syna import crypto, events, permissions
 from syna.auth.models import User
+from syna.auth.principal import principal_of_user
 from syna.config import get_settings
 from syna.errors import ApiError, raise_on_unique
+from syna.files.models import MemoryFile
+from syna.memory.models import MemoryItem
+from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.pages.service import PageAccess
 from syna.permissions import Principal, Role
@@ -63,6 +79,7 @@ from syna.sharing import content
 from syna.sharing.content import Publication
 from syna.sharing.models import PublicLink, PublicLinkStatus, SuspendReason
 from syna.sharing.schemas import (
+    ConfirmedScope,
     LinkStatus,
     PublicLinkInfo,
     PublicLinkPerson,
@@ -70,7 +87,7 @@ from syna.sharing.schemas import (
     WorkspacePublicLink,
 )
 from syna.workspaces import settings as workspace_settings
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Project, Workspace
 
 TOKEN_BYTES = 32
 
@@ -144,27 +161,26 @@ async def can_manage(session: AsyncSession, found: PageAccess) -> bool:
 async def _could_publish(
     session: AsyncSession, link: PublicLink | None, workspace: Workspace | None
 ) -> bool:
-    """Whether who confirmed the link could create it now: a member reaching its project
-    with the role the workspace requires today and a clearance covering its level.
+    """Whether who confirmed the link could create it now: their project access evaluated
+    as a request of theirs would be now (account, membership, the workspace's two-step
+    requirement), with the role the workspace requires today and a clearance covering
+    its level.
 
     Run for unknown tokens too, so that every refusal costs about the same.
     """
+    nobody = uuid.UUID(int=0)
     required = publish_role(workspace) if workspace is not None else None
-    roles = [role for role in Role if required is not None and role.at_least(required)]
-    user_id = link.confirmed_by_id if link else None
-    workspace_id = workspace.id if workspace is not None else uuid.UUID(int=0)
-    overview = permissions.workspace_access_overview(workspace_id).subquery()
-    return bool(
-        await session.scalar(
-            select(
-                exists().where(
-                    overview.c.user_id == (user_id or uuid.UUID(int=0)),
-                    overview.c.project_id == (link.project_id if link else uuid.UUID(int=0)),
-                    overview.c.role.in_(roles),
-                    overview.c.clearance_rank >= (link.level_rank if link else 0),
-                )
-            )
-        )
+    confirmer = await principal_of_user(session, (link.confirmed_by_id if link else None) or nobody)
+    access = await permissions.get_project_access(
+        session, confirmer, link.project_id if link else nobody
+    )
+    return (
+        link is not None
+        and access is not None
+        and required is not None
+        and access.workspace_id == link.workspace_id
+        and access.role.at_least(required)
+        and access.clearance_rank >= link.level_rank
     )
 
 
@@ -390,6 +406,7 @@ async def open_link(session: AsyncSession, token: str) -> Opened | None:
     served = await _publication(session, link)
     if served is None:
         return None
+    await _settle(session, link, pages=set(link.confirmed_page_ids) - served.page_ids)
     workspace = await session.get_one(Workspace, link.workspace_id)
     shown = workspace_settings.get_settings(workspace).public_links_show_workspace
     ceiling = await session.scalar(select(Page.level_rank).where(Page.id == link.page_id))
@@ -425,7 +442,32 @@ async def served_attachment(
 ) -> bool:
     """Whether a page of the link shows this attachment and it may be downloaded."""
     await render(session, opened, opened.publication.page_ids, "")
+    link = opened.link
+    await _settle(
+        session, link, files=set(link.confirmed_attachment_ids) - opened.publication.attachments
+    )
     return attachment_id in opened.publication.attachments
+
+
+async def _settle(
+    session: AsyncSession,
+    link: PublicLink,
+    *,
+    pages: set[uuid.UUID] = frozenset(),
+    files: set[uuid.UUID] = frozenset(),
+) -> None:
+    """The safety net of the public endpoints: what a view finds confirmed but not
+    qualifying is withdrawn, as the changes that make it leave do (the caller commits)."""
+    pages, files = pages - {link.page_id}, set(files)
+    if not pages and not files:
+        return
+    await session.scalar(
+        select(PublicLink)
+        .where(PublicLink.id == link.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    await _withdraw(session, link, "not_served", page_ids=pages, attachment_ids=files)
 
 
 # --- Preview, create, change, revoke ---------------------------------------
@@ -490,6 +532,7 @@ async def preview(
             counts[name] += count
     return PublicLinkPreview(
         title=served.root.title,
+        project_id=page.project_id,
         level_rank=page.level_rank,
         include_subpages=include_subpages,
         subpages=len(served.pages) - 1,
@@ -515,21 +558,40 @@ async def preview(
     )
 
 
+async def lock_page(session: AsyncSession, found: PageAccess) -> PageAccess:
+    """Before confirming: wait for level, tree and trash changes in the page's project,
+    and hold them off until the transaction ends; then read the page again."""
+    await session.execute(
+        select(Project.id).where(Project.id == found.page.project_id).with_for_update(read=True)
+    )
+    return await pages.get_page(session, found.principal, found.page.id)
+
+
 def _confirmed_scope(
-    shown: PublicLinkPreview,
-    page_ids: list[uuid.UUID] | None,
-    attachment_ids: list[uuid.UUID] | None,
+    shown: PublicLinkPreview, scope: ConfirmedScope
 ) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
-    """What a confirmation publishes: the preview, narrowed to the ids the caller saw."""
-    pages = shown.page_ids
-    if page_ids is not None:
-        wanted = set(page_ids)
-        pages = [pages[0], *(page_id for page_id in pages[1:] if page_id in wanted)]
-    files = shown.attachment_ids
-    if attachment_ids is not None:
-        wanted = set(attachment_ids)
-        files = [file_id for file_id in files if file_id in wanted]
-    return pages, files
+    """What a confirmation publishes: the preview the caller saw, if it is still what
+    confirming publishes now (see :func:`lock_page`)."""
+    fields = (scope.page_ids, scope.attachment_ids, scope.level_rank, scope.project_id)
+    if any(value is None for value in fields):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "public_link.scope_required",
+            "Send back the page_ids, attachment_ids, level_rank and project_id of the preview",
+        )
+    if (
+        set(scope.page_ids or ()) != set(shown.page_ids)
+        or set(scope.attachment_ids or ()) != set(shown.attachment_ids)
+        or scope.level_rank != shown.level_rank
+        or scope.project_id != shown.project_id
+    ):
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "public_link.preview_stale",
+            "The page changed since the preview: check the new preview, then confirm it",
+            params={"preview": shown.model_dump(mode="json")},
+        )
+    return shown.page_ids, shown.attachment_ids
 
 
 def _ensure_confirmed(confirm: bool) -> None:
@@ -568,13 +630,13 @@ async def create_link(
     include_subpages: bool,
     expires_at: datetime | None,
     confirm: bool,
-    page_ids: list[uuid.UUID] | None = None,
-    attachment_ids: list[uuid.UUID] | None = None,
+    scope: ConfirmedScope,
 ) -> tuple[PublicLink, PublicLinkPreview]:
     """Publish the page after an explicit confirmation of the preview."""
+    found = await lock_page(session, found)
     shown = await preview(session, found, include_subpages=include_subpages)
     _ensure_confirmed(confirm)
-    confirmed_pages, confirmed_files = _confirmed_scope(shown, page_ids, attachment_ids)
+    confirmed_pages, confirmed_files = _confirmed_scope(shown, scope)
     _ensure_future(expires_at)
     if await live_link(session, found.page.id) is not None:
         raise _conflict("public_link.exists", "This page already has a public link")
@@ -624,13 +686,13 @@ async def update_link(
     *,
     resume: bool,
     confirm: bool,
-    page_ids: list[uuid.UUID] | None = None,
-    attachment_ids: list[uuid.UUID] | None = None,
+    scope: ConfirmedScope,
 ) -> None:
     """Change a link. Anything that shows more, resuming included, needs ``confirm``.
 
-    Resuming and turning sub-pages on confirm again what is published: the
-    pages and files of the preview, narrowed to ``page_ids`` and ``attachment_ids``.
+    Resuming and turning sub-pages on confirm again what is published: exactly the
+    preview the caller saw (``scope``). ``found`` must come from :func:`lock_page`,
+    taken before the link was locked.
     """
     await ensure_can_publish(session, found)
     reconfirm = resume or bool(changes.get("include_subpages") and not link.include_subpages)
@@ -642,7 +704,7 @@ async def update_link(
             widening = True
     if widening:
         _ensure_confirmed(confirm)
-    scope: dict[str, Any] = {}
+    counts: dict[str, Any] = {}
     if reconfirm:
         shown = await preview(
             session,
@@ -650,10 +712,10 @@ async def update_link(
             include_subpages=changes.get("include_subpages", link.include_subpages),
             link=link,
         )
-        pages, files = _confirmed_scope(shown, page_ids, attachment_ids)
+        pages, files = _confirmed_scope(shown, scope)
         link.confirmed_page_ids = pages
         link.confirmed_attachment_ids = files
-        scope = {"subpages": len(pages) - 1, "attachments": len(files)}
+        counts = {"subpages": len(pages) - 1, "attachments": len(files)}
     before = {"include_subpages": link.include_subpages, "expires_at": link.expires_at}
     for name, value in changes.items():
         setattr(link, name, value)
@@ -672,9 +734,9 @@ async def update_link(
         if before[name] != value
     }
     if resume:
-        await _emit(session, "resume", link, level_rank=link.level_rank, changes=changed, **scope)
+        await _emit(session, "resume", link, level_rank=link.level_rank, changes=changed, **counts)
     elif changed:
-        await _emit(session, "update", link, changes=changed, **scope)
+        await _emit(session, "update", link, changes=changed, **counts)
 
 
 async def revoke(session: AsyncSession, link: PublicLink) -> None:
@@ -753,16 +815,75 @@ async def _suspend(session: AsyncSession, link: PublicLink, reason: SuspendReaso
 
 
 async def _withdraw(
-    session: AsyncSession, link: PublicLink, page_ids: set[uuid.UUID], reason: str
+    session: AsyncSession,
+    link: PublicLink,
+    reason: str,
+    page_ids: Collection[uuid.UUID] = (),
+    attachment_ids: Collection[uuid.UUID] = (),
 ) -> None:
-    withdrawn = sorted(page_ids & set(link.confirmed_page_ids))
-    if not withdrawn:
+    """Take pages and files out of what the link confirmed, for good."""
+    pages_out = sorted(set(page_ids) & set(link.confirmed_page_ids) - {link.page_id})
+    files_out = sorted(set(attachment_ids) & set(link.confirmed_attachment_ids))
+    if not pages_out and not files_out:
         return
-    link.confirmed_page_ids = [
-        page_id for page_id in link.confirmed_page_ids if page_id not in page_ids
-    ]
+    link.confirmed_page_ids = [i for i in link.confirmed_page_ids if i not in pages_out]
+    link.confirmed_attachment_ids = [i for i in link.confirmed_attachment_ids if i not in files_out]
     await session.flush()
-    await _emit(session, "update", link, withdrawn_page_ids=withdrawn, reason=reason)
+    metadata: dict[str, Any] = {"reason": reason}
+    if pages_out:
+        metadata["withdrawn_page_ids"] = pages_out
+    if files_out:
+        metadata["withdrawn_attachment_ids"] = files_out
+    await _emit(session, "update", link, **metadata)
+
+
+async def _qualifying(
+    session: AsyncSession, link: PublicLink
+) -> tuple[set[uuid.UUID], set[uuid.UUID]] | None:
+    """The confirmed pages and files that still qualify for the link, whatever its status;
+    None when its shared page does not (the link is suspended or serves nothing, and only
+    a new confirmation, which replaces the scope, brings it back)."""
+    root_level = await session.scalar(select(Page.level_rank).where(Page.id == link.page_id))
+    if root_level is None:
+        return None
+    ceiling = min(root_level, link.level_rank)
+    served = await content.publication(
+        session,
+        page_id=link.page_id,
+        project_id=link.project_id,
+        ceiling=ceiling,
+        include_subpages=link.include_subpages,
+        confirmed_pages=link.confirmed_page_ids,
+    )
+    if served is None:
+        return None
+    files: set[uuid.UUID] = set()
+    if link.confirmed_attachment_ids:
+        stored = await content.snapshots(session, served.page_ids)
+        shown = {i for snapshot, _ in stored.values() for i in content.attachment_ids(snapshot)}
+        files = await content.qualifying_attachments(
+            session,
+            shown & set(link.confirmed_attachment_ids),
+            workspace_id=link.workspace_id,
+            project_id=link.project_id,
+            ceiling=ceiling,
+        )
+    return served.page_ids, files
+
+
+async def _prune(session: AsyncSession, link: PublicLink, reason: str) -> None:
+    """Withdraw what the link confirmed and no longer qualifies."""
+    qualifying = await _qualifying(session, link)
+    if qualifying is None:
+        return
+    pages_now, files_now = qualifying
+    await _withdraw(
+        session,
+        link,
+        reason,
+        page_ids=set(link.confirmed_page_ids) - pages_now,
+        attachment_ids=set(link.confirmed_attachment_ids) - files_now,
+    )
 
 
 def _subtree(root_id: uuid.UUID) -> CTE:
@@ -783,6 +904,15 @@ async def _active_links(session: AsyncSession, workspace_id: uuid.UUID | None) -
     )
 
 
+_REASONS = {
+    "page.change_level": "level_changed",
+    "page.trash": "trashed",
+    "page.move": "moved",
+    "page.purge": "purged",
+    "page.change_content": "not_shown",
+}
+
+
 async def _on_page_change(session: AsyncSession, event: events.Event) -> None:
     if event.target_type != "page":
         return
@@ -792,42 +922,92 @@ async def _on_page_change(session: AsyncSession, event: events.Event) -> None:
         return
     if event.action == "page.move":
         moved = event.metadata
-        if moved["from"]["project_id"] == moved["to"]["project_id"]:
-            return
-        tree = _subtree(uuid.UUID(str(event.target_id)))
-        moved_ids = set(await session.scalars(select(tree.c.id)))
-        for link in links:
-            if link.page_id in moved_ids:
-                await _suspend(session, link, SuspendReason.MOVED)
-        return
-    page_ids = {uuid.UUID(str(page_id)) for page_id in event.payload.get("page_ids") or []}
-    levels = dict(
-        (
-            await session.execute(
-                select(Page.id, Page.level_rank).where(
-                    Page.id.in_(page_ids | {link.page_id for link in links})
+        if moved["from"]["project_id"] != moved["to"]["project_id"]:
+            tree = _subtree(uuid.UUID(str(event.target_id)))
+            moved_ids = set(await session.scalars(select(tree.c.id)))
+            for link in links:
+                if link.page_id in moved_ids:
+                    await _suspend(session, link, SuspendReason.MOVED)
+    elif event.action in ("page.trash", "page.change_level"):
+        page_ids = {uuid.UUID(str(page_id)) for page_id in event.payload.get("page_ids") or []}
+        levels = dict(
+            (
+                await session.execute(
+                    select(Page.id, Page.level_rank).where(
+                        Page.id.in_({link.page_id for link in links} & page_ids)
+                    )
                 )
-            )
-        ).all()
-    )
-    trashed = event.action == "page.trash"
-    for link in links:
-        if link.page_id in page_ids:
-            if trashed:
+            ).all()
+        )
+        for link in links:
+            if link.page_id not in page_ids:
+                continue
+            if event.action == "page.trash":
                 await _suspend(session, link, SuspendReason.TRASHED)
-                continue
-            if levels.get(link.page_id, 0) > link.level_rank:
+            elif levels.get(link.page_id, 0) > link.level_rank:
                 await _suspend(session, link, SuspendReason.LEVEL_RAISED)
-                continue
-        if not link.include_subpages:
-            continue
-        tree = _subtree(link.page_id)
-        inside = set(await session.scalars(select(tree.c.id).where(tree.c.id.in_(page_ids)))) - {
-            link.page_id
-        }
-        ceiling = min(levels.get(link.page_id, 0), link.level_rank)
-        hit = inside if trashed else {page for page in inside if levels.get(page, 0) > ceiling}
-        await _withdraw(session, link, hit, "trashed" if trashed else "level_raised")
+    for link in links:
+        if link.status is PublicLinkStatus.ACTIVE:
+            await _prune(session, link, _REASONS[event.action])
+
+
+async def _on_content_change(session: AsyncSession, event: events.Event) -> None:
+    """A confirmed page saved: the files it no longer shows leave the link."""
+    if event.target_type != "page" or event.target_id is None:
+        return
+    page_id = uuid.UUID(str(event.target_id))
+    links = await session.scalars(
+        select(PublicLink)
+        .where(
+            PublicLink.workspace_id == event.workspace_id,
+            PublicLink.status == PublicLinkStatus.ACTIVE,
+            PublicLink.confirmed_page_ids.contains([page_id]),
+            func.cardinality(PublicLink.confirmed_attachment_ids) > 0,
+        )
+        .with_for_update()
+    )
+    for link in list(links):
+        await _prune(session, link, _REASONS[event.action])
+
+
+async def _on_file_change(session: AsyncSession, event: events.Event) -> None:
+    """A confirmed file raised, trashed or purged, directly or with its memory item."""
+    if event.target_id is None:
+        return
+    target = uuid.UUID(str(event.target_id))
+    if event.target_type == "memory_item":
+        # Read from the item: the attachment may follow it only after this handler.
+        row = (
+            await session.execute(
+                select(MemoryFile.attachment_id, MemoryItem.level_rank, MemoryItem.trashed_at)
+                .join(MemoryItem, MemoryItem.id == MemoryFile.item_id)
+                .where(MemoryFile.item_id == target)
+            )
+        ).one_or_none()
+        if row is None or row.attachment_id is None:
+            return
+        attachment_id, level_rank = row.attachment_id, row.level_rank
+        gone = row.trashed_at is not None or event.action == "memory_item.purge"
+    elif event.target_type == "attachment":
+        await session.flush()
+        attachment_id, level_rank, gone = target, None, True
+    else:
+        return
+    links = await session.scalars(
+        select(PublicLink)
+        .where(
+            PublicLink.workspace_id == event.workspace_id,
+            PublicLink.status == PublicLinkStatus.ACTIVE,
+            PublicLink.confirmed_attachment_ids.contains([attachment_id]),
+        )
+        .with_for_update()
+    )
+    for link in list(links):
+        root_level = await session.scalar(select(Page.level_rank).where(Page.id == link.page_id))
+        ceiling = min(root_level or 0, link.level_rank)
+        if gone or (level_rank is not None and level_rank > ceiling):
+            await _withdraw(session, link, "file_changed", attachment_ids={attachment_id})
+        await _prune(session, link, "file_changed")
 
 
 async def _on_settings_change(session: AsyncSession, event: events.Event) -> None:
@@ -838,5 +1018,18 @@ async def _on_settings_change(session: AsyncSession, event: events.Event) -> Non
         await _suspend(session, link, SuspendReason.SETTING_OFF)
 
 
-events.subscribe(_on_page_change, actions=["page.change_level", "page.trash", "page.move"])
+events.subscribe(
+    _on_page_change, actions=["page.change_level", "page.trash", "page.move", "page.purge"]
+)
+events.subscribe(_on_content_change, actions=["page.change_content"])
+events.subscribe(
+    _on_file_change,
+    actions=[
+        "memory_item.raise_level",
+        "memory_item.trash",
+        "memory_item.purge",
+        "attachment.trash",
+        "attachment.purge",
+    ],
+)
 events.subscribe(_on_settings_change, actions=["workspace.change_settings"])

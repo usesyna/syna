@@ -87,7 +87,15 @@ async def test_removing_a_sample_leaves_nothing_of_the_newer_domains(
         json={"body": [{"type": "text", "text": "The 3rd.", "marks": []}]},
     )
     assert replied.status_code == 201, replied.text
-    published = await client.post(f"/pages/{page['id']}/public-link", json={"confirm": True})
+    shown = await client.post(f"/pages/{page['id']}/public-link/preview", json={})
+    assert shown.status_code == 200, shown.text
+    scope = {
+        name: shown.json()[name]
+        for name in ("page_ids", "attachment_ids", "level_rank", "project_id")
+    }
+    published = await client.post(
+        f"/pages/{page['id']}/public-link", json={"confirm": True, **scope}
+    )
     assert published.status_code == 201, published.text
     token = published.json()["link"]["token"]
     assert (await api.client().get(f"/public/shares/{token}")).status_code == 200

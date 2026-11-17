@@ -10,6 +10,7 @@ the endpoints that manage the invites of a workspace.
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -212,7 +213,7 @@ async def delete_invite(
 
 
 async def regenerate_invite(
-    session: AsyncSession, actor: WorkspaceAccess, invite_id: uuid.UUID
+    session: AsyncSession, actor: WorkspaceAccess, invite_id: uuid.UUID, principal: Principal
 ) -> InviteCreated:
     """Give a pending invite a new token and a new expiry; the previous link stops working.
 
@@ -227,6 +228,7 @@ async def regenerate_invite(
     if invite is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "invite.not_found", "Invite not found")
     permissions.ensure_can_grant(actor, role=invite.role, clearance_rank=invite.clearance_rank)
+    _ensure_session_for(principal, invite.role, invite.clearance_rank, invite.project_memberships)
     token = new_token()
     invite.token_hash = hash_token(token)
     invite.expires_at = datetime.now(UTC) + timedelta(days=get_settings().invite_lifetime_days)
@@ -337,8 +339,12 @@ async def list_invites(access: AsAdmin, session: SessionDep) -> list[InviteOut]:
     return await list_pending_invites(session, access.workspace_id)
 
 
-def _ensure_session_for(principal: Principal, role: Role, clearance_rank: int) -> None:
-    if role in (Role.ADMIN, Role.OWNER) or clearance_rank > 0:
+def _ensure_session_for(
+    principal: Principal, role: Role, clearance_rank: int, projects: Sequence[object]
+) -> None:
+    """An invite beyond the minimum needs a browser session: an admin or owner role, a
+    clearance above the lowest, or any project (a membership gives access to it)."""
+    if role in (Role.ADMIN, Role.OWNER) or clearance_rank > 0 or projects:
         permissions.ensure_browser_session(principal)
 
 
@@ -348,9 +354,10 @@ async def create_invite(
 ) -> InviteCreated:
     """Invite an email to the workspace. The response carries the invitation link, shown once.
 
-    Inviting an admin or owner, or above the lowest clearance, needs a browser session.
+    Inviting an admin or owner, above the lowest clearance or into projects needs a
+    browser session.
     """
-    _ensure_session_for(principal, payload.role, payload.clearance_rank)
+    _ensure_session_for(principal, payload.role, payload.clearance_rank, payload.projects)
     result = await create_invites(
         session,
         access,
@@ -372,7 +379,7 @@ async def create_invites_in_bulk(
     payload: InviteBulkCreate, access: AsAdmin, principal: PrincipalDep, session: SessionDep
 ) -> InviteBulkResult:
     """Invite several emails at once with the same role, clearance and projects."""
-    _ensure_session_for(principal, payload.role, payload.clearance_rank)
+    _ensure_session_for(principal, payload.role, payload.clearance_rank, payload.projects)
     result = await create_invites(
         session,
         access,
@@ -393,13 +400,14 @@ async def revoke_invite(invite_id: uuid.UUID, access: AsAdmin, session: SessionD
 
 @router.post("/{invite_id}/regenerate", responses=responses(404))
 async def regenerate_invite_link(
-    invite_id: uuid.UUID, access: AsAdmin, session: SessionDep
+    invite_id: uuid.UUID, access: AsAdmin, principal: PrincipalDep, session: SessionDep
 ) -> InviteCreated:
     """Replace the link of a pending invite, for example when it was lost.
 
     The previous link stops working; the new one is shown once and the invite
-    gets a new expiry.
+    gets a new expiry. A new link of an invite beyond the minimum needs a
+    browser session, like creating it.
     """
-    invite = await regenerate_invite(session, access, invite_id)
+    invite = await regenerate_invite(session, access, invite_id, principal)
     await session.commit()
     return invite
