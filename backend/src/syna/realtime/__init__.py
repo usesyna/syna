@@ -1,0 +1,115 @@
+"""Realtime: one WebSocket event stream per signed-in person, for every domain.
+
+A domain publishes an event to an *audience*; each API process delivers it to
+the people connected to it who belong to that audience at that moment. Access
+is never frozen into an event: it is resolved again at every delivery and at
+every replay, so losing access stops the events at once.
+
+Public API
+----------
+Audiences:
+
+* :func:`to_users`: explicit people, optionally only while they have access to
+  a workspace.
+* :func:`to_workspace`: every member of a workspace with access.
+* :func:`to_project`: everyone who sees content of a project at a level
+  (``syna.permissions``).
+* :func:`to_audience` and :func:`register_audience`: a kind owned by a domain,
+  for audiences that are neither of the above (the readers of a conversation).
+  The resolver receives the connected users and returns the ones who may see
+  the target.
+
+Publishing, with the session of the change:
+
+* :func:`publish`: a durable event. It is stored for :data:`EVENT_RETENTION`
+  and gets a sequence number, so a client that reconnects receives what it
+  missed. Call it after the writes of the change, right before the commit.
+* :func:`publish_ephemeral`: an event for whoever is connected (typing,
+  presence): small, not stored, without a sequence.
+
+Both are sent when the transaction commits and vanish if it rolls back. A
+payload is the same for every recipient: never put in it what only some of
+them may see.
+
+Presence:
+
+* :func:`presence_of`: ``online``, ``away`` or ``offline`` for some users,
+  derived from the live connections of every process.
+
+Messages from clients:
+
+* :func:`client_message`: register the handler of a message type sent by
+  clients over their stream (``@client_message("typing")``).
+
+Protocol
+--------
+``GET /api/v1/realtime`` upgrades to a WebSocket, authenticated by the session
+cookie. Every frame is a JSON object ``{"type", "seq", "at", "workspace_id",
+"data"}``. ``seq`` is set on durable events and grows in commit order; the
+cursor of a client is the highest ``seq`` it has received in any frame.
+
+Server frames besides the events of the domains:
+
+* ``hello`` (first frame): ``seq`` is the cursor the stream continues from,
+  ``data`` is ``{"user_id", "resumed", "heartbeat_interval"}``. When
+  ``resumed`` is false the client loads its state through the REST API;
+  everything after ``seq`` then arrives on the stream.
+* ``heartbeat`` every :data:`HEARTBEAT_INTERVAL` seconds, with the newest
+  ``seq``: it keeps the cursor fresh and tells the client the stream is alive.
+* ``pong``: the answer to a client ``ping``.
+* ``error``: a client message was refused, ``data`` is ``{"request", "detail"}``.
+* ``presence.changed`` (ephemeral): ``{"user_id", "presence"}``, to the people
+  sharing a workspace with the user.
+* ``access.changed`` (ephemeral): ``{"workspace_id"}``: what the person reaches
+  in the workspace changed, lists should be loaded again.
+
+Client frames: ``{"type": "ping"}``, ``{"type": "presence", "state": "active" |
+"away"}`` and the types registered with :func:`client_message`.
+
+Resuming: reconnect with ``?cursor=<seq>``. If the events after the cursor are
+still stored, ``hello`` says ``resumed: true`` and they are replayed in order,
+filtered by the access the person has now. Otherwise ``resumed`` is false.
+
+Close codes: ``4401`` the session is missing or has ended (signed out,
+password changed, account deactivated): sign in again. ``4408`` the client
+read too slowly: reconnect with the cursor. ``1013`` try again later.
+
+Revocation: a suspended or removed member stops receiving the events of the
+workspace because audiences are resolved at delivery; the stream of an ended
+session is closed as soon as the change is committed, and sessions are checked
+again at every heartbeat.
+"""
+
+from syna.realtime.audience import (
+    Audience,
+    register_audience,
+    resolve,
+    to_audience,
+    to_project,
+    to_users,
+    to_workspace,
+)
+from syna.realtime.hub import Hub, client_message, hub
+from syna.realtime.presence import HEARTBEAT_INTERVAL, Presence, presence_of
+from syna.realtime.publishing import EVENT_RETENTION, publish, publish_ephemeral
+
+__all__ = [
+    "EVENT_RETENTION",
+    "HEARTBEAT_INTERVAL",
+    "Audience",
+    "Hub",
+    "Presence",
+    "client_message",
+    "hub",
+    "presence_of",
+    "publish",
+    "publish_ephemeral",
+    "register_audience",
+    "resolve",
+    "to_audience",
+    "to_project",
+    "to_users",
+    "to_workspace",
+]
+
+CAPABILITIES = ("realtime",)

@@ -1,0 +1,117 @@
+"""Presence, derived from the live connections of every API process.
+
+A person is ``online`` while one of their connections is active, ``away`` while
+they are connected but idle everywhere, ``offline`` otherwise. Each process
+refreshes the rows of its own connections; a row that is no longer refreshed
+(a process that died) stops counting after :data:`PRESENCE_TTL`.
+"""
+
+import uuid
+from collections.abc import Collection
+from datetime import timedelta
+from typing import Literal
+
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import permissions
+from syna.auth.principal import Principal
+from syna.realtime.audience import to_workspace
+from syna.realtime.models import RealtimeConnection
+from syna.realtime.publishing import publish_ephemeral
+
+Presence = Literal["online", "away", "offline"]
+
+# Seconds between two heartbeats of a process: frames to its clients, refresh of its rows.
+HEARTBEAT_INTERVAL = 20.0
+PRESENCE_TTL = timedelta(seconds=3 * HEARTBEAT_INTERVAL)
+
+# First key of the advisory locks taken per user while their presence changes.
+_PRESENCE_LOCK = 0x7379
+
+_LIVE = RealtimeConnection.last_seen_at > func.now() - PRESENCE_TTL
+
+
+async def presence_of(
+    session: AsyncSession, user_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, Presence]:
+    """The presence of each of these users."""
+    presence: dict[uuid.UUID, Presence] = dict.fromkeys(user_ids, "offline")
+    if not user_ids:
+        return presence
+    rows = await session.execute(
+        select(RealtimeConnection.user_id, func.bool_or(RealtimeConnection.active))
+        .where(RealtimeConnection.user_id.in_(user_ids), _LIVE)
+        .group_by(RealtimeConnection.user_id)
+    )
+    for user_id, active in rows:
+        presence[user_id] = "online" if active else "away"
+    return presence
+
+
+async def _presence_before_change(session: AsyncSession, user_id: uuid.UUID) -> Presence:
+    """The current presence, with the user locked until the transaction ends.
+
+    Two connections of a person changing at the same time would otherwise each
+    see the other unchanged, and the change of presence would never be announced.
+    """
+    await session.execute(
+        select(func.pg_advisory_xact_lock(_PRESENCE_LOCK, func.hashtext(str(user_id))))
+    )
+    return (await presence_of(session, [user_id]))[user_id]
+
+
+async def _announce_change(session: AsyncSession, user_id: uuid.UUID, before: Presence) -> None:
+    """Tell the people sharing a workspace with the user when their presence changed."""
+    after = (await presence_of(session, [user_id]))[user_id]
+    if after == before:
+        return
+    workspaces = permissions.workspace_scope(Principal(user_id=user_id)).subquery()
+    for workspace_id in await session.scalars(select(workspaces.c.workspace_id)):
+        await publish_ephemeral(
+            session,
+            "presence.changed",
+            {"user_id": user_id, "presence": after},
+            to_workspace(workspace_id),
+        )
+
+
+async def connect(
+    session: AsyncSession, hub_id: uuid.UUID, connection_id: uuid.UUID, user_id: uuid.UUID
+) -> None:
+    before = await _presence_before_change(session, user_id)
+    session.add(RealtimeConnection(id=connection_id, hub_id=hub_id, user_id=user_id))
+    await session.flush()
+    await _announce_change(session, user_id, before)
+
+
+async def set_active(
+    session: AsyncSession, connection_id: uuid.UUID, user_id: uuid.UUID, active: bool
+) -> None:
+    before = await _presence_before_change(session, user_id)
+    await session.execute(
+        update(RealtimeConnection)
+        .where(RealtimeConnection.id == connection_id)
+        .values(active=active)
+    )
+    await _announce_change(session, user_id, before)
+
+
+async def disconnect(session: AsyncSession, connection_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    before = await _presence_before_change(session, user_id)
+    await session.execute(delete(RealtimeConnection).where(RealtimeConnection.id == connection_id))
+    await _announce_change(session, user_id, before)
+
+
+async def refresh(session: AsyncSession, hub_id: uuid.UUID) -> None:
+    await session.execute(
+        update(RealtimeConnection)
+        .where(RealtimeConnection.hub_id == hub_id)
+        .values(last_seen_at=func.now())
+    )
+
+
+async def prune(session: AsyncSession) -> int:
+    """Delete the rows of connections whose process stopped refreshing them."""
+    result = await session.execute(delete(RealtimeConnection).where(~_LIVE))
+    return result.rowcount
