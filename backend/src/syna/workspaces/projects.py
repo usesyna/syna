@@ -23,6 +23,7 @@ from syna.workspaces.schemas import (
     ProjectMemberUpdate,
     ProjectOut,
     ProjectUpdate,
+    ProjectUpdated,
 )
 
 router = APIRouter(tags=["projects"])
@@ -68,20 +69,38 @@ async def get_project(access: AsProjectMember, session: SessionDep) -> ProjectOu
     return service.project_out(project, access.role)
 
 
-@router.patch("/projects/{project_id}")
+@router.patch("/projects/{project_id}", responses=responses(409))
 async def update_project(
     payload: ProjectUpdate, access: AsProjectAdmin, session: SessionDep
-) -> ProjectOut:
-    project = await service.update_project(
+) -> ProjectUpdated:
+    """Change the fields present in the body.
+
+    Changing the visibility from ``private`` to ``workspace`` gives every member
+    of the workspace access: preview it with ``dry_run`` (who gains access, by
+    role and clearance), then send ``confirm_widening: true``. Without it the
+    answer is 409 ``project.widening_confirmation_required`` with the preview in
+    ``params.visibility_change``. Narrowing needs no confirmation.
+    """
+    project, change, applied = await service.update_project(
         session,
         access,
         name=payload.name,
         visibility=payload.visibility,
         default_level_rank=payload.default_level_rank,
         fact_review_mode=payload.fact_review_mode,
+        confirm_widening=payload.confirm_widening,
+        dry_run=payload.dry_run,
     )
-    await session.commit()
-    return service.project_out(project, access.role)
+    updated = ProjectUpdated(
+        **service.project_out(project, access.role).model_dump(),
+        applied=applied,
+        visibility_change=change,
+    )
+    if applied:
+        await session.commit()
+    else:
+        await session.rollback()
+    return updated
 
 
 # --- Members ----------------------------------------------------------------

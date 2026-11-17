@@ -92,6 +92,69 @@ def test_session_cookie_is_secure_when_the_base_url_is_https() -> None:
     assert http.secure_cookies is False
 
 
+async def test_json_endpoints_refuse_what_a_form_can_send(api: Api) -> None:
+    owner = await api.setup()
+    for content_type in ("text/plain", "application/x-www-form-urlencoded", "multipart/form-data"):
+        response = await owner.client.post(
+            "/workspaces",
+            content=b'{"name": "Forged"}',
+            headers={"Content-Type": content_type},
+        )
+        assert response.status_code == 422, content_type
+    assert [w["name"] for w in (await owner.client.get("/workspaces")).json()] == ["Olivia Owner"]
+
+
+async def test_cookie_requests_from_another_site_are_refused(api: Api, world: World) -> None:
+    owner = world.owner.client
+    evil = {"Origin": "https://evil.example.com"}
+    refused = {
+        "detail": "This request comes from another site",
+        "code": "auth.cross_site_request",
+        "params": {},
+    }
+
+    # A JSON write, a write without a body and an upload, sent with the session cookie.
+    for request in (
+        owner.post("/workspaces", json={"name": "Forged"}, headers=evil),
+        owner.delete(f"/workspaces/{world.acme}/members/{world.viewer.id}", headers=evil),
+        owner.post(
+            f"/projects/{world.general}/attachments",
+            files={"file": ("a.png", b"\x89PNG data", "image/png")},
+            data={"level_rank": "0"},
+            headers=evil,
+        ),
+        owner.post("/workspaces", json={"name": "Forged"}, headers={"Origin": "null"}),
+        owner.post("/workspaces", json={"name": "Forged"}, headers={"Sec-Fetch-Site": "same-site"}),
+        owner.post(
+            "/workspaces", json={"name": "Forged"}, headers={"Sec-Fetch-Site": "cross-site"}
+        ),
+    ):
+        response = await request
+        assert (response.status_code, response.json()) == (403, refused)
+    names = [w["name"] for w in (await owner.get("/workspaces")).json()]
+    assert "Forged" not in names
+    assert (await owner.get(f"/workspaces/{world.acme}/members")).status_code == 200
+
+    # Reading is not affected; the web application, the API's own host and clients that
+    # send neither header (not a browser) are.
+    assert (await owner.get("/auth/me", headers=evil)).status_code == 200
+    for headers in (
+        {"Origin": "http://localhost:5180"},
+        {"Origin": "http://test"},
+        {"Sec-Fetch-Site": "same-origin"},
+        {},
+    ):
+        created = await owner.post("/workspaces", json={"name": "Allowed"}, headers=headers)
+        assert created.status_code == 201, headers
+
+    # A token is not sent by browsers on their own; public pages and webhooks have no session.
+    token_client, _ = await api.token(world.owner)
+    created = await token_client.post("/workspaces", json={"name": "By token"}, headers=evil)
+    assert created.status_code == 201
+    hook = await owner.post("/hooks/unknown", content=b"{}", headers=evil)
+    assert (hook.status_code, hook.json()["code"]) != (403, "auth.cross_site_request")
+
+
 async def test_setup_works_only_once(api: Api, anonymous: AsyncClient) -> None:
     await api.setup()
 

@@ -18,9 +18,11 @@ conversation) is read only by the members of that audience, whatever their role.
 * ``readable_items(principal, workspace_id=, project_id=)``: ``SELECT`` of the
   items the principal can read, ready for more filters.
 * ``get_readable(session, principal, item_id)``: one item or ``ItemNotFound``.
-* ``resolve_references(session, principal, item_ids)``: for citations and
-  links: each id becomes ``AVAILABLE`` (with the item), ``RESTRICTED`` or
-  ``REMOVED``. Render the last two as placeholders with no title, snippet or count.
+* ``resolve_references(session, principal, item_ids, workspace_id=)``: for
+  citations and links: each id becomes ``AVAILABLE`` (with the item),
+  ``REMOVED`` (in a trash the caller can read) or ``RESTRICTED`` (anything else,
+  missing ids included). Render the last two as placeholders with no title,
+  snippet or count.
 * ``evidence_of(session, principal, fact_ids)`` / ``facts_of(session, principal,
   item_id)``: evidence of facts and facts derived from an item, with at most one
   placeholder for what the caller cannot see.

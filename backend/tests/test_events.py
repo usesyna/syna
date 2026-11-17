@@ -243,7 +243,9 @@ async def test_workspace_changes_are_recorded_in_the_workspace_log(api: Api, wor
     await owner.patch(member, json={"role": "editor", "clearance_rank": 20})
     await owner.patch(member, json={"status": "suspended"})
     await owner.patch(member, json={"status": "active"})
-    await owner.patch(f"/projects/{world.secret}", json={"visibility": "workspace"})
+    await owner.patch(
+        f"/projects/{world.secret}", json={"visibility": "workspace", "confirm_widening": True}
+    )
     await owner.patch(f"/projects/{world.secret}", json={"default_level_rank": 0, "name": "Open"})
     project_member = f"/projects/{world.secret}/members"
     await owner.post(project_member, json={"user_id": str(world.viewer.id)})

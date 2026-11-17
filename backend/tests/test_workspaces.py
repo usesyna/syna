@@ -325,6 +325,7 @@ async def test_admin_creates_and_updates_projects(world: World) -> None:
             "visibility": "workspace",
             "default_level_rank": 0,
             "fact_review_mode": "queue",
+            "confirm_widening": True,
         },
     )
     assert updated.status_code == 200
@@ -334,8 +335,70 @@ async def test_admin_creates_and_updates_projects(world: World) -> None:
         "visibility": "workspace",
         "default_level_rank": 0,
         "fact_review_mode": "queue",
+        "applied": True,
+        "visibility_change": {
+            "from_visibility": "private",
+            "to_visibility": "workspace",
+            "gained_total": 2,
+            "gained_access": [
+                {"role": "editor", "clearance_rank": 10, "count": 1},
+                {"role": "viewer", "clearance_rank": 0, "count": 1},
+            ],
+        },
     }
     assert (await world.viewer.client.get(f"/projects/{project['id']}")).json()["role"] == "viewer"
+
+
+async def test_widening_a_project_needs_a_preview_and_a_confirmation(
+    api: Api, world: World
+) -> None:
+    url = f"/projects/{world.secret}"
+    gained = {
+        "from_visibility": "private",
+        "to_visibility": "workspace",
+        "gained_total": 2,
+        "gained_access": [
+            {"role": "editor", "clearance_rank": 10, "count": 1},
+            {"role": "viewer", "clearance_rank": 0, "count": 1},
+        ],
+    }
+
+    refused = await world.admin.client.patch(url, json={"visibility": "workspace"})
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "project.widening_confirmation_required"
+    assert refused.json()["params"] == {"visibility_change": gained}
+    assert (await world.editor.client.get(url)).status_code == 404
+
+    preview = await world.admin.client.patch(url, json={"visibility": "workspace", "dry_run": True})
+    assert preview.status_code == 200
+    assert (preview.json()["applied"], preview.json()["visibility"]) == (False, "private")
+    assert preview.json()["visibility_change"] == gained
+    assert (await world.editor.client.get(url)).status_code == 404
+    assert await api.audit(world.owner, world.acme, action="project.change_visibility") == []
+
+    applied = await world.admin.client.patch(
+        url, json={"visibility": "workspace", "confirm_widening": True}
+    )
+    assert applied.status_code == 200, applied.text
+    assert (applied.json()["applied"], applied.json()["visibility"]) == (True, "workspace")
+    assert (await world.editor.client.get(url)).status_code == 200
+    [event] = await api.audit(world.owner, world.acme, action="project.change_visibility")
+    assert event["metadata"]["gained_access"] == 2
+    assert event["metadata"]["gained_by_role_and_clearance"] == gained["gained_access"]
+
+    # Narrowing needs no confirmation.
+    narrowed = await world.admin.client.patch(url, json={"visibility": "private"})
+    assert narrowed.status_code == 200, narrowed.text
+    assert narrowed.json()["visibility_change"]["gained_total"] == 0
+    assert (await world.editor.client.get(url)).status_code == 404
+
+    # Widening is confirmed even when nobody is there yet to gain access.
+    for member in (world.editor, world.viewer):
+        removed = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{member.id}")
+        assert removed.status_code == 204
+    empty = await world.admin.client.patch(url, json={"visibility": "workspace"})
+    assert empty.status_code == 409
+    assert empty.json()["params"]["visibility_change"]["gained_total"] == 0
 
 
 async def test_project_slug_is_unique_per_workspace(api: Api, world: World) -> None:
