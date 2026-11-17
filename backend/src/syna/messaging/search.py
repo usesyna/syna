@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.messaging.access import readable_conversations
 from syna.messaging.messages import serialize
 from syna.messaging.models import Conversation, Message, MessageAttachment
-from syna.messaging.schemas import SearchPage
+from syna.messaging.schemas import MessageSearchPage
 from syna.permissions import Principal
 from syna.storage.models import Attachment
 
@@ -27,7 +27,7 @@ async def search_messages(
     has_attachment: bool | None = None,
     limit: int = 20,
     offset: int = 0,
-) -> SearchPage:
+) -> MessageSearchPage:
     """Messages matching the words of ``query`` (quotes, ``or`` and ``-word`` work), newest
     first. Nothing says how many messages matched in conversations the caller cannot read."""
     readable = (
@@ -63,4 +63,6 @@ async def search_messages(
         )
         stmt = stmt.where(attached if has_attachment else ~attached)
     rows = list(await session.scalars(stmt))
-    return SearchPage(items=await serialize(session, rows[:limit]), has_more=len(rows) > limit)
+    return MessageSearchPage(
+        items=await serialize(session, rows[:limit]), has_more=len(rows) > limit
+    )

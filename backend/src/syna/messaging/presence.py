@@ -9,12 +9,13 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import HTTPException, status
+from fastapi import status
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions, realtime
+from syna.errors import ApiError
 from syna.messaging.access import ConversationAccess, recipients, require_access
 from syna.messaging.models import UserStatus
 from syna.messaging.schemas import PresenceOut, StatusOut, StatusUpdate, TypingIn
@@ -55,8 +56,10 @@ async def set_status(
         await clear_status(session, user_id)
         return None
     if payload.expires_at is not None and payload.expires_at <= datetime.now(UTC):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "The expiry must be in the future"
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "messaging.status_expiry_in_past",
+            "The expiry must be in the future",
         )
     values = {"text": payload.text, "emoji": payload.emoji, "expires_at": payload.expires_at}
     await session.execute(

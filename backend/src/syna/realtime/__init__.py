@@ -62,7 +62,9 @@ Server frames besides the events of the domains:
 * ``heartbeat`` every :data:`HEARTBEAT_INTERVAL` seconds, with the newest
   ``seq``: it keeps the cursor fresh and tells the client the stream is alive.
 * ``pong``: the answer to a client ``ping``.
-* ``error``: a client message was refused, ``data`` is ``{"request", "detail"}``.
+* ``error``: a client message was refused, ``data`` is ``{"request", "detail",
+  "code", "params"}``: the type of the client message and the fields of an API
+  error body (``syna.errors``).
 * ``presence.changed`` (ephemeral): ``{"user_id", "presence"}``, to the people
   sharing a workspace with the user.
 * ``access.changed`` (ephemeral): ``{"workspace_id"}``: what the person reaches

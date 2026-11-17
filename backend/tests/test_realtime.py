@@ -6,7 +6,7 @@ import uuid
 from datetime import timedelta
 
 import pytest
-from fastapi import FastAPI, HTTPException, WebSocket
+from fastapi import FastAPI, WebSocket
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import connect
@@ -16,6 +16,7 @@ from syna import realtime
 from syna.auth.models import UserSession
 from syna.auth.principal import SESSION_COOKIE, Principal
 from syna.db import SessionLocal
+from syna.errors import ApiError
 from syna.realtime import presence, tasks
 from syna.realtime.hub import CLOSE_SLOW_CONSUMER, CLOSE_UNAUTHENTICATED, QUEUE_SIZE, Connection
 from syna.realtime.hub import serve as serve_stream
@@ -28,10 +29,15 @@ from .conftest import Actor, Streams, World, serve_app
 @realtime.client_message("test.echo")
 async def echo(session: AsyncSession, principal: Principal, message: dict) -> None:
     if message["text"] == "forbidden":
-        raise HTTPException(403, "Not for you")
+        raise ApiError(403, "test.forbidden", "Not for you", params={"reason": "text"})
     await realtime.publish_ephemeral(
         session, "test.echoed", {"text": message["text"]}, realtime.to_users([principal.user_id])
     )
+
+
+def error(request: str | None, code: str, detail: str, **params: object) -> dict:
+    """The data of an ``error`` frame."""
+    return {"request": request, "detail": detail, "code": code, "params": params}
 
 
 async def publish(db: AsyncSession, type: str, recipients: Recipients, **data: object) -> int:
@@ -100,10 +106,10 @@ async def test_clients_can_ping_and_send_registered_messages(
     [echoed] = [frame for frame in frames if frame["type"] == "test.echoed"]
     assert (echoed["data"], echoed["seq"]) == ({"text": "hello"}, None)
     assert [frame["data"] for frame in frames if frame["type"] == "error"] == [
-        {"request": "test.echo", "detail": "Not for you"},
-        {"request": "test.echo", "detail": "Invalid message"},
-        {"detail": "Unknown message type"},
-        {"detail": "Unknown message type"},
+        error("test.echo", "test.forbidden", "Not for you", reason="text"),
+        error("test.echo", "realtime.invalid_message", "Invalid message"),
+        error(None, "realtime.unknown_message", "Unknown message type"),
+        error(None, "realtime.unknown_message", "Unknown message type"),
     ]
 
 

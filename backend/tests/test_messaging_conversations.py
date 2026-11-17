@@ -295,7 +295,10 @@ async def test_lowering_the_level_or_going_public_is_explicit_and_audited(
         "widening": True,
     }
     assert refused.status_code == 409
-    assert "audience preview" in refused.json()["detail"]
+    assert (refused.json()["code"], refused.json()["params"]) == (
+        "conversation.confirmation_required",
+        {"change": "level"},
+    )
     await assert_hidden(world.editor, world.acme, channel)
 
     lowered = await world.admin.client.patch(url, json={"level_rank": 10, "confirm_widening": True})

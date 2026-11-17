@@ -25,13 +25,14 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, status
 from sqlalchemy import Row, Select, and_, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions, realtime
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
+from syna.errors import ApiError, declares
 from syna.messaging.models import Conversation, ConversationKind, ConversationMember
 from syna.permissions import Principal, Role
 
@@ -138,7 +139,9 @@ async def require_access(
     """The caller's access to the conversation; 404 when they cannot read it."""
     access = await get_access(session, principal, conversation_id)
     if access is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND, "conversation.not_found", "Conversation not found"
+        )
     return access
 
 
@@ -176,6 +179,7 @@ async def readers(
     return allowed & await member_ids(session, conversation.id, allowed) if allowed else set()
 
 
+@declares(404)
 async def conversation_access(
     conversation_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> ConversationAccess:

@@ -3,11 +3,12 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, UploadFile, status
+from fastapi import APIRouter, Depends, Path, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
+from syna.errors import ApiError, declares, responses
 from syna.messaging import messages
 from syna.messaging.access import ConversationAccess, ConversationDep
 from syna.messaging.models import Message
@@ -30,6 +31,11 @@ PageSize = Annotated[int, Query(ge=1, le=200)]
 EmojiPath = Annotated[str, Path(min_length=1, max_length=64, pattern=r"^\S+$")]
 
 
+def _one_anchor(detail: str) -> ApiError:
+    return ApiError(status.HTTP_422_UNPROCESSABLE_CONTENT, "messaging.one_anchor", detail)
+
+
+@declares(404)
 async def message_access(
     message_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> tuple[Message, ConversationAccess]:
@@ -40,7 +46,11 @@ async def message_access(
 MessageDep = Annotated[tuple[Message, ConversationAccess], Depends(message_access)]
 
 
-@router.post("/conversations/{conversation_id}/messages", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/conversations/{conversation_id}/messages",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(404, 409, 422),
+)
 async def post_message(
     payload: MessageCreate, access: ConversationDep, session: SessionDep
 ) -> MessageOut:
@@ -58,7 +68,7 @@ async def post_message(
     return await messages.serialize_one(session, message)
 
 
-@router.get("/conversations/{conversation_id}/messages")
+@router.get("/conversations/{conversation_id}/messages", responses=responses(404, 422))
 async def list_messages(
     access: ConversationDep,
     session: SessionDep,
@@ -71,9 +81,7 @@ async def list_messages(
 ) -> MessagePage:
     """A page of the history of a conversation: the newest messages by default."""
     if sum(anchor is not None for anchor in (before, after, around)) > 1:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "Use one of before, after and around"
-        )
+        raise _one_anchor("Use one of before, after and around")
     return await messages.history(
         session, access.conversation, before=before, after=after, around=around, limit=limit
     )
@@ -87,6 +95,7 @@ async def list_pinned_messages(access: ConversationDep, session: SessionDep) -> 
 @router.post(
     "/conversations/{conversation_id}/attachments",
     status_code=status.HTTP_201_CREATED,
+    responses=responses(409, 413),
 )
 async def upload_message_attachment(
     file: UploadFile, access: ConversationDep, session: SessionDep
@@ -102,7 +111,7 @@ async def upload_message_attachment(
 @router.get(
     "/conversations/{conversation_id}/attachments/{attachment_id}/content",
     response_class=StreamingResponse,
-    responses={200: {"content": {"application/octet-stream": {}}}},
+    responses={200: {"content": {"application/octet-stream": {}}}, **responses(404)},
 )
 async def download_message_attachment(
     attachment_id: uuid.UUID, access: ConversationDep, session: SessionDep
@@ -116,7 +125,7 @@ async def get_message(found: MessageDep, session: SessionDep) -> MessageOut:
     return await messages.get_message(session, found[0])
 
 
-@router.patch("/messages/{message_id}")
+@router.patch("/messages/{message_id}", responses=responses(403, 409, 422))
 async def edit_message(
     payload: MessageUpdate, found: MessageDep, session: SessionDep
 ) -> MessageOut:
@@ -127,7 +136,9 @@ async def edit_message(
     return await messages.serialize_one(session, message)
 
 
-@router.delete("/messages/{message_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/messages/{message_id}", status_code=status.HTTP_204_NO_CONTENT, responses=responses(403)
+)
 async def delete_message(found: MessageDep, session: SessionDep) -> None:
     message, access = found
     await messages.delete_message(session, access, message)
@@ -140,7 +151,7 @@ async def list_message_revisions(found: MessageDep, session: SessionDep) -> list
     return await messages.list_revisions(session, found[0])
 
 
-@router.get("/messages/{message_id}/thread")
+@router.get("/messages/{message_id}/thread", responses=responses(404, 422))
 async def get_thread(
     found: MessageDep,
     session: SessionDep,
@@ -150,26 +161,34 @@ async def get_thread(
 ) -> ThreadOut:
     """The thread of a message: its first message and a page of the replies."""
     if before is not None and after is not None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Use one of before and after")
+        raise _one_anchor("Use one of before and after")
     message, access = found
     return await messages.thread(session, access, message, before=before, after=after, limit=limit)
 
 
-@router.put("/messages/{message_id}/reactions/{emoji}", status_code=status.HTTP_204_NO_CONTENT)
+@router.put(
+    "/messages/{message_id}/reactions/{emoji}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(409),
+)
 async def add_reaction(emoji: EmojiPath, found: MessageDep, session: SessionDep) -> None:
     message, access = found
     await messages.set_reaction(session, access, message, emoji, present=True)
     await session.commit()
 
 
-@router.delete("/messages/{message_id}/reactions/{emoji}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/messages/{message_id}/reactions/{emoji}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(409),
+)
 async def remove_reaction(emoji: EmojiPath, found: MessageDep, session: SessionDep) -> None:
     message, access = found
     await messages.set_reaction(session, access, message, emoji, present=False)
     await session.commit()
 
 
-@router.put("/messages/{message_id}/pin")
+@router.put("/messages/{message_id}/pin", responses=responses(409))
 async def pin_message(found: MessageDep, session: SessionDep) -> MessageOut:
     message, access = found
     await messages.set_pinned(session, access, message, True)
@@ -177,7 +196,7 @@ async def pin_message(found: MessageDep, session: SessionDep) -> MessageOut:
     return await messages.serialize_one(session, message)
 
 
-@router.delete("/messages/{message_id}/pin")
+@router.delete("/messages/{message_id}/pin", responses=responses(409))
 async def unpin_message(found: MessageDep, session: SessionDep) -> MessageOut:
     message, access = found
     await messages.set_pinned(session, access, message, False)

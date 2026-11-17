@@ -11,11 +11,12 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from fastapi import HTTPException, status
+from fastapi import status
 from sqlalchemy import ScalarSelect, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime
+from syna.errors import ApiError
 from syna.messaging.access import (
     ConversationAccess,
     access_from_row,
@@ -36,11 +37,11 @@ from syna.messaging.models import (
     NotifyLevel,
 )
 from syna.messaging.schemas import (
-    AudiencePreview,
     ChannelCreate,
+    ConversationAudiencePreview,
+    ConversationMemberOut,
     ConversationOut,
     ConversationUpdate,
-    MemberOut,
     MembershipOut,
 )
 from syna.permissions import Principal, ProjectAccess, WorkspaceAccess
@@ -56,12 +57,18 @@ UNREAD_CAP = 1000
 IN_TIMELINE = or_(Message.thread_root_id.is_(None), Message.broadcast)
 
 
-def _conflict(detail: str) -> HTTPException:
-    return HTTPException(status.HTTP_409_CONFLICT, detail)
+def _conflict(code: str, detail: str, **params: object) -> ApiError:
+    return ApiError(status.HTTP_409_CONFLICT, f"conversation.{code}", detail, params=params)
 
 
-def _forbidden(detail: str) -> HTTPException:
-    return HTTPException(status.HTTP_403_FORBIDDEN, detail)
+def _forbidden(code: str, detail: str) -> ApiError:
+    return ApiError(status.HTTP_403_FORBIDDEN, f"conversation.{code}", detail)
+
+
+def _unprocessable(code: str, detail: str, **params: object) -> ApiError:
+    return ApiError(
+        status.HTTP_422_UNPROCESSABLE_CONTENT, f"conversation.{code}", detail, params=params
+    )
 
 
 def _is_channel(conversation: Conversation) -> bool:
@@ -70,13 +77,15 @@ def _is_channel(conversation: Conversation) -> bool:
 
 def _require_channel(conversation: Conversation) -> None:
     if not _is_channel(conversation):
-        raise _conflict("A direct conversation has no settings and a fixed set of people")
+        raise _conflict(
+            "not_a_channel", "A direct conversation has no settings and a fixed set of people"
+        )
 
 
 def _require_manager(access: ConversationAccess) -> None:
     _require_channel(access.conversation)
     if not access.can_manage:
-        raise _forbidden("This action requires a manager of the channel")
+        raise _forbidden("manager_required", "This action requires a manager of the channel")
 
 
 def _project_access(access: ConversationAccess) -> ProjectAccess:
@@ -379,7 +388,7 @@ async def _ensure_name_free(
     if except_id is not None:
         stmt = stmt.where(Conversation.id != except_id)
     if await session.scalar(stmt) is not None:
-        raise _conflict("A channel with this name already exists")
+        raise _conflict("name_taken", "A channel with this name already exists")
 
 
 async def create_channel(
@@ -387,7 +396,7 @@ async def create_channel(
 ) -> ConversationAccess:
     """Create a channel in a project the caller can edit; they become its first manager."""
     if payload.is_private and not reaches_private(principal):
-        raise _forbidden("This access token cannot create private channels")
+        raise _forbidden("token_not_allowed", "This access token cannot create private channels")
     project = await session.get_one(Project, access.project_id)
     level = project.default_level_rank if payload.level_rank is None else payload.level_rank
     permissions.ensure_can_assign_level(access, level)
@@ -447,17 +456,22 @@ async def open_direct(
     again afterwards. Returns it and whether it was created.
     """
     if not reaches_direct(principal):
-        raise _forbidden("This access token does not reach direct conversations")
+        raise _forbidden(
+            "token_not_allowed", "This access token does not reach direct conversations"
+        )
     participants = sorted({principal.user_id, *user_ids}, key=str)
     if len(participants) > MAX_DIRECT_PARTICIPANTS:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
+        raise _unprocessable(
+            "too_many_participants",
             f"A group conversation has at most {MAX_DIRECT_PARTICIPANTS} people",
+            max=MAX_DIRECT_PARTICIPANTS,
         )
     present = await permissions.members_with_access(session, workspace.workspace_id, participants)
     if len(present) < len(participants):
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, "Someone is not an active member of this workspace"
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND,
+            "conversation.participant_not_found",
+            "Someone is not an active member of this workspace",
         )
     key = direct_key(participants)
     conversation = await session.scalar(
@@ -528,7 +542,7 @@ async def audience_preview(
     *,
     level_rank: int | None,
     is_private: bool | None,
-) -> AudiencePreview:
+) -> ConversationAudiencePreview:
     """What changing the level or the visibility of a channel would do to its audience."""
     _require_manager(access)
     conversation = access.conversation
@@ -542,7 +556,7 @@ async def audience_preview(
         .select_from(Message)
         .where(Message.conversation_id == conversation.id, Message.deleted_at.is_(None))
     )
-    return AudiencePreview(
+    return ConversationAudiencePreview(
         current_readers=len(current),
         new_readers=len(proposed),
         gained_readers=len(proposed - current),
@@ -552,11 +566,13 @@ async def audience_preview(
     )
 
 
-def _require_confirmation(payload: ConversationUpdate, what: str) -> None:
+def _require_confirmation(payload: ConversationUpdate, change: str, what: str) -> None:
     if not payload.confirm_widening:
         raise _conflict(
+            "confirmation_required",
             f"{what} lets more people read the channel and its history: check the audience "
-            "preview and confirm the change"
+            "preview and confirm the change",
+            change=change,
         )
 
 
@@ -605,7 +621,7 @@ async def update(
         permissions.ensure_can_assign_level(_project_access(access), level)
         widening = level < conversation.level_rank
         if widening:
-            _require_confirmation(payload, "Lowering the level")
+            _require_confirmation(payload, "level", "Lowering the level")
         previous, conversation.level_rank = conversation.level_rank, level
         await _emit(
             session,
@@ -619,11 +635,13 @@ async def update(
     if private is not None and private != conversation.is_private:
         if private:
             if access.member is None:
-                raise _conflict("Join the channel before making it private")
+                raise _conflict("membership_required", "Join the channel before making it private")
             if not reaches_private(principal):
-                raise _forbidden("This access token cannot make a channel private")
+                raise _forbidden(
+                    "token_not_allowed", "This access token cannot make a channel private"
+                )
         else:
-            _require_confirmation(payload, "Making the channel public")
+            _require_confirmation(payload, "visibility", "Making the channel public")
         conversation.is_private = private
         await _emit(
             session,
@@ -667,13 +685,15 @@ async def set_archived(session: AsyncSession, access: ConversationAccess, archiv
 # --- Members ----------------------------------------------------------------
 
 
-def member_out(member: ConversationMember) -> MemberOut:
-    return MemberOut(
+def member_out(member: ConversationMember) -> ConversationMemberOut:
+    return ConversationMemberOut(
         user_id=member.user_id, is_manager=member.is_manager, joined_at=member.created_at
     )
 
 
-async def list_members(session: AsyncSession, conversation: Conversation) -> list[MemberOut]:
+async def list_members(
+    session: AsyncSession, conversation: Conversation
+) -> list[ConversationMemberOut]:
     rows = await session.scalars(
         select(ConversationMember)
         .where(ConversationMember.conversation_id == conversation.id)
@@ -722,7 +742,7 @@ async def join(
         return access.member
     _require_channel(conversation)
     if conversation.archived_at is not None:
-        raise _conflict("This channel is archived")
+        raise _conflict("archived", "This channel is archived")
     member = await _add_member(session, conversation, access.user_id)
     await _emit(
         session, conversation, "conversation_member.add", user_id=access.user_id, via="join"
@@ -764,9 +784,9 @@ async def set_member(
         if conversation.is_private or is_manager:
             _require_manager(access)
         elif access.member is None and not access.can_manage:
-            raise _forbidden("Join the channel before adding people to it")
+            raise _forbidden("membership_required", "Join the channel before adding people to it")
         if conversation.archived_at is not None:
-            raise _conflict("This channel is archived")
+            raise _conflict("archived", "This channel is archived")
         allowed = await permissions.readers_of(
             session,
             conversation.workspace_id,
@@ -775,8 +795,8 @@ async def set_member(
             [user_id],
         )
         if not allowed:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
+            raise _unprocessable(
+                "member_not_eligible",
                 "This person cannot access the project of the channel at its level",
             )
         member = await _add_member(session, conversation, user_id, manager=is_manager)
@@ -829,7 +849,8 @@ async def _ensure_not_last_manager(
     managers, members = others.one()
     if members and not managers:
         raise _conflict(
-            "This is the last manager of a private channel: make someone else a manager first"
+            "last_manager",
+            "This is the last manager of a private channel: make someone else a manager first",
         )
 
 
@@ -844,7 +865,9 @@ async def remove_member(
         _require_manager(access)
     member = await _get_member(session, conversation, user_id, lock=True)
     if member is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND, "conversation.member_not_found", "Member not found"
+        )
     await _ensure_not_last_manager(session, conversation, member)
     await session.delete(member)
     await session.flush()
@@ -897,5 +920,5 @@ async def set_preferences(
 
 def require_member(access: ConversationAccess) -> ConversationMember:
     if access.member is None:
-        raise _conflict("Join the channel first")
+        raise _conflict("membership_required", "Join the channel first")
     return access.member

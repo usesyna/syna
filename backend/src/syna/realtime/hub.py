@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 
 import psycopg
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
+from pydantic_core import to_jsonable_python
 from sqlalchemy import func, make_url, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +29,7 @@ from syna.auth.models import User, UserSession
 from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
 from syna.config import get_settings
 from syna.db import SessionLocal
+from syna.errors import ApiError
 from syna.realtime import presence
 from syna.realtime.models import RealtimeEvent
 from syna.realtime.publishing import CHANNEL, frame, notify, publish_ephemeral
@@ -59,7 +61,7 @@ def client_message(type: str) -> Callable[[ClientHandler], ClientHandler]:
 
     The handler runs in its own transaction, committed for it. An
     ``HTTPException`` or a ``ValueError`` is reported to the client as an
-    ``error`` frame.
+    ``error`` frame, with the code of the ``ApiError`` when it is one.
     """
 
     def register(handler: ClientHandler) -> ClientHandler:
@@ -405,7 +407,7 @@ async def _read(websocket: WebSocket, connection: Connection, hub: Hub) -> None:
         elif kind in _client_handlers:
             await _handle(connection, kind, message)
         else:
-            connection.send(frame("error", {"detail": "Unknown message type"}))
+            connection.send(_error(None, "realtime.unknown_message", "Unknown message type"))
 
 
 async def _handle(connection: Connection, kind: str, message: dict[str, Any]) -> None:
@@ -413,13 +415,23 @@ async def _handle(connection: Connection, kind: str, message: dict[str, Any]) ->
         async with SessionLocal() as session:
             await _client_handlers[kind](session, connection.principal, message)
             await session.commit()
+    except ApiError as exc:
+        connection.send(_error(kind, exc.code, exc.detail, exc.params))
     except HTTPException as exc:
-        connection.send(frame("error", {"request": kind, "detail": exc.detail}))
+        connection.send(_error(kind, "realtime.refused", str(exc.detail)))
     except (ValueError, KeyError, TypeError):
-        connection.send(frame("error", {"request": kind, "detail": "Invalid message"}))
+        connection.send(_error(kind, "realtime.invalid_message", "Invalid message"))
     except Exception:
         logger.exception("The handler of %r client messages failed", kind)
-        connection.send(frame("error", {"request": kind, "detail": "The request failed"}))
+        connection.send(_error(kind, "realtime.failed", "The request failed"))
+
+
+def _error(
+    request: str | None, code: str, detail: str, params: dict[str, Any] | None = None
+) -> str:
+    """An ``error`` frame: the body of an API error plus the client message it answers."""
+    data = {"request": request, "detail": detail, "code": code, "params": params or {}}
+    return frame("error", to_jsonable_python(data))
 
 
 # --- Reacting to access changes ---------------------------------------------

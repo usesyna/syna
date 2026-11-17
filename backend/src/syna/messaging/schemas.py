@@ -102,7 +102,7 @@ class ConversationUpdate(BaseModel):
     )
 
 
-class AudiencePreview(BaseModel):
+class ConversationAudiencePreview(BaseModel):
     """Who could read a channel with another level or visibility, before changing it."""
 
     current_readers: int
@@ -113,7 +113,7 @@ class AudiencePreview(BaseModel):
     widening: bool = Field(description="True when the change needs `confirm_widening`.")
 
 
-class MemberOut(BaseModel):
+class ConversationMemberOut(BaseModel):
     user_id: uuid.UUID
     is_manager: bool
     joined_at: datetime
@@ -296,6 +296,6 @@ class TypingIn(BaseModel):
 # --- Search -----------------------------------------------------------------
 
 
-class SearchPage(BaseModel):
+class MessageSearchPage(BaseModel):
     items: list[MessageOut] = Field(description="Newest first.")
     has_more: bool

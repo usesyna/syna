@@ -220,8 +220,18 @@ async def test_typing_reaches_the_readers_of_the_conversation(
     refusals = [(await connected["admin"].expect("error"))["data"] for _ in range(2)]
 
     assert refusals == [
-        {"request": "typing", "detail": "Conversation not found"},
-        {"request": "typing", "detail": "Invalid message"},
+        {
+            "request": "typing",
+            "detail": "Conversation not found",
+            "code": "conversation.not_found",
+            "params": {},
+        },
+        {
+            "request": "typing",
+            "detail": "Invalid message",
+            "code": "realtime.invalid_message",
+            "params": {},
+        },
     ]
     frames = await received(db, connected)
     for name in ("editor", "peer"):

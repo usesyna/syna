@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, status
 
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
+from syna.errors import responses
 from syna.messaging import presence
 from syna.messaging.access import ConversationDep
 from syna.messaging.schemas import PresenceOut, StatusOut, StatusUpdate, TypingIn
@@ -28,7 +29,7 @@ async def get_my_status(principal: PrincipalDep, session: SessionDep) -> StatusO
     return await presence.get_status(session, principal.user_id)
 
 
-@router.put("/messaging/status")
+@router.put("/messaging/status", responses=responses(422))
 async def set_my_status(
     payload: StatusUpdate, principal: PrincipalDep, session: SessionDep
 ) -> StatusOut | None:

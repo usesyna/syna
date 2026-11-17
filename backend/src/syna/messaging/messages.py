@@ -21,12 +21,13 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import HTTPException, status
+from fastapi import status
 from sqlalchemy import Select, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions, realtime
+from syna.errors import ApiError
 from syna.messaging import conversations, notifications
 from syna.messaging.access import (
     ConversationAccess,
@@ -73,12 +74,16 @@ _ROW_LOCK = {"key_share": True}
 _VISIBLE = or_(Message.deleted_at.is_(None), Message.reply_count > 0)
 
 
-def _not_found() -> HTTPException:
-    return HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
+def _not_found() -> ApiError:
+    return ApiError(status.HTTP_404_NOT_FOUND, "message.not_found", "Message not found")
 
 
-def _unprocessable(detail: str) -> HTTPException:
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail)
+def _empty() -> ApiError:
+    return ApiError(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "message.empty",
+        "A message needs some text or a file",
+    )
 
 
 def _require_live(message: Message) -> None:
@@ -88,7 +93,9 @@ def _require_live(message: Message) -> None:
 
 def _require_writable(conversation: Conversation) -> None:
     if conversation.archived_at is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "This conversation is archived")
+        raise ApiError(
+            status.HTTP_409_CONFLICT, "conversation.archived", "This conversation is archived"
+        )
 
 
 # --- References -------------------------------------------------------------
@@ -376,7 +383,7 @@ async def _thread_root(
         # Replying to a reply continues the same thread.
         root = await session.get(Message, root.thread_root_id)
     if root is None or (root.deleted_at is not None and root.reply_count == 0):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Thread not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "message.thread_not_found", "Thread not found")
     await session.refresh(root, with_for_update=_ROW_LOCK)
     return root
 
@@ -416,9 +423,11 @@ async def _attach(
         )
     }
     if len(pending) != len(set(attachment_ids)):
-        raise _unprocessable(
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "message.invalid_attachments",
             "Every attachment must be a file you uploaded to this conversation and have "
-            "not posted yet"
+            "not posted yet",
         )
     for position, attachment_id in enumerate(dict.fromkeys(attachment_ids)):
         pending[attachment_id].message_id = message.id
@@ -443,7 +452,7 @@ async def create_message(
     _require_writable(conversation)
     body = body.strip()
     if not body and not attachment_ids:
-        raise _unprocessable("A message needs some text or a file")
+        raise _empty()
     # Posting locks the conversation: sequences follow the commit order.
     await session.refresh(conversation, with_for_update=_ROW_LOCK)
     root = None
@@ -524,7 +533,9 @@ async def edit_message(
     _require_live(message)
     _require_writable(conversation)
     if message.author_id != access.user_id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only its author can edit a message")
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN, "message.not_author", "Only its author can edit a message"
+        )
     body = body.strip()
     if body == message.body:
         return
@@ -533,7 +544,7 @@ async def edit_message(
             select(MessageAttachment.id).where(MessageAttachment.message_id == message.id).limit(1)
         )
         if has_files is None:
-            raise _unprocessable("A message needs some text or a file")
+            raise _empty()
     session.add(
         MessageRevision(
             message_id=message.id,
@@ -577,8 +588,10 @@ async def delete_message(
     conversation = access.conversation
     _require_live(message)
     if message.author_id != access.user_id and not access.can_manage:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "Only its author or a channel manager can delete a message"
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "message.delete_not_allowed",
+            "Only its author or a channel manager can delete a message",
         )
     root = None
     if message.thread_root_id is not None:
@@ -650,8 +663,11 @@ async def set_reaction(
             )
         )
         if emoji not in used and len(used) >= MAX_REACTIONS:
-            raise HTTPException(
-                status.HTTP_409_CONFLICT, "This message has too many different reactions"
+            raise ApiError(
+                status.HTTP_409_CONFLICT,
+                "message.too_many_reactions",
+                "This message has too many different reactions",
+                params={"max": MAX_REACTIONS},
             )
         changed = await session.scalar(
             insert(MessageReaction)
@@ -697,8 +713,11 @@ async def set_pinned(
             .where(Message.conversation_id == conversation.id, Message.pinned_at.is_not(None))
         )
         if (count or 0) >= MAX_PINS:
-            raise HTTPException(
-                status.HTTP_409_CONFLICT, "This conversation has too many pinned messages"
+            raise ApiError(
+                status.HTTP_409_CONFLICT,
+                "conversation.too_many_pins",
+                "This conversation has too many pinned messages",
+                params={"max": MAX_PINS},
             )
     message.pinned_at = datetime.now(UTC) if pinned else None
     message.pinned_by_id = access.user_id if pinned else None
@@ -837,5 +856,5 @@ async def get_attachment(
         )
     )
     if attachment is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Attachment not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "attachment.not_found", "Attachment not found")
     return attachment

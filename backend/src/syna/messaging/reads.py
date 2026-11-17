@@ -8,11 +8,12 @@ about a conversation they lost is simply absent, and is not counted.
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import HTTPException, status
+from fastapi import status
 from sqlalchemy import func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import realtime
+from syna.errors import ApiError
 from syna.messaging import conversations
 from syna.messaging.access import ConversationAccess, readable_conversations
 from syna.messaging.conversations import IN_TIMELINE
@@ -20,6 +21,13 @@ from syna.messaging.messages import serialize
 from syna.messaging.models import Conversation, ConversationMember, Message, Notification
 from syna.messaging.schemas import MessageOut, NotificationOut, NotificationPage, ReadStateOut
 from syna.permissions import Principal
+
+
+def _notification_not_found() -> ApiError:
+    return ApiError(
+        status.HTTP_404_NOT_FOUND, "messaging.notification_not_found", "Notification not found"
+    )
+
 
 # --- Read state -------------------------------------------------------------
 
@@ -41,7 +49,7 @@ async def _seq_of(session: AsyncSession, conversation: Conversation, message_id:
         )
     )
     if seq is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "message.not_found", "Message not found")
     return seq
 
 
@@ -144,7 +152,7 @@ async def list_notifications(
             )
         ).one_or_none()
         if cursor is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Notification not found")
+            raise _notification_not_found()
         stmt = stmt.where(
             tuple_(Notification.created_at, Notification.id) < tuple_(cursor[0], cursor[1])
         )
@@ -186,7 +194,7 @@ async def set_notification_read(
         select(Notification).where(Notification.id == notification_id, *_readable(principal, None))
     )
     if notification is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Notification not found")
+        raise _notification_not_found()
     if (notification.read_at is not None) != read:
         notification.read_at = datetime.now(UTC) if read else None
         await session.flush()

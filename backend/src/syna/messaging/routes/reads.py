@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
+from syna.errors import responses
 from syna.messaging import reads
 from syna.messaging.access import ConversationDep
 from syna.messaging.schemas import (
@@ -40,7 +41,7 @@ class NotificationsMarked(BaseModel):
     updated: int
 
 
-@router.post("/conversations/{conversation_id}/read")
+@router.post("/conversations/{conversation_id}/read", responses=responses(404, 409))
 async def mark_conversation_read(
     payload: ReadPosition, access: ConversationDep, session: SessionDep
 ) -> ReadStateOut:
@@ -50,7 +51,7 @@ async def mark_conversation_read(
     return state
 
 
-@router.post("/conversations/{conversation_id}/unread")
+@router.post("/conversations/{conversation_id}/unread", responses=responses(404, 409))
 async def mark_conversation_unread(
     payload: UnreadFrom, access: ConversationDep, session: SessionDep
 ) -> ReadStateOut:
@@ -60,7 +61,7 @@ async def mark_conversation_unread(
     return state
 
 
-@router.get("/messaging/notifications")
+@router.get("/messaging/notifications", responses=responses(404))
 async def list_notifications(
     principal: PrincipalDep,
     session: SessionDep,
@@ -82,7 +83,7 @@ async def list_notifications(
     )
 
 
-@router.patch("/messaging/notifications/{notification_id}")
+@router.patch("/messaging/notifications/{notification_id}", responses=responses(404))
 async def update_notification(
     notification_id: uuid.UUID,
     payload: NotificationUpdate,

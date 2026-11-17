@@ -342,3 +342,33 @@ async def test_a_read_only_token_reads_conversations_and_changes_nothing(
     assert {(await request).status_code for request in writes} == {403}
     read = await client.get(f"/conversations/{direct['id']}/messages")
     assert [item["body"] for item in read.json()["items"]] == ["hello"]
+
+
+async def test_refusals_carry_stable_codes(world: World, peer: Actor) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch")
+    private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
+    message = await post(world.editor, channel, "first")
+    messages = f"/conversations/{channel['id']}/messages"
+    stranger = {"user_ids": [str(uuid.uuid4())]}
+
+    refusals = [
+        await world.owner.client.get(f"/conversations/{private['id']}"),
+        await peer.client.post(f"/projects/{world.general}/channels", json={"name": "launch"}),
+        await peer.client.patch(f"/conversations/{channel['id']}", json={"topic": "Mine"}),
+        await peer.client.patch(f"/messages/{message['id']}", json={"body": "edited"}),
+        await peer.client.get(f"/messages/{uuid.uuid4()}"),
+        await peer.client.post(messages, json={"body": "  "}),
+        await peer.client.get(f"{messages}?before={message['id']}&after={message['id']}"),
+        await peer.client.post(f"/workspaces/{world.acme}/direct-conversations", json=stranger),
+    ]
+
+    assert [(response.status_code, response.json()["code"]) for response in refusals] == [
+        (404, "conversation.not_found"),
+        (409, "conversation.name_taken"),
+        (403, "conversation.manager_required"),
+        (403, "message.not_author"),
+        (404, "message.not_found"),
+        (422, "message.empty"),
+        (422, "messaging.one_anchor"),
+        (404, "conversation.participant_not_found"),
+    ]

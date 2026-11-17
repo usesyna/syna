@@ -9,7 +9,7 @@ from pydantic import AwareDatetime
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.messaging import search
-from syna.messaging.schemas import SearchPage
+from syna.messaging.schemas import MessageSearchPage
 from syna.permissions import Role, WorkspaceAccess, require_workspace_role
 
 router = APIRouter()
@@ -28,7 +28,7 @@ async def search_messages(
     has_attachment: bool | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0, le=1000)] = 0,
-) -> SearchPage:
+) -> MessageSearchPage:
     """Full-text search of the messages the caller can read, newest first."""
     return await search.search_messages(
         session,
