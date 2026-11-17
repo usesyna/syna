@@ -24,15 +24,15 @@
   color-scheme: light;
 
   /* Surfaces: solid, quiet, the places where people read and write */
-  --color-canvas: #E3ECE6;          /* base tone of the ambient canvas */
-  --color-canvas-hover: #D7E2DA;    /* hovered row on the canvas */
+  --color-canvas: #D9E5DD;          /* base tone of the ambient canvas */
+  --color-canvas-hover: #CDDBD2;    /* hovered row on the canvas */
   --color-surface: #FCFDFB;         /* paper: pages, tables, forms */
   --color-panel: #F5F8F5;           /* solid docked panels (fallback look) */
   --color-subtle: #F2F6F2;          /* quiet fill on paper: table head, hover */
   --color-muted: #E8EEE9;           /* stronger fill: tracks, kbd, skeletons */
   --color-raised: #FFFFFF;          /* solid raised layer, inputs on glass */
   --color-inverse: #1B2622;         /* tooltips */
-  --color-overlay: rgba(220, 230, 223, 0.5);  /* same as --glass-veil */
+  --color-overlay: rgba(214, 226, 218, 0.5);  /* same as --glass-veil */
   --color-selection: #CDE5DB;
 
   /* Borders: hairlines on solid surfaces */
@@ -122,15 +122,15 @@
   --shadow-control: 0 1px 1px rgba(16, 38, 30, 0.06);
   --shadow-pop: 0 1px 2px rgba(16, 38, 30, 0.10), 0 12px 32px -8px rgba(16, 38, 30, 0.22);
   --shadow-dialog: 0 2px 4px rgba(16, 38, 30, 0.10), 0 28px 64px -16px rgba(16, 38, 30, 0.36);
-  --shadow-sheet: 0 0 0 1px rgba(16, 38, 30, 0.07), 0 1px 2px rgba(16, 38, 30, 0.05), 0 10px 28px -18px rgba(16, 38, 30, 0.2);  /* NEW: paper resting on the canvas */
+  --shadow-sheet: 0 0 0 1px rgba(16, 38, 30, 0.08), 0 1px 2px rgba(16, 38, 30, 0.06), 0 14px 32px -18px rgba(16, 38, 30, 0.3);  /* NEW: paper resting on the canvas */
 
   /* NEW · Ambient canvas: a static light field for glass to sit on */
   --canvas-ambient:
-    radial-gradient(90% 70% at 0% 0%, rgba(255, 255, 255, 0.80) 0%, rgba(255, 255, 255, 0) 60%),
-    radial-gradient(70% 65% at 0% 100%, rgba(13, 92, 75, 0.24) 0%, rgba(13, 92, 75, 0) 64%),
-    radial-gradient(60% 55% at 100% 0%, rgba(244, 150, 108, 0.13) 0%, rgba(244, 150, 108, 0) 62%),
-    radial-gradient(80% 75% at 100% 100%, rgba(13, 92, 75, 0.22) 0%, rgba(13, 92, 75, 0) 64%),
-    linear-gradient(180deg, #E4EDE7 0%, #D4E1D9 100%);
+    radial-gradient(80% 62% at 0% 0%, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0) 62%),
+    radial-gradient(70% 65% at 0% 100%, rgba(13, 92, 75, 0.26) 0%, rgba(13, 92, 75, 0) 64%),
+    radial-gradient(56% 52% at 100% 0%, rgba(244, 150, 108, 0.16) 0%, rgba(244, 150, 108, 0) 62%),
+    radial-gradient(80% 75% at 100% 100%, rgba(13, 92, 75, 0.24) 0%, rgba(13, 92, 75, 0) 64%),
+    linear-gradient(180deg, #DDE8E1 0%, #CCDBD2 100%);
   --canvas-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .06 0 0 0 0 .14 0 0 0 0 .11 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 
   /* NEW · Glass tints: sage white, one alpha per weight */
@@ -138,11 +138,11 @@
   --glass-tint-float: rgba(248, 251, 249, 0.86);
   --glass-tint-modal: rgba(248, 251, 249, 0.70);
   --glass-tint-bar: rgba(252, 253, 251, 0.86);      /* the top bar: paper-coloured, so it vanishes at rest */
-  --glass-solid-chrome: #EDF3EF;    /* opaque stand-ins used by the fallbacks */
+  --glass-solid-chrome: #E9F0EB;    /* opaque stand-ins used by the fallbacks */
   --glass-solid-float: #FFFFFF;
   --glass-solid-modal: #FFFFFF;
   --glass-solid-bar: #FCFDFB;
-  --glass-veil: rgba(220, 230, 223, 0.5);   /* scrim: pulls the backdrop toward the canvas tone */
+  --glass-veil: rgba(214, 226, 218, 0.5);   /* scrim: pulls the backdrop toward the canvas tone */
 
   /* NEW · Glass light: sheen, hairline, inner highlight */
   --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0) 42%);
@@ -152,9 +152,9 @@
   --glass-divider: rgba(16, 38, 30, 0.09);
 
   /* NEW · Glass shadows: tight contact plus soft ambient, three levels */
-  --glass-shadow-1: 0 1px 1px rgba(16, 38, 30, 0.04), 0 10px 28px -14px rgba(16, 38, 30, 0.18);
-  --glass-shadow-2: 0 1px 2px rgba(16, 38, 30, 0.10), 0 14px 36px -10px rgba(16, 38, 30, 0.24);
-  --glass-shadow-3: 0 2px 5px rgba(16, 38, 30, 0.10), 0 32px 72px -18px rgba(16, 38, 30, 0.40);
+  --glass-shadow-1: 0 1px 1px rgba(16, 38, 30, 0.05), 0 8px 22px -12px rgba(16, 38, 30, 0.20);
+  --glass-shadow-2: 0 1px 2px rgba(16, 38, 30, 0.12), 0 12px 28px -10px rgba(16, 38, 30, 0.26);
+  --glass-shadow-3: 0 2px 5px rgba(16, 38, 30, 0.12), 0 28px 56px -18px rgba(16, 38, 30, 0.42);
 
   /* NEW · Fills and text for things that sit on glass */
   --glass-fill-hover: rgba(16, 38, 30, 0.06);
@@ -199,7 +199,7 @@
   --color-on-accent: #2A0D05;
 
   --color-secondary: #1B7F65;
-  --color-secondary-hover: #209173;
+  --color-secondary-hover: #17705A;
   --color-secondary-soft: #13322A;
   --color-secondary-text: #74D1B5;
   --color-on-secondary: #F3FAF7;
@@ -211,7 +211,7 @@
   --color-warning-text: #E8BA55;
   --color-warning-soft: #382A0C;
   --color-danger: #C93B4E;
-  --color-danger-hover: #D64D5F;
+  --color-danger-hover: #B53245;
   --color-danger-text: #F59AA4;
   --color-danger-soft: #3A161B;
   --color-on-danger: #FFFFFF;
@@ -286,9 +286,9 @@
   --glass-rim: rgba(255, 255, 255, 0.075);
   --glass-divider: rgba(255, 255, 255, 0.08);
 
-  --glass-shadow-1: 0 1px 1px rgba(0, 0, 0, 0.3), 0 12px 30px -14px rgba(0, 0, 0, 0.6);
-  --glass-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.45), 0 16px 40px -10px rgba(0, 0, 0, 0.65);
-  --glass-shadow-3: 0 2px 5px rgba(0, 0, 0, 0.45), 0 36px 80px -18px rgba(0, 0, 0, 0.85);
+  --glass-shadow-1: 0 1px 1px rgba(0, 0, 0, 0.3), 0 8px 22px -12px rgba(0, 0, 0, 0.6);
+  --glass-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 28px -10px rgba(0, 0, 0, 0.7);
+  --glass-shadow-3: 0 2px 5px rgba(0, 0, 0, 0.45), 0 28px 56px -18px rgba(0, 0, 0, 0.85);
 
   --glass-fill-hover: rgba(255, 255, 255, 0.06);
   --glass-fill-active: rgba(255, 255, 255, 0.08);
