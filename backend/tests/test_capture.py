@@ -21,6 +21,7 @@ from syna.pages.models import Page
 
 from .conftest import Api, World
 from .test_two_step import enrol
+from .test_two_step_domains import require_two_step
 
 ARTICLE = """<!doctype html><html><head><title>Ignored title</title>
 <meta property="og:title" content="Release notes 4.2"><script>var tracking = 1;</script>
@@ -348,3 +349,15 @@ async def test_capture_bodies_have_their_own_small_limit(world: World) -> None:
     assert response.json()["params"] == {"limit_mb": 1}
     # The longest accepted capture fits.
     await capture(world.editor.client, text="é" * 50_000, note='"' * 10_000)
+
+
+async def test_filing_into_a_workspace_that_requires_two_step(world: World) -> None:
+    await require_two_step(world)
+    added = await capture(world.editor.client, text="Meeting notes")
+
+    held = await world.editor.client.post(
+        f"/capture/{added['id']}/file", json={"project_id": world.general}
+    )
+
+    assert (held.status_code, held.json()["code"]) == (403, "workspace.two_step_required")
+    assert [item["id"] for item in await inbox(world.editor.client)] == [added["id"]]

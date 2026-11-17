@@ -17,6 +17,7 @@ from syna.pages.models import Page
 from .conftest import World
 from .database_support import create_database, create_row
 from .test_page_memory import create, mirror_of, settle
+from .test_two_step_domains import require_two_step
 
 
 async def age(db: AsyncSession, page: dict, days: int) -> None:
@@ -146,3 +147,15 @@ async def test_databases_and_their_rows_are_not_listed(db: AsyncSession, world: 
     result = await stale(world.editor, f"/workspaces/{world.acme}/health/stale-pages")
 
     assert (result["total"], titles(result)) == (1, ["Old notes"])
+
+
+async def test_a_workspace_that_requires_two_step_verification(world: World) -> None:
+    await require_two_step(world)
+
+    for url in (
+        f"/workspaces/{world.acme}/health/stale-pages",
+        f"/projects/{world.general}/health/stale-pages",
+    ):
+        held = await world.editor.client.get(url)
+        assert (held.status_code, held.json()["code"]) == (403, "workspace.two_step_required")
+    await stale(world.owner, f"/workspaces/{world.acme}/health/stale-pages")
