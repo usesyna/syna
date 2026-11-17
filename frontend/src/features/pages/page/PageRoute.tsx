@@ -25,6 +25,7 @@ import { CommentRail, CommentsColumn } from '@/features/comments/CommentRail'
 import { CommentsButton } from '@/features/comments/CommentsButton'
 import { CommentsProvider } from '@/features/comments/CommentsContext'
 import { CommentsPanel } from '@/features/comments/CommentsPanel'
+import { PageReviewLine } from '@/features/health/PageReviewLine'
 import { useMembers } from '@/features/people/api'
 import { ShareControl } from '@/features/sharing/ShareControl'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
@@ -402,6 +403,9 @@ function PageView({
                 components={{ b: <b /> }}
               />
             </>
+          ) : null}
+          {page.kind === 'doc' && !trashed ? (
+            <PageReviewLine pageId={page.id} canEdit={canEdit && !closed} />
           ) : null}
           <DotSeparator className="mx-1.5 align-middle" />
           <SyncIndicator status={shownStatus} readOnly={!canEdit} uploadProgress={uploadProgress} />
