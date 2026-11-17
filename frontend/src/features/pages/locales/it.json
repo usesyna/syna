@@ -190,9 +190,15 @@
     "change": "Cambia icona",
     "remove": "Rimuovi icona"
   },
+  "width": {
+    "full": "Larghezza intera",
+    "failed": "Non è stato possibile cambiare la larghezza. Riprova."
+  },
   "palette": {
     "group": "Pagine",
     "newPage": "Nuova pagina in {{project}}",
+    "fullWidthOn": "Usa tutta la larghezza per questa pagina",
+    "fullWidthOff": "Riporta la pagina alla larghezza di lettura",
     "recent": "Pagine recenti"
   },
   "references": {

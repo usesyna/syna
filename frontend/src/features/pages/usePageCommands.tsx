@@ -1,16 +1,20 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
-import { FilePlus } from 'lucide-react'
+import { FilePlus, MoveHorizontal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import type { PaletteCommand } from '@/features/shell/CommandPalette'
-import { invalidatePages, pageKeys } from './api'
+import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
+import { useToast } from '@/lib/toast'
+import { errorMessage } from '@/api/errors'
+import { invalidatePages, pageKeys, usePage, useUpdatePage } from './api'
 import { PageIcon } from './PageIcon'
 import { pagePaths } from './paths'
 import { recentPageIds } from './recent'
-import { canEditIn } from './roles'
+import { canEdit, canEditIn } from './roles'
+import { pageIdIn } from './usePageActions'
 
 /** Palette commands of the pages: a new page where you are, and the pages opened lately. */
 export function usePageCommands(
@@ -41,6 +45,12 @@ export function usePageCommands(
       ),
   })
 
+  // The page in view: editors can change its width from here, on screens wide enough to matter.
+  const phone = useMediaQuery(PHONE)
+  const notify = useToast()
+  const update = useUpdatePage()
+  const viewed = usePage(pageIdIn(pathname) ?? undefined).data
+
   const slug = /\/p\/([^/]+)/.exec(pathname)?.[1]
   const here =
     projects.find((project) => project.slug === slug) ??
@@ -64,6 +74,24 @@ export function usePageCommands(
             })
           },
         }),
+    })
+  }
+  if (viewed && !phone && canEdit(viewed.role) && !viewed.trashed_at) {
+    const next = !viewed.full_width
+    commands.push({
+      id: 'page-full-width',
+      label: t(next ? 'palette.fullWidthOn' : 'palette.fullWidthOff'),
+      group: t('palette.group'),
+      icon: <MoveHorizontal aria-hidden />,
+      keywords: ['width', 'wide', 'full screen', 'larghezza', 'schermo intero'],
+      onSelect: () =>
+        update.mutate(
+          { pageId: viewed.id, full_width: next },
+          {
+            onError: (error) =>
+              notify({ tone: 'error', title: t('width.failed'), description: errorMessage(error) }),
+          },
+        ),
     })
   }
   for (const recent of recents) {
