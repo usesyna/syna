@@ -685,6 +685,70 @@ async def test_a_permission_change_pauses_the_connections_its_owner_can_no_longe
     assert (await load(db, other["id"])).state == still
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        "workspace role",
+        "clearance",
+        "project role",
+        "project membership",
+        "project visibility",
+        "two-step required",
+    ],
+)
+async def test_a_running_personal_sync_stops_when_its_owner_loses_access(
+    api: Api, world: World, scenario: Scenario, db: AsyncSession, change: str
+) -> None:
+    member_of_lab = change in ("project role", "project membership")
+    visibility = "private" if member_of_lab else "workspace"
+    lab = await api.create_project(world.owner, world.acme, "Lab", visibility=visibility)
+    project = f"/projects/{lab['id']}"
+    if member_of_lab:
+        added = await world.owner.client.post(
+            f"{project}/members", json={"user_id": str(world.editor.id), "role": "editor"}
+        )
+        assert added.status_code == 201
+    created = await create(world.editor, world.acme, scope="personal", project_id=lab["id"])
+    connection = await activate(world.editor, created)
+    if change == "two-step required":
+        await enrol(world.owner)
+    scenario.pages = [[item(1)], [item(2)]]
+    resume = asyncio.Event()
+    scenario.hold_at[1] = resume
+    running = asyncio.create_task(engine.run_sync(uuid.UUID(connection["id"]), force=True))
+    await asyncio.wait_for(scenario.holding.wait(), 5)
+
+    member = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    try:
+        response = await {
+            "workspace role": lambda: world.owner.client.patch(member, json={"role": "viewer"}),
+            "clearance": lambda: world.owner.client.patch(member, json={"clearance_rank": 0}),
+            "project role": lambda: world.owner.client.patch(
+                f"{project}/members/{world.editor.id}", json={"role": "viewer"}
+            ),
+            "project membership": lambda: world.owner.client.delete(
+                f"{project}/members/{world.editor.id}"
+            ),
+            "project visibility": lambda: world.owner.client.patch(
+                project, json={"visibility": "private"}
+            ),
+            "two-step required": lambda: world.owner.client.patch(
+                f"/workspaces/{world.acme}/settings", json={"require_two_step": True}
+            ),
+        }[change]()
+        assert response.status_code in (200, 204), response.text
+    finally:
+        # The job that pauses the connection has not run yet.
+        resume.set()
+        run_id = await asyncio.wait_for(running, 10)
+
+    async with engine.SessionLocal() as session:
+        run = await session.get(engine.ConnectionRun, run_id)
+    assert run.status == "interrupted"
+    assert set(await items_of(db, connection["id"])) == {"1"}
+    assert (await load(db, connection["id"])).cursor == {"page": 1}
+
+
 async def test_requiring_two_step_pauses_the_connections_of_owners_without_it(
     world: World, scenario: Scenario, db: AsyncSession
 ) -> None:

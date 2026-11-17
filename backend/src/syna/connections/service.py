@@ -23,7 +23,7 @@ from typing import Any, Literal
 import httpx
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import Capability, Connector, Estimate, Resource, Target, TransientError
 
@@ -1194,8 +1194,11 @@ async def _check_owners(session: AsyncSession, event: events.Event) -> None:
     """A change of role, clearance or project access: owners who can no longer feed their
     personal connections see them paused, once the change is committed.
 
-    Until then, pulls and webhook deliveries check the owner themselves. A workspace that
-    starts requiring two-step verification checks every owner in it.
+    In the transaction of the change, the syncs running for the connections concerned
+    lose their lease, so they stop before their next write and commit nothing more; the
+    next sync checks the owner when it starts, like pulls and webhook deliveries do until
+    the job has run. A workspace that starts requiring two-step verification checks
+    every owner in it.
     """
     if event.workspace_id is None or event.target_id is None:
         return
@@ -1207,6 +1210,20 @@ async def _check_owners(session: AsyncSession, event: events.Event) -> None:
         user_id, project_id = event.target_id, None
     else:
         user_id, project_id = event.metadata.get("user_id"), event.target_id
+    running = update(Connection).where(
+        Connection.workspace_id == event.workspace_id,
+        Connection.owner_id.is_not(None),
+        Connection.lease_token.is_not(None),
+    )
+    if user_id is not None:
+        running = running.where(Connection.owner_id == uuid.UUID(str(user_id)))
+    if project_id is not None:
+        running = running.where(Connection.project_id == uuid.UUID(str(project_id)))
+    await session.execute(
+        running.values(lease_token=None, lease_until=None).execution_options(
+            synchronize_session=False
+        )
+    )
     await jobs.enqueue(
         session,
         tasks.check_owners,
