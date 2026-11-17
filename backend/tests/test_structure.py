@@ -14,11 +14,17 @@ from .conftest import BACKEND_DIR
 
 
 def test_every_domain_is_discovered() -> None:
-    assert domains.names() == ["audit", "auth", "instance", "workspaces"]
+    assert domains.names() == ["audit", "auth", "instance", "pages", "workspaces"]
     assert len(domains.routers()) == 4
-    assert {"audit_events", "users", "instance_settings", "workspaces", "projects"} <= set(
-        Base.metadata.tables
-    )
+    assert {
+        "audit_events",
+        "users",
+        "instance_settings",
+        "workspaces",
+        "projects",
+        "pages",
+        "page_revisions",
+    } <= set(Base.metadata.tables)
 
 
 def test_operation_ids_are_unique() -> None:

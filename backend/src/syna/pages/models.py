@@ -1,0 +1,132 @@
+"""Pages: a tree inside a project, the collaborative document of each page and its revisions."""
+
+import enum
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from syna.db import Base, string_enum
+
+
+class PageKind(enum.StrEnum):
+    DOC = "doc"
+    DATABASE = "database"
+    WHITEBOARD = "whiteboard"
+    ROW = "row"
+
+
+class PageRevisionKind(enum.StrEnum):
+    # Kept by the server while the page is edited.
+    AUTO = "auto"
+    # "Save a version", asked by a person.
+    MANUAL = "manual"
+    # The content right after an earlier revision was restored.
+    RESTORE = "restore"
+
+
+class Page(Base):
+    """A node of the page tree.
+
+    Invariants kept by ``syna.pages.service``: a page is in the project of its
+    parent (also guaranteed by the foreign key) and at least as confidential
+    (``level_rank >= parent.level_rank``), so whoever can open a page can open
+    all its ancestors. A trigger rejects containment cycles.
+    """
+
+    __tablename__ = "pages"
+    __table_args__ = (
+        # Target of the parent foreign key: a child lives in the project of its parent.
+        UniqueConstraint("project_id", "id"),
+        ForeignKeyConstraint(
+            ["workspace_id", "project_id"],
+            ["projects.workspace_id", "projects.id"],
+            name="fk_pages_project",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "parent_id"],
+            ["pages.project_id", "pages.id"],
+            name="fk_pages_parent",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "level_rank"],
+            ["confidentiality_levels.workspace_id", "confidentiality_levels.rank"],
+            name="fk_pages_level",
+        ),
+        CheckConstraint("parent_id <> id", name="not_own_parent"),
+        Index(None, "project_id", "parent_id", "position"),
+        Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column()
+    project_id: Mapped[uuid.UUID] = mapped_column()
+    parent_id: Mapped[uuid.UUID | None] = mapped_column()
+    kind: Mapped[PageKind] = mapped_column(string_enum(PageKind, "kind"))
+    title: Mapped[str] = mapped_column(String(255), server_default="")
+    # An emoji or the name of an icon; the frontend decides how to draw it.
+    icon: Mapped[str | None] = mapped_column(String(64))
+    level_rank: Mapped[int] = mapped_column(Integer)
+    # Order among siblings; ties are broken by id.
+    position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+
+    # The Yjs document as one merged update. NULL until the first edit.
+    # The content columns are loaded only when a query asks for them.
+    state: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    # Derived from ``state`` on the server every time it is stored.
+    content_text: Mapped[str] = mapped_column(Text, server_default="", deferred=True)
+    content_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, deferred=True)
+    # Incremented every time the content is stored; the HTTP content update checks it.
+    version: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    updated_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    # Last change of title, icon or content: set by the service, not on every
+    # write, so that moving or reordering a page does not look like an edit.
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), sort_order=101
+    )
+    # Pages trashed together share the same value: the subtree is restored as one.
+    trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PageRevision(Base):
+    """A past state of the document of a page. ``created_at`` is when it was kept."""
+
+    __tablename__ = "page_revisions"
+    __table_args__ = (Index(None, "page_id", "created_at"),)
+
+    page_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"))
+    kind: Mapped[PageRevisionKind] = mapped_column(string_enum(PageRevisionKind, "kind"))
+    label: Mapped[str | None] = mapped_column(String(120))
+    title: Mapped[str] = mapped_column(String(255))
+    state: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    # ``pages.version`` of the state: tells whether the page changed since.
+    page_version: Mapped[int] = mapped_column(Integer)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    restored_from_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("page_revisions.id", ondelete="SET NULL")
+    )
