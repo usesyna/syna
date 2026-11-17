@@ -8,9 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
+from syna.pages import realtime
 from syna.search.models import EmbeddingState, IndexedItem
 
-from .conftest import Api, World
+from .conftest import PASSWORD, Api, World
+from .database_support import create_database, create_row
 from .search_support import install_embeddings, run_jobs, search, titles
 from .test_imports import obsidian_vault, run_import
 from .test_pages_realtime import Collaborator, Server, create
@@ -67,6 +69,47 @@ async def test_every_domain_holds_out_a_credential_without_two_step(
     assert (await world.editor.client.get(f"/projects/{world.general}/files")).status_code == 200
     joined = await Collaborator.join(server, world.editor, page)
     await joined.socket.close()
+
+
+@pytest.mark.parametrize("target", ["page", "row"])
+@pytest.mark.parametrize("change", ["required", "reset", "disabled"])
+async def test_losing_two_step_closes_open_connections_at_once(
+    world: World, server: Server, monkeypatch: pytest.MonkeyPatch, change: str, target: str
+) -> None:
+    # Without the periodic check: only the change itself can trigger the check.
+    monkeypatch.setattr(realtime, "ACCESS_RECHECK_SECONDS", 3600)
+    if target == "page":
+        page = await create(world.owner, world.general, "Plan", level_rank=0)
+    else:
+        page = await create_row(world.owner, await create_database(world.owner, world.general))
+    if change == "required":
+        await enrol(world.owner)
+    else:
+        await require_two_step(world)
+        _, recovery_codes = await enrol(world.editor)
+    editor = await Collaborator.join(server, world.editor, page)
+    owner = await Collaborator.join(server, world.owner, page)
+    await editor.synced.wait()
+
+    if change == "required":
+        response = await world.owner.client.patch(
+            f"/workspaces/{world.acme}/settings", json={"require_two_step": True}
+        )
+        assert response.status_code == 200, response.text
+    elif change == "reset":
+        response = await world.owner.client.post(
+            f"/instance/users/{world.editor.id}/two-step/reset"
+        )
+        assert response.status_code == 204, response.text
+    else:
+        response = await world.editor.client.post(
+            "/auth/two-step/disable", json={"password": PASSWORD, "code": recovery_codes[0]}
+        )
+        assert response.status_code == 204, response.text
+
+    assert await editor.closed() == 4403
+    await owner.type("Still verified")
+    await owner.leave()
 
 
 async def test_background_work_started_by_a_verified_person_still_runs(world: World) -> None:

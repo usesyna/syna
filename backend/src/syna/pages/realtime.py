@@ -599,6 +599,10 @@ ACCESS_EVENTS = frozenset(
         "auth.sign_out",
         "session.end",
         "session.end_others",
+        # Two-step verification: a workspace starts requiring it, or a person loses it.
+        "workspace.change_settings",
+        "two_step.disable",
+        "user.reset_two_step",
     }
 )
 _RECHECK_PENDING = "realtime_recheck_pending"
