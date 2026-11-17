@@ -24,6 +24,12 @@ import {
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
+import { useWhiteboardTrash } from '@/features/whiteboards/api'
+import type { TrashedWhiteboard } from '@/features/whiteboards/api'
+import {
+  PurgeWhiteboardDialog,
+  WhiteboardTrashRow,
+} from '@/features/whiteboards/trash/WhiteboardTrashRow'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -55,10 +61,22 @@ export function TrashPage() {
 
 function ProjectTrash({ workspace, project }: { workspace: Workspace; project: Project }) {
   const { t } = useTranslation('pages')
-  const trash = useTrash(project.id)
+  const pages = useTrash(project.id)
+  const boards = useWhiteboardTrash(project.id)
   const projectHref = paths.project(workspace.slug, project.slug)
   const canPurge = isAdminRole(project.role)
   const [purging, setPurging] = useState<TrashedPage | null>(null)
+  const [purgingBoard, setPurgingBoard] = useState<TrashedWhiteboard | null>(null)
+  // Pages and whiteboards together, the most recently trashed first.
+  const trash = pages.isError ? pages : boards.isError ? boards : pages.isPending ? pages : boards
+  const items = [
+    ...(pages.data ?? []).map((page) => ({ kind: 'page' as const, page, at: page.trashed_at })),
+    ...(boards.data ?? []).map((board) => ({
+      kind: 'board' as const,
+      board,
+      at: board.trashed_at,
+    })),
+  ].sort((a, b) => b.at.localeCompare(a.at))
 
   let content
   if (trash.isPending) {
@@ -79,7 +97,7 @@ function ProjectTrash({ workspace, project }: { workspace: Workspace; project: P
     ) : (
       <LoadError error={trash.error} onRetry={trash.refetch} className="p-0" />
     )
-  } else if (trash.data.length === 0) {
+  } else if (items.length === 0) {
     content = (
       <EmptyState
         icon={Trash2}
@@ -96,16 +114,27 @@ function ProjectTrash({ workspace, project }: { workspace: Workspace; project: P
   } else {
     content = (
       <ul aria-label={t('trash.listLabel')} className="border-y border-border">
-        {trash.data.map((page) => (
-          <TrashRow
-            key={page.id}
-            workspace={workspace}
-            project={project}
-            page={page}
-            canPurge={canPurge}
-            onPurge={() => setPurging(page)}
-          />
-        ))}
+        {items.map((item) =>
+          item.kind === 'page' ? (
+            <TrashRow
+              key={item.page.id}
+              workspace={workspace}
+              project={project}
+              page={item.page}
+              canPurge={canPurge}
+              onPurge={() => setPurging(item.page)}
+            />
+          ) : (
+            <WhiteboardTrashRow
+              key={item.board.id}
+              workspace={workspace}
+              project={project}
+              board={item.board}
+              canPurge={canPurge}
+              onPurge={() => setPurgingBoard(item.board)}
+            />
+          ),
+        )}
       </ul>
     )
   }
@@ -122,6 +151,9 @@ function ProjectTrash({ workspace, project }: { workspace: Workspace; project: P
     >
       {content}
       {purging ? <PurgeDialog page={purging} onClose={() => setPurging(null)} /> : null}
+      {purgingBoard ? (
+        <PurgeWhiteboardDialog board={purgingBoard} onClose={() => setPurgingBoard(null)} />
+      ) : null}
     </Page>
   )
 }
