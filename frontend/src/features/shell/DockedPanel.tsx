@@ -2,12 +2,11 @@ import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useLayoutEffect } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { veilClasses } from '@/components/ui/Dialog'
 import { cn } from '@/lib/cn'
 import { useShell } from './ShellContext'
 
-/** The flat veil behind modal glass: fades in, never blurred. */
-export const veilClasses =
-  'veil fixed inset-0 z-(--z-modal) data-[state=open]:anim-fade data-[state=closed]:anim-fade-out'
+export { veilClasses }
 
 /** A panel floating over the sheet from the right edge, between phone and docked widths. */
 export const overlaySheetClasses = cn(
