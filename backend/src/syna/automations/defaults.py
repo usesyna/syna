@@ -27,6 +27,7 @@ from syna.automations.schemas import (
     RuleScheduleTrigger,
     RuleSummariseAction,
 )
+from syna.messaging.mirror import SOURCE_TYPE as CONVERSATIONS
 from syna.workspaces.models import Role, Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
 
@@ -49,13 +50,15 @@ class DefaultRule:
     definition: RuleDefinition
 
 
+# Conversations are mirrored into the memory message after message: the defaults leave
+# them out, so that chatting never calls the model. A rule of the workspace can include them.
 DEFAULT_RULES: dict[str, DefaultRule] = {
     "summarise_long_items": DefaultRule(
         "Summarise long items",
         True,
         RuleDefinition(
             trigger=RuleMemoryTrigger(),
-            conditions=RuleConditions(kinds=["source"]),
+            conditions=RuleConditions(kinds=["source"], exclude_source_types=[CONVERSATIONS]),
             action=RuleSummariseAction(),
         ),
     ),
@@ -65,7 +68,9 @@ DEFAULT_RULES: dict[str, DefaultRule] = {
         RuleDefinition(
             trigger=RuleMemoryTrigger(),
             # Imported: from connections, the ingest API and uploads, not notes written here.
-            conditions=RuleConditions(kinds=["source"], exclude_source_types=["manual"]),
+            conditions=RuleConditions(
+                kinds=["source"], exclude_source_types=["manual", CONVERSATIONS]
+            ),
             action=RuleExtractFactsAction(),
         ),
     ),
@@ -74,7 +79,7 @@ DEFAULT_RULES: dict[str, DefaultRule] = {
         True,
         RuleDefinition(
             trigger=RuleMemoryTrigger(events=["created"]),
-            conditions=RuleConditions(kinds=["source"]),
+            conditions=RuleConditions(kinds=["source"], exclude_source_types=[CONVERSATIONS]),
             action=RuleClassifyAction(labels=STARTER_LABELS),
         ),
     ),

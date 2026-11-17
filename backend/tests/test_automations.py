@@ -1,11 +1,15 @@
 """Automation rules: defaults, triggers, actions, the trust model, limits and the API."""
 
 import asyncio
+import importlib.util
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
-from sqlalchemy import select, text, update
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import Connection, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
@@ -36,7 +40,7 @@ from .automation_support import (
     runs_of,
     waiting_jobs,
 )
-from .conftest import Api, World
+from .conftest import BACKEND_DIR, Api, World
 from .connection_fakes import Scenario, install
 from .search_support import imported, note, run_jobs
 from .test_two_step import enrol
@@ -70,6 +74,50 @@ async def facts_of(item_id: uuid.UUID) -> list[MemoryItem]:
 
 
 # --- Defaults ---------------------------------------------------------------
+
+
+def _leave_conversations_out(connection: Connection) -> None:
+    """Run the migration that takes conversations out of the default rules of a workspace."""
+    versions = Path(BACKEND_DIR, "migrations", "versions")
+    path = next(versions.glob("*_default_rules_leave_conversations_out.py"))
+    spec = importlib.util.spec_from_file_location("leave_conversations_out", path)
+    assert spec is not None
+    assert spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with Operations.context(MigrationContext.configure(connection)):
+        migration.upgrade()
+
+
+async def test_default_rules_created_before_conversations_leave_them_out_unedited(
+    world: World, db: AsyncSession
+) -> None:
+    """A workspace older than messaging: its defaults follow, an edited one stays edited."""
+    for key, before in {
+        "summarise_long_items": {"kinds": ["source"]},
+        "extract_facts": {"kinds": ["source"], "exclude_source_types": ["manual"]},
+        "classify_by_type": {"kinds": ["source"], "labels": ["decision"]},
+    }.items():
+        await db.execute(
+            update(AutomationRule)
+            .where(AutomationRule.workspace_id == uuid.UUID(world.acme))
+            .where(AutomationRule.default_key == key)
+            .values(conditions=before)
+        )
+    await db.commit()
+
+    for _ in range(2):  # Running it again changes nothing.
+        await (await db.connection()).run_sync(_leave_conversations_out)
+        await db.commit()
+
+    listed = {rule["default_key"]: rule for rule in await rules(world.admin, world.acme)}
+    assert not listed["summarise_long_items"]["edited"]
+    assert not listed["extract_facts"]["edited"]
+    assert listed["extract_facts"]["conditions"]["exclude_source_types"] == ["manual", "messaging"]
+    assert listed["classify_by_type"]["edited"]
+    assert listed["classify_by_type"]["conditions"]["labels"] == ["decision"]
+    assert listed["classify_by_type"]["conditions"]["exclude_source_types"] == ["messaging"]
+    assert listed["weekly_digest"]["conditions"]["exclude_source_types"] == []
 
 
 async def test_default_rules_ship_with_every_workspace_and_can_be_edited_and_restored(
