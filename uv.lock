@@ -8,6 +8,8 @@ members = [
     "syna-connector-github",
     "syna-connector-jira",
     "syna-connector-sdk",
+    "syna-connector-slack",
+    "syna-connector-transcripts",
     "syna-connector-webhook",
 ]
 
@@ -985,6 +987,54 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "pydantic", specifier = ">=2.7" },
 ]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[[package]]
+name = "syna-connector-slack"
+source = { editable = "connectors/slack" }
+dependencies = [
+    { name = "syna-connector-sdk" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "syna-connector-sdk", editable = "packages/connector-sdk" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[[package]]
+name = "syna-connector-transcripts"
+source = { editable = "connectors/transcripts" }
+dependencies = [
+    { name = "syna-connector-sdk" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "syna-connector-sdk", editable = "packages/connector-sdk" }]
 
 [package.metadata.requires-dev]
 dev = [
