@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query'
-import { FolderPlus, Folders, Globe, Lock } from 'lucide-react'
+import { FolderPlus, Folders, Lock } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -107,6 +107,17 @@ function ProjectRow({ project, waiting }: { project: Project; waiting: number | 
   const level = useLevels(isPersonal ? undefined : workspace.id).data?.find(
     (item) => item.rank === project.default_level_rank,
   )
+  // Only what differs from a project's defaults: private, facts held for review, the level.
+  const notes = [
+    !isPersonal && project.visibility === 'private' ? (
+      <span key="private" className="inline-flex items-center gap-1">
+        <Lock aria-hidden className={iconSm} />
+        {t('home.private')}
+      </span>
+    ) : null,
+    project.fact_review_mode === 'queue' ? <span key="queue">{t('home.queue')}</span> : null,
+    level ? <LevelTag key="level" level={level} plain /> : null,
+  ].filter((note) => note !== null)
   return (
     <li className="group/row relative flex items-center gap-3 border-b border-border py-3.5 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle has-[a:focus-visible]:bg-subtle sm:px-2">
       <Avatar name={project.name} shape="square" size="lg" decorative />
@@ -120,28 +131,13 @@ function ProjectRow({ project, waiting }: { project: Project; waiting: number | 
           </Link>
           {project.is_default ? <Badge>{t('all.default')}</Badge> : null}
         </p>
-        <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-subtle">
-          {isPersonal ? null : (
-            <>
-              <span className="inline-flex items-center gap-1">
-                {project.visibility === 'private' ? (
-                  <Lock aria-hidden className={iconSm} />
-                ) : (
-                  <Globe aria-hidden className={iconSm} />
-                )}
-                {project.visibility === 'private' ? t('home.private') : t('home.everyone')}
-              </span>
-              <DotSeparator />
-            </>
-          )}
-          <span>{project.fact_review_mode === 'queue' ? t('home.queue') : t('home.auto')}</span>
-          {level ? (
-            <>
-              <DotSeparator />
-              <LevelTag level={level} plain />
-            </>
-          ) : null}
-        </p>
+        {notes.length ? (
+          <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-subtle">
+            {notes.flatMap((note, index) =>
+              index === 0 ? [note] : [<DotSeparator key={`dot-${index}`} />, note],
+            )}
+          </p>
+        ) : null}
       </div>
       {waiting ? (
         // Above the row's link, so it opens the project's review inbox directly.

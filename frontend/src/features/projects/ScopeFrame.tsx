@@ -56,7 +56,7 @@ export function ScopeFrame({
   return (
     <div className={cn('flex flex-col', fill ? 'h-full min-h-0' : 'min-h-full')}>
       <div className="shrink-0 px-4 pt-4 sm:px-8 sm:pt-6">
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <header className="flex max-w-200 flex-wrap items-center gap-x-4 gap-y-3">
           <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
             {leading}
             <div className="min-w-0">
@@ -75,7 +75,7 @@ export function ScopeFrame({
         <nav
           ref={bar}
           aria-label={project ? t('tabs.projectLabel', { name: title }) : t('tabs.allLabel')}
-          className="mt-4 flex gap-5 overflow-x-auto border-b border-border [scrollbar-width:none] max-sm:-mx-4 max-sm:px-4 [&::-webkit-scrollbar]:hidden"
+          className="mt-4 flex max-w-200 gap-5 overflow-x-auto border-b border-border [scrollbar-width:none] max-sm:-mx-4 max-sm:px-4 [&::-webkit-scrollbar]:hidden"
         >
           {tabs.map((tab) => (
             <NavLink

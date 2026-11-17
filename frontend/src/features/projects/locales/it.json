@@ -24,11 +24,9 @@
   },
   "home": {
     "default": "Ogni spazio di lavoro parte con questo progetto. Usalo per tutto ciò che non appartiene a un progetto più specifico.",
-    "everyone": "Tutti nello spazio di lavoro",
     "private": "Privato",
     "visibilityLabel": "Chi può vederlo",
-    "auto": "Fatti usati subito",
-    "queue": "Fatti revisionati prima",
+    "queue": "Fatti da rivedere",
     "reviewLabel": "Fatti estratti",
     "levelLabel": "I nuovi contenuti partono da",
     "emptyTitle": "Ancora nessuna pagina",

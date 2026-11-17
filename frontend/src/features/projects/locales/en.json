@@ -24,10 +24,8 @@
   },
   "home": {
     "default": "Every workspace starts with this project. Use it for anything that doesn't belong to a more specific one.",
-    "everyone": "Everyone in the workspace",
     "private": "Private",
     "visibilityLabel": "Who can see it",
-    "auto": "Facts used right away",
     "queue": "Facts reviewed first",
     "reviewLabel": "Extracted facts",
     "levelLabel": "New content starts at",
