@@ -38,27 +38,45 @@ export function AnswerText({
     else groups.push([block])
   }
 
+  const chips = (cite: number[]) => (
+    <span className="ml-1 space-x-0.5">
+      {cite.map((number) => (
+        <CitationChip
+          key={number}
+          number={number}
+          turnKey={turnKey}
+          source={sources.get(number)}
+          active={active === number}
+          onActive={onActive}
+          onOpen={onOpen}
+        />
+      ))}
+    </span>
+  )
+
+  // A citation stays on the line of the word it follows: never alone at the start of a line.
   const render = (segments: Segment[], isLast: boolean): ReactNode => (
     <>
-      {segments.map((segment, index) =>
-        'text' in segment ? (
-          <Fragment key={index}>{segment.text}</Fragment>
-        ) : (
-          <span key={index} className="ml-1 space-x-0.5 whitespace-nowrap">
-            {segment.cite.map((number) => (
-              <CitationChip
-                key={number}
-                number={number}
-                turnKey={turnKey}
-                source={sources.get(number)}
-                active={active === number}
-                onActive={onActive}
-                onOpen={onOpen}
-              />
-            ))}
-          </span>
-        ),
-      )}
+      {segments.map((segment, index) => {
+        if ('cite' in segment) {
+          return 'text' in (segments[index - 1] ?? {}) ? null : (
+            <Fragment key={index}>{chips(segment.cite)}</Fragment>
+          )
+        }
+        const next = segments[index + 1]
+        if (!next || !('cite' in next)) return <Fragment key={index}>{segment.text}</Fragment>
+        const found = segment.text.search(/\S+$/)
+        const cut = found === -1 ? segment.text.length : found
+        return (
+          <Fragment key={index}>
+            {segment.text.slice(0, cut)}
+            <span className="whitespace-nowrap">
+              {segment.text.slice(cut)}
+              {chips(next.cite)}
+            </span>
+          </Fragment>
+        )
+      })}
       {isLast && writing ? <Caret /> : null}
     </>
   )
