@@ -8,6 +8,7 @@ from syna_connector_sdk import (
     Connector,
     Manifest,
     PermissionLostError,
+    Target,
     UnsupportedOperationError,
     WebhookRequest,
     action,
@@ -105,6 +106,34 @@ def test_actions_are_collected_from_annotations():
     described = rename.describe()
     assert described["description"] == "Rename a note."
     assert described["input_schema"]["required"] == ["note_id", "title"]
+
+
+def test_an_action_on_an_existing_object_names_it_from_its_input():
+    class Input(BaseModel):
+        note_id: str
+
+    class Output(BaseModel):
+        ok: bool
+
+    class Targeted(NotesConnector):
+        @action(description="Pin.", target=lambda input: Target(external_id=input.note_id))
+        async def pin(self, ctx, input: Input) -> Output:
+            return Output(ok=True)
+
+        @action(
+            description="Star.",
+            target=lambda input: [Target(metadata={"slug": input.note_id}, type="note")],
+        )
+        async def star(self, ctx, input: Input) -> Output:
+            return Output(ok=True)
+
+    actions = {spec.name: spec for spec in Targeted.actions()}
+    payload = Input(note_id="7")
+    assert actions["pin"].targets(payload) == (Target(external_id="7"),)
+    assert actions["star"].targets(payload) == (Target(metadata={"slug": "7"}, type="note"),)
+    assert actions["rename_note"].targets(payload) == ()
+    with pytest.raises(ValueError, match="external id or metadata"):
+        Target(type="note")
 
 
 def test_action_needs_pydantic_models():

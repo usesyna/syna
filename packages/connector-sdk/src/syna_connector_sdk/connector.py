@@ -2,7 +2,7 @@
 
 import inspect
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, Self, get_type_hints
 
@@ -61,6 +61,30 @@ class Estimate(BaseModel):
 
 
 @dataclass(frozen=True)
+class Target:
+    """The existing object of the source an action changes, as the connection imported it.
+
+    Syna looks for the imported item it names and runs the action only for a caller who can
+    read that item. Give its ``external_id`` when the input carries it, otherwise ``metadata``
+    values the item has (all of them must match), with its ``type`` when other items of the
+    connection carry the same values.
+    """
+
+    external_id: str | None = None
+    metadata: Mapping[str, Any] | None = None
+    type: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.external_id is None and not self.metadata:
+            raise ValueError("A target needs an external id or metadata to match")
+
+
+#: Reads the input of an action and returns the object it changes, several equivalent ways
+#: to find it, or None when this input creates something.
+Targets = Callable[[Any], Target | Sequence[Target] | None]
+
+
+@dataclass(frozen=True)
 class Action:
     """A write-back operation offered by a connector."""
 
@@ -68,6 +92,18 @@ class Action:
     description: str
     input_model: type[BaseModel]
     output_model: type[BaseModel]
+    target: Targets | None = None
+
+    def targets(self, payload: BaseModel) -> tuple[Target, ...]:
+        """How to find the object ``payload`` changes in what the connection imported.
+
+        Empty when the action creates something. Several targets are alternatives: one of
+        them finds the object.
+        """
+        found = self.target(payload) if self.target is not None else None
+        if found is None:
+            return ()
+        return (found,) if isinstance(found, Target) else tuple(found)
 
     def describe(self) -> dict[str, Any]:
         """JSON description with the schemas of the input and the output."""
@@ -80,13 +116,18 @@ class Action:
 
 
 def action[F: Callable[..., Awaitable[BaseModel]]](
-    *, description: str, name: str | None = None
+    *, description: str, name: str | None = None, target: Targets | None = None
 ) -> Callable[[F], F]:
     """Declare a connector method as an action.
 
     The method takes ``(self, ctx, input)`` and returns its output; the pydantic models are
     read from the annotations of ``input`` and of the return value. The name defaults to the
     method name.
+
+    An action that changes an existing object (comments on it, moves it) declares
+    ``target``: a function of the input returning the :class:`Target` that finds the object
+    among the imported items. Syna refuses the action, before calling the connector, to a
+    caller who cannot read that item.
     """
 
     def decorate(method: F) -> F:
@@ -100,7 +141,7 @@ def action[F: Callable[..., Awaitable[BaseModel]]](
                     f"Action {method.__qualname__} must be declared as "
                     "'async def name(self, ctx, input: InputModel) -> OutputModel'"
                 )
-        spec = Action(name or method.__name__, description, input_model, output_model)
+        spec = Action(name or method.__name__, description, input_model, output_model, target)
         setattr(method, _ACTION_ATTRIBUTE, spec)
         return method
 
