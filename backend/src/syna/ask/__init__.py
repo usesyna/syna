@@ -17,3 +17,6 @@ The pipeline, its trust rules and the outcomes are described in
 """
 
 CAPABILITIES = ("ask",)
+
+# Saved answers forget what was purged: the subscriber is registered on import.
+from syna.ask import conversations as _conversations  # noqa: E402, F401

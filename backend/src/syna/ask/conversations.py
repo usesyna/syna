@@ -19,6 +19,9 @@ apply at once to what was saved. A conversation asked in a workspace that
 requires two-step verification is out of reach of a credential that does not
 satisfy it (``syna.permissions``): left out of the list, 403
 ``workspace.two_step_required`` when opened.
+
+When an item is purged for good, the excerpts saved from it and the answers
+that depended on it are blanked in storage (:func:`forget_item`).
 """
 
 import uuid
@@ -29,7 +32,7 @@ from fastapi import status
 from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions
+from syna import events, permissions
 from syna.ask.models import AskConversation, AskTurn
 from syna.ask.schemas import AskSourceOut, AskTurnOut
 from syna.ask.service import MAX_HISTORY_TURNS, AskResult, HistoryTurn, Mode
@@ -292,3 +295,38 @@ async def get_turn(
     if turn is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "ask.turn_not_found", "Answer not found")
     return conversation, turn
+
+
+# --- Purged items -------------------------------------------------------------------
+
+
+async def forget_item(session: AsyncSession, item_id: uuid.UUID) -> None:
+    """Blank what saved turns kept of a purged item: its excerpts and the answers built on it.
+
+    The turn stays, with the question; showing it gives a "removed" placeholder.
+    """
+    turns = await session.scalars(
+        select(AskTurn)
+        .where(
+            or_(
+                AskTurn.item_ids.contains([item_id]),
+                AskTurn.sources.contains([{"item_id": str(item_id)}]),
+            )
+        )
+        .with_for_update()
+    )
+    for turn in turns:
+        if item_id in turn.item_ids:
+            turn.answer = None
+        turn.sources = [
+            {**source, "excerpt": ""} if source["item_id"] == str(item_id) else source
+            for source in turn.sources
+        ]
+    await session.flush()
+
+
+async def _on_memory_item_purge(session: AsyncSession, event: events.Event) -> None:
+    await forget_item(session, uuid.UUID(str(event.target_id)))
+
+
+events.subscribe(_on_memory_item_purge, actions=["memory_item.purge"])

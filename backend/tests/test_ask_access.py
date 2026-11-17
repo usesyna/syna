@@ -561,3 +561,31 @@ async def test_shared_answers_in_a_private_conversation(
     elsewhere = await audiences.create_audience(db, uuid.UUID(world.acme), [world.editor.id])
     await db.commit()
     assert await shared(db, world, fake, [world.editor], elsewhere.id) == {"public", "internal"}
+
+
+async def test_a_purged_item_leaves_no_excerpt_nor_answer_behind(
+    db: AsyncSession, world: World, fake: FakeChat, corpus: dict[str, uuid.UUID]
+) -> None:
+    turn = await _asked(fake, world.editor, world.acme)
+    listed = await ask(world.editor.client, "falcon", workspace_id=world.acme, mode="sources_only")
+    kept = await ask(world.owner.client, "Falcon confidential", workspace_id=world.acme)
+    assert "confidential tower" in kept["answer"]
+
+    await memory.purge_item(db, corpus["internal"])
+    await db.commit()
+
+    stored = await db.get(AskTurn, uuid.UUID(turn["id"]), populate_existing=True)
+    assert stored.answer is None
+    assert "internal tower" not in json.dumps(stored.sources)
+    assert {source["excerpt"] for source in stored.sources} == {""}
+    # A list of sources that held the purged item loses that excerpt only.
+    shown_list = await db.get(AskTurn, uuid.UUID(listed["id"]), populate_existing=True)
+    excerpts = {source["item_id"]: source["excerpt"] for source in shown_list.sources}
+    assert excerpts[str(corpus["internal"])] == ""
+    assert "public tower" in excerpts[str(corpus["public"])]
+    # What did not depend on it is untouched.
+    untouched = await db.get(AskTurn, uuid.UUID(kept["id"]), populate_existing=True)
+    assert untouched.answer == kept["answer"]
+    shown = await _shown(world.editor.client, turn["conversation_id"])
+    _withheld(shown)
+    assert [source["state"] for source in shown["turns"][0]["sources"]] == ["removed"]
