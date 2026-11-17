@@ -5,6 +5,8 @@
     syna admin promote <email>           make a user an instance admin
     syna worker [--concurrency N] [--queue NAME ...]
                                          run background jobs until stopped
+    syna search reindex [--workspace ID] [--embeddings]
+                                         rebuild the search index in the worker
 
 Commands talk to the database of ``SYNA_DATABASE_URL`` and record what they do
 in the audit log with ``"via": "cli"``.
@@ -15,6 +17,7 @@ import asyncio
 import getpass
 import logging
 import sys
+import uuid
 from collections.abc import Awaitable, Callable, Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +31,8 @@ from syna.db import SessionLocal, engine
 from syna.extensions import load_extensions
 from syna.instance import setup, users
 from syna.jobs import worker
+from syna.search import indexing
+from syna.workspaces.models import Workspace
 
 MIN_PASSWORD_LENGTH = 8
 
@@ -76,6 +81,24 @@ async def promote(session: AsyncSession, email: str) -> str:
     return f"{user.email} is now an instance admin."
 
 
+async def reindex(
+    session: AsyncSession, workspace_id: uuid.UUID | None, *, embeddings: bool = False
+) -> str:
+    if workspace_id is not None and await session.get(Workspace, workspace_id) is None:
+        raise CommandError(f"No workspace has the id {workspace_id}")
+    await indexing.request_reindex(session, workspace_id, embeddings=embeddings)
+    await events.emit(
+        session,
+        "search.reindex",
+        workspace_id=workspace_id,
+        target_type="workspace" if workspace_id else "instance",
+        target_id=workspace_id,
+        metadata={"embeddings": embeddings, "via": "cli"},
+    )
+    scope = f"workspace {workspace_id}" if workspace_id else "every workspace"
+    return f"The search index of {scope} will be rebuilt by the worker."
+
+
 def _read_password() -> str:
     if not sys.stdin.isatty():
         return sys.stdin.readline().rstrip("\n")
@@ -102,6 +125,16 @@ def _parser() -> argparse.ArgumentParser:
     promote_parser = commands.add_parser("promote", help="make a user an instance admin")
     promote_parser.add_argument("email")
 
+    search = groups.add_parser("search", help="search index")
+    search_commands = search.add_subparsers(dest="command", required=True)
+    reindex_parser = search_commands.add_parser(
+        "reindex", help="rebuild the search index in the worker"
+    )
+    reindex_parser.add_argument("--workspace", type=uuid.UUID, help="only this workspace")
+    reindex_parser.add_argument(
+        "--embeddings", action="store_true", help="also compute every embedding again"
+    )
+
     worker_parser = groups.add_parser("worker", help="run background jobs until stopped")
     worker_parser.add_argument(
         "--concurrency", type=int, default=4, help="jobs run at the same time (default 4)"
@@ -113,6 +146,8 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _command(args: argparse.Namespace) -> Callable[[AsyncSession], Awaitable[str]]:
+    if args.command == "reindex":
+        return lambda session: reindex(session, args.workspace, embeddings=args.embeddings)
     if args.command == "setup-token":
         return lambda session: setup_token(session, rotate=args.rotate)
     if args.command == "reset-password":
