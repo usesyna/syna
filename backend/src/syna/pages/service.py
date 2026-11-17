@@ -24,11 +24,29 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import CTE, Select, delete, exists, func, literal, or_, select, update
+from sqlalchemy import (
+    CTE,
+    ColumnElement,
+    Select,
+    Text,
+    and_,
+    cast,
+    delete,
+    exists,
+    func,
+    literal,
+    literal_column,
+    or_,
+    select,
+    union_all,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, undefer
 
 from syna import events, permissions
+from syna.audit import router as audit
+from syna.audit.models import AuditEvent
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.pages.models import Page, PageKind, PageRevision, PageRevisionKind
@@ -44,7 +62,7 @@ from syna.pages.schemas import (
 )
 from syna.permissions import Principal, ProjectAccess
 from syna.whiteboards.models import Whiteboard
-from syna.workspaces.models import Project, Role
+from syna.workspaces.models import ConfidentialityLevel, Project, Role
 from syna.workspaces.schemas import ContentMoveChange
 from syna.workspaces.service import (
     ensure_level_exists,
@@ -1383,3 +1401,96 @@ async def get_revision(
     if row is None:
         raise _not_found("Revision not found")
     return row.PageRevision, row.name, row.restored_from_shown
+
+
+# --- The audit log ----------------------------------------------------------
+
+# What an event targets when it is about content: a database and its rows are pages.
+_AUDITED_CONTENT = ("page", "database", "database_row", "whiteboard")
+# Where an event names the rows or the database it is about (the database of a view or a
+# template, the rows of a bulk change, the row a copy was made from).
+_AUDITED_REFERENCES = ("lax $.database_id", "lax $.source_row_id", "lax $.row_ids[*]")
+
+
+def _metadata_values(path: str, name: str) -> tuple[Any, ColumnElement[str]]:
+    """The values at ``path`` in the metadata of an event, as a table and as text."""
+    values = (
+        func.jsonb_path_query(AuditEvent.details, literal_column(f"'{path}'::jsonpath"))
+        .table_valued("value", name=name)
+        .render_derived()
+    )
+    return values, values.c.value.op("#>>", return_type=Text)(literal_column("'{}'"))
+
+
+async def _audited_content(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> ColumnElement[bool]:
+    """An event is listed only to who can read now the content it is about or refers to.
+
+    That is its target when it is a page, a database, a row or a whiteboard, every
+    reference of :data:`_AUDITED_REFERENCES`, and any page or whiteboard of the workspace
+    whose id is somewhere in its metadata. Content that no longer exists is known only to
+    a reader of every level of every project: to anyone else an event about it says nothing.
+    """
+    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
+    readable = union_all(
+        select(cast(Page.id, Text).label("id")).join(
+            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+        ),
+        select(cast(Whiteboard.id, Text)).join(
+            scope,
+            permissions.content_visible(
+                principal, scope, Whiteboard.project_id, Whiteboard.level_rank
+            ),
+        ),
+    ).cte("audit_readable")
+    hidden = union_all(
+        *(
+            select(cast(table.id, Text).label("id")).where(
+                table.workspace_id == workspace_id,
+                cast(table.id, Text).not_in(select(readable.c.id)),
+            )
+            for table in (Page, Whiteboard)
+        )
+    ).cte("audit_hidden")
+    clearance = await session.scalar(
+        select(
+            func.max(
+                permissions.workspace_scope(principal, workspace_id=workspace_id)
+                .subquery()
+                .c.clearance_rank
+            )
+        )
+    )
+    highest = await session.scalar(
+        select(func.max(ConfidentialityLevel.rank)).where(
+            ConfidentialityLevel.workspace_id == workspace_id
+        )
+    )
+    reads_everything = (
+        principal.project_ids is None
+        and clearance is not None
+        and (highest is None or clearance >= highest)
+    )
+
+    def unknown(value: ColumnElement[str]) -> ColumnElement[bool]:
+        if reads_everything:
+            return value.in_(select(hidden.c.id))
+        return value.not_in(select(readable.c.id))
+
+    conditions = [
+        or_(
+            AuditEvent.target_type.is_(None),
+            AuditEvent.target_type.not_in(_AUDITED_CONTENT),
+            ~unknown(AuditEvent.target_id),
+        )
+    ]
+    for index, path in enumerate(_AUDITED_REFERENCES):
+        values, value = _metadata_values(path, f"audit_reference_{index}")
+        conditions.append(~exists(select(1).select_from(values).where(unknown(value))))
+    values, value = _metadata_values("strict $.**", "audit_value")
+    conditions.append(~exists(select(1).select_from(values).where(value.in_(select(hidden.c.id)))))
+    return and_(*conditions)
+
+
+audit.restrict_to_readers(None, _audited_content)
