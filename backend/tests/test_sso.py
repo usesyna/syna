@@ -650,3 +650,22 @@ async def test_single_sign_on_satisfies_a_two_step_requirement(
     await db.execute(update(User).where(User.id == world.editor.id).values(password_hash=None))
     await db.commit()
     assert (await token_client.get(f"/workspaces/{world.acme}")).status_code == 200
+
+
+async def test_identity_providers_on_private_addresses_are_refused_unless_allowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from syna.config import get_settings
+
+    monkeypatch.setattr(oidc, "transport", None)
+    oidc.clear_caches()
+    for issuer in ("https://127.0.0.1", "https://10.0.0.5/realms/acme", "http://idp.example"):
+        with pytest.raises(oidc.OidcError) as refused:
+            await oidc.discover(issuer)
+        assert refused.value.code == "oidc.provider_blocked", issuer
+
+    # Allowed by the operator: the guard lets the request through (nothing answers here).
+    monkeypatch.setattr(get_settings(), "oidc_allowed_hosts", ["127.0.0.1"])
+    with pytest.raises(oidc.OidcError) as unreachable:
+        await oidc.discover("http://127.0.0.1:9")
+    assert unreachable.value.code == "oidc.provider_unreachable"

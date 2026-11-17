@@ -15,7 +15,8 @@ identity means for the accounts of the instance.
 * :func:`userinfo` completes the claims when the id token lacks the email.
 
 Every failure raises :class:`OidcError` with a stable code. HTTP goes through
-httpx; tests replace :data:`transport`.
+httpx, without redirects and only to public addresses or those of
+``SYNA_OIDC_ALLOWED_HOSTS`` (``syna.net``); tests replace :data:`transport`.
 """
 
 import base64
@@ -27,6 +28,9 @@ from urllib.parse import urlencode
 
 import httpx
 import jwt
+
+from syna import net
+from syna.config import get_settings
 
 CACHE_TTL = 3600
 # Seconds of clock difference tolerated with the provider.
@@ -68,9 +72,24 @@ def _unreachable(detail: str) -> OidcError:
     return OidcError("oidc.provider_unreachable", detail)
 
 
+def _client(url: str) -> httpx.AsyncClient:
+    """A client for ``url`` of the identity provider: guarded, no redirects, no proxy env."""
+    allow = net.Allowlist.parse(get_settings().oidc_allowed_hosts)
+    try:
+        net.check_url(url, allow=allow)
+    except net.BlockedDestination as exc:
+        raise OidcError("oidc.provider_blocked", f"{exc} ({url})") from None
+    return httpx.AsyncClient(
+        transport=transport or net.guarded_transport(allow),
+        timeout=10,
+        follow_redirects=False,
+        trust_env=False,
+    )
+
+
 async def _get_json(url: str, **kwargs: Any) -> dict[str, Any]:
     try:
-        async with httpx.AsyncClient(transport=transport, timeout=10) as client:
+        async with _client(url) as client:
             response = await client.get(url, **kwargs)
             response.raise_for_status()
             body = response.json()
@@ -154,7 +173,7 @@ async def exchange_code(
     else:
         form |= {"client_id": client_id, "client_secret": client_secret}
     try:
-        async with httpx.AsyncClient(transport=transport, timeout=10) as client:
+        async with _client(document["token_endpoint"]) as client:
             response = await client.post(document["token_endpoint"], data=form, auth=auth)
             body = response.json()
     except (httpx.HTTPError, ValueError) as exc:
