@@ -181,7 +181,13 @@
       "warning": "avviso"
     },
     "turnInto": "Trasforma in",
-    "duplicate": "Duplica"
+    "duplicate": "Duplica",
+    "columns": {
+      "two": "2 colonne",
+      "twoHelp": "Due blocchi affiancati",
+      "three": "3 colonne",
+      "threeHelp": "Tre blocchi affiancati"
+    }
   },
   "upload": {
     "failed": "Non è stato possibile caricare “{{name}}”"

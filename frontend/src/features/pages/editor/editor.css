@@ -268,6 +268,95 @@
   font-weight: var(--weight-semibold);
 }
 
+/* ── Columns ───────────────────────────────────────────────── */
+
+/* Blocks side by side (columns.tsx). The gap holds the drag handles of the
+   column on its right; a hairline divider in its middle shows only on hover,
+   while the text cursor moves through them with the keyboard (ColumnsInEditor)
+   and, in the focus colour, where a column can be resized. */
+.syna-editor .bn-block-column-list {
+  gap: 0;
+}
+.syna-editor .bn-block-column {
+  position: relative;
+  min-width: 0;
+  padding: 0 var(--space-6);
+}
+.syna-editor .bn-block-column:first-child {
+  padding-left: 0;
+}
+.syna-editor .bn-block-column:last-child {
+  padding-right: 0;
+}
+/* The first block of a column lines up with the first block of the others. */
+.syna-editor .bn-block-column > .bn-block-outer:first-child > .bn-block > .bn-block-content {
+  padding-top: 0;
+}
+.syna-editor .bn-block-column-list {
+  margin-top: var(--space-3);
+}
+
+.syna-editor .bn-editor[contenteditable='true'] .bn-block-column:not(:last-child) {
+  box-shadow: none;
+}
+.syna-editor .bn-block-column:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: var(--space-1);
+  right: 0;
+  bottom: var(--space-1);
+  width: 1px;
+  border-radius: var(--radius-full);
+  background: transparent;
+  transition:
+    background-color 150ms ease,
+    width 150ms ease,
+    right 150ms ease;
+  pointer-events: none;
+}
+.syna-editor
+  .bn-editor[contenteditable='true']
+  .bn-column-list-hovered
+  > .bn-block-column:not(:last-child)::after {
+  background: var(--color-border-strong);
+}
+.syna-editor
+  .bn-editor[contenteditable='true']
+  .bn-block-column-list
+  > .bn-block-column.bn-column-resize-border::after {
+  right: -1px;
+  width: 3px;
+  background: var(--color-focus);
+}
+@media (prefers-reduced-motion: reduce) {
+  .syna-editor .bn-block-column::after {
+    transition: none;
+  }
+}
+
+/* On a phone the columns stack, in reading order; the document does not change. */
+@media (width < 40rem) {
+  .syna-editor .bn-block-column-list {
+    flex-direction: column;
+  }
+  .syna-editor .bn-block-column,
+  .syna-editor .bn-block-column:is(:first-child, :last-child) {
+    flex: 1 1 auto !important;
+    padding-inline: 0;
+  }
+  .syna-editor
+    .bn-block-column
+    + .bn-block-column
+    > .bn-block-outer:first-child
+    > .bn-block
+    > .bn-block-content {
+    padding-top: var(--space-3);
+  }
+  .syna-editor .bn-block-column:not(:last-child)::after {
+    display: none;
+  }
+}
+
 /* ── Links, colors, placeholders ───────────────────────────── */
 
 /* Whiteboards and databases shown in the page draw their own links (features/embeds). */
