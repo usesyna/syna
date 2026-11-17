@@ -47,6 +47,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
             "instance_admin",
             "instance_status",
             "invites",
+            "mcp",
             "memory",
             "models",
             "pages",
@@ -55,6 +56,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
             "whiteboards",
             "workspace_settings",
         ],
+        "mcp_url": "http://localhost:5180/mcp",
         "version": None,
         "services": None,
         "can_create_workspace": None,
@@ -154,7 +156,10 @@ async def test_startup_does_not_print_a_configured_token(
 
 async def test_workspace_creation_can_be_reserved_to_instance_admins(world: World) -> None:
     admin, member = world.owner.client, world.editor.client
-    assert (await admin.get("/instance/settings")).json() == {"workspace_creation": "everyone"}
+    assert (await admin.get("/instance/settings")).json() == {
+        "workspace_creation": "everyone",
+        "mcp_enabled": True,
+    }
     assert (await member.get("/instance")).json()["can_create_workspace"] is True
     assert (await member.post("/workspaces", json={"name": "Side project"})).status_code == 201
 
@@ -162,7 +167,7 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "/instance/settings", json={"workspace_creation": "instance_admins"}
     )
     assert changed.status_code == 200
-    assert changed.json() == {"workspace_creation": "instance_admins"}
+    assert changed.json() == {"workspace_creation": "instance_admins", "mcp_enabled": True}
 
     assert (await member.get("/instance")).json()["can_create_workspace"] is False
     assert (await admin.get("/instance")).json()["can_create_workspace"] is True
@@ -191,7 +196,8 @@ async def test_only_instance_admins_reach_the_operator_endpoints(
         # Not even the instance admin through a token: it takes a browser session.
         assert (await token_client.request(method, url, json=body)).status_code == 403
     assert (await world.owner.client.get("/instance/settings")).json() == {
-        "workspace_creation": "everyone"
+        "workspace_creation": "everyone",
+        "mcp_enabled": True,
     }
 
 
