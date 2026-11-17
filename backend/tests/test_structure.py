@@ -18,6 +18,7 @@ def test_every_domain_is_discovered() -> None:
         "audiences",
         "audit",
         "auth",
+        "connections",
         "instance",
         "jobs",
         "llm",
@@ -27,7 +28,7 @@ def test_every_domain_is_discovered() -> None:
         "storage",
         "workspaces",
     ]
-    assert len(domains.routers()) == 9
+    assert len(domains.routers()) == 10
     assert {
         "audit_events",
         "users",

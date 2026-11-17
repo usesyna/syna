@@ -1,0 +1,408 @@
+import uuid
+from datetime import datetime
+from typing import Annotated, Any, Literal, Self
+
+from pydantic import BaseModel, Field, StringConstraints
+
+from syna.connections import registry, service
+from syna.connections.errors import ProblemCode
+from syna.connections.models import (
+    Connection,
+    ConnectionRun,
+    ConnectionScope,
+    ConnectionState,
+    DeliveryStatus,
+    RestrictedItem,
+    RunStatus,
+    RunTrigger,
+    WebhookDelivery,
+)
+from syna.connections.service import AudiencePreview, StepOutcome
+from syna.memory.models import MemoryItem
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Interval = Annotated[int, Field(ge=service.MIN_SYNC_INTERVAL, le=service.MAX_SYNC_INTERVAL)]
+SecretValue = Annotated[str, StringConstraints(max_length=10_000)]
+
+
+# --- Catalog ----------------------------------------------------------------
+
+
+class ConnectorSecretField(BaseModel):
+    name: str
+    title: str
+    description: str | None
+    required: bool
+
+
+class ConnectorActionSpec(BaseModel):
+    name: str
+    description: str
+    input_schema: dict[str, Any]
+    output_schema: dict[str, Any]
+
+
+class ConnectorOut(BaseModel):
+    """An installed connector, with what the setup wizard needs to build its forms."""
+
+    key: str
+    name: str
+    description: str
+    version: str
+    capabilities: list[str] = Field(description="pull, webhook, actions, discovery.")
+    discovery_field: str | None = Field(
+        description="Configuration field filled with the identifiers returned by discover."
+    )
+    config_schema: dict[str, Any] = Field(description="JSON Schema of the settings form.")
+    secrets_schema: dict[str, Any] = Field(description="JSON Schema of the credentials form.")
+    secret_fields: list[ConnectorSecretField]
+    actions: list[ConnectorActionSpec]
+
+
+# --- Connections ------------------------------------------------------------
+
+
+class ConnectionCreate(BaseModel):
+    connector: str = Field(description="Key of an installed connector.")
+    name: Name
+    scope: ConnectionScope = Field(
+        description=(
+            "shared: created by a workspace admin for a project. personal: owned by the caller "
+            "and visible to them only."
+        )
+    )
+    project_id: uuid.UUID | None = Field(
+        default=None, description="Where items go. Default: the default project of the workspace."
+    )
+    level_rank: int | None = Field(
+        default=None, description="Level of the items. Default: the level of the project."
+    )
+    private: bool | None = Field(
+        default=None,
+        description=(
+            "Personal connections only: keep what it imports readable by the owner alone. "
+            "Default: true."
+        ),
+    )
+    sync_interval_minutes: Interval | None = None
+    config: dict[str, Any] = Field(default_factory=dict, description="Validated by the connector.")
+    secrets: dict[str, SecretValue | None] = Field(
+        default_factory=dict, description="Secret fields to set. They are never returned."
+    )
+
+
+class ConnectionUpdate(BaseModel):
+    name: Name | None = None
+    sync_interval_minutes: Interval | None = None
+    config: dict[str, Any] | None = Field(
+        default=None, description="The whole settings; changing them makes the next sync full."
+    )
+    secrets: dict[str, SecretValue | None] | None = Field(
+        default=None, description="Secret fields to set; null clears one. Others are kept."
+    )
+    project_id: uuid.UUID | None = Field(
+        default=None, description="New target: applies to what is imported from now on."
+    )
+    level_rank: int | None = None
+    private: bool | None = None
+
+
+class ConnectionProblem(BaseModel):
+    code: str = Field(description="Stable code: authentication_failed, rate_limited, ...")
+    message: str
+    fix: str | None
+
+
+class ConnectionHealthOut(BaseModel):
+    sentence: str = Field(description="The state in plain language.")
+    running: bool = Field(description="An import is in progress.")
+    last_success_at: datetime | None
+    next_sync_at: datetime | None
+    consecutive_failures: int
+    problem: ConnectionProblem | None = Field(description="The last error, until a run succeeds.")
+    item_count: int = Field(description="Items imported, trash excluded.")
+
+
+class ConnectionOut(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    level_rank: int
+    private: bool = Field(description="What it imports is readable by its owner alone.")
+    scope: ConnectionScope
+    owner_id: uuid.UUID | None
+    created_by_id: uuid.UUID | None
+    connector: str
+    connector_name: str | None = Field(description="None when the connector is not installed.")
+    capabilities: list[str]
+    name: str
+    config: dict[str, Any]
+    secrets: dict[str, bool] = Field(description="Whether each secret field is set.")
+    state: ConnectionState
+    sync_interval_minutes: int
+    webhook_url: str | None = Field(description="Where the source sends its webhooks.")
+    created_at: datetime
+    updated_at: datetime
+    health: ConnectionHealthOut
+
+    @classmethod
+    def of(cls, connection: Connection, item_count: int = 0) -> Self:
+        connector = registry.get_connector(connection.connector_key)
+        manifest = connector.manifest if connector else None
+        secret_names = list(manifest.secrets_model.model_fields) if manifest else []
+        problem = None
+        if connection.error_code:
+            problem = ConnectionProblem(
+                code=connection.error_code,
+                message=connection.error_message or "",
+                fix=connection.error_fix,
+            )
+        return cls(
+            id=connection.id,
+            workspace_id=connection.workspace_id,
+            project_id=connection.project_id,
+            level_rank=connection.level_rank,
+            private=connection.audience_id is not None,
+            scope=connection.scope,
+            owner_id=connection.owner_id,
+            created_by_id=connection.created_by_id,
+            connector=connection.connector_key,
+            connector_name=manifest.name if manifest else None,
+            capabilities=sorted(manifest.capabilities) if manifest else [],
+            name=connection.name,
+            config=connection.config,
+            secrets={
+                name: name in connection.secret_fields
+                for name in [*secret_names, *connection.secret_fields]
+            },
+            state=connection.state,
+            sync_interval_minutes=connection.sync_interval_minutes,
+            webhook_url=service.webhook_url(connection),
+            created_at=connection.created_at,
+            updated_at=connection.updated_at,
+            health=ConnectionHealthOut(
+                sentence=service.health_sentence(connection),
+                running=connection.lease_until is not None
+                and connection.lease_until > datetime.now(connection.lease_until.tzinfo),
+                last_success_at=connection.last_success_at,
+                next_sync_at=connection.next_sync_at,
+                consecutive_failures=connection.consecutive_failures,
+                problem=problem,
+                item_count=item_count,
+            ),
+        )
+
+
+class ConnectionSyncRequest(BaseModel):
+    full: bool = Field(
+        default=False,
+        description="Import everything again and remove what the source no longer has.",
+    )
+
+
+# --- Guided setup -----------------------------------------------------------
+
+
+class SetupStepOut(BaseModel):
+    """Outcome of a setup step: structured, with a sentence for the admin."""
+
+    ok: bool
+    message: str
+    code: ProblemCode | None = Field(description="Set when ok is false.")
+    fix: str | None
+
+    @classmethod
+    def of(cls, outcome: StepOutcome, **extra: Any) -> Self:
+        return cls(
+            ok=outcome.ok, message=outcome.message, code=outcome.code, fix=outcome.fix, **extra
+        )
+
+
+class DiscoveredResource(BaseModel):
+    id: str
+    name: str
+    description: str | None
+    url: str | None
+    selected: bool = Field(description="Already in the configuration.")
+
+
+class DiscoveryOut(SetupStepOut):
+    field: str | None = Field(description="Configuration field that takes the chosen ids.")
+    resources: list[DiscoveredResource]
+
+
+class EstimateOut(SetupStepOut):
+    items: int | None
+    minutes: int | None = Field(description="Rough duration of the first import.")
+    note: str | None
+
+
+class AudienceRoleCount(BaseModel):
+    role: str
+    count: int
+
+
+class AudienceClearanceCount(BaseModel):
+    level_rank: int | None = Field(description="None for owners, whose clearance is unlimited.")
+    level_name: str
+    count: int
+
+
+class ConnectionAudienceOut(BaseModel):
+    """Who will be able to read what the connection imports."""
+
+    project_id: uuid.UUID
+    level_rank: int
+    private: bool
+    total: int
+    by_role: list[AudienceRoleCount]
+    by_clearance: list[AudienceClearanceCount]
+    restricted_level_rank: int = Field(description="Where items the source restricts are kept.")
+    restricted_level_name: str
+    restricted_total: int = Field(description="How many people read those items.")
+    sentence: str
+
+    @classmethod
+    def of(cls, preview: AudiencePreview) -> Self:
+        return cls(
+            project_id=preview.project_id,
+            level_rank=preview.level_rank,
+            private=preview.private,
+            total=preview.total,
+            by_role=[
+                AudienceRoleCount(role=role, count=count)
+                for role, count in sorted(preview.by_role.items())
+            ],
+            by_clearance=[
+                AudienceClearanceCount(level_rank=rank, level_name=name, count=count)
+                for rank, name, count in preview.by_clearance
+            ],
+            restricted_level_rank=preview.top_level_rank,
+            restricted_level_name=preview.top_level_name,
+            restricted_total=preview.restricted_total,
+            sentence=preview.sentence,
+        )
+
+
+# --- History ----------------------------------------------------------------
+
+
+class RunProblem(BaseModel):
+    external_id: str | None = Field(description="Identifier of the item in the source.")
+    message: str
+
+
+class ConnectionRunOut(BaseModel):
+    id: uuid.UUID
+    trigger: RunTrigger
+    full: bool
+    status: RunStatus
+    started_at: datetime
+    finished_at: datetime | None
+    seen: int
+    created: int
+    updated: int
+    deleted: int
+    skipped: int
+    failed: int
+    errors: list[RunProblem] = Field(description="The first items that could not be stored.")
+    error_code: str | None
+    message: str | None
+
+    @classmethod
+    def of(cls, run: ConnectionRun) -> Self:
+        return cls(
+            id=run.id,
+            trigger=run.trigger,
+            full=run.full,
+            status=run.status,
+            started_at=run.created_at,
+            finished_at=run.finished_at,
+            seen=run.seen,
+            created=run.created,
+            updated=run.updated,
+            deleted=run.deleted,
+            skipped=run.skipped,
+            failed=run.failed,
+            errors=[RunProblem.model_validate(error) for error in run.errors],
+            error_code=run.error_code,
+            message=run.message,
+        )
+
+
+class ConnectionRunPage(BaseModel):
+    items: list[ConnectionRunOut]
+    next_cursor: str | None
+
+
+class WebhookDeliveryOut(BaseModel):
+    """A request received on the webhook URL: its status only, never its payload."""
+
+    id: uuid.UUID
+    received_at: datetime
+    status: DeliveryStatus
+    delivery_id: str | None = Field(description="Identifier given by the source.")
+    event_count: int
+    processed_at: datetime | None
+    message: str | None
+
+    @classmethod
+    def of(cls, delivery: WebhookDelivery) -> Self:
+        return cls(
+            id=delivery.id,
+            received_at=delivery.created_at,
+            status=delivery.status,
+            delivery_id=delivery.delivery_id,
+            event_count=delivery.event_count,
+            processed_at=delivery.processed_at,
+            message=delivery.message,
+        )
+
+
+class WebhookAck(BaseModel):
+    status: Literal["accepted", "duplicate"]
+
+
+# --- Actions ----------------------------------------------------------------
+
+
+class ActionRunRequest(BaseModel):
+    input: dict[str, Any] = Field(default_factory=dict, description="Fits the input schema.")
+
+
+class ActionRunOut(BaseModel):
+    action: str
+    output: dict[str, Any]
+
+
+# --- Restricted items -------------------------------------------------------
+
+
+class UnrestrictedItemOut(BaseModel):
+    """An item kept at the top level although its source no longer restricts it."""
+
+    item_id: uuid.UUID
+    title: str | None
+    url: str | None
+    level_rank: int
+    lifted_at: datetime | None = Field(description="When the source stopped restricting it.")
+
+    @classmethod
+    def of(cls, restriction: RestrictedItem, item: MemoryItem) -> Self:
+        return cls(
+            item_id=item.id,
+            title=item.title,
+            url=item.url,
+            level_rank=item.level_rank,
+            lifted_at=restriction.lifted_at,
+        )
+
+
+# --- Overview ---------------------------------------------------------------
+
+
+class ConnectionsOverviewOut(BaseModel):
+    shared: dict[str, int] = Field(description="Shared connections by state.")
+    personal: dict[str, int] = Field(description="Personal connections by state, counted only.")
+    attention: list[ConnectionOut] = Field(description="Shared connections failing or stopped.")
+    failed_runs_24h: int

@@ -1,0 +1,817 @@
+"""The sync engine: runs connectors and writes what they emit into the memory.
+
+Everything a connection imports, from a pull or from a webhook, goes through
+:class:`Writer`, so both follow the same rules: the project, level and audience
+of the connection, the top level for items the source restricts, and a flag for
+a person when the source stops restricting one.
+
+A run (:func:`run_sync`) holds a lease on its connection so only one runs at a
+time. Items are written in the transaction that persists the next checkpoint,
+so a run that stops anywhere loses nothing and the next one resumes from the
+last checkpoint. When a run ends, :func:`_finish` records its totals in one
+audit event and decides when the next one happens.
+"""
+
+import json
+import logging
+import random
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import aclosing, asynccontextmanager
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+from pydantic import ValidationError
+from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+from syna_connector_sdk import (
+    Capability,
+    Checkpoint,
+    Connector,
+    Context,
+    Item,
+    ItemDelete,
+    ItemEvent,
+    ItemUpsert,
+    UnsupportedOperationError,
+    WebhookRequest,
+    WebhookResponse,
+    open_context,
+)
+
+from syna import crypto, events, permissions
+from syna.audiences.service import delete_audience
+from syna.auth.models import User
+from syna.auth.principal import Principal
+from syna.connections import registry
+from syna.connections.errors import (
+    Problem,
+    ProblemCode,
+    connector_missing,
+    problem_of,
+    secrets_unreadable,
+)
+from syna.connections.models import (
+    Connection,
+    ConnectionRun,
+    ConnectionState,
+    DeliveryStatus,
+    RestrictedItem,
+    RestrictionState,
+    RunStatus,
+    RunTrigger,
+    WebhookDelivery,
+)
+from syna.db import SessionLocal
+from syna.memory import service as memory
+from syna.memory.content import SourceItem
+from syna.memory.service import UpsertOutcome
+from syna.permissions import Role
+from syna.workspaces.models import ConfidentialityLevel
+
+logger = logging.getLogger("syna.connections")
+
+#: How long a run owns its connection without reaching a checkpoint.
+LEASE = timedelta(minutes=10)
+#: Consecutive failed runs after which a connection stops and waits for a person.
+MAX_FAILURES = 5
+#: Longest wait between two attempts after failures.
+MAX_BACKOFF = timedelta(hours=6)
+#: Item-level problems kept on a run.
+MAX_RUN_ERRORS = 10
+
+Sleep = Callable[[float], Awaitable[None]]
+
+
+# --- Secrets and context ----------------------------------------------------
+
+
+def read_secrets(connection: Connection) -> dict[str, str]:
+    if not connection.secrets:
+        return {}
+    try:
+        return json.loads(crypto.decrypt(connection.secrets))
+    except crypto.DecryptionError:
+        raise secrets_unreadable() from None
+
+
+def write_secrets(connection: Connection, values: Mapping[str, str]) -> None:
+    connection.secrets = crypto.encrypt(json.dumps(dict(values))) if values else None
+    connection.secret_fields = sorted(values)
+
+
+def get_connector(connection: Connection) -> Connector:
+    connector = registry.get_connector(connection.connector_key)
+    if connector is None:
+        raise connector_missing(connection.connector_key)
+    return connector
+
+
+def has_capability(connection: Connection, capability: Capability) -> bool:
+    connector = registry.get_connector(connection.connector_key)
+    return connector is not None and capability in connector.manifest.capabilities
+
+
+@asynccontextmanager
+async def connection_context(
+    connection: Connection,
+    *,
+    cursor: Mapping[str, Any] | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+    sleep: Sleep | None = None,
+) -> AsyncIterator[tuple[Connector, Context]]:
+    """The connector of a connection and a context with its settings and secrets."""
+    connector = get_connector(connection)
+    options: dict[str, Any] = {"transport": transport}
+    if sleep is not None:
+        options["sleep"] = sleep
+    async with open_context(
+        connector.manifest,
+        config=connection.config,
+        secrets=read_secrets(connection),
+        cursor=dict(cursor or {}),
+        **options,
+    ) as ctx:
+        yield connector, ctx
+
+
+# --- Writing what a connection emits ----------------------------------------
+
+
+@dataclass
+class Counts:
+    seen: int = 0
+    created: int = 0
+    updated: int = 0
+    deleted: int = 0
+    skipped: int = 0
+    failed: int = 0
+    errors: list[dict[str, str | None]] = field(default_factory=list)
+
+    def copy(self) -> "Counts":
+        return Counts(**{**asdict(self), "errors": list(self.errors)})
+
+    def fail(self, external_id: str | None, message: str) -> None:
+        self.failed += 1
+        if len(self.errors) < MAX_RUN_ERRORS:
+            self.errors.append({"external_id": external_id, "message": message})
+
+
+async def top_level_rank(session: AsyncSession, workspace_id: uuid.UUID) -> int:
+    return await session.scalar(
+        select(func.max(ConfidentialityLevel.rank)).where(
+            ConfidentialityLevel.workspace_id == workspace_id
+        )
+    )
+
+
+class Writer:
+    """Applies item events of one connection through the memory service.
+
+    Each event runs in a savepoint: an item that cannot be stored is counted as
+    failed and the others go on. The caller owns the transaction.
+    """
+
+    def __init__(self, connection: Connection, top_rank: int, seen_at: datetime) -> None:
+        self.connection_id = connection.id
+        self.project_id = connection.project_id
+        self.level_rank = connection.level_rank
+        self.audience_id = connection.audience_id
+        self.source_type = connection.connector_key
+        self.top_rank = top_rank
+        self.seen_at = seen_at
+        self.counts = Counts()
+        self._has_restrictions: bool | None = None
+
+    async def apply(self, session: AsyncSession, event: ItemEvent) -> None:
+        self.counts.seen += 1
+        external_id = event.item.external_id if isinstance(event, ItemUpsert) else None
+        try:
+            async with session.begin_nested():
+                if isinstance(event, ItemUpsert):
+                    await self._upsert(session, event.item)
+                elif isinstance(event, ItemDelete):
+                    external_id = event.external_id
+                    await self._delete(session, event.external_id)
+                else:
+                    raise TypeError(f"not an item event: {type(event).__name__}")
+        except ValidationError as exc:
+            self.counts.fail(external_id, _validation_message(exc))
+        except Exception:
+            logger.exception("Could not store an item of connection %s", self.connection_id)
+            self.counts.fail(external_id, "This item could not be stored.")
+
+    async def _upsert(self, session: AsyncSession, item: Item) -> None:
+        source = SourceItem.model_validate(item, from_attributes=True)
+        result = await memory.upsert_source_item(
+            session,
+            connection_id=self.connection_id,
+            project_id=self.project_id,
+            level_rank=self.top_rank if item.restricted else self.level_rank,
+            source_type=self.source_type,
+            item=source,
+            seen_at=self.seen_at,
+            audience_id=self.audience_id,
+        )
+        if result.outcome is UpsertOutcome.CREATED:
+            self.counts.created += 1
+        elif result.outcome is UpsertOutcome.UPDATED:
+            self.counts.updated += 1
+        else:
+            self.counts.skipped += 1
+        if item.restricted:
+            await self._restrict(session, result.item.id)
+        elif await self._any_restriction(session):
+            await self._flag_lifted(session, result.item.id)
+
+    async def _delete(self, session: AsyncSession, external_id: str) -> None:
+        removed = await memory.delete_source_item(
+            session, connection_id=self.connection_id, external_id=external_id
+        )
+        if removed:
+            self.counts.deleted += 1
+        else:
+            self.counts.skipped += 1
+
+    async def _any_restriction(self, session: AsyncSession) -> bool:
+        if self._has_restrictions is None:
+            self._has_restrictions = await session.scalar(
+                select(exists().where(RestrictedItem.connection_id == self.connection_id))
+            )
+        return self._has_restrictions
+
+    async def _restrict(self, session: AsyncSession, item_id: uuid.UUID) -> None:
+        """Keep the item at the top level, whatever level it had before."""
+        await memory.restrict_source_item(session, item_id, self.top_rank)
+        await session.execute(
+            insert(RestrictedItem)
+            .values(
+                connection_id=self.connection_id,
+                item_id=item_id,
+                state=RestrictionState.RESTRICTED,
+            )
+            .on_conflict_do_update(
+                index_elements=[RestrictedItem.item_id],
+                set_={"state": RestrictionState.RESTRICTED, "lifted_at": None},
+            )
+        )
+        self._has_restrictions = True
+
+    async def _flag_lifted(self, session: AsyncSession, item_id: uuid.UUID) -> None:
+        """The source no longer restricts it: never lower it here, ask a person."""
+        await session.execute(
+            update(RestrictedItem)
+            .where(
+                RestrictedItem.item_id == item_id,
+                RestrictedItem.state == RestrictionState.RESTRICTED,
+            )
+            .values(state=RestrictionState.LIFTED, lifted_at=func.now())
+        )
+
+
+def _validation_message(exc: ValidationError) -> str:
+    fields = sorted({".".join(str(part) for part in error["loc"]) for error in exc.errors()} - {""})
+    return f"This item could not be stored: invalid {', '.join(fields) or 'content'}."
+
+
+# --- Runs -------------------------------------------------------------------
+
+
+@dataclass
+class _Run:
+    """What a run needs once its first transaction is over."""
+
+    id: uuid.UUID
+    connection: Connection
+    token: uuid.UUID
+    cursor: dict[str, Any]
+    trigger: RunTrigger
+    full: bool
+    started_at: datetime
+
+
+class _Stop(Exception):
+    """The run lost its lease or its connection is no longer active."""
+
+    def __init__(self, status: RunStatus, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+#: The connector has nothing to pull with these settings: it only receives webhooks.
+_NOTHING_TO_PULL = _Stop(
+    RunStatus.SUCCEEDED,
+    "Nothing to import: with its current settings, this connection only receives the changes "
+    "its source sends.",
+)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def next_scheduled(connection: Connection, now: datetime | None = None) -> datetime | None:
+    """The next regular sync: the interval plus a little jitter, so runs spread out."""
+    if not has_capability(connection, Capability.PULL):
+        return None
+    interval = timedelta(minutes=connection.sync_interval_minutes)
+    jitter = min(interval * 0.1, timedelta(minutes=5)) * random.random()
+    return (now or _now()) + interval + jitter
+
+
+def _backoff(failures: int, retry_after: float | None) -> timedelta:
+    delay = min(timedelta(minutes=4 ** max(failures - 1, 0)), MAX_BACKOFF)
+    if retry_after is not None:
+        delay = max(delay, timedelta(seconds=retry_after))
+    return delay * random.uniform(1.0, 1.1)
+
+
+async def owner_problem(session: AsyncSession, connection: Connection) -> str | None:
+    """Why the owner of a personal connection can no longer feed it, or None."""
+    if connection.owner_id is None:
+        return None
+    active = await session.scalar(select(User.is_active).where(User.id == connection.owner_id))
+    access = await permissions.get_project_access(
+        session, Principal(user_id=connection.owner_id), connection.project_id
+    )
+    if (
+        not active
+        or access is None
+        or not access.role.at_least(Role.EDITOR)
+        or access.clearance_rank < connection.level_rank
+    ):
+        return (
+            "Paused because its owner can no longer add content to the target project "
+            "at this level."
+        )
+    return None
+
+
+async def _start(connection_id: uuid.UUID, trigger: RunTrigger, force: bool) -> _Run | None:
+    """Take the lease and open a run, or return None when the connection is not due."""
+    token = uuid.uuid4()
+    now = _now()
+    async with SessionLocal() as session:
+        conditions = [
+            Connection.id == connection_id,
+            Connection.state == ConnectionState.ACTIVE,
+            or_(Connection.lease_until.is_(None), Connection.lease_until < func.now()),
+        ]
+        if not force:
+            conditions.append(Connection.next_sync_at <= func.now())
+        connection = await session.scalar(
+            update(Connection)
+            .where(*conditions)
+            .values(lease_token=token, lease_until=func.now() + LEASE)
+            .returning(Connection)
+            .execution_options(synchronize_session=False)
+        )
+        if connection is None:
+            return None
+        if not has_capability(connection, Capability.PULL):
+            connection.lease_token = connection.lease_until = connection.next_sync_at = None
+            await session.commit()
+            return None
+        problem = await owner_problem(session, connection)
+        if problem is not None:
+            await pause(session, connection, problem, reason="owner_access")
+            connection.lease_token = connection.lease_until = None
+            await session.commit()
+            return None
+        await session.execute(
+            update(ConnectionRun)
+            .where(
+                ConnectionRun.connection_id == connection.id,
+                ConnectionRun.status == RunStatus.RUNNING,
+            )
+            .values(
+                status=RunStatus.INTERRUPTED,
+                finished_at=func.now(),
+                message=(
+                    "Stopped before the end because the worker running it stopped. "
+                    "The next import resumes where it left off."
+                ),
+            )
+        )
+        if not connection.cursor and connection.full_sync_started_at is None:
+            connection.full_sync_started_at = now
+        run = ConnectionRun(
+            connection_id=connection.id,
+            workspace_id=connection.workspace_id,
+            trigger=trigger,
+            full=connection.full_sync_started_at is not None,
+        )
+        session.add(run)
+        await session.commit()
+        return _Run(run.id, connection, token, dict(connection.cursor), trigger, run.full, now)
+
+
+async def _checkpoint(
+    session: AsyncSession, run: _Run, cursor: Mapping[str, Any], counts: Counts
+) -> None:
+    """Persist the items written so far with the cursor that follows them, atomically."""
+    connection = await session.scalar(
+        select(Connection)
+        .where(Connection.id == run.connection.id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    if connection is None or connection.lease_token != run.token:
+        await session.rollback()
+        raise _Stop(
+            RunStatus.INTERRUPTED,
+            "Stopped because another import of this connection took over.",
+        )
+    if connection.state is not ConnectionState.ACTIVE:
+        await session.rollback()
+        raise _Stop(RunStatus.CANCELLED, "Stopped because the connection was paused.")
+    connection.cursor = dict(cursor)
+    connection.lease_until = _now() + LEASE
+    await session.execute(
+        update(ConnectionRun).where(ConnectionRun.id == run.id).values(**_run_counts(counts))
+    )
+    await session.commit()
+
+
+def _run_counts(counts: Counts) -> dict[str, Any]:
+    return {
+        "seen": counts.seen,
+        "created": counts.created,
+        "updated": counts.updated,
+        "deleted": counts.deleted,
+        "skipped": counts.skipped,
+        "failed": counts.failed,
+        "errors": counts.errors,
+    }
+
+
+async def run_sync(
+    connection_id: uuid.UUID,
+    *,
+    trigger: RunTrigger = RunTrigger.SCHEDULE,
+    force: bool = False,
+    transport: httpx.AsyncBaseTransport | None = None,
+    sleep: Sleep | None = None,
+) -> uuid.UUID | None:
+    """Run one sync of an active connection and return the id of the run.
+
+    What the worker calls, and what tests and the sample data call to sync
+    inline (``force=True`` runs it even when it is not due). Returns None when
+    the connection is not active, not due, or already being synced.
+    """
+    run = await _start(connection_id, trigger, force)
+    if run is None:
+        return None
+    committed = Counts()
+    async with SessionLocal() as session:
+        top_rank = await top_level_rank(session, run.connection.workspace_id)
+        await session.commit()
+        writer = Writer(run.connection, top_rank, run.started_at)
+        cursor = run.cursor
+        outcome: Problem | _Stop | None = None
+        try:
+            async with (
+                connection_context(
+                    run.connection, cursor=cursor, transport=transport, sleep=sleep
+                ) as (connector, ctx),
+                aclosing(connector.pull(ctx)) as stream,
+            ):
+                async for event in stream:
+                    if isinstance(event, Checkpoint):
+                        await _checkpoint(session, run, event.cursor, writer.counts)
+                        cursor = event.cursor
+                        committed = writer.counts.copy()
+                    else:
+                        await writer.apply(session, event)
+            # Items after the last checkpoint are kept; the cursor stays where it was.
+            await _checkpoint(session, run, cursor, writer.counts)
+            committed = writer.counts.copy()
+        except _Stop as stop:
+            outcome = stop
+        except UnsupportedOperationError:
+            await session.rollback()
+            outcome = _NOTHING_TO_PULL
+        except Exception as exc:
+            await session.rollback()
+            outcome = problem_of(exc)
+    await _finish(run, committed, outcome)
+    return run.id
+
+
+async def _finish(run: _Run, counts: Counts, outcome: Problem | _Stop | None) -> None:
+    """Close the run, release the lease, plan the next one and audit the totals."""
+    now = _now()
+    async with SessionLocal() as session:
+        connection = await session.get(Connection, run.connection.id, with_for_update=True)
+        record = await session.get(ConnectionRun, run.id, with_for_update=True)
+        if connection is None or record is None:
+            return  # Removed meanwhile, with its runs.
+        owns = connection.lease_token == run.token
+        values = _run_counts(counts)
+        if outcome is None:
+            if owns and connection.full_sync_started_at is not None and counts.failed == 0:
+                values["deleted"] += await memory.sweep_connection(
+                    session,
+                    connection_id=connection.id,
+                    seen_before=connection.full_sync_started_at,
+                )
+                connection.full_sync_started_at = None
+            values.update(status=RunStatus.SUCCEEDED, message=_summary(values))
+            connection.last_success_at = now
+            connection.consecutive_failures = 0
+            connection.error_code = connection.error_message = connection.error_fix = None
+            if owns:
+                connection.next_sync_at = next_scheduled(connection, now)
+        elif outcome is _NOTHING_TO_PULL:
+            values.update(status=outcome.status, message=outcome.message)
+            connection.full_sync_started_at = None
+            connection.consecutive_failures = 0
+            connection.error_code = connection.error_message = connection.error_fix = None
+            if owns:
+                # Not scheduled again: new settings schedule a sync (see the service).
+                connection.next_sync_at = None
+        elif isinstance(outcome, _Stop):
+            values.update(status=outcome.status, message=outcome.message)
+        else:
+            values.update(status=RunStatus.FAILED, error_code=outcome.code, message=outcome.message)
+            if owns:
+                _record_failure(connection, outcome, now)
+        if owns:
+            connection.lease_token = connection.lease_until = None
+        for key, value in values.items():
+            setattr(record, key, value)
+        record.finished_at = now
+        await session.flush()
+        await events.emit(
+            session,
+            "connection.sync",
+            workspace_id=connection.workspace_id,
+            target_type="connection",
+            target_id=connection.id,
+            outcome="failure" if isinstance(outcome, Problem) else "success",
+            metadata={
+                "run_id": run.id,
+                "trigger": run.trigger,
+                "full": run.full,
+                "status": record.status,
+                "error_code": record.error_code,
+                **{key: values[key] for key in _TOTALS},
+            },
+        )
+        await session.commit()
+
+
+_TOTALS = ("seen", "created", "updated", "deleted", "skipped", "failed")
+
+
+def _record_failure(connection: Connection, problem: Problem, now: datetime) -> None:
+    connection.consecutive_failures += 1
+    connection.error_code = problem.code
+    connection.error_message = problem.message
+    connection.error_fix = problem.fix
+    if problem.needs_attention:
+        connection.state = ConnectionState.ERROR
+        connection.next_sync_at = None
+    elif problem.code is ProblemCode.RATE_LIMITED:
+        # The source asked to wait: what it says is honoured, and progress is kept,
+        # so this never stops the connection.
+        if problem.retry_after is not None:
+            delay = timedelta(seconds=problem.retry_after) * random.uniform(1.0, 1.05)
+        else:
+            delay = _backoff(connection.consecutive_failures, None)
+        connection.next_sync_at = now + delay
+    elif connection.consecutive_failures >= MAX_FAILURES:
+        connection.state = ConnectionState.ERROR
+        connection.next_sync_at = None
+        connection.error_message = (
+            f"The last {connection.consecutive_failures} imports failed. "
+            f"The last one said: {problem.message}"
+        )
+        connection.error_fix = (
+            "Check the connection settings and that the source is reachable, then retry."
+        )
+    else:
+        connection.next_sync_at = now + _backoff(
+            connection.consecutive_failures, problem.retry_after
+        )
+
+
+def _summary(values: Mapping[str, Any]) -> str:
+    """What a run or a delivery did, in a sentence."""
+    parts = [
+        f"{values[key]} {word}"
+        for key, word in (("created", "new"), ("updated", "updated"), ("deleted", "removed"))
+        if values[key]
+    ]
+    text = f"Items: {_join(parts)}." if parts else "No changes."
+    if values["failed"]:
+        text += f" {values['failed']} could not be stored."
+    return text
+
+
+def _join(parts: list[str]) -> str:
+    return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
+
+
+async def pause(
+    session: AsyncSession, connection: Connection, message: str, *, reason: str
+) -> None:
+    """Stop the syncs of a connection; for people and for the trust rules alike."""
+    connection.state = ConnectionState.PAUSED
+    connection.state_message = message
+    connection.next_sync_at = None
+    await session.flush()
+    await events.emit(
+        session,
+        "connection.pause",
+        workspace_id=connection.workspace_id,
+        target_type="connection",
+        target_id=connection.id,
+        metadata={"reason": reason},
+    )
+
+
+async def due_connections(session: AsyncSession, *, limit: int = 500) -> list[uuid.UUID]:
+    """Active connections whose next sync is due and that no run holds."""
+    rows = await session.execute(
+        select(Connection.id, Connection.connector_key)
+        .where(
+            Connection.state == ConnectionState.ACTIVE,
+            Connection.next_sync_at <= func.now(),
+            or_(Connection.lease_until.is_(None), Connection.lease_until < func.now()),
+        )
+        .order_by(Connection.next_sync_at)
+        .limit(limit)
+    )
+    return [row.id for row in rows if registry.get_connector(row.connector_key) is not None]
+
+
+# --- Webhooks ---------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Received:
+    status: DeliveryStatus
+    # The delivery to apply in the background, when there is something to apply.
+    delivery: uuid.UUID | None = None
+    # What the connector wants the source to receive instead of the acknowledgement.
+    response: WebhookResponse | None = None
+
+
+def _encode(event: ItemEvent) -> dict[str, Any]:
+    if isinstance(event, ItemUpsert):
+        return {"upsert": event.item.model_dump(mode="json")}
+    return {"delete": event.external_id}
+
+
+def _decode(raw: Mapping[str, Any]) -> ItemEvent:
+    if "upsert" in raw:
+        return ItemUpsert(Item.model_validate(raw["upsert"]))
+    return ItemDelete(raw["delete"])
+
+
+async def receive_webhook(
+    session: AsyncSession, connection: Connection, request: WebhookRequest
+) -> Received:
+    """Authenticate a request with the connector and queue what it carries.
+
+    Raises ``WebhookRejectedError`` (and other connector errors) after recording
+    the rejected delivery; the caller commits in every case.
+    """
+    try:
+        async with connection_context(connection) as (connector, ctx):
+            result = await connector.handle_webhook(ctx, request)
+    except Exception as exc:
+        problem = problem_of(exc)
+        session.add(
+            WebhookDelivery(
+                connection_id=connection.id,
+                status=DeliveryStatus.REJECTED,
+                message=problem.message,
+            )
+        )
+        await session.flush()
+        raise
+    pending = bool(result.events)
+    stored = await session.scalar(
+        insert(WebhookDelivery)
+        .values(
+            connection_id=connection.id,
+            delivery_id=result.delivery_id[:255] if result.delivery_id else None,
+            status=DeliveryStatus.PENDING if pending else DeliveryStatus.PROCESSED,
+            events=[_encode(event) for event in result.events] if pending else None,
+            event_count=len(result.events),
+            processed_at=None if pending else func.now(),
+            message=None if pending else "Nothing to import.",
+        )
+        .on_conflict_do_nothing(index_elements=["connection_id", "delivery_id"])
+        .returning(WebhookDelivery.id)
+    )
+    if stored is None:
+        session.add(
+            WebhookDelivery(
+                connection_id=connection.id,
+                status=DeliveryStatus.DUPLICATE,
+                event_count=len(result.events),
+                message="Already received: ignored.",
+            )
+        )
+        await session.flush()
+        return Received(DeliveryStatus.DUPLICATE, response=result.response)
+    if not pending:
+        return Received(DeliveryStatus.PROCESSED, response=result.response)
+    return Received(DeliveryStatus.PENDING, stored, result.response)
+
+
+async def apply_delivery(delivery_id: uuid.UUID) -> None:
+    """Write what an accepted delivery carries, through the same path as a sync."""
+    async with SessionLocal() as session:
+        delivery = await session.scalar(
+            select(WebhookDelivery)
+            .where(
+                WebhookDelivery.id == delivery_id, WebhookDelivery.status == DeliveryStatus.PENDING
+            )
+            .with_for_update(skip_locked=True)
+        )
+        if delivery is None:
+            return
+        connection = await session.scalar(
+            select(Connection)
+            .where(Connection.id == delivery.connection_id)
+            .with_for_update(read=True, key_share=True)
+        )
+        delivery.processed_at = _now()
+        if connection is None or connection.state not in (
+            ConnectionState.ACTIVE,
+            ConnectionState.ERROR,
+        ):
+            delivery.status = DeliveryStatus.DROPPED
+            delivery.events = None
+            delivery.message = "Not imported: the connection was paused or removed meanwhile."
+            await session.commit()
+            return
+        writer = Writer(connection, await top_level_rank(session, connection.workspace_id), _now())
+        for raw in delivery.events or []:
+            try:
+                event = _decode(raw)
+            except (ValidationError, KeyError, TypeError):
+                writer.counts.fail(None, "This item could not be read.")
+                continue
+            await writer.apply(session, event)
+        counts = writer.counts
+        delivery.status = DeliveryStatus.PROCESSED
+        delivery.events = None
+        delivery.message = _summary(_run_counts(counts))
+        await session.commit()
+
+
+async def pending_deliveries(session: AsyncSession, older_than: timedelta) -> list[uuid.UUID]:
+    rows = await session.scalars(
+        select(WebhookDelivery.id)
+        .where(
+            WebhookDelivery.status == DeliveryStatus.PENDING,
+            WebhookDelivery.created_at < func.now() - older_than,
+        )
+        .limit(500)
+    )
+    return list(rows)
+
+
+# --- Removal ----------------------------------------------------------------
+
+
+async def remove_connection(connection_id: uuid.UUID) -> bool:
+    """Purge what a connection imported, then delete it. False when it is not being removed."""
+    async with SessionLocal() as session:
+        connection = await session.scalar(
+            select(Connection).where(Connection.id == connection_id).with_for_update()
+        )
+        if connection is None or connection.remove_requested_at is None:
+            return False
+        purged = await memory.purge_connection_items(session, connection.id)
+        audience_id, workspace_id = connection.audience_id, connection.workspace_id
+        await session.delete(connection)
+        await session.flush()
+        if audience_id is not None:
+            await delete_audience(session, audience_id)
+        await events.emit(
+            session,
+            "connection.purge",
+            workspace_id=workspace_id,
+            target_type="connection",
+            target_id=connection_id,
+            metadata={"purged": purged},
+        )
+        await session.commit()
+        return True
+
+
+async def removals_due(session: AsyncSession, older_than: timedelta) -> list[uuid.UUID]:
+    rows = await session.scalars(
+        select(Connection.id).where(Connection.remove_requested_at < func.now() - older_than)
+    )
+    return list(rows)
