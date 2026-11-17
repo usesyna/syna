@@ -9,9 +9,10 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from syna.messaging.models import ConversationKind, NotificationKind, NotifyLevel
+from syna.realtime import Presence
 
 ChannelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Topic = Annotated[str, StringConstraints(strip_whitespace=True, max_length=250)]
@@ -263,3 +264,30 @@ class NotificationPage(BaseModel):
     items: list[NotificationOut] = Field(description="Newest first.")
     has_more: bool
     unread_count: int = Field(description="Unread notifications the caller can still open.")
+
+
+# --- Presence ---------------------------------------------------------------
+
+
+class StatusOut(BaseModel):
+    text: str
+    emoji: str
+    expires_at: datetime | None
+
+
+class StatusUpdate(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = ""
+    emoji: Annotated[str, StringConstraints(max_length=64, pattern=r"^\S*$")] = ""
+    expires_at: AwareDatetime | None = Field(
+        default=None, description="When the status clears itself. Null: until cleared."
+    )
+
+
+class PresenceOut(BaseModel):
+    user_id: uuid.UUID
+    presence: Presence
+    status: StatusOut | None
+
+
+class TypingIn(BaseModel):
+    thread_root_id: uuid.UUID | None = None
