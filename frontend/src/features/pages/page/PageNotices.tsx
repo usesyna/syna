@@ -166,18 +166,24 @@ export function TrashedNotice({
   restoring,
   onRestore,
   purgeDate,
+  title,
+  className,
 }: {
   canRestore: boolean
   restoring: boolean
   onRestore: () => void
   purgeDate: string
+  /** In place of the title that speaks of a page. */
+  title?: string
+  className?: string
 }) {
   const { t } = useTranslation('pages')
   return (
     <Notice
       tone="neutral"
       icon={<Trash2 aria-hidden />}
-      title={t('notice.trashedTitle')}
+      title={title ?? t('notice.trashedTitle')}
+      className={className}
       actions={
         canRestore ? (
           <Button variant="primary" size="sm" loading={restoring} onClick={onRestore}>

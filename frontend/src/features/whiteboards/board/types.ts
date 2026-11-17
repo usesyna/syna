@@ -1,0 +1,31 @@
+import type { RefObject } from 'react'
+import type { SyncStatus } from '@/features/pages/page/syncStatus'
+import type { BoardPerson } from './binding'
+
+/** What the chrome around the canvas can ask of it once it has loaded. */
+export interface BoardControls {
+  /** Try the connection again, for example after signing in in another tab. */
+  reconnect: () => void
+  /** The board as an image file; null when there is nothing on it. */
+  exportImage: (kind: 'png' | 'svg') => Promise<Blob | null>
+}
+
+export interface WhiteboardCanvasProps {
+  whiteboardId: string
+  user: { id: string; name: string }
+  /** Whether this person may change the board at all (editors and above). */
+  canEdit: boolean
+  /** False while the connection cannot be trusted with changes, or in the trash. */
+  editable: boolean
+  onStatus: (status: SyncStatus) => void
+  onPeople: (people: BoardPerson[]) => void
+  /** From 0 to 1 while images upload, null otherwise. */
+  onUploadProgress: (fraction: number | null) => void
+  /** An image could not be uploaded. */
+  onUploadFailed: () => void
+  /** A new preview of the board was stored. */
+  onPreviewSaved: () => void
+  /** Download the board as an image, from the canvas menu. */
+  onDownload: (kind: 'png' | 'svg') => void
+  controlsRef: RefObject<BoardControls | null>
+}
