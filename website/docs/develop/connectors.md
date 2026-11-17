@@ -150,7 +150,7 @@ What happens here:
 
 - **The two models are the setup form.** Syna renders `Config` and `Secrets` from their JSON schema, so every field needs a `title`, a `description` and, when possible, a default. Every field of `Secrets` must be `SecretStr`, even a value that is not secret on its own such as an account email: the manifest rejects any other type. Such a value is stored encrypted, masked in logs, and read with `.get_secret_value()`. A value that is not sensitive (a site URL, a list of projects, a flag) belongs in `Config`, where the admin can see and edit it.
 - **`check` answers "does this work?" in words an admin understands.** Say what is wrong and how to fix it. You do not have to handle a bad API key yourself: `ctx.request` turns a 401 into an `AuthenticationError` that already carries a message and a fix.
-- **`pull` is an async generator.** It reads what changed since `ctx.cursor` and yields three kinds of events: `ItemUpsert`, `ItemDelete` and `Checkpoint`.
+- **`pull` is an async generator.** It reads what changed since `ctx.cursor` and yields three kinds of events: `ItemUpsert`, `ItemDelete` and `Checkpoint`. An `ItemDelete` removes the item and its descendants (by parent id); with `prefix=True` it removes every item of the connection whose external id starts with the given one, which is how a connector whose ids name a container (a repository, a project) clears everything the container held.
 
 The manifest also takes a `sdk_version` (see [versions](#versions)), and its `key` must be lowercase letters, digits and underscores, starting with a letter, and equal to the name of the entry point.
 
@@ -321,13 +321,13 @@ Raise one of these and Syna knows what to do and what to tell the admin. Every e
 
 | Error | When | What Syna does |
 | --- | --- | --- |
-| `AuthenticationError` | The credentials are rejected. | Pauses the connection, asks for new credentials. |
-| `PermissionLostError` | The credentials work but cannot reach a resource. | Shows which resource and the fix. |
-| `InvalidConfigurationError` | A setting is missing or wrong. | Points the admin at the settings. |
+| `AuthenticationError` | The credentials are rejected. | Stops the connection in `error` at once and asks for new credentials. |
+| `PermissionLostError` | The credentials work but cannot reach a resource. | Stops the connection in `error` at once, naming the resource and the fix. |
+| `InvalidConfigurationError` | A setting is missing or wrong. | Stops the connection in `error` at once and points the admin at the settings. |
 | `RateLimitedError` | The source asks to slow down (`retry_after`). | Resumes after the delay. |
 | `TransientError` | The source is temporarily unavailable. | Retries with backoff. |
 | `WebhookRejectedError` | An incoming webhook is forged, malformed or too large (`status_code`, default 401). | Answers the sender, changes nothing. |
-| `ConnectorError` | Anything else. Base class of all the above. | Marks the run as failed. |
+| `ConnectorError` | Anything else. Base class of all the above. | Marks the run as failed and retries later; after 5 failures in a row the connection stops in `error`. |
 
 `UnsupportedOperationError` is raised for you when Syna asks for an operation the manifest does not declare.
 
