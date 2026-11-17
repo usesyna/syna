@@ -10,8 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events
 from syna.memory.models import MemoryItem
 from syna.messaging import tasks
+from syna.messaging.integration_models import AssistantRequest
 from syna.messaging.models import Notification
 
+from .automation_support import create_rule, run_due, runs_of
 from .conftest import Actor, Api, Streams, World
 from .messaging import (
     add_member,
@@ -174,3 +176,46 @@ async def test_system_messages_reach_exactly_the_readers_on_the_stream(
     assert told["data"]["message"]["system"] == event("member.added", world.editor, peer)
     assert "message.created" not in [frame["type"] for frame in frames["admin"]]
     assert direct["id"] not in str(frames)
+
+
+async def test_a_token_without_the_conversations_option_reads_no_system_message(
+    api: Api, world: World, peer: Actor
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(peer, channel)
+    assert system(await history(world.editor, channel, system=True)) != []
+    plain, _ = await api.token(world.editor)
+    assert (await plain.get(f"/conversations/{channel['id']}/messages")).status_code == 404
+    opted, _ = await api.token(world.editor, include_conversations=True)
+    listed = await opted.get(f"/conversations/{channel['id']}/messages")
+    assert system(listed.json()) != []
+
+
+async def test_what_happens_to_a_conversation_asks_no_assistant_and_triggers_no_rule(
+    world: World, peer: Actor, db: AsyncSession
+) -> None:
+    log = await create_channel(world.admin, world.general, "log", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Echo",
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"source_types": ["messaging"]},
+        action={"type": "notify", "conversation_id": log["id"]},
+    )
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(peer, channel)
+    renamed = await world.editor.client.patch(
+        f"/conversations/{channel['id']}", json={"name": "syna"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert len(system(await history(world.editor, channel, system=True))) >= 2
+    await run_due()
+    await run_due()
+
+    assert await runs_of(rule["id"]) == []
+    assert await db.scalar(select(func.count()).select_from(AssistantRequest)) == 0
+    mirrored = await db.scalar(
+        select(func.count()).select_from(MemoryItem).where(MemoryItem.source_type == "messaging")
+    )
+    assert mirrored == 0

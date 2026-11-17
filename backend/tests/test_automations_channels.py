@@ -4,11 +4,12 @@ never mirrored back into the memory where it would trigger rules again."""
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.automations.models import RunStatus
 from syna.memory.models import MemoryItem
+from syna.messaging.integration_models import AssistantRequest
 from syna.messaging.models import Message
 
 from .automation_support import create_rule, run_due, runs_of
@@ -207,3 +208,21 @@ async def test_a_channel_with_a_guest_is_refused_and_checked_again_at_each_run(
     assert len(await rule_messages(db, channel)) == 1
     last = (await runs_of(rule["id"]))[-1]
     assert (last.written_count, last.skipped) == (0, {"confidentiality": 1})
+
+
+async def test_what_a_rule_posts_never_asks_the_assistant(world: World, db: AsyncSession) -> None:
+    channel = await create_channel(world.admin, world.general, "weekly", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="[[syna]] weekly",
+        trigger={"type": "manual"},
+        action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
+    )
+    await note(db, world.editor, world.general, "[[syna]] when is the launch?", "Q3.", level_rank=0)
+    assert (await world.admin.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+
+    [message] = await rule_messages(db, channel)
+    assert message.integration["source"] == f"automation:{rule['id']}"
+    assert await db.scalar(select(func.count()).select_from(AssistantRequest)) == 0
