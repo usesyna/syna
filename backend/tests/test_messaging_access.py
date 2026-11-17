@@ -366,9 +366,9 @@ async def test_a_token_without_the_conversations_option_stays_out_of_private_aud
     assert posted.status_code == 201
     found = await plain.get(f"/workspaces/{world.acme}/messages/search", params={"q": "token-test"})
     assert [item["id"] for item in found.json()["items"]] == [in_public["id"]]
+    # Notifications about conversations, public ones included, need the option.
     listed = (await plain.get("/messaging/notifications")).json()
-    assert [item["message_id"] for item in listed["items"]] == [in_public["id"]]
-    assert listed["unread_count"] == 1
+    assert (listed["items"], listed["unread_count"]) == ([], 0)
     everything = (await conversational.get("/messaging/notifications")).json()
     assert everything["unread_count"] == 2
 
