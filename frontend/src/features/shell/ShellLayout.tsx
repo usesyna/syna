@@ -15,7 +15,7 @@ import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import { errorMessage } from '@/api/errors'
-import { isAdminRole, personalWorkspace, useInstance, useMe, useProjects } from '@/api/hooks'
+import { isAdminRole, useInstance, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
@@ -55,12 +55,13 @@ import { useWhiteboards } from '@/features/whiteboards/api'
 import { WhiteboardRows } from '@/features/whiteboards/tree/WhiteboardRows'
 import { useWhiteboardCreator } from '@/features/whiteboards/useWhiteboardActions'
 import { useWhiteboardCommands } from '@/features/whiteboards/useWhiteboardCommands'
-import { lastWorkspace, paths, rememberWorkspace } from '@/lib/paths'
+import { paths, rememberWorkspace } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { AppShell } from './AppShell'
 import type { PaletteCommand, PaletteSearchProps } from './CommandPalette'
 import { CreateWorkspaceDialog } from './CreateWorkspaceDialog'
+import { landingWorkspace } from './landing'
 import { NotFoundPage } from './NotFoundPage'
 import { Sidebar } from './Sidebar'
 import type { SidebarNavItem, SidebarProject } from './Sidebar'
@@ -113,11 +114,7 @@ export function ShellLayout() {
 
   const { workspaces } = me
   const fromUrl = slug ? workspaces.find((item) => item.slug === slug) : undefined
-  const workspace: Workspace | undefined =
-    fromUrl ??
-    workspaces.find((item) => item.slug === lastWorkspace()) ??
-    personalWorkspace(workspaces) ??
-    workspaces[0]
+  const workspace: Workspace | undefined = fromUrl ?? landingWorkspace(workspaces)
   const unknownWorkspace = Boolean(slug) && !fromUrl
 
   useEffect(() => {
