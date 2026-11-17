@@ -56,6 +56,7 @@ import { SyncIndicator } from './SyncIndicator'
 import { hasPendingWork, isStopped } from './syncStatus'
 import { uploadAttachment } from './upload'
 import type { SyncStatus } from './syncStatus'
+import { holdTyping } from './holdTyping'
 import { TitleField } from './TitleField'
 import { VersionsPanel } from './VersionsPanel'
 
@@ -175,7 +176,8 @@ function PageView({
   }
   const controlsRef = useRef<EditorControls | null>(null)
   // Enter in the title before the editor has loaded still lands in the text.
-  const focusWhenReady = useRef(false)
+  // Enter in the title before the text was ready: what was typed since, for the text.
+  const focusWhenReady = useRef<(() => string) | null>(null)
   const [status, setStatus] = useState<SyncStatus>({ kind: 'loading' })
   const [people, setPeople] = useState<PagePerson[]>([])
   const [titlePending, setTitlePending] = useState(false)
@@ -242,13 +244,18 @@ function PageView({
   const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
   const onPeople = useCallback((next: PagePerson[]) => setPeople(next), [])
   const onReady = useCallback(() => {
-    if (!focusWhenReady.current) return
-    focusWhenReady.current = false
-    controlsRef.current?.focusStart()
+    const typed = focusWhenReady.current
+    if (!typed) return
+    focusWhenReady.current = null
+    controlsRef.current?.focusStart(typed)
   }, [])
+  // Leaving before the text was ready lets go of the keys.
+  useEffect(() => () => void focusWhenReady.current?.(), [])
   const focusText = () => {
-    if (controlsRef.current) controlsRef.current.focusStart()
-    else focusWhenReady.current = true
+    // Until the text takes the cursor, keys go to it, never back into the title.
+    const typed = holdTyping()
+    if (controlsRef.current) controlsRef.current.focusStart(typed)
+    else focusWhenReady.current = typed
   }
 
   const nameOf = (id: string | null) => {

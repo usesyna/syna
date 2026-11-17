@@ -147,13 +147,15 @@ function BoundEditor({
 
     controlsRef.current = {
       reconnect: sync.reconnect,
-      focusStart: () => {
+      focusStart: (typed) => {
         // Focus moved before the first sync is lost while the document loads.
         const focus = () =>
           requestAnimationFrame(() => {
             const first = editor.document[0]
             if (first) editor.setTextCursorPosition(first, 'start')
             editor.focus()
+            const text = typed?.()
+            if (text) editor.insertInlineContent(text)
           })
         if (provider.synced) focus()
         else provider.once('sync', focus)
