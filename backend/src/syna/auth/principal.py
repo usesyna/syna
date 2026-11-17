@@ -91,6 +91,20 @@ async def principal_from_session_token(session: AsyncSession, token: str) -> Pri
     )
 
 
+async def principal_of_user(session: AsyncSession, user_id: uuid.UUID) -> Principal:
+    """The principal of background work done for a person (an import, a connection sync).
+
+    It satisfies a workspace's two-step requirement as the person's own tokens do:
+    when they have turned two-step verification on or sign in only with single sign-on.
+    """
+    verified = await session.scalar(
+        select(or_(User.two_step_enabled_at.is_not(None), User.password_hash.is_(None))).where(
+            User.id == user_id
+        )
+    )
+    return Principal(user_id=user_id, two_step_verified=bool(verified))
+
+
 async def principal_from_access_token(session: AsyncSession, token: str) -> Principal | None:
     """Resolve a personal access token and record its use."""
     if not token.startswith(PAT_PREFIX):

@@ -45,7 +45,7 @@ from syna_connector_sdk import (
 from syna import crypto, events, permissions
 from syna.audiences.service import delete_audience
 from syna.auth.models import User
-from syna.auth.principal import Principal
+from syna.auth.principal import principal_of_user
 from syna.connections import registry
 from syna.connections.errors import (
     Problem,
@@ -336,7 +336,7 @@ async def owner_problem(session: AsyncSession, connection: Connection) -> str | 
         return None
     active = await session.scalar(select(User.is_active).where(User.id == connection.owner_id))
     access = await permissions.get_project_access(
-        session, Principal(user_id=connection.owner_id), connection.project_id
+        session, await principal_of_user(session, connection.owner_id), connection.project_id
     )
     if (
         not active
