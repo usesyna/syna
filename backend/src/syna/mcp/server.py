@@ -254,6 +254,10 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
                 result = _error(
                     "server.error", "Something went wrong on the server; try again later."
                 )
+        if result.is_error and call.committed:
+            # A room committed the change with its audit entry: it happened, whatever
+            # failed after. The answer says so by id and version, nothing else.
+            result = _result(call.committed[-1])
         if principal.token_id is not None:
             await session.execute(
                 update(PersonalAccessToken)

@@ -16,6 +16,7 @@ from mcp.shared.exceptions import MCPError
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.audit.models import AuditEvent
 from syna.auth.models import PersonalAccessToken
 from syna.db import SessionLocal
 from syna.mcp import tools
@@ -33,6 +34,7 @@ from .messaging import create_channel, history
 from .search_support import run_jobs
 from .test_mcp_conversations import revoke
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
+from .test_whiteboards_nesting import board
 
 SECRET = "Kestrel"
 
@@ -327,6 +329,62 @@ async def test_a_token_expiring_while_a_write_waits_for_its_room_stores_nothing(
         await db.execute(select(Page.content_text, Page.version).where(Page.id == page_id))
     ).one()
     assert (text, version) == (f"The {SECRET} plan.", page["version"])
+
+
+@pytest.mark.parametrize("kind", ["page", "whiteboard"])
+async def test_a_room_edit_is_audited_with_it_and_reported_once_stored(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """The room stores an agent's edit in a transaction of its own and sends it to the
+    people who have the page or board open: its ``mcp.write`` entry is committed in that
+    same transaction, and once it is, the call says it happened, whatever comes after.
+    Here the page or board is raised above the caller while the edit is announced to the
+    other processes: the answer says what was changed, by id and version, and nothing of
+    what is now out of reach."""
+    from syna.pages import realtime
+    from syna.whiteboards.models import Whiteboard
+
+    if kind == "page":
+        target = await _page(api, world, level_rank=0)
+        model: type = Page
+        tool, arguments = "update_page", {"id": target["id"], "markdown": "Late", "mode": "append"}
+    else:
+        target = await board(world.editor, world.general, f"{SECRET} board")
+        model = Whiteboard
+        tool = "add_whiteboard_elements"
+        arguments = {
+            "whiteboard_id": target["id"],
+            "elements": [{"kind": "rectangle", "x": 0, "y": 0, "text": "Late"}],
+        }
+    _, created = await api.token(world.editor)
+    announce = realtime.announce_stored
+
+    async def raised_meanwhile(target_id: uuid.UUID) -> None:
+        await _set(model, model.id == target_id, level_rank=30)
+        await announce(target_id)
+
+    monkeypatch.setattr(realtime, "announce_stored", raised_meanwhile)
+    async with connect(created["token"]) as client:
+        await client.list_tools()
+        result = await ok(client, tool, **arguments)
+
+    assert SECRET not in result.dump()
+    assert result.data[kind]["id"] == target["id"]
+    audited = (
+        await db.scalars(
+            select(AuditEvent.target_id).where(
+                AuditEvent.action == "mcp.write",
+                AuditEvent.details["token_id"].astext == created["id"],
+            )
+        )
+    ).all()
+    assert audited == [target["id"]]
+    if kind == "page":
+        await rooms.flush(uuid.UUID(target["id"]))
+        stored = await db.scalar(
+            select(Page.content_text).where(Page.id == uuid.UUID(target["id"]))
+        )
+        assert stored.endswith("Late")
 
 
 @pytest.mark.parametrize("change", ["suspended", "revoked"])

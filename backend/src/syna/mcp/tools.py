@@ -42,7 +42,7 @@ from syna.pages import document
 from syna.pages import references as page_references
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
-from syna.pages.realtime import DocumentTooLarge, PageGone, VersionConflict, rooms
+from syna.pages.realtime import DocumentTooLarge, PageGone, RoomManager, VersionConflict, rooms
 from syna.permissions import Principal, Role
 from syna.search import service as search_service
 from syna.search.text import SnippetPart
@@ -65,6 +65,9 @@ class Call:
     tool: str
     # What the call was allowed when it started (``syna.mcp.authorization``).
     authorization: Authorization = field(default_factory=Authorization, compare=False)
+    # What the call has committed in a transaction of its own (a room's), as the answer it
+    # gets whatever happens after: ids and versions only (see :func:`_room_write`).
+    committed: list["Outcome"] = field(default_factory=list, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,8 +329,27 @@ async def _audit_write(
     Every write ends here, before its commit: the token is read again first
     (:func:`still_authorized`), so a write of a token revoked meanwhile is rolled back."""
     await still_authorized(call, writes=True)
-    await events.emit(
+    await _audit_entry(
+        call,
         call.session,
+        workspace_id=workspace_id,
+        target_type=target_type,
+        target_id=target_id,
+        **metadata,
+    )
+
+
+async def _audit_entry(
+    call: Call,
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    target_type: str,
+    target_id: uuid.UUID,
+    **metadata: Any,
+) -> None:
+    await events.emit(
+        session,
         "mcp.write",
         workspace_id=workspace_id,
         target_type=target_type,
@@ -339,6 +361,62 @@ async def _audit_write(
             **metadata,
         },
     )
+
+
+async def _room_write(
+    call: Call,
+    manager: RoomManager,
+    target_id: uuid.UUID,
+    change: Callable[[Doc], bool],
+    *,
+    workspace_id: uuid.UUID,
+    target_type: str,
+    editor_id: uuid.UUID,
+    base_version: int | None = None,
+    metadata: Callable[[], Json] = dict,
+) -> tuple[int, bool]:
+    """Change a page or a board through its room; returns the version and whether it changed.
+
+    The room stores the change in a transaction of its own and sends it to the people who
+    have it open, which the rollback of this call does not undo. So the call is checked
+    again inside the room's critical section, after every wait (the token stays locked
+    until the call ends), and its ``mcp.write`` entry is committed in the room's
+    transaction, with the change. From then on the call answers that the change happened,
+    whatever comes after: by id and version only, when what follows fails, since the
+    target may be out of reach by then (``syna.mcp.server``). ``metadata`` gives what the
+    entry records, once the change is made.
+    """
+    recorded: list[bool] = []
+
+    async def record(session: AsyncSession) -> None:
+        await _audit_entry(
+            call,
+            session,
+            workspace_id=workspace_id,
+            target_type=target_type,
+            target_id=target_id,
+            **metadata(),
+        )
+        recorded.append(True)
+
+    version = await manager.write(
+        target_id,
+        change,
+        base_version=base_version,
+        editor_id=editor_id,
+        authorize=lambda: still_authorized(call, writes=True),
+        record=record,
+    )
+    if recorded:
+        label = target_type.replace("_", " ")
+        call.committed.append(
+            Outcome(
+                {target_type: {"id": str(target_id), "version": version}},
+                f"Changed the {label} {target_id} (now version {version}); "
+                "nothing else of this call was applied.",
+            )
+        )
+    return version, bool(recorded)
 
 
 def _lines(header: str, lines: list[str], empty: str) -> str:
@@ -1426,15 +1504,16 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
         return True
 
     try:
-        version = await rooms.write(
+        version, _ = await _room_write(
+            call,
+            rooms,
             found.page.id,
             write,
-            base_version=args.base_version,
+            workspace_id=found.page.workspace_id,
+            target_type="page",
             editor_id=found.access.user_id,
-            # The room stores the content in a transaction of its own, which the rollback
-            # of this call does not undo: the call is checked again inside the room's
-            # critical section, after every wait, and the token stays locked until the end.
-            authorize=lambda: still_authorized(call, writes=True),
+            base_version=args.base_version,
+            metadata=lambda: {"mode": args.mode},
         )
     except VersionConflict as conflict:
         raise ToolError(
@@ -1450,13 +1529,6 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
     if args.title is not None:
         await pages.update_page(call.session, found, {"title": args.title})
     await pages.save_version(call.session, found, _agent_label(call))
-    await _audit_write(
-        call,
-        workspace_id=found.page.workspace_id,
-        target_type="page",
-        target_id=found.page.id,
-        mode=args.mode,
-    )
     page = found.page
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
     verb = "Appended to" if args.mode == "append" else "Replaced the content of"

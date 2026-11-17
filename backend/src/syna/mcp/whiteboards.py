@@ -56,7 +56,7 @@ from syna.mcp.tools import (
     ToolError,
     _audit_write,
     _lines,
-    still_authorized,
+    _room_write,
     tool,
 )
 from syna.pages.realtime import DocumentTooLarge, PageGone
@@ -533,15 +533,15 @@ async def _draw[T](call: Call, whiteboard_id: uuid.UUID, change: Callable[[Board
         return bool(result["written"])
 
     try:
-        # The room stores the change in a transaction of its own and sends it to the people
-        # who have the board open, which the rollback of this call does not undo: the call
-        # is checked again inside the room's critical section, after every wait, and the
-        # token stays locked until this call ends.
-        version = await rooms.write(
+        version, changed = await _room_write(
+            call,
+            rooms,
             found.whiteboard.id,
             write,
+            workspace_id=found.whiteboard.workspace_id,
+            target_type="whiteboard",
             editor_id=found.access.user_id,
-            authorize=lambda: still_authorized(call, writes=True),
+            metadata=lambda: {"elements": len(result["written"])},
         )
     except DocumentTooLarge as too_large:
         raise ToolError(
@@ -549,13 +549,15 @@ async def _draw[T](call: Call, whiteboard_id: uuid.UUID, change: Callable[[Board
         ) from None
     except PageGone:
         raise ToolError("whiteboard.not_found", "Whiteboard not found") from None
-    await _audit_write(
-        call,
-        workspace_id=found.whiteboard.workspace_id,
-        target_type="whiteboard",
-        target_id=found.whiteboard.id,
-        elements=len(result.get("written") or ()),
-    )
+    if not changed:
+        # Nothing reached the room: the call is audited like any other write.
+        await _audit_write(
+            call,
+            workspace_id=found.whiteboard.workspace_id,
+            target_type="whiteboard",
+            target_id=found.whiteboard.id,
+            elements=0,
+        )
     names = await _names(call, found.whiteboard)
     summary = {**_summary(found.whiteboard, names), "version": version}
     return {"whiteboard": summary, "value": result["value"]}
