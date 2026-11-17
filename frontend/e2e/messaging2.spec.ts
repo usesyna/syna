@@ -481,6 +481,75 @@ test('screens of the notification centre', async () => {
   await shot(idaPage, 'p2-unsubscribe-failed')
 })
 
+test('screens in dark, on a phone and in Italian', async () => {
+  test.skip(!SHOTS, 'screenshots are written only when SYNA_E2E_SHOTS is set')
+  await idaPage.setViewportSize({ width: 1440, height: 900 })
+  // Send later: the menu beside the send button.
+  await idaPage.goto(`/w/${slug}/c/${channelId}`)
+  const editor = idaPage
+    .locator('section[aria-label] .syna-composer [contenteditable="true"]')
+    .first()
+  await editor.click()
+  await idaPage.keyboard.type('Draft for tomorrow')
+  await idaPage.getByRole('button', { name: 'Send later' }).click()
+  await expect(idaPage.getByRole('menuitem', { name: /Tomorrow morning/ })).toBeVisible()
+  await shot(idaPage, 'p4-send-later-menu')
+  await idaPage.getByRole('menuitem', { name: 'Pick a date and time…' }).click()
+  await expect(idaPage.getByRole('dialog', { name: 'Send later' })).toBeVisible()
+  await shot(idaPage, 'p4-send-later-dialog')
+  await idaPage.keyboard.press('Escape')
+  await idaPage.keyboard.press('ControlOrMeta+A')
+  await idaPage.keyboard.press('Backspace')
+
+  await idaPage.emulateMedia({ colorScheme: 'dark' })
+  await shot(idaPage, 'p1-channel-dark')
+  await idaPage.setViewportSize({ width: 390, height: 844 })
+  await idaPage.goto(`/w/${slug}/c/${channelId}`)
+  await expect(idaPage.getByRole('log').first()).toContainText('Version 2.4 is live')
+  await shot(idaPage, 'p1-channel-phone-dark')
+  await idaPage.emulateMedia({ colorScheme: 'light' })
+
+  // A waiting scheduled message, on a phone.
+  const when = new Date(Date.now() + 26 * 3_600_000).toISOString()
+  await idaContext.request.post(`/api/v1/conversations/${channelId}/scheduled-messages`, {
+    data: { body: 'Reminder: retro notes are due', send_at: when },
+  })
+  await idaPage.goto(`/w/${slug}/c/scheduled`)
+  await expect(idaPage.getByText('Reminder: retro notes are due')).toBeVisible()
+  await shot(idaPage, 'p4-scheduled-phone')
+
+  await idaPage.setViewportSize({ width: 1280, height: 1800 })
+  await idaPage.goto('/account/notifications?lang=it')
+  await expect(idaPage.getByRole('heading', { name: 'Ore di silenzio' })).toBeVisible()
+  await shot(idaPage, 'p3-settings-it')
+  await idaPage.goto('/account/notifications?lang=en')
+
+  await adaPage.setViewportSize({ width: 1440, height: 900 })
+  await adaPage.emulateMedia({ colorScheme: 'dark' })
+  await adaPage.goto(`/w/${slug}/settings/bots`)
+  await expect(adaPage.getByText('Standup bot')).toBeVisible()
+  await shot(adaPage, 'p7-bots-dark')
+  await adaPage.emulateMedia({ colorScheme: 'light' })
+  await adaPage.setViewportSize({ width: 390, height: 844 })
+  await adaPage.goto(`/w/${slug}/settings/bots`)
+  await expect(adaPage.getByText('Standup bot')).toBeVisible()
+  await shot(adaPage, 'p7-bots-phone')
+  await adaPage.setViewportSize({ width: 1440, height: 900 })
+  await adaPage.goto(`/w/${slug}/c/${channelId}`)
+  await adaPage.getByRole('button', { name: 'More', exact: true }).click()
+  await adaPage.getByRole('menuitem', { name: 'Details' }).click()
+  await adaPage.getByRole('dialog').getByRole('tab', { name: 'Bots and webhooks' }).click()
+  await expect(adaPage.getByRole('dialog')).toContainText('Deploys')
+  await shot(adaPage, 'p7-channel-integrations')
+  await adaPage.keyboard.press('Escape')
+  await adaPage.goto(`/w/${slug}?lang=it`)
+  await adaPage.goto(`/w/${slug}/settings/emoji?lang=it`)
+  await expect(
+    adaPage.getByRole('heading', { name: 'Emoji personalizzate', level: 1 }),
+  ).toBeVisible()
+  await shot(adaPage, 'p6-emoji-admin-it')
+})
+
 test('nothing unexpected reached the browser console', () => {
   expect(consoleLines).toEqual([])
 })

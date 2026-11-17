@@ -44,7 +44,7 @@ export function ScheduleMenu({
             className="w-5 rounded-l-none"
           />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" side="top" className="w-64">
+        <DropdownMenuContent align="end" side="top" className="w-80">
           <DropdownMenuLabel>{t('scheduled.sendLater')}</DropdownMenuLabel>
           {list.map((preset) => (
             <DropdownMenuItem
@@ -54,7 +54,7 @@ export function ScheduleMenu({
             >
               <span className="flex w-full items-baseline justify-between gap-3">
                 {t(`scheduled.presets.${preset.id}`)}
-                <span className="text-xs text-fg-subtle">
+                <span className="text-xs whitespace-nowrap text-fg-subtle">
                   {formatMoment(preset.at, zone, i18n.language)}
                 </span>
               </span>
