@@ -6,6 +6,9 @@ requires-python = "==3.12.*"
 members = [
     "syna",
     "syna-connector-github",
+    "syna-connector-gmail",
+    "syna-connector-google-common",
+    "syna-connector-google-drive",
     "syna-connector-jira",
     "syna-connector-sdk",
     "syna-connector-webhook",
@@ -933,6 +936,90 @@ dev = [
 
 [package.metadata]
 requires-dist = [{ name = "syna-connector-sdk", editable = "packages/connector-sdk" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[[package]]
+name = "syna-connector-gmail"
+source = { editable = "connectors/gmail" }
+dependencies = [
+    { name = "syna-connector-google-common" },
+    { name = "syna-connector-sdk" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "syna-connector-google-common", editable = "connectors/google-common" },
+    { name = "syna-connector-sdk", editable = "packages/connector-sdk" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[[package]]
+name = "syna-connector-google-common"
+source = { editable = "connectors/google-common" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "syna-connector-sdk" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cryptography", specifier = ">=43" },
+    { name = "syna-connector-sdk", editable = "packages/connector-sdk" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[[package]]
+name = "syna-connector-google-drive"
+source = { editable = "connectors/google-drive" }
+dependencies = [
+    { name = "syna-connector-google-common" },
+    { name = "syna-connector-sdk" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "syna-connector-google-common", editable = "connectors/google-common" },
+    { name = "syna-connector-sdk", editable = "packages/connector-sdk" },
+]
 
 [package.metadata.requires-dev]
 dev = [
