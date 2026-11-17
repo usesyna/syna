@@ -159,6 +159,8 @@ A connector is a Python package that registers itself in the `syna.connectors` e
 
 A connection is a configured instance of a connector. It is either shared (created by an admin for a workspace or project) or personal (owned by one user). Each connection defines the target project, the default confidentiality level of what it imports, the sync interval and its encrypted secrets. A generic webhook connector and an authenticated ingest API accept arbitrary content.
 
+First-party connectors are members of the uv workspace and dependencies of the backend, so they are installed with it; a new one is added to `connectors/` and to the dependencies and `[tool.uv.sources]` of `backend/pyproject.toml`. Each connection receives webhooks at `POST /api/v1/hooks/{hook_id}`, an unguessable address shown in its settings.
+
 ### Automations
 
 A rule is a trigger (event type plus filter) and an action (an LLM prompt whose output is saved as a memory item or a page). Built-in behaviours ship as default rules that can be edited or disabled: summaries of long items, fact extraction, classification of incoming content (project, tags, level) and periodic digests.
