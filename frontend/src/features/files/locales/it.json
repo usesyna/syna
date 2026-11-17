@@ -98,7 +98,9 @@
     "wordLarge": "Il file Word è troppo grande una volta decompresso.",
     "wordZip": "Il file Word è compresso in modo sospetto, quindi non è stato aperto.",
     "scan": "Nessun testo trovato: il PDF potrebbe essere una scansione.",
-    "empty": "Il file non contiene testo."
+    "empty": "Il file non contiene testo.",
+    "tooSlow": "Leggerne il testo richiedeva troppo tempo: il file è troppo complesso.",
+    "tooMuchMemory": "Leggerne il testo richiedeva troppa memoria: il file è troppo complesso."
   },
   "palette": {
     "upload": "Carica file"

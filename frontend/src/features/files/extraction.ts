@@ -33,6 +33,11 @@ const KNOWN_DETAILS: [RegExp, (match: RegExpExecArray, t: Translate) => string][
   [/^The Word file is compressed suspiciously: it was not opened$/, (_, t) => t('reason.wordZip')],
   [/^No text found: the PDF may be a scan$/, (_, t) => t('reason.scan')],
   [/^No text found in the file$/, (_, t) => t('reason.empty')],
+  [/^Extracting the text took too long: the file is too complex$/, (_, t) => t('reason.tooSlow')],
+  [
+    /^Extracting the text needs too much memory: the file is too complex$/,
+    (_, t) => t('reason.tooMuchMemory'),
+  ],
 ]
 
 /** The server's reason in the person's language; an unknown one is shown as it came. */

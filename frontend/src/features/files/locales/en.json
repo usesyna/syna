@@ -98,7 +98,9 @@
     "wordLarge": "The Word file is too large once unpacked.",
     "wordZip": "The Word file is compressed in a suspicious way, so it wasn't opened.",
     "scan": "No text found: the PDF may be a scan.",
-    "empty": "The file has no text."
+    "empty": "The file has no text.",
+    "tooSlow": "Reading its text took too long: the file is too complex.",
+    "tooMuchMemory": "Reading its text needs too much memory: the file is too complex."
   },
   "palette": {
     "upload": "Upload files"
