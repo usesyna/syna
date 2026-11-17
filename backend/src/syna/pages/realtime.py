@@ -21,7 +21,9 @@ able to write. Document updates from viewers are dropped; their awareness
 
 Rooms live in the memory of one process. Running several API processes needs
 every connection of a page to reach the same process (routing by page id) or a
-channel that relays updates between processes; see the README.
+channel that relays updates between processes; see the README. What a process
+stores, and every change of access, is announced to the others: a stored state
+reaches a client only once its access is checked again.
 """
 
 import asyncio
@@ -473,11 +475,15 @@ class Room:
         """Apply what another process stored since this room last did (an automation's write).
 
         Yjs updates merge, so nothing of either side is lost; connected clients
-        receive the difference as an ordinary edit. Call with the lock held.
+        receive the difference as an ordinary edit, once their access is confirmed
+        again. Call with the lock held.
         """
         row = await self._stored(session)
         if row is None or row.version == self.version or not row.state:
             return False
+        # The other process may have changed who reads the page before it stored this:
+        # every client is held until its access is checked again.
+        self.recheck()
         dirty = self.dirty
         self.doc.apply_update(row.state)
         # The merge brings only what is stored already: it leaves nothing new to store.
@@ -598,11 +604,21 @@ class RoomManager:
                 await room.store()
 
     def recheck(self, page_ids: list[uuid.UUID]) -> None:
-        """Check the access of the clients of these pages again now, after a change."""
+        """Check the access of the clients of these pages again now, after a change.
+
+        The other processes are told too (:func:`announce_access_changed`).
+        """
         for page_id in page_ids:
             room = self._rooms.get(page_id)
             if room is not None:
                 room.recheck()
+        task = asyncio.get_running_loop().create_task(announce_access_changed())
+        _announcing.add(task)
+        task.add_done_callback(_announcing.discard)
+
+    def recheck_all(self) -> None:
+        for room in list(self._rooms.values()):
+            room.recheck()
 
     async def write(
         self,
@@ -701,7 +717,8 @@ class RoomManager:
             await room.merge_stored(session)
 
     def listen(self) -> None:
-        """Pull what other processes announce (see :func:`announce_stored`); idempotent.
+        """Pull what other processes announce (see :func:`announce_stored`) and check the
+        clients again when they announce a change of access; idempotent.
 
         Every manager listens for itself and pulls the rooms it holds.
         """
@@ -717,6 +734,9 @@ class RoomManager:
                 ) as connection:
                     await connection.execute(f"LISTEN {STORED_CHANNEL}")
                     async for notice in connection.notifies():
+                        if notice.payload == ACCESS_CHANGED:
+                            self.recheck_all()
+                            continue
                         with contextlib.suppress(ValueError):
                             await self.pull(uuid.UUID(notice.payload))
             except (psycopg.Error, SQLAlchemyError, OSError):
@@ -744,11 +764,35 @@ rooms = RoomManager()
 STORED_CHANNEL = "syna_page_stored"
 
 
+# Announced on the same channel when somebody may have lost access to rooms of other
+# processes: every room checks its clients again.
+ACCESS_CHANGED = "access"
+_announcing: set[asyncio.Task[None]] = set()
+
+
 async def announce_stored(page_id: uuid.UUID) -> None:
     """Tell the process that may hold the page open that its stored document changed."""
     async with SessionLocal() as session:
         await session.execute(select(func.pg_notify(STORED_CHANNEL, str(page_id))))
         await session.commit()
+
+
+async def announce_access_changed(session: AsyncSession | None = None) -> None:
+    """Tell every process to check the clients of its rooms again.
+
+    With ``session``, the announcement leaves when its transaction commits.
+    """
+    notify = select(func.pg_notify(STORED_CHANNEL, ACCESS_CHANGED))
+    if session is not None:
+        await session.execute(notify)
+        return
+    try:
+        async with SessionLocal() as own:
+            await own.execute(notify)
+            await own.commit()
+    except (SQLAlchemyError, OSError):
+        # The other processes check again within ACCESS_RECHECK_SECONDS anyway.
+        log.warning("Could not announce a change of access", exc_info=True)
 
 
 # Events after which somebody may have lost access to a room, or the right to write in it.
@@ -781,18 +825,20 @@ _RECHECK_PENDING = "realtime_recheck_pending"
 def recheck_all_rooms() -> None:
     """Check the access of every connected client again, in every room of this process."""
     for manager in _managers:
-        for room in list(manager._rooms.values()):
-            room.recheck()
+        manager.recheck_all()
 
 
 async def _on_access_change(session: AsyncSession, event: Event) -> None:
-    """Check the clients again as soon as the change that revokes access is committed.
+    """Check the clients again as soon as the change that revokes access is committed,
+    in this process and in the others.
 
     The handler runs inside the transaction of the change, which the access
     check made from another session cannot see yet: it waits for the commit of
-    the outer transaction (a savepoint of another subscriber is not one).
+    the outer transaction (a savepoint of another subscriber is not one), and so
+    does the announcement to the other processes.
     """
     after_outer_commit(session, _RECHECK_PENDING, lambda: recheck_all_rooms())
+    await announce_access_changed(session)
 
 
 events.subscribe(_on_access_change, actions=ACCESS_EVENTS)
