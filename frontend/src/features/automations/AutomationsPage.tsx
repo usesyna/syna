@@ -8,7 +8,6 @@ import { isAdminRole, useProjects } from '@/api/hooks'
 import type { Project } from '@/api/hooks'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { LoadError } from '@/components/LoadError'
-import { Page } from '@/components/Page'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Switch } from '@/components/ui/Checkbox'
 import {
@@ -23,8 +22,8 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { useShortcuts } from '@/features/memories/keys'
 import { pagePaths } from '@/features/pages/paths'
-import { When, useNow } from '@/features/sources/parts'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { SourcesFrame, When, gutter, useNow } from '@/features/sources/parts'
+import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatCost, formatNumber } from '@/lib/format'
 import { paths } from '@/lib/paths'
@@ -66,30 +65,31 @@ export function AutomationsPage() {
   const custom = list.filter((rule) => !rule.is_default && rule.action.type !== 'living_block')
 
   return (
-    <Page
-      title={t('title')}
-      lead={t('lead')}
-      actions={
-        canCreate ? (
+    <SourcesFrame title={t('title')} lead={t('lead')}>
+      {canCreate ? (
+        <TopBarSlot slot="actions">
           <Tooltip content={t('home.create')} shortcut="c">
-            <Button asChild variant="primary">
+            <Button asChild variant="primary" size="sm">
               <Link to={automationPaths.create(workspace.slug)}>
                 <Plus aria-hidden />
                 {t('home.create')}
               </Link>
             </Button>
           </Tooltip>
-        ) : undefined
-      }
-    >
+        </TopBarSlot>
+      ) : null}
       {rules.isPending ? (
         <RowsLoading />
       ) : rules.isError ? (
-        <LoadError error={rules.error} onRetry={rules.refetch} className="p-0 sm:p-0" />
+        <div className={gutter}>
+          <LoadError error={rules.error} onRetry={rules.refetch} className="p-0 sm:p-0" />
+        </div>
       ) : (
         <div className="grid gap-10">
           {admin && overview.data ? <OverviewStrip overview={overview.data} /> : null}
-          {!canCreate ? <p className="text-sm text-fg-subtle">{t('home.readOnly')}</p> : null}
+          {!canCreate ? (
+            <p className={cn(gutter, 'text-sm text-fg-subtle')}>{t('home.readOnly')}</p>
+          ) : null}
           <RuleGroup
             id="rules-default"
             title={t('groups.default')}
@@ -111,17 +111,17 @@ export function AutomationsPage() {
           ) : null}
         </div>
       )}
-    </Page>
+    </SourcesFrame>
   )
 }
 
 function RowsLoading() {
   const { t } = useTranslation()
   return (
-    <div aria-busy className="border-t border-border">
+    <div aria-busy className="border-t border-border-strong">
       <span className="sr-only">{t('ui.loading')}</span>
       {[0, 1, 2, 3].map((index) => (
-        <div key={index} className="flex gap-4 border-b border-border py-4">
+        <div key={index} className={cn(gutter, 'flex gap-4 border-b border-border py-4')}>
           <div className="grid flex-1 gap-2.5 pt-1">
             <Skeleton className="w-1/3" />
             <Skeleton className="w-5/6" />
@@ -145,29 +145,29 @@ function OverviewStrip({ overview }: { overview: Overview }) {
   const share = budget > 0 ? Math.min(1, used / budget) : 0
   const cost = overview.cost_usd_24h === null ? null : Number(overview.cost_usd_24h)
   return (
-    <section aria-label={t('overview.label')} className="grid gap-3">
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-3">
-        <div className="bg-surface px-4 py-3">
+    <section aria-label={t('overview.label')} className={cn(gutter, 'grid gap-3')}>
+      <dl className="flex flex-wrap gap-x-8 gap-y-3">
+        <div className="grid gap-0.5">
           <dt className="text-xs font-semibold text-fg-subtle">{t('overview.runs')}</dt>
-          <dd className="mt-0.5 font-display text-2xl font-semibold tabular-nums">
+          <dd className="font-display text-xl leading-tight font-semibold tabular-nums">
             {formatNumber(runs, i18n.language)}
           </dd>
         </div>
-        <div className="bg-surface px-4 py-3">
+        <div className="grid gap-0.5">
           <dt className="text-xs font-semibold text-fg-subtle">{t('overview.failures')}</dt>
           <dd
             className={cn(
-              'mt-0.5 font-display text-2xl font-semibold tabular-nums',
+              'font-display text-xl leading-tight font-semibold tabular-nums',
               failures > 0 && 'text-danger-text',
             )}
           >
             {formatNumber(failures, i18n.language)}
           </dd>
         </div>
-        <div className="col-span-2 bg-surface px-4 py-3 sm:col-span-1">
+        <div className="grid min-w-40 gap-0.5">
           <dt className="text-xs font-semibold text-fg-subtle">{t('overview.modelCalls')}</dt>
-          <dd className="mt-0.5">
-            <span className="font-display text-2xl font-semibold tabular-nums">
+          <dd>
+            <span className="font-display text-xl leading-tight font-semibold tabular-nums">
               {formatNumber(used, i18n.language)}
             </span>
             <span className="ml-1 text-sm text-fg-subtle tabular-nums">
@@ -207,7 +207,7 @@ function OverviewStrip({ overview }: { overview: Overview }) {
 
 function GroupHead({ id, title, help }: { id: string; title: string; help?: string }) {
   return (
-    <div className="mb-2 flex flex-wrap items-baseline gap-x-3">
+    <div className={cn(gutter, 'mb-2 flex flex-wrap items-baseline gap-x-3')}>
       <h2 id={id} className="font-display text-lg font-semibold tracking-heading">
         {title}
       </h2>
@@ -230,7 +230,7 @@ function RuleGroup({ id, title, help, rules, stats, ctx }: GroupProps) {
   return (
     <section aria-labelledby={id}>
       <GroupHead id={id} title={title} help={help} />
-      <ul className="border-t border-border">
+      <ul className="border-t border-border-strong">
         {rules.map((rule) => (
           <RuleRow key={rule.id} rule={rule} stat={stats.get(rule.id)} ctx={ctx} />
         ))}
@@ -258,22 +258,24 @@ function CustomRules({
     return (
       <section aria-labelledby="rules-custom">
         <GroupHead id="rules-custom" title={t('groups.custom')} />
-        <div className="rounded-md border border-dashed border-border-strong px-5 py-6">
-          <EmptyState
-            icon={Workflow}
-            title={t('empty.title')}
-            description={canCreate ? t('empty.body') : t('empty.bodyReadOnly')}
-            actions={
-              canCreate ? (
-                <Button asChild variant="secondary">
-                  <Link to={automationPaths.create(workspace.slug)}>
-                    <Plus aria-hidden />
-                    {t('home.create')}
-                  </Link>
-                </Button>
-              ) : undefined
-            }
-          />
+        <div className={gutter}>
+          <div className="rounded-lg border border-dashed border-border-strong px-5 py-6">
+            <EmptyState
+              icon={Workflow}
+              title={t('empty.title')}
+              description={canCreate ? t('empty.body') : t('empty.bodyReadOnly')}
+              actions={
+                canCreate ? (
+                  <Button asChild variant="secondary">
+                    <Link to={automationPaths.create(workspace.slug)}>
+                      <Plus aria-hidden />
+                      {t('home.create')}
+                    </Link>
+                  </Button>
+                ) : undefined
+              }
+            />
+          </div>
         </div>
       </section>
     )
@@ -297,10 +299,10 @@ function CustomRules({
       <GroupHead id="rules-custom" title={t('groups.custom')} />
       {scopes.map(({ scope, rules: scoped }) => (
         <section key={scope ?? 'workspace'} aria-label={projectLabel(scope, projects, t)}>
-          <h3 className="mb-1 text-xs font-semibold text-fg-subtle">
+          <h3 className={cn(gutter, 'mb-1 text-xs font-semibold text-fg-subtle')}>
             {projectLabel(scope, projects, t)}
           </h3>
-          <ul className="border-t border-border">
+          <ul className="border-t border-border-strong">
             {scoped.map((rule) => (
               <RuleRow key={rule.id} rule={rule} stat={stats.get(rule.id)} ctx={ctx} />
             ))}
@@ -373,18 +375,23 @@ function RuleRow({
 
   const pageId = rule.action.type === 'living_block' ? rule.action.page_id : null
   return (
-    <li className="group/row relative flex items-start gap-4 border-b border-border py-4 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle/60 sm:px-2">
+    <li
+      className={cn(
+        gutter,
+        'group/row relative flex items-start gap-4 border-b border-border py-4 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle has-[a:focus-visible]:bg-subtle',
+      )}
+    >
       <div className="grid min-w-0 flex-1 gap-1.5">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <Link
             to={automationPaths.rule(workspace.slug, rule.id)}
-            className="truncate font-semibold text-fg outline-none after:absolute after:inset-0 after:content-[''] focus-visible:underline"
+            className="truncate font-semibold text-fg outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:shadow-[inset_2px_0_0_var(--color-focus)]"
           >
             {name}
           </Link>
           <RuleMarkers rule={rule} />
         </div>
-        <p className="text-sm leading-snug text-fg-muted">
+        <p className="max-w-[72ch] text-sm leading-snug text-fg-muted">
           <SentenceView segments={segments} />
         </p>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-subtle tabular-nums">
