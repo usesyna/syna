@@ -1,0 +1,121 @@
+"""Databases: a property schema on a page of kind ``database``, rows that are pages of kind ``row``.
+
+A database is a page, so it sits in the page tree, carries a confidentiality
+level and goes to the trash like any page; ``databases`` adds its schema under
+the same id. Each row is a child page of kind ``row``: its title is the page
+title, its body the page document, and it follows the tree rules (a row is at
+least as confidential as its database and can be raised on its own).
+``database_rows`` adds the property values under the id of the row page.
+
+Storage of values
+-----------------
+The values of a row are one JSONB object keyed by property id, in
+``database_rows.values``, rather than a typed table with one row per value:
+
+* a row is one tuple, so an update with its version check is a single write,
+  and reading a page of rows needs no pivot;
+* changing the type of a property rewrites one key in place;
+* filters and sorts compile to expressions on ``values -> '<property id>'``
+  evaluated over the rows of one database, which the index of the page tree
+  ``(project_id, parent_id, position)`` already narrows; the GIN index
+  (``jsonb_path_ops``) serves the containment filters of select, multi-select,
+  people and relations (``values @> '{"<id>": [...]}'``).
+
+Computed properties (formulas, rollups) are never stored: they are evaluated
+for the reader, under the reader's access.
+"""
+
+import enum
+import uuid
+from typing import Any
+
+from sqlalchemy import Double, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from syna.db import Base, UpdatedAtMixin, string_enum
+
+
+class Database(Base):
+    """The schema of a database page; ``id`` is the id of that page."""
+
+    __tablename__ = "databases"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("pages.id", ondelete="CASCADE"), primary_key=True, sort_order=-1
+    )
+    description: Mapped[str] = mapped_column(Text, server_default="")
+    # Ordered property definitions: {"id", "name", "type", "config", "deleted_at"}.
+    properties: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
+    # The number the next row gets (unique id property).
+    next_number: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    # Incremented by every schema change.
+    schema_version: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+
+
+class DatabaseRow(Base):
+    """The property values of a row page; ``id`` is the id of that page."""
+
+    __tablename__ = "database_rows"
+    __table_args__ = (
+        Index(
+            "ix_database_rows_values",
+            "values",
+            postgresql_using="gin",
+            postgresql_ops={"values": "jsonb_path_ops"},
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("pages.id", ondelete="CASCADE"), primary_key=True, sort_order=-1
+    )
+    values: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # Incremented by every change of the values or the title: the update checks it.
+    version: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    # Manual order inside the database; a row moved between two others takes the midpoint.
+    position: Mapped[float | None] = mapped_column(Double)
+    number: Mapped[int | None] = mapped_column(Integer)
+
+
+class DatabaseViewLayout(enum.StrEnum):
+    TABLE = "table"
+    BOARD = "board"
+    LIST = "list"
+    CALENDAR = "calendar"
+    GALLERY = "gallery"
+    TIMELINE = "timeline"
+
+
+class DatabaseView(UpdatedAtMixin, Base):
+    __tablename__ = "database_views"
+    __table_args__ = (Index(None, "database_id", "position"),)
+
+    database_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("databases.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(120))
+    layout: Mapped[DatabaseViewLayout] = mapped_column(string_enum(DatabaseViewLayout, "layout"))
+    position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+
+class DatabaseTemplate(UpdatedAtMixin, Base):
+    """Default title, values and body for new rows."""
+
+    __tablename__ = "database_templates"
+    __table_args__ = (Index(None, "database_id", "position"),)
+
+    database_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("databases.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(120))
+    title: Mapped[str] = mapped_column(String(255), server_default="")
+    icon: Mapped[str | None] = mapped_column(String(64))
+    values: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # Plain text, one paragraph per line.
+    body: Mapped[str] = mapped_column(Text, server_default="")
+    position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )

@@ -84,8 +84,13 @@ async def test_tree_is_loaded_level_by_level_in_order(world: World) -> None:
 
 
 async def test_every_kind_of_page_can_be_stored(world: World) -> None:
-    for kind in ("doc", "database", "whiteboard", "row"):
+    for kind in ("doc", "database", "whiteboard"):
         assert (await create(world.editor, world.general, kind, kind=kind))["kind"] == kind
+    # A row is a page too, created in its database (see test_database_memory).
+    loose = await world.editor.client.post(
+        f"/projects/{world.general}/pages", json={"title": "x", "kind": "row"}
+    )
+    assert loose.status_code == 409
 
     unknown = await world.editor.client.post(
         f"/projects/{world.general}/pages", json={"title": "x", "kind": "slides"}

@@ -1,0 +1,542 @@
+"""Cells as one reader sees them: references, rollups and formulas.
+
+A :class:`Computer` loads rows, people and files for one :class:`Reader` and
+caches them for one request. References only ever resolve to what the reader
+can read:
+
+* a relation cell lists the readable related rows and nothing else (no count
+  of the hidden ones);
+* a rollup aggregates over the readable related rows and says ``partial``
+  when some related rows exist but are hidden;
+* a formula sees the same values, so it cannot reveal more than the cells.
+
+Formulas and rollups can depend on each other across relations. Every
+evaluation carries the chain of ``(row, property)`` it comes from: meeting one
+again is a circular reference, and chains are limited to :data:`MAX_CHAIN`.
+Both end as the error value of the cell, never as a failed request.
+"""
+
+import uuid
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from typing import Any
+
+from sqlalchemy import Select, func, literal, select
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.auth.models import User
+from syna.databases import formula
+from syna.databases.access import Reader
+from syna.databases.formula import Failed, FormulaError
+from syna.databases.models import Database, DatabaseRow
+from syna.databases.properties import (
+    COMPUTED,
+    Property,
+    PropertyType,
+    Schema,
+    default_schema,
+    format_date,
+    render,
+)
+from syna.pages.models import Page, PageKind
+from syna.storage.models import Attachment
+
+T = PropertyType
+MAX_CHAIN = 12
+# A row that exists but that the reader cannot read.
+HIDDEN = object()
+
+
+@dataclass(slots=True)
+class RowData:
+    id: uuid.UUID
+    database_id: uuid.UUID
+    project_id: uuid.UUID
+    title: str
+    icon: str | None
+    level_rank: int
+    values: dict[str, Any]
+    version: int
+    position: float | None
+    number: int | None
+    created_at: datetime
+    created_by_id: uuid.UUID | None
+    updated_at: datetime
+    updated_by_id: uuid.UUID | None
+    trashed_at: datetime | None
+
+
+def rows_select() -> Select:
+    """Rows (pages of kind ``row``) with their values; filter on ``Page.parent_id``."""
+    return (
+        select(
+            Page.id,
+            Page.parent_id.label("database_id"),
+            Page.project_id,
+            Page.title,
+            Page.icon,
+            Page.level_rank,
+            func.coalesce(DatabaseRow.values, literal({}, JSONB)).label("values"),
+            func.coalesce(DatabaseRow.version, 0).label("version"),
+            DatabaseRow.position,
+            DatabaseRow.number,
+            Page.created_at,
+            Page.created_by_id,
+            Page.updated_at,
+            Page.updated_by_id,
+            Page.trashed_at,
+        )
+        .select_from(Page)
+        .outerjoin(DatabaseRow, DatabaseRow.id == Page.id)
+        .where(Page.kind == PageKind.ROW)
+    )
+
+
+def row_from(record: Any) -> RowData:
+    return RowData(
+        id=record.id,
+        database_id=record.database_id,
+        project_id=record.project_id,
+        title=record.title,
+        icon=record.icon,
+        level_rank=record.level_rank,
+        values=dict(record.values or {}),
+        version=record.version,
+        position=record.position,
+        number=record.number,
+        created_at=record.created_at,
+        created_by_id=record.created_by_id,
+        updated_at=record.updated_at,
+        updated_by_id=record.updated_by_id,
+        trashed_at=record.trashed_at,
+    )
+
+
+def iso(moment: datetime | None) -> str | None:
+    if moment is None:
+        return None
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _uuids(values: Any) -> list[uuid.UUID]:
+    if not isinstance(values, list):
+        return []
+    found = []
+    for value in values:
+        try:
+            found.append(uuid.UUID(str(value)))
+        except ValueError:
+            continue
+    return found
+
+
+def _date_value(value: Any) -> date | None:
+    if not value:
+        return None
+    start = value.get("start")
+    if not start:
+        return None
+    if len(start) == 10:
+        return date.fromisoformat(start)
+    return datetime.fromisoformat(start.replace("Z", "+00:00"))
+
+
+def _flat(values: Sequence[Any]) -> list[Any]:
+    flat: list[Any] = []
+    for value in values:
+        flat.extend(value if isinstance(value, list) else [value])
+    return flat
+
+
+def _present(value: Any) -> bool:
+    return value is not None and value != "" and value != []
+
+
+def _hashable(value: Any) -> Any:
+    return tuple(value) if isinstance(value, list) else value
+
+
+def aggregate(function: str, values: list[Any]) -> formula.Value:
+    """A rollup function over the values of the readable related rows."""
+    if function == "count":
+        return float(len(values))
+    flat = [value for value in _flat(values) if _present(value)]
+    if function == "count_values":
+        return float(len(flat))
+    if function == "count_unique":
+        return float(len({_hashable(value) for value in flat}))
+    if function == "show_original":
+        return flat
+    if function == "percent_checked":
+        if not values:
+            return None
+        if not all(isinstance(value, bool) for value in values):
+            raise FormulaError("Percent checked needs a checkbox")
+        return round(100 * sum(values) / len(values), 2)
+    if function in ("earliest", "latest") or (
+        function in ("min", "max") and flat and all(isinstance(v, date) for v in flat)
+    ):
+        if not all(isinstance(value, date) for value in flat):
+            raise FormulaError("Earliest and latest need dates")
+        if not flat:
+            return None
+        key = formula.as_datetime
+        return (min if function in ("earliest", "min") else max)(flat, key=key)
+    if not all(isinstance(value, int | float) and not isinstance(value, bool) for value in flat):
+        raise FormulaError("This rollup needs numbers")
+    numbers = [float(value) for value in flat]
+    if function == "sum":
+        return sum(numbers)
+    if not numbers:
+        return None
+    if function == "average":
+        return sum(numbers) / len(numbers)
+    return min(numbers) if function == "min" else max(numbers)
+
+
+class Computer:
+    """Rows, names and computed values for one reader, cached for one request."""
+
+    def __init__(
+        self, session: AsyncSession, reader: Reader, *, now: datetime | None = None
+    ) -> None:
+        self.session = session
+        self.reader = reader
+        self.now = now or datetime.now(UTC)
+        self.rows: dict[uuid.UUID, Any] = {}
+        self.schemas: dict[uuid.UUID, Schema] = {}
+        self.users: dict[uuid.UUID, str] = {}
+        self.files: dict[uuid.UUID, dict[str, Any] | None] = {}
+        self.results: dict[tuple[uuid.UUID, str], tuple[bool, Any]] = {}
+        self.partial: dict[tuple[uuid.UUID, str], bool] = {}
+        self.parsed: dict[str, formula.Node | FormulaError] = {}
+
+    # --- Loading ----------------------------------------------------------
+
+    def remember(self, rows: Iterable[RowData]) -> None:
+        for row in rows:
+            self.rows[row.id] = row
+
+    def use_schema(self, database_id: uuid.UUID, schema: Schema) -> None:
+        self.schemas[database_id] = schema
+
+    async def schema(self, database_id: uuid.UUID) -> Schema:
+        if database_id not in self.schemas:
+            properties = await self.session.scalar(
+                select(Database.properties).where(Database.id == database_id)
+            )
+            self.schemas[database_id] = Schema(
+                properties if properties is not None else default_schema()
+            )
+        return self.schemas[database_id]
+
+    async def load_rows(self, ids: Iterable[uuid.UUID]) -> None:
+        missing = list({row_id for row_id in ids if row_id not in self.rows})
+        if not missing:
+            return
+        readable = self.reader.can_read(Page.project_id, Page.level_rank).label("readable")
+        records = await self.session.execute(
+            rows_select()
+            .add_columns(readable)
+            .where(Page.id.in_(missing), Page.trashed_at.is_(None))
+        )
+        for record in records:
+            self.rows[record.id] = row_from(record) if record.readable else HIDDEN
+        for row_id in missing:
+            self.rows.setdefault(row_id, None)
+
+    async def load_users(self, ids: Iterable[uuid.UUID]) -> None:
+        missing = list({user_id for user_id in ids if user_id not in self.users})
+        if missing:
+            rows = await self.session.execute(
+                select(User.id, User.name).where(User.id.in_(missing))
+            )
+            self.users.update({row.id: row.name for row in rows})
+
+    async def load_files(self, ids: Iterable[uuid.UUID]) -> None:
+        missing = list({file_id for file_id in ids if file_id not in self.files})
+        if not missing:
+            return
+        rows = await self.session.execute(
+            select(
+                Attachment.id,
+                Attachment.file_name,
+                Attachment.content_type,
+                Attachment.size_bytes,
+            ).where(
+                Attachment.id.in_(missing),
+                Attachment.trashed_at.is_(None),
+                self.reader.can_read(Attachment.project_id, Attachment.level_rank),
+            )
+        )
+        for row in rows:
+            self.files[row.id] = {
+                "id": str(row.id),
+                "file_name": row.file_name,
+                "content_type": row.content_type,
+                "size_bytes": row.size_bytes,
+            }
+        for file_id in missing:
+            self.files.setdefault(file_id, None)
+
+    async def prepare(self, rows: Sequence[RowData], schema: Schema) -> None:
+        """Load in a few queries what the cells of these rows refer to."""
+        users: set[uuid.UUID] = set()
+        files: set[uuid.UUID] = set()
+        related: set[uuid.UUID] = set()
+        for row in rows:
+            users.update(user for user in (row.created_by_id, row.updated_by_id) if user)
+            for prop in schema.active:
+                value = row.values.get(prop.id)
+                if prop.type is T.PERSON:
+                    users.update(_uuids(value))
+                elif prop.type is T.FILES:
+                    files.update(_uuids(value))
+                elif prop.type is T.RELATION:
+                    related.update(_uuids(value))
+        await self.load_users(users)
+        await self.load_files(files)
+        await self.load_rows(related)
+
+    async def related(self, row: RowData, relation: Property) -> tuple[list[RowData], bool]:
+        """The readable rows a relation cell points to, and whether some are hidden."""
+        ids = _uuids(row.values.get(relation.id))
+        await self.load_rows(ids)
+        target = relation.config.get("database_id")
+        readable, hidden = [], False
+        for row_id in ids:
+            found = self.rows.get(row_id)
+            if found is HIDDEN:
+                hidden = True
+            elif isinstance(found, RowData) and str(found.database_id) == str(target):
+                readable.append(found)
+        return readable, hidden
+
+    async def readable_files(self, value: Any) -> list[dict[str, Any]]:
+        ids = _uuids(value)
+        await self.load_files(ids)
+        return [file for file in (self.files.get(file_id) for file_id in ids) if file]
+
+    async def names(self, value: Any) -> list[str]:
+        ids = _uuids(value)
+        await self.load_users(ids)
+        return [self.users[user_id] for user_id in ids if user_id in self.users]
+
+    async def name(self, user_id: uuid.UUID | None) -> str | None:
+        if user_id is None:
+            return None
+        await self.load_users([user_id])
+        return self.users.get(user_id)
+
+    # --- Cells ------------------------------------------------------------
+
+    async def cells(
+        self, row: RowData, schema: Schema, props: Sequence[Property] | None = None
+    ) -> dict[str, Any]:
+        """The values of a row as the API returns them, keyed by property id."""
+        return {prop.id: await self.cell(row, schema, prop) for prop in props or schema.active}
+
+    async def cell(self, row: RowData, schema: Schema, prop: Property) -> Any:
+        stored = row.values.get(prop.id)
+        kind = prop.type
+        if kind is T.TITLE:
+            return row.title
+        if kind in (T.SELECT, T.STATUS):
+            return stored if stored is not None and prop.option(stored) else None
+        if kind is T.MULTI_SELECT:
+            return [item for item in stored or [] if prop.option(item)]
+        if kind is T.CHECKBOX:
+            return bool(stored)
+        if kind is T.PERSON:
+            return list(stored or [])
+        if kind is T.FILES:
+            return await self.readable_files(stored)
+        if kind is T.RELATION:
+            readable, _ = await self.related(row, prop)
+            return [
+                {"id": str(item.id), "title": item.title, "icon": item.icon} for item in readable
+            ]
+        if kind is T.CREATED_TIME:
+            return iso(row.created_at)
+        if kind is T.LAST_EDITED_TIME:
+            return iso(row.updated_at)
+        if kind is T.CREATED_BY:
+            return str(row.created_by_id) if row.created_by_id else None
+        if kind is T.LAST_EDITED_BY:
+            return str(row.updated_by_id) if row.updated_by_id else None
+        if kind is T.UNIQUE_ID:
+            return row.number
+        if kind is T.FORMULA:
+            try:
+                return formula.to_json(await self.value(row, schema, prop))
+            except FormulaError as error:
+                return {"error": error.message}
+        if kind is T.ROLLUP:
+            try:
+                value = await self.value(row, schema, prop)
+            except FormulaError as error:
+                return {"error": error.message}
+            return {**formula.to_json(value), "partial": self.partial.get((row.id, prop.id), False)}
+        return stored
+
+    async def text(self, row: RowData, schema: Schema, prop: Property) -> str:
+        """A cell as plain text, for export and indexing."""
+        kind = prop.type
+        stored = row.values.get(prop.id)
+        if kind is T.TITLE:
+            return row.title
+        if kind in COMPUTED:
+            try:
+                return formula.format_value(await self.value(row, schema, prop))
+            except FormulaError:
+                return ""
+        if kind in (T.CREATED_TIME, T.LAST_EDITED_TIME):
+            moment = row.created_at if kind is T.CREATED_TIME else row.updated_at
+            return format_date({"start": iso(moment)})
+        if kind in (T.CREATED_BY, T.LAST_EDITED_BY):
+            user = row.created_by_id if kind is T.CREATED_BY else row.updated_by_id
+            return await self.name(user) or ""
+        if kind is T.UNIQUE_ID:
+            if row.number is None:
+                return ""
+            prefix = prop.config.get("prefix")
+            return f"{prefix}-{row.number}" if prefix else str(row.number)
+        names: dict[str, str] = {}
+        if kind is T.PERSON:
+            await self.load_users(_uuids(stored))
+            names = {str(key): value for key, value in self.users.items()}
+        elif kind is T.FILES:
+            names = {file["id"]: file["file_name"] for file in await self.readable_files(stored)}
+        elif kind is T.RELATION:
+            readable, _ = await self.related(row, prop)
+            names = {str(item.id): item.title for item in readable}
+        return render(prop, stored, names)
+
+    # --- Values, as formulas and rollups read them -------------------------
+
+    def _parse(self, expression: str) -> formula.Node:
+        if expression not in self.parsed:
+            try:
+                self.parsed[expression] = formula.parse(expression)
+            except FormulaError as error:
+                self.parsed[expression] = error
+        parsed = self.parsed[expression]
+        if isinstance(parsed, FormulaError):
+            raise FormulaError(f"Syntax error: {parsed.message}")
+        return parsed
+
+    async def value(
+        self,
+        row: RowData,
+        schema: Schema,
+        prop: Property,
+        chain: tuple[tuple[uuid.UUID, str], ...] = (),
+    ) -> formula.Value:
+        """The value of a property as a formula reads it; raises :class:`FormulaError`."""
+        if prop.type not in COMPUTED:
+            return await self._stored_value(row, prop)
+        key = (row.id, prop.id)
+        if key in self.results:
+            ok, result = self.results[key]
+            if ok:
+                return result
+            raise FormulaError(result)
+        if key in chain:
+            raise FormulaError("Circular reference")
+        if len(chain) >= MAX_CHAIN:
+            raise FormulaError("Too many nested references")
+        try:
+            if prop.type is T.FORMULA:
+                result = await self._formula(row, schema, prop, (*chain, key))
+            else:
+                result = await self._rollup(row, schema, prop, (*chain, key))
+        except FormulaError as error:
+            self.results[key] = (False, error.message)
+            raise
+        self.results[key] = (True, result)
+        return result
+
+    async def _formula(
+        self,
+        row: RowData,
+        schema: Schema,
+        prop: Property,
+        chain: tuple[tuple[uuid.UUID, str], ...],
+    ) -> formula.Value:
+        node = self._parse(prop.config.get("expression", ""))
+        env: dict[str, formula.Value | Failed] = {}
+        for name in formula.references(node):
+            ref = schema.by_name(name)
+            if ref is None:
+                env[name] = Failed(f"Unknown property {name!r}")
+                continue
+            try:
+                env[name] = await self.value(row, schema, ref, chain)
+            except FormulaError as error:
+                message = error.message
+                env[name] = Failed(message if message.startswith(name) else f"{name}: {message}")
+        return formula.evaluate(node, env, now=self.now)
+
+    async def _rollup(
+        self,
+        row: RowData,
+        schema: Schema,
+        prop: Property,
+        chain: tuple[tuple[uuid.UUID, str], ...],
+    ) -> formula.Value:
+        relation = schema.get(prop.config.get("relation_property_id") or "")
+        if relation is None or relation.type is not T.RELATION:
+            raise FormulaError("The relation of this rollup no longer exists")
+        target_schema = await self.schema(uuid.UUID(str(relation.config["database_id"])))
+        target = target_schema.get(prop.config.get("target_property_id") or "")
+        if target is None:
+            raise FormulaError("The property this rollup reads no longer exists")
+        related, hidden = await self.related(row, relation)
+        self.partial[(row.id, prop.id)] = hidden
+        values = []
+        for item in related:
+            try:
+                values.append(await self.value(item, target_schema, target, chain))
+            except FormulaError as error:
+                raise FormulaError(f"A related value has an error: {error.message}") from error
+        return aggregate(prop.config.get("function", "count"), values)
+
+    async def _stored_value(self, row: RowData, prop: Property) -> formula.Value:
+        stored = row.values.get(prop.id)
+        kind = prop.type
+        if kind is T.TITLE:
+            return row.title
+        if kind in (T.TEXT, T.URL, T.EMAIL, T.PHONE):
+            return stored or None
+        if kind is T.NUMBER:
+            return float(stored) if stored is not None else None
+        if kind in (T.SELECT, T.STATUS):
+            option = prop.option(stored) if stored else None
+            return option["name"] if option else None
+        if kind is T.MULTI_SELECT:
+            return [o["name"] for o in (prop.option(item) for item in stored or []) if o]
+        if kind is T.DATE:
+            return _date_value(stored)
+        if kind is T.CHECKBOX:
+            return bool(stored)
+        if kind is T.PERSON:
+            return await self.names(stored)
+        if kind is T.FILES:
+            return [file["file_name"] for file in await self.readable_files(stored)]
+        if kind is T.RELATION:
+            readable, _ = await self.related(row, prop)
+            return [item.title for item in readable]
+        if kind is T.CREATED_TIME:
+            return row.created_at
+        if kind is T.LAST_EDITED_TIME:
+            return row.updated_at
+        if kind is T.CREATED_BY:
+            return await self.name(row.created_by_id)
+        if kind is T.LAST_EDITED_BY:
+            return await self.name(row.updated_by_id)
+        if row.number is None:
+            return None
+        prefix = prop.config.get("prefix")
+        return f"{prefix}-{row.number}" if prefix else float(row.number)

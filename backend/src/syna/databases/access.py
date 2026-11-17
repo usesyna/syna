@@ -1,0 +1,190 @@
+"""Who reads, and the databases and rows a caller can reach.
+
+Everything goes through ``syna.permissions`` and ``syna.pages.service``: a
+database is a page of kind ``database``, a row a page of kind ``row`` under
+it, so opening them follows the page rules (project, level, trash).
+"""
+
+import uuid
+from dataclasses import dataclass
+
+from fastapi import status
+from sqlalchemy import ColumnElement, and_, exists, false, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import permissions
+from syna.databases.models import Database, DatabaseRow
+from syna.databases.properties import default_schema
+from syna.errors import ApiError
+from syna.pages import service as pages
+from syna.pages.models import Page, PageKind
+from syna.pages.service import PageAccess
+from syna.permissions import Principal, ProjectAccess
+from syna.workspaces.models import Role
+
+
+class Reader:
+    """The audience rows are read for.
+
+    Either a principal (its access scope decides), or, for derived text such as
+    the plain-text rendering of a row for indexing, the audience of one row:
+    only content in its project and at most at its level, so that nothing
+    derived from a row reaches people who could not read its inputs.
+    """
+
+    def __init__(
+        self,
+        principal: Principal | None = None,
+        *,
+        project_id: uuid.UUID | None = None,
+        level_rank: int | None = None,
+    ) -> None:
+        self.principal = principal
+        self.project_id = project_id
+        self.level_rank = level_rank
+        self.scope = permissions.access_scope_cte(principal) if principal is not None else None
+
+    def can_read(
+        self, project_id: ColumnElement[uuid.UUID], level_rank: ColumnElement[int]
+    ) -> ColumnElement[bool]:
+        """A predicate on content columns: whether this reader can read the row."""
+        if self.principal is None or self.scope is None:
+            if self.project_id is None or self.level_rank is None:
+                return false()
+            return and_(project_id == self.project_id, level_rank <= self.level_rank)
+        visible = permissions.content_visible(self.principal, self.scope, project_id, level_rank)
+        return exists(select(1).select_from(self.scope).where(visible))
+
+
+@dataclass(frozen=True, slots=True)
+class DatabaseAccess:
+    page: Page
+    access: ProjectAccess
+    database: Database
+    principal: Principal
+
+    @property
+    def id(self) -> uuid.UUID:
+        return self.page.id
+
+    @property
+    def page_access(self) -> PageAccess:
+        """For the page service, which locks the tree and checks access again itself."""
+        return PageAccess(self.page, self.access, False, self.principal)
+
+
+@dataclass(frozen=True, slots=True)
+class RowAccess:
+    page: Page
+    access: ProjectAccess
+    row: DatabaseRow | None
+    principal: Principal
+
+    @property
+    def id(self) -> uuid.UUID:
+        return self.page.id
+
+    @property
+    def page_access(self) -> PageAccess:
+        """For the page service, which locks the tree and checks access again itself."""
+        return PageAccess(self.page, self.access, False, self.principal)
+
+    @property
+    def database_id(self) -> uuid.UUID:
+        assert self.page.parent_id is not None
+        return self.page.parent_id
+
+
+def not_found(what: str) -> ApiError:
+    """``database.not_found`` for the database itself, ``database_<thing>.not_found`` else."""
+    thing = what.split()[0].lower()
+    code = "database.not_found" if thing == "database" else f"database_{thing}.not_found"
+    return ApiError(status.HTTP_404_NOT_FOUND, code, f"{what} not found")
+
+
+def conflict(detail: str) -> ApiError:
+    return ApiError(status.HTTP_409_CONFLICT, "database.conflict", detail)
+
+
+def _check_trash(page: Page, in_trash: bool | None, what: str) -> None:
+    if in_trash is False and page.trashed_at is not None:
+        raise conflict(f"This {what} is in the trash")
+    if in_trash is True and page.trashed_at is None:
+        raise conflict(f"This {what} is not in the trash")
+
+
+async def load_database(
+    session: AsyncSession, database_id: uuid.UUID, *, for_update: bool = False
+) -> Database:
+    """The schema row of a database page.
+
+    A database page created through the pages API has none yet: it reads as
+    the default schema, and the first change stores it.
+    """
+    if for_update:
+        await session.execute(
+            insert(Database)
+            .values(id=database_id, properties=default_schema())
+            .on_conflict_do_nothing()
+        )
+        return await session.scalar(
+            select(Database)
+            .where(Database.id == database_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    database = await session.get(Database, database_id, populate_existing=True)
+    if database is None:
+        return Database(
+            id=database_id,
+            description="",
+            properties=default_schema(),
+            next_number=1,
+            schema_version=0,
+        )
+    return database
+
+
+async def get_database(
+    session: AsyncSession,
+    principal: Principal,
+    database_id: uuid.UUID,
+    minimum: Role = Role.VIEWER,
+    *,
+    in_trash: bool | None = False,
+    for_update: bool = False,
+) -> DatabaseAccess:
+    """The database, or 404 when the caller cannot open it (its existence is not revealed)."""
+    found = await pages.find_page(session, principal, database_id)
+    if found is None or found.page.kind is not PageKind.DATABASE:
+        raise not_found("Database")
+    permissions.ensure_role(found.access, minimum)
+    _check_trash(found.page, in_trash, "database")
+    database = await load_database(session, database_id, for_update=for_update)
+    return DatabaseAccess(found.page, found.access, database, principal)
+
+
+async def get_row(
+    session: AsyncSession,
+    principal: Principal,
+    row_id: uuid.UUID,
+    minimum: Role = Role.VIEWER,
+    *,
+    in_trash: bool | None = False,
+    for_update: bool = False,
+) -> RowAccess:
+    """A row of a database, or 404 when the caller cannot open it."""
+    found = await pages.find_page(session, principal, row_id)
+    if found is None or found.page.kind is not PageKind.ROW or found.page.parent_id is None:
+        raise not_found("Row")
+    parent_kind = await session.scalar(select(Page.kind).where(Page.id == found.page.parent_id))
+    if parent_kind is not PageKind.DATABASE:
+        raise not_found("Row")
+    permissions.ensure_role(found.access, minimum)
+    _check_trash(found.page, in_trash, "row")
+    stmt = select(DatabaseRow).where(DatabaseRow.id == row_id)
+    if for_update:
+        stmt = stmt.with_for_update()
+    row = await session.scalar(stmt.execution_options(populate_existing=True))
+    return RowAccess(found.page, found.access, row, principal)

@@ -29,15 +29,22 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && python -m compileall -q backend/src packages connectors
 
 FROM python:3.12-slim
+# git: the Git repository connector reads repositories with it.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 syna \
     && useradd --system --uid 10001 --gid syna --home-dir /app --no-create-home syna \
-    && mkdir -p /var/lib/syna/storage \
-    && chown syna:syna /var/lib/syna/storage
+    && mkdir -p /var/lib/syna/storage /var/cache/syna/connectors \
+    && chown syna:syna /var/lib/syna/storage \
+    && chown syna:syna /var/cache/syna/connectors \
+    && chmod 700 /var/cache/syna/connectors
 COPY --from=build --chown=root:root /app /app
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/syna-entrypoint
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
-    SYNA_STORAGE_DIR=/var/lib/syna/storage
+    SYNA_STORAGE_DIR=/var/lib/syna/storage \
+    SYNA_CONNECTOR_CACHE_DIR=/var/cache/syna/connectors
 WORKDIR /app/backend
 USER syna
 ENTRYPOINT ["syna-entrypoint"]

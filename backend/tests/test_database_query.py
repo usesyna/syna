@@ -1,0 +1,490 @@
+"""Database queries: filters and sorts per type, views, groups and pagination."""
+
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+
+from syna.databases import query as query_module
+
+from .conftest import World
+from .database_support import (
+    add_property,
+    create_database,
+    create_row,
+    option_id,
+    run_query,
+    titles,
+)
+
+
+@pytest.fixture
+async def catalog(world: World) -> dict:
+    """A database with one property of each filterable type and four rows."""
+    database = await create_database(world.editor, world.general, "Catalog")
+    props = {
+        "Notes": await add_property(world.editor, database, "Notes", "text"),
+        "Price": await add_property(world.editor, database, "Price", "number"),
+        "Kind": await add_property(
+            world.editor, database, "Kind", "select", options=[{"name": "Book"}, {"name": "Film"}]
+        ),
+        "Tags": await add_property(
+            world.editor,
+            database,
+            "Tags",
+            "multi_select",
+            options=[{"name": "new"}, {"name": "classic"}],
+        ),
+        "Stage": await add_property(world.editor, database, "Stage", "status"),
+        "When": await add_property(world.editor, database, "When", "date"),
+        "Done": await add_property(world.editor, database, "Done", "checkbox"),
+        "Site": await add_property(world.editor, database, "Site", "url"),
+        "Mail": await add_property(world.editor, database, "Mail", "email"),
+        "Phone": await add_property(world.editor, database, "Phone", "phone"),
+        "Owner": await add_property(world.editor, database, "Owner", "person"),
+        "Ref": await add_property(world.editor, database, "Ref", "unique_id"),
+        "Double": await add_property(
+            world.editor, database, "Double", "formula", expression='prop("Price") * 2'
+        ),
+    }
+    stage = props["Stage"]
+    rows = [
+        (
+            "Dune",
+            {
+                "Notes": "Sand and spice",
+                "Price": 10,
+                "Kind": "Book",
+                "Tags": ["classic"],
+                "Stage": option_id(stage, "Done"),
+                "When": "2026-11-17",
+                "Done": True,
+                "Site": "https://dune.example",
+                "Mail": "paul@example.com",
+                "Phone": "+1 555 0100",
+                "Owner": [str(world.admin.id)],
+            },
+        ),
+        (
+            "Alien",
+            {
+                "Notes": "In space",
+                "Price": 5.5,
+                "Kind": "Film",
+                "Tags": ["classic", "new"],
+                "Stage": option_id(stage, "In progress"),
+                "When": {"start": "2026-11-10T09:00:00Z", "end": "2026-11-20T09:00:00Z"},
+                "Owner": [str(world.admin.id), str(world.editor.id)],
+            },
+        ),
+        ("Contact", {"Price": 20, "Kind": "Film", "When": "2026-12-01"}),
+        ("Emma", {"Notes": "100% romance_novel", "Tags": ["new"]}),
+    ]
+    for title, values in rows:
+        await create_row(
+            world.editor, database, title, values={props[k]["id"]: v for k, v in values.items()}
+        )
+    return {"database": database, "props": props}
+
+
+def leaf(catalog: dict, name: str, operator: str, value: object = None) -> dict:
+    prop_id = "title" if name == "Name" else catalog["props"][name]["id"]
+    return {"property": prop_id, "operator": operator, "value": value}
+
+
+FILTERS = [
+    ("Name", "equals", "dune", ["Dune"]),
+    ("Name", "contains", "e", ["Dune", "Alien", "Emma"]),
+    ("Name", "starts_with", "A", ["Alien"]),
+    ("Name", "ends_with", "MA", ["Emma"]),
+    ("Name", "does_not_contain", "n", ["Emma"]),
+    ("Notes", "contains", "%", ["Emma"]),
+    ("Notes", "contains", "_", ["Emma"]),
+    ("Notes", "does_not_equal", "In space", ["Dune", "Contact", "Emma"]),
+    ("Notes", "is_empty", None, ["Contact"]),
+    ("Notes", "is_not_empty", None, ["Dune", "Alien", "Emma"]),
+    ("Price", "greater_than", 5.5, ["Dune", "Contact"]),
+    ("Price", "less_than_or_equal_to", 10, ["Dune", "Alien"]),
+    ("Price", "equals", 20, ["Contact"]),
+    ("Price", "does_not_equal", 20, ["Dune", "Alien", "Emma"]),
+    ("Price", "is_empty", None, ["Emma"]),
+    ("Kind", "equals", "Film", ["Alien", "Contact"]),
+    ("Kind", "does_not_equal", "Film", ["Dune", "Emma"]),
+    ("Kind", "is_any_of", ["Book", "Film"], ["Dune", "Alien", "Contact"]),
+    ("Kind", "is_none_of", ["Book"], ["Alien", "Contact", "Emma"]),
+    ("Kind", "is_empty", None, ["Emma"]),
+    ("Tags", "contains", "new", ["Alien", "Emma"]),
+    ("Tags", "does_not_contain", "new", ["Dune", "Contact"]),
+    ("Tags", "is_empty", None, ["Contact"]),
+    ("Stage", "equals", "Done", ["Dune"]),
+    ("Stage", "is_any_of", ["Not started"], ["Contact", "Emma"]),
+    ("When", "equals", "2026-11-17", ["Dune"]),
+    ("When", "before", "2026-11-17", ["Alien"]),
+    ("When", "after", "2026-11-17", ["Contact"]),
+    ("When", "on_or_after", "2026-11-17", ["Dune", "Contact"]),
+    ("When", "between", ["2026-11-01", "2026-11-30"], ["Dune", "Alien"]),
+    ("When", "overlaps", ["2026-11-18", "2026-11-19"], ["Alien"]),
+    ("When", "is_empty", None, ["Emma"]),
+    ("Done", "equals", True, ["Dune"]),
+    ("Done", "equals", False, ["Alien", "Contact", "Emma"]),
+    ("Done", "does_not_equal", True, ["Alien", "Contact", "Emma"]),
+    ("Site", "contains", "dune", ["Dune"]),
+    ("Mail", "ends_with", "@example.com", ["Dune"]),
+    ("Phone", "is_not_empty", None, ["Dune"]),
+    ("Owner", "is_empty", None, ["Contact", "Emma"]),
+    ("Ref", "greater_than", 2, ["Contact", "Emma"]),
+    ("Double", "greater_than", 15, ["Dune", "Contact"]),
+    ("Double", "equals", 11, ["Alien"]),
+    ("Double", "is_empty", None, ["Emma"]),
+]
+
+
+@pytest.mark.parametrize(("name", "operator", "value", "expected"), FILTERS)
+async def test_filters(
+    world: World, catalog: dict, name: str, operator: str, value: object, expected: list[str]
+) -> None:
+    result = await run_query(
+        world.editor, catalog["database"], filter=leaf(catalog, name, operator, value)
+    )
+
+    assert [row["title"] for row in result["rows"]] == expected
+    assert result["total"] == len(expected)
+
+
+async def test_people_filters_know_who_asks(world: World, catalog: dict) -> None:
+    database = catalog["database"]
+    mine = leaf(catalog, "Owner", "contains", "me")
+    assert await titles(world.editor, database, filter=mine) == ["Alien"]
+    assert await titles(world.admin, database, filter=mine) == ["Dune", "Alien"]
+    created = {"property": "created", "operator": "equals", "value": "me"}
+    by_me = await add_property(world.editor, database, "By", "created_by")
+    created["property"] = by_me["id"]
+    assert len(await titles(world.editor, database, filter=created)) == 4
+    assert await titles(world.admin, database, filter=created) == []
+
+
+async def test_relative_dates(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    when = await add_property(world.editor, database, "When", "date")
+    today = datetime.now(UTC).date()
+    for title, day in (
+        ("past", today - timedelta(days=3)),
+        ("now", today),
+        ("soon", today + timedelta(days=1)),
+    ):
+        await create_row(world.editor, database, title, values={when["id"]: day.isoformat()})
+
+    def where(operator: str, value: object) -> dict:
+        return {"property": when["id"], "operator": operator, "value": value}
+
+    assert await titles(world.editor, database, filter=where("equals", "today")) == ["now"]
+    assert await titles(world.editor, database, filter=where("equals", "tomorrow")) == ["soon"]
+    assert await titles(world.editor, database, filter=where("on_or_after", "one_week_ago")) == [
+        "past",
+        "now",
+        "soon",
+    ]
+    created = await add_property(world.editor, database, "Created", "created_time")
+    assert (
+        len(
+            await titles(
+                world.editor,
+                database,
+                filter={"property": created["id"], "operator": "equals", "value": "today"},
+            )
+        )
+        == 3
+    )
+
+
+async def test_nested_filter_groups(world: World, catalog: dict) -> None:
+    tree = {
+        "or": [
+            {
+                "and": [
+                    leaf(catalog, "Kind", "equals", "Film"),
+                    leaf(catalog, "Price", "less_than", 10),
+                ]
+            },
+            {
+                "and": [
+                    leaf(catalog, "Done", "equals", True),
+                    {"or": [leaf(catalog, "Name", "contains", "u")]},
+                ]
+            },
+        ]
+    }
+    assert await titles(world.editor, catalog["database"], filter=tree) == ["Dune", "Alien"]
+    # A formula condition mixed into SQL conditions.
+    mixed = {"or": [leaf(catalog, "Double", "equals", 40), leaf(catalog, "Name", "equals", "Emma")]}
+    assert await titles(world.editor, catalog["database"], filter=mixed) == ["Contact", "Emma"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"property": "nope", "operator": "equals", "value": 1},
+        {"property": "title", "operator": "greater_than", "value": 1},
+        {"property": "title", "operator": "equals", "value": 3},
+        {"and": [], "or": []},
+        {"and": [{"and": [{"and": [{"and": []}]}]}]},
+        "title = 1",
+    ],
+)
+async def test_invalid_filters_are_refused(world: World, catalog: dict, bad: object) -> None:
+    response = await world.editor.client.post(
+        f"/databases/{catalog['database']['id']}/query", json={"filter": bad}
+    )
+    assert response.status_code == 422
+
+
+SORTS = [
+    ("Name", "ascending", ["Alien", "Contact", "Dune", "Emma"]),
+    ("Name", "descending", ["Emma", "Dune", "Contact", "Alien"]),
+    ("Price", "ascending", ["Alien", "Dune", "Contact", "Emma"]),
+    ("Price", "descending", ["Contact", "Dune", "Alien", "Emma"]),
+    ("Kind", "ascending", ["Dune", "Alien", "Contact", "Emma"]),
+    ("Tags", "descending", ["Dune", "Alien", "Emma", "Contact"]),
+    ("Stage", "ascending", ["Contact", "Emma", "Alien", "Dune"]),
+    ("When", "ascending", ["Alien", "Dune", "Contact", "Emma"]),
+    ("When", "descending", ["Contact", "Dune", "Alien", "Emma"]),
+    ("Done", "descending", ["Dune", "Alien", "Contact", "Emma"]),
+    ("Notes", "ascending", ["Emma", "Alien", "Dune", "Contact"]),
+    ("Owner", "ascending", ["Dune", "Alien", "Contact", "Emma"]),
+    ("Ref", "descending", ["Emma", "Contact", "Alien", "Dune"]),
+    ("Double", "descending", ["Contact", "Dune", "Alien", "Emma"]),
+    ("Double", "ascending", ["Alien", "Dune", "Contact", "Emma"]),
+]
+
+
+@pytest.mark.parametrize(("name", "direction", "expected"), SORTS)
+async def test_sorts_put_empty_values_last(
+    world: World, catalog: dict, name: str, direction: str, expected: list[str]
+) -> None:
+    prop_id = "title" if name == "Name" else catalog["props"][name]["id"]
+    sorts = [{"property": prop_id, "direction": direction}]
+
+    assert await titles(world.editor, catalog["database"], sorts=sorts) == expected
+
+
+async def test_sorting_by_relations_is_refused(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    relation = await add_property(
+        world.editor, database, "Self", "relation", database_id=database["id"]
+    )
+    response = await world.editor.client.post(
+        f"/databases/{database['id']}/query",
+        json={"sorts": [{"property": relation["id"], "direction": "ascending"}]},
+    )
+    assert response.status_code == 422
+
+
+# --- Pagination -------------------------------------------------------------
+
+
+async def test_pages_neither_repeat_nor_skip_rows(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    score = await add_property(world.editor, database, "Score", "number")
+    for index in range(23):
+        # Many ties and some empty values.
+        values = {score["id"]: index % 4} if index % 5 else {}
+        await create_row(world.editor, database, f"R{index:02d}", values=values)
+    sorts = [{"property": score["id"], "direction": "descending"}]
+
+    seen, cursor, inserted = [], None, False
+    while True:
+        result = await run_query(world.editor, database, sorts=sorts, limit=5, cursor=cursor)
+        assert result["total"] == 23 + inserted
+        seen.extend(row["title"] for row in result["rows"])
+        cursor = result["next_cursor"]
+        if not inserted:
+            # A row added before the current position does not shift the next pages.
+            await create_row(world.editor, database, "Late", values={score["id"]: 3})
+            inserted = True
+        if cursor is None:
+            break
+
+    assert len(seen) == len(set(seen)) == 23
+    everything = await titles(world.editor, database, sorts=sorts, limit=200)
+    assert [title for title in everything if title != "Late"] == seen
+    bad = await world.editor.client.post(
+        f"/databases/{database['id']}/query", json={"cursor": "garbage"}
+    )
+    assert bad.status_code == 422
+
+
+async def test_computed_sorts_paginate_too(world: World, catalog: dict) -> None:
+    sorts = [{"property": catalog["props"]["Double"]["id"], "direction": "descending"}]
+    first = await run_query(world.editor, catalog["database"], sorts=sorts, limit=3)
+    second = await run_query(
+        world.editor, catalog["database"], sorts=sorts, limit=3, cursor=first["next_cursor"]
+    )
+    assert [r["title"] for r in first["rows"] + second["rows"]] == [
+        "Contact",
+        "Dune",
+        "Alien",
+        "Emma",
+    ]
+    assert second["next_cursor"] is None
+
+
+async def test_computed_filters_have_a_row_limit(
+    world: World, catalog: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(query_module, "COMPUTED_ROW_LIMIT", 3)
+    response = await world.editor.client.post(
+        f"/databases/{catalog['database']['id']}/query",
+        json={"filter": leaf(catalog, "Double", "is_empty")},
+    )
+    assert response.status_code == 422
+    assert "3 rows" in response.json()["detail"]
+    # Stored properties have no such limit.
+    assert len(await titles(world.editor, catalog["database"])) == 4
+
+
+# --- Views and groups -------------------------------------------------------
+
+
+@pytest.mark.parametrize("layout", ["table", "board", "list", "calendar", "gallery", "timeline"])
+async def test_views_of_each_layout(world: World, catalog: dict, layout: str) -> None:
+    database, props = catalog["database"], catalog["props"]
+    config = {
+        "visible_properties": ["title", props["Price"]["id"]],
+        "property_widths": {props["Price"]["id"]: 120},
+        "filter": leaf(catalog, "Price", "is_not_empty"),
+        "sorts": [{"property": props["Price"]["id"], "direction": "ascending"}],
+        "group_by": props["Kind"]["id"],
+        "date_property": props["When"]["id"],
+        "cover": "body",
+        "card_size": "large",
+    }
+    response = await world.editor.client.post(
+        f"/databases/{database['id']}/views",
+        json={"name": layout.title(), "layout": layout, "config": config},
+    )
+    assert response.status_code == 201, response.text
+    view = response.json()
+    assert view["layout"] == layout
+    assert view["config"]["filter"]["operator"] == "is_not_empty"
+    assert view["config"]["hide_empty_groups"] is False
+
+    result = await run_query(world.editor, database, view_id=view["id"])
+    assert [row["title"] for row in result["rows"]] == ["Alien", "Dune", "Contact"]
+    kind = props["Kind"]
+    assert result["groups"] == [
+        {"key": None, "count": 0, "hidden": False},
+        {"key": option_id(kind, "Book"), "count": 1, "hidden": False},
+        {"key": option_id(kind, "Film"), "count": 2, "hidden": False},
+    ]
+
+
+async def test_board_columns_follow_the_view(world: World, catalog: dict) -> None:
+    database, kind = catalog["database"], catalog["props"]["Kind"]
+    film, book = option_id(kind, "Film"), option_id(kind, "Book")
+    view = (
+        await world.editor.client.post(
+            f"/databases/{database['id']}/views",
+            json={
+                "name": "Board",
+                "layout": "board",
+                "config": {
+                    "group_by": kind["id"],
+                    "group_order": [film, None],
+                    "hidden_groups": [book],
+                    "hide_empty_groups": False,
+                },
+            },
+        )
+    ).json()
+
+    result = await run_query(world.editor, database, view_id=view["id"], group={"key": film})
+    assert [g["key"] for g in result["groups"]] == [film, None, book]
+    assert [g["hidden"] for g in result["groups"]] == [False, False, True]
+    assert [row["title"] for row in result["rows"]] == ["Alien", "Contact"]
+    assert result["total"] == 2
+    empty = await run_query(world.editor, database, view_id=view["id"], group={"key": None})
+    assert [row["title"] for row in empty["rows"]] == ["Emma"]
+
+    await world.editor.client.patch(
+        f"/database-views/{view['id']}", json={"config": {"hide_empty_groups": True}}
+    )
+    narrowed = await run_query(
+        world.editor, database, view_id=view["id"], filter=leaf(catalog, "Kind", "equals", "Film")
+    )
+    assert [g["key"] for g in narrowed["groups"]] == [film]
+
+
+async def test_groups_by_people_and_multi_select_count_each_value(
+    world: World, catalog: dict
+) -> None:
+    database, props = catalog["database"], catalog["props"]
+    people = await run_query(world.editor, database, group_by=props["Owner"]["id"])
+    assert people["groups"] == [
+        {"key": None, "count": 2, "hidden": False},
+        {"key": str(world.admin.id), "count": 2, "hidden": False},
+        {"key": str(world.editor.id), "count": 1, "hidden": False},
+    ]
+    tags = props["Tags"]
+    grouped = await run_query(
+        world.editor, database, group_by=tags["id"], group={"key": option_id(tags, "new")}
+    )
+    assert [g["count"] for g in grouped["groups"]] == [1, 2, 2]
+    assert [row["title"] for row in grouped["rows"]] == ["Alien", "Emma"]
+    bad = await world.editor.client.post(
+        f"/databases/{database['id']}/query", json={"group_by": props["Price"]["id"]}
+    )
+    assert bad.status_code == 422
+
+
+async def test_view_management(world: World, catalog: dict) -> None:
+    database = catalog["database"]
+    url = f"/databases/{database['id']}/views"
+    first = (await world.editor.client.get(url)).json()[0]
+    second = (await world.editor.client.post(url, json={"name": "Two"})).json()
+
+    moved = await world.editor.client.post(
+        f"/database-views/{second['id']}/move", json={"before_id": first["id"]}
+    )
+    assert [view["name"] for view in moved.json()] == ["Two", "Table"]
+    renamed = await world.editor.client.patch(
+        f"/database-views/{second['id']}", json={"name": "Second", "layout": "gallery"}
+    )
+    assert (renamed.json()["name"], renamed.json()["layout"]) == ("Second", "gallery")
+    unknown = await world.editor.client.patch(
+        f"/database-views/{second['id']}", json={"config": {"colour": "red"}}
+    )
+    assert unknown.status_code == 422
+    wrong_group = await world.editor.client.patch(
+        f"/database-views/{second['id']}",
+        json={"config": {"group_by": catalog["props"]["Price"]["id"]}},
+    )
+    assert wrong_group.status_code == 422
+    assert (await world.editor.client.delete(f"/database-views/{second['id']}")).status_code == 204
+    last = await world.editor.client.delete(f"/database-views/{first['id']}")
+    assert last.status_code == 409
+    other = await create_database(world.editor, world.general, "Other")
+    foreign = await world.editor.client.post(
+        f"/databases/{other['id']}/query", json={"view_id": first["id"]}
+    )
+    assert foreign.status_code == 404
+
+
+async def test_a_deleted_property_no_longer_filters(world: World, catalog: dict) -> None:
+    database, price = catalog["database"], catalog["props"]["Price"]
+    view = (
+        await world.editor.client.post(
+            f"/databases/{database['id']}/views",
+            json={"name": "Cheap", "config": {"filter": leaf(catalog, "Price", "less_than", 6)}},
+        )
+    ).json()
+    assert await titles(world.editor, database, view_id=view["id"]) == ["Alien"]
+
+    await world.editor.client.delete(f"/databases/{database['id']}/properties/{price['id']}")
+    assert len(await titles(world.editor, database, view_id=view["id"])) == 4
+    await world.editor.client.post(f"/databases/{database['id']}/properties/{price['id']}/restore")
+    assert await titles(world.editor, database, view_id=view["id"]) == ["Alien"]
+
+
+async def test_search_matches_titles(world: World, catalog: dict) -> None:
+    assert await titles(world.editor, catalog["database"], search="DU") == ["Dune"]
+    assert await titles(world.editor, catalog["database"], search="%") == []
+    assert date.today()  # keeps the import used across Python versions

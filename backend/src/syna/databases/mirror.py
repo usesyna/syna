@@ -1,0 +1,79 @@
+"""Databases and rows in the memory, through the mirror every page has (``syna.pages.mirror``).
+
+A row's mirror holds its values as text (:func:`syna.databases.rows.row_text`, at the
+row's own level), then its body; a database's mirror holds its description. Row
+changes refresh the mirror of the row; bulk changes, imports and schema changes
+mark the rows, which the sweeper of the pages syncs within minutes.
+"""
+
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events
+from syna.databases import rows
+from syna.databases.access import load_database
+from syna.pages import mirror
+from syna.pages.models import Page, PageKind
+
+
+async def _row_body(session: AsyncSession, page_id: uuid.UUID) -> str:
+    return await rows.row_text(session, page_id)
+
+
+async def _database_body(session: AsyncSession, page_id: uuid.UUID) -> str:
+    return (await load_database(session, page_id)).description or ""
+
+
+def _uuid(value: object) -> uuid.UUID:
+    return uuid.UUID(str(value))
+
+
+async def _rows_of(session: AsyncSession, database_id: uuid.UUID) -> list[uuid.UUID]:
+    return list(
+        await session.scalars(
+            select(Page.id).where(
+                Page.parent_id == database_id,
+                Page.kind == PageKind.ROW,
+                Page.trashed_at.is_(None),
+            )
+        )
+    )
+
+
+async def _on_row_change(session: AsyncSession, event: events.Event) -> None:
+    await mirror.request_sync(session, _uuid(event.target_id))
+
+
+async def _on_rows_change(session: AsyncSession, event: events.Event) -> None:
+    await mirror.mark_for_sync(session, [_uuid(row_id) for row_id in event.payload["row_ids"]])
+
+
+async def _on_database_change(session: AsyncSession, event: events.Event) -> None:
+    database_id = _uuid(event.target_id)
+    if event.action in ("database.create", "database.update"):
+        await mirror.request_sync(session, database_id)
+        return
+    # The names of the properties or the rows themselves changed: every row's text may.
+    await mirror.mark_for_sync(session, await _rows_of(session, database_id))
+
+
+mirror.body_providers[PageKind.ROW] = _row_body
+mirror.body_providers[PageKind.DATABASE] = _database_body
+events.subscribe(_on_row_change, actions=["database_row.create", "database_row.update"])
+events.subscribe(_on_rows_change, actions=["database_row.bulk_update"])
+events.subscribe(
+    _on_database_change,
+    actions=[
+        "database.create",
+        "database.update",
+        "database.import",
+        "database_property.create",
+        "database_property.update",
+        "database_property.move",
+        "database_property.delete",
+        "database_property.restore",
+        "database_property.convert",
+    ],
+)

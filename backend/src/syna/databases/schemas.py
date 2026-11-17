@@ -1,0 +1,354 @@
+import uuid
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field, StringConstraints
+
+from syna.databases.models import DatabaseViewLayout
+from syna.databases.properties import PropertyType
+from syna.pages.schemas import PageBreadcrumb
+from syna.workspaces.models import Role
+
+Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
+Icon = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class DatabasePropertyOut(BaseModel):
+    """A property of a database.
+
+    ``config`` depends on ``type``: ``number``: ``{format, precision}``;
+    ``select``, ``multi_select``: ``{options: [{id, name, color}]}``; ``status``:
+    ``{options: [{id, name, color, group}], default_option_id}``; ``date``:
+    ``{date_format, time_format}``; ``relation``: ``{database_id, two_way,
+    related_property_id}``; ``rollup``: ``{relation_property_id,
+    target_property_id, function}``; ``formula``: ``{expression}``;
+    ``unique_id``: ``{prefix}``; the others: ``{}``.
+    """
+
+    id: str
+    name: str
+    type: PropertyType
+    config: dict[str, Any]
+    deleted_at: datetime | None = Field(
+        default=None, description="Set on deleted properties, which can be restored for 30 days."
+    )
+
+
+class DatabaseCreateProperty(BaseModel):
+    name: Name
+    type: PropertyType
+    config: dict[str, Any] = {}
+
+
+class DatabaseCreate(BaseModel):
+    title: Title = ""
+    icon: Icon | None = None
+    description: str = Field(default="", max_length=10_000)
+    parent_id: uuid.UUID | None = Field(default=None, description="A page, or null for the root.")
+    level_rank: int | None = Field(
+        default=None,
+        description="Defaults to the level of the parent, or of the project at the root.",
+    )
+    properties: list[DatabaseCreateProperty] = Field(default=[], max_length=50)
+
+
+class DatabaseUpdate(BaseModel):
+    """Only the fields present in the body change. A null icon removes it."""
+
+    title: Title | None = None
+    icon: Icon | None = None
+    description: str | None = Field(default=None, max_length=10_000)
+
+
+class DatabaseSummary(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    title: str
+    icon: str | None
+    level_rank: int
+
+
+class DatabaseViewOut(BaseModel):
+    id: uuid.UUID
+    database_id: uuid.UUID
+    name: str
+    layout: DatabaseViewLayout
+    position: int
+    config: dict[str, Any] = Field(description="See the view options in the API description.")
+    created_at: datetime
+    updated_at: datetime
+
+
+class DatabaseTemplateOut(BaseModel):
+    id: uuid.UUID
+    database_id: uuid.UUID
+    name: str
+    title: str
+    icon: str | None
+    values: dict[str, Any] = Field(description="Stored values keyed by property id.")
+    body: str = Field(description="Plain text, one paragraph per line.")
+    position: int
+
+
+class DatabaseOut(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID
+    parent_id: uuid.UUID | None
+    title: str
+    icon: str | None
+    level_rank: int
+    description: str
+    properties: list[DatabasePropertyOut] = Field(description="In display order.")
+    deleted_properties: list[DatabasePropertyOut]
+    schema_version: int
+    views: list[DatabaseViewOut]
+    templates: list[DatabaseTemplateOut]
+    role: Role = Field(description="Role of the caller: viewers read only.")
+    breadcrumbs: list[PageBreadcrumb]
+    created_at: datetime
+    updated_at: datetime
+    trashed_at: datetime | None
+
+
+class DatabasePropertyCreate(BaseModel):
+    name: Name
+    type: PropertyType
+    config: dict[str, Any] = Field(
+        default={},
+        description="For a two-way relation, related_property_name names the other side.",
+    )
+    before_id: str | None = Field(default=None, description="Null places the property last.")
+
+
+class DatabasePropertyUpdate(BaseModel):
+    name: Name | None = None
+    config: dict[str, Any] | None = None
+
+
+class DatabasePropertyMove(BaseModel):
+    before_id: str | None = Field(description="Null places the property last.")
+
+
+class DatabasePropertyConvert(BaseModel):
+    type: PropertyType
+    config: dict[str, Any] = {}
+    dry_run: bool = False
+
+
+class DatabasePropertyConversion(BaseModel):
+    applied: bool
+    from_type: PropertyType
+    to_type: PropertyType
+    converted: int = Field(description="Readable rows whose value carries over.")
+    lost: int = Field(description="Readable rows whose value is lost.")
+    blocked: bool = Field(
+        description="Rows the caller cannot read would lose their value: the change is refused."
+    )
+    property: DatabasePropertyOut
+
+
+class DatabaseFormulaCheck(BaseModel):
+    expression: str = Field(max_length=2000)
+    property_name: str | None = Field(
+        default=None, description="The property the formula is for, to refuse reading itself."
+    )
+
+
+class DatabaseFormulaCheckResult(BaseModel):
+    valid: bool
+    error: str | None
+    position: int | None = Field(description="Offset of the error in the expression.")
+    references: list[str]
+
+
+class DatabaseUser(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class DatabaseRowOut(BaseModel):
+    """A row with its cells, keyed by property id.
+
+    Cells: ``title``, ``text``, ``url``, ``email``, ``phone``: string or null;
+    ``number``: number or null; ``select``, ``status``: option id or null;
+    ``multi_select``: option ids; ``date``: ``{start, end}`` or null;
+    ``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,
+    content_type, size_bytes}]``; ``relation``: ``[{id, title, icon}]``;
+    ``formula``: ``{type, value}`` or ``{error}``; ``rollup``: ``{type, value,
+    partial}`` or ``{error}``; ``created_time``, ``last_edited_time``: ISO
+    instant; ``created_by``, ``last_edited_by``: user id; ``unique_id``: number.
+    Relation and files cells only list what the caller can read.
+    """
+
+    id: uuid.UUID
+    database_id: uuid.UUID
+    project_id: uuid.UUID
+    number: int | None
+    title: str
+    icon: str | None
+    level_rank: int
+    version: int = Field(description="Pass it as base_version when updating the row.")
+    position: float | None
+    created_at: datetime
+    created_by_id: uuid.UUID | None
+    updated_at: datetime
+    updated_by_id: uuid.UUID | None
+    trashed_at: datetime | None
+    values: dict[str, Any]
+
+
+class DatabaseRowDetail(DatabaseRowOut):
+    role: Role
+    users: list[DatabaseUser] = Field(description="Names of the people the cells refer to.")
+
+
+class DatabaseRowCreate(BaseModel):
+    title: Title = ""
+    icon: Icon | None = None
+    values: dict[str, Any] = Field(default={}, description="Keyed by property id or name.")
+    level_rank: int | None = Field(
+        default=None, description="Defaults to the level of the database; can only be higher."
+    )
+    template_id: uuid.UUID | None = None
+    before_id: uuid.UUID | None = Field(
+        default=None, description="Row to place the new one before. Null places it last."
+    )
+
+
+class DatabaseRowUpdate(BaseModel):
+    """Only the fields present change. A null value empties it; a null icon removes it."""
+
+    base_version: int = Field(description="The version the caller read.")
+    title: Title | None = None
+    icon: Icon | None = None
+    values: dict[str, Any] = Field(default={}, description="Keyed by property id or name.")
+
+
+class DatabaseRowMove(BaseModel):
+    before_id: uuid.UUID | None = None
+    after_id: uuid.UUID | None = None
+
+
+class DatabaseBulkUpdate(BaseModel):
+    row_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    values: dict[str, Any]
+
+
+class DatabaseBulkTrash(BaseModel):
+    row_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
+class DatabaseBulkOutcome(BaseModel):
+    row_ids: list[uuid.UUID] = Field(description="Rows changed, or pages trashed.")
+
+
+class DatabaseSort(BaseModel):
+    property: str
+    direction: Literal["ascending", "descending"] = "ascending"
+
+
+class DatabaseGroupKey(BaseModel):
+    key: str | None = Field(description="An option id, a user id, or null for no value.")
+
+
+class DatabaseQuery(BaseModel):
+    view_id: uuid.UUID | None = None
+    filter: dict[str, Any] | None = Field(
+        default=None, description="AND-ed with the filter of the view."
+    )
+    sorts: list[DatabaseSort] | None = Field(
+        default=None, description="Replaces the sorts of the view when given."
+    )
+    group_by: str | None = Field(
+        default=None, description="Replaces the grouping of the view when given."
+    )
+    group: DatabaseGroupKey | None = Field(
+        default=None, description="Return only the rows of this group (counts cover all)."
+    )
+    search: str | None = Field(default=None, max_length=200, description="Matches titles.")
+    cursor: str | None = None
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+class DatabaseGroup(BaseModel):
+    key: str | None
+    count: int
+    hidden: bool
+
+
+class DatabaseQueryResult(BaseModel):
+    rows: list[DatabaseRowOut]
+    users: list[DatabaseUser]
+    total: int = Field(description="Matching rows the caller can read.")
+    next_cursor: str | None
+    groups: list[DatabaseGroup] | None
+
+
+class DatabaseViewCreate(BaseModel):
+    name: Name
+    layout: DatabaseViewLayout = DatabaseViewLayout.TABLE
+    config: dict[str, Any] = {}
+
+
+class DatabaseViewUpdate(BaseModel):
+    name: Name | None = None
+    layout: DatabaseViewLayout | None = None
+    config: dict[str, Any] | None = Field(
+        default=None, description="Only the keys given are replaced."
+    )
+
+
+class DatabaseViewMove(BaseModel):
+    before_id: uuid.UUID | None = None
+
+
+class DatabaseTemplateCreate(BaseModel):
+    name: Name
+    title: Title = ""
+    icon: Icon | None = None
+    values: dict[str, Any] = {}
+    body: str = Field(default="", max_length=100_000)
+
+
+class DatabaseTemplateUpdate(BaseModel):
+    name: Name | None = None
+    title: Title | None = None
+    icon: Icon | None = None
+    values: dict[str, Any] | None = None
+    body: str | None = Field(default=None, max_length=100_000)
+
+
+class DatabaseRowText(BaseModel):
+    text: str
+
+
+class DatabaseImport(BaseModel):
+    csv: str = Field(max_length=5_000_000)
+    mapping: dict[str, str | None] = Field(
+        default={},
+        description="Column name to property id, or null to skip. Other columns match by name.",
+    )
+    create_missing: bool = Field(
+        default=False, description="Add a text property for each column that matches none."
+    )
+    dry_run: bool = True
+
+
+class DatabaseImportColumn(BaseModel):
+    name: str
+    action: Literal["map", "create", "skip"]
+    property_id: str | None
+    property_name: str | None
+    type: PropertyType | None
+    invalid: int = Field(description="Cells that cannot be read as this type.")
+    new_options: list[str]
+    reason: str | None
+
+
+class DatabaseImportOutcome(BaseModel):
+    applied: bool
+    rows: int
+    columns: list[DatabaseImportColumn]
+    created: int

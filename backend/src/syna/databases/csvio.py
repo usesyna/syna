@@ -1,0 +1,298 @@
+"""CSV export and import of a database.
+
+Export writes the rows the caller can read, in the order of a view (or the
+manual order), one column per property, values as plain text. Import reads a
+CSV with a header row: each column maps to a property (by id, or by name when
+no mapping is given), to a new text property (``create_missing``), or is
+skipped. A dry run reports how each column maps and how many cells could not
+be read, without writing anything. Values are read with the same rules as a
+change of type (``properties.parse_text``), so an export imports back.
+"""
+
+import csv
+import io
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, permissions
+from syna.databases import rows, service
+from syna.databases.access import DatabaseAccess, Reader, get_database, load_database
+from syna.databases.compute import row_from
+from syna.databases.properties import (
+    AUTOMATIC,
+    COMPUTED,
+    OPTION_TYPES,
+    Property,
+    PropertyType,
+    Schema,
+    invalid,
+    parse_text,
+)
+from syna.databases.query import QuerySpec, plan
+from syna.pages.models import Page, PageKind
+from syna.permissions import Principal
+from syna.workspaces.models import Role
+
+T = PropertyType
+EXPORT_LIMIT = 20_000
+IMPORT_ROW_LIMIT = 5_000
+IMPORT_COLUMN_LIMIT = 100
+
+
+# A spreadsheet runs a cell that starts with one of these as a formula.
+_FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _inert(cell: str) -> str:
+    """The cell as text a spreadsheet does not evaluate (CSV formula injection)."""
+    return f"'{cell}" if cell.startswith(_FORMULA_STARTS) else cell
+
+
+async def export_csv(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    *,
+    view_id: uuid.UUID | None = None,
+) -> str:
+    """The readable rows as CSV, filtered and sorted like the view when one is given."""
+    compiled = await plan(session, principal, found, QuerySpec(view_id=view_id))
+    schema, computer = compiled.schema, compiled.computer
+    visible = compiled.config.get("visible_properties")
+    props = schema.active
+    if visible:
+        chosen = [schema.get(property_id) for property_id in visible]
+        props = [prop for prop in chosen if prop is not None]
+        if not any(prop.type is T.TITLE for prop in props):
+            props.insert(0, next(prop for prop in schema.active if prop.type is T.TITLE))
+    records = (await session.execute(compiled.ordered().limit(EXPORT_LIMIT + 1))).all()
+    if len(records) > EXPORT_LIMIT:
+        raise invalid(f"An export holds at most {EXPORT_LIMIT} rows: filter the view first")
+    loaded = [row_from(record) for record in records]
+    computer.remember(loaded)
+    await computer.prepare(loaded, schema)
+    output = io.StringIO()
+    writer = csv.writer(output, lineterminator="\n")
+    writer.writerow([_inert(prop.name) for prop in props])
+    for row in loaded:
+        writer.writerow([_inert(await computer.text(row, schema, prop)) for prop in props])
+    await events.emit(
+        session,
+        "database.export",
+        workspace_id=found.page.workspace_id,
+        target_type="database",
+        target_id=found.id,
+        metadata={"rows": len(loaded), "view_id": view_id},
+    )
+    return output.getvalue()
+
+
+@dataclass
+class ImportColumn:
+    name: str
+    action: str  # map, create, skip
+    property_id: str | None = None
+    property_name: str | None = None
+    type: PropertyType | None = None
+    invalid: int = 0
+    new_options: list[str] = field(default_factory=list)
+    reason: str | None = None
+
+
+@dataclass
+class ImportOutcome:
+    applied: bool
+    rows: int
+    columns: list[ImportColumn]
+    created: list[uuid.UUID] = field(default_factory=list)
+
+
+def _read(text: str) -> tuple[list[str], list[list[str]]]:
+    if text.startswith("﻿"):
+        text = text[1:]
+    try:
+        records = list(csv.reader(io.StringIO(text)))
+    except csv.Error as error:
+        raise invalid(f"The file is not valid CSV: {error}") from error
+    records = [record for record in records if any(cell.strip() for cell in record)]
+    if not records:
+        raise invalid("The file is empty")
+    header = [" ".join(name.split()) for name in records[0]]
+    if len(header) > IMPORT_COLUMN_LIMIT:
+        raise invalid(f"An import has at most {IMPORT_COLUMN_LIMIT} columns")
+    if len(records) - 1 > IMPORT_ROW_LIMIT:
+        raise invalid(f"An import has at most {IMPORT_ROW_LIMIT} rows")
+    if any(not name for name in header) or len(set(header)) != len(header):
+        raise invalid("Every column needs a name, and names must be different")
+    body = [record + [""] * (len(header) - len(record)) for record in records[1:]]
+    return header, body
+
+
+def _plan_columns(
+    header: list[str],
+    mapping: Mapping[str, str | None],
+    schema: Schema,
+    create_missing: bool,
+) -> list[ImportColumn]:
+    columns, used = [], set()
+    for name in header:
+        if name in mapping:
+            target = mapping[name]
+            prop = schema.get(target) if target else None
+            if target and prop is None:
+                raise invalid(f"Column {name!r} maps to an unknown property")
+        else:
+            prop = schema.by_name_folded(name)
+        column = ImportColumn(name=name, action="skip")
+        if prop is not None:
+            if prop.id in used:
+                raise invalid(f"Two columns map to {prop.name!r}")
+            column.property_id, column.property_name, column.type = prop.id, prop.name, prop.type
+            if prop.type in COMPUTED or prop.type in AUTOMATIC or prop.type is T.FILES:
+                column.reason = "This property is computed or holds files: it cannot be imported"
+            else:
+                column.action = "map"
+                used.add(prop.id)
+        elif create_missing and name not in mapping:
+            column.action, column.type, column.property_name = "create", T.TEXT, name
+        columns.append(column)
+    return columns
+
+
+async def _lookups(
+    session: AsyncSession,
+    principal: Principal,
+    schema: Schema,
+    column: ImportColumn,
+    workspace_id: uuid.UUID,
+) -> dict[str, str]:
+    prop = schema.require(column.property_id or "")
+    if prop.type is T.PERSON:
+        _, lookup = await service.member_lookup(session, workspace_id)
+        return lookup
+    if prop.type is T.RELATION:
+        reader = Reader(principal)
+        targets = await session.execute(
+            select(Page.id, Page.title)
+            .where(
+                Page.parent_id == uuid.UUID(prop.config["database_id"]),
+                Page.kind == PageKind.ROW,
+                Page.trashed_at.is_(None),
+                reader.can_read(Page.project_id, Page.level_rank),
+            )
+            .order_by(Page.created_at, Page.id)
+        )
+        lookup: dict[str, str] = {}
+        for target in targets:
+            lookup.setdefault(target.title.casefold(), str(target.id))
+        return lookup
+    return {}
+
+
+def _option_names(prop: Property, cells: list[str]) -> list[str]:
+    """Names in the cells that are not options of the property yet."""
+    known = {option["name"].casefold() for option in prop.options}
+    known |= {option["id"] for option in prop.options}
+    found: dict[str, str] = {}
+    for cell in cells:
+        parts = cell.split(",") if prop.type is T.MULTI_SELECT else [cell]
+        for part in (" ".join(p.split()) for p in parts):
+            if part and "," not in part and len(part) <= 100 and part.casefold() not in known:
+                found.setdefault(part.casefold(), part)
+    return list(found.values())
+
+
+async def import_csv(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    *,
+    csv_text: str,
+    mapping: Mapping[str, str | None] | None = None,
+    create_missing: bool = False,
+    dry_run: bool = True,
+) -> ImportOutcome:
+    """Create one row per CSV record. Options missing from a select are added."""
+    permissions.ensure_role(found.access, Role.EDITOR)
+    header, body = _read(csv_text)
+    schema = Schema(found.database.properties)
+    columns = _plan_columns(header, mapping or {}, schema, create_missing)
+    if not any(column.action != "skip" for column in columns):
+        raise invalid("No column maps to a property of this database")
+
+    workspace_id = found.page.workspace_id
+    lookups: dict[str, dict[str, str]] = {}
+    for index, column in enumerate(columns):
+        if column.action != "map":
+            continue
+        prop = schema.require(column.property_id or "")
+        cells = [record[index] for record in body]
+        if prop.type in OPTION_TYPES:
+            column.new_options = _option_names(prop, cells)
+            prop = Property(
+                prop.id,
+                prop.name,
+                prop.type,
+                {
+                    **prop.config,
+                    "options": prop.options
+                    + [
+                        {"id": name, "name": name, "color": "default"}
+                        for name in column.new_options
+                    ],
+                },
+            )
+        lookups[column.name] = await _lookups(session, principal, schema, column, workspace_id)
+        column.invalid = sum(
+            1 for cell in cells if not parse_text(prop, cell, lookups[column.name])[1]
+        )
+    if dry_run:
+        return ImportOutcome(False, len(body), columns)
+
+    for column in columns:
+        if column.action == "create":
+            created = await service.add_property(
+                session, principal, found, name=column.name, type=T.TEXT
+            )
+            column.property_id, column.property_name = created.id, created.name
+        elif column.action == "map" and column.new_options:
+            prop = schema.require(column.property_id or "")
+            options = prop.options + [{"name": name} for name in column.new_options]
+            await service.update_property(
+                session, principal, found, prop.id, config={**prop.config, "options": options}
+            )
+    database = await load_database(session, found.id)
+    schema = Schema(database.properties)
+    refreshed = await get_database(session, principal, found.id, Role.EDITOR)
+    created_rows = []
+    for record in body:
+        values: dict[str, Any] = {}
+        title = ""
+        for index, column in enumerate(columns):
+            if column.action == "skip":
+                continue
+            prop = schema.require(column.property_id or "")
+            value, ok = parse_text(prop, record[index], lookups.get(column.name))
+            if not ok:
+                continue
+            if prop.type is T.TITLE:
+                title = value or ""
+            else:
+                values[prop.id] = value
+        created_rows.append(
+            await rows.create_row(session, principal, refreshed, title=title, values=values)
+        )
+    await events.emit(
+        session,
+        "database.import",
+        workspace_id=workspace_id,
+        target_type="database",
+        target_id=found.id,
+        metadata={"rows": len(created_rows), "columns": len(header)},
+    )
+    return ImportOutcome(True, len(body), columns, created_rows)

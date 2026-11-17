@@ -1,0 +1,608 @@
+"""Database rows: values, concurrency, order, lifecycle, bulk changes, relations and rollups."""
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events
+from syna.databases import rows as rows_service
+from syna.events import Event
+
+from .conftest import World
+from .database_support import (
+    add_property,
+    create_database,
+    create_row,
+    get_row,
+    option_id,
+    run_query,
+    titles,
+    update_row,
+)
+
+# --- Values and concurrency -------------------------------------------------
+
+
+async def test_rows_are_pages_with_a_body(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    row = await create_row(world.editor, database, "Write the spec")
+
+    page = (await world.editor.client.get(f"/pages/{row['id']}")).json()
+    assert (page["kind"], page["parent_id"], page["level_rank"]) == ("row", database["id"], 10)
+    assert page["breadcrumbs"] == [{"id": database["id"], "title": "Tasks", "icon": None}]
+
+    written = await world.editor.client.put(
+        f"/pages/{row['id']}/content", json={"base_version": 0, "text": "First line\nSecond"}
+    )
+    assert written.status_code == 200
+    assert written.json()["text"] == "First line\nSecond"
+    assert written.json()["content"]["type"] == "doc"
+
+
+async def test_updates_check_the_version_the_caller_read(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    notes = await add_property(world.editor, database, "Notes", "text")
+    row = await create_row(world.editor, database, "Row")
+    url = f"/database-rows/{row['id']}"
+
+    first = await world.editor.client.patch(
+        url, json={"base_version": 0, "values": {notes["id"]: "mine"}}
+    )
+    assert first.json()["version"] == 1
+    stale = await world.admin.client.patch(
+        url, json={"base_version": 0, "values": {notes["id"]: "theirs"}}
+    )
+    assert stale.status_code == 409
+    assert "now at version 1" in stale.json()["detail"]
+    assert (await get_row(world.editor, row))["values"][notes["id"]] == "mine"
+
+    renamed = await world.admin.client.patch(
+        url, json={"base_version": 1, "title": "Renamed", "icon": "🔥"}
+    )
+    body = renamed.json()
+    assert (body["title"], body["icon"], body["version"]) == ("Renamed", "🔥", 2)
+    assert body["updated_by_id"] == str(world.admin.id)
+    cleared = await world.admin.client.patch(
+        url, json={"base_version": 2, "values": {notes["id"]: None}}
+    )
+    assert cleared.json()["values"][notes["id"]] is None
+    # Nothing changes: the version stays.
+    same = await world.admin.client.patch(url, json={"base_version": 3, "values": {}})
+    assert same.json()["version"] == 3
+
+
+async def test_row_updates_emit_events_with_their_values(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    notes = await add_property(world.editor, database, "Notes", "text")
+    row = await create_row(world.editor, database, "Row")
+    seen: list[Event] = []
+
+    async def record(_: AsyncSession, event: Event) -> None:
+        seen.append(event)
+
+    events.subscribe(record, actions={"database_row.update"})
+    try:
+        await update_row(world.editor, row, {notes["id"]: "hello"}, title="Renamed")
+    finally:
+        events.unsubscribe(record)
+
+    assert len(seen) == 1
+    assert seen[0].payload["values"] == {notes["id"]: "hello"}
+    assert seen[0].payload["title"] == "Renamed"
+    assert seen[0].payload["version"] == 1
+    assert seen[0].metadata["database_id"] == database["id"]
+
+
+async def test_viewers_read_rows_but_never_write(world: World) -> None:
+    database = await create_database(world.owner, world.general, level_rank=0)
+    row = await create_row(world.owner, database, "Public")
+    viewer = world.viewer.client
+
+    assert (await viewer.get(f"/database-rows/{row['id']}")).json()["role"] == "viewer"
+    assert (await viewer.post(f"/databases/{database['id']}/query", json={})).status_code == 200
+    for response in (
+        await viewer.post(f"/databases/{database['id']}/rows", json={"title": "x"}),
+        await viewer.patch(f"/database-rows/{row['id']}", json={"base_version": 0, "title": "x"}),
+        await viewer.delete(f"/database-rows/{row['id']}"),
+        await viewer.post(f"/database-rows/{row['id']}/duplicate"),
+        await viewer.post(
+            f"/databases/{database['id']}/properties", json={"name": "x", "type": "text"}
+        ),
+        await viewer.post(
+            f"/databases/{database['id']}/rows/bulk-trash", json={"row_ids": [row["id"]]}
+        ),
+        await viewer.post(f"/databases/{database['id']}/views", json={"name": "Mine"}),
+    ):
+        assert response.status_code == 403, response.text
+
+
+# --- Order, duplication, templates ------------------------------------------
+
+
+async def test_manual_order(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    a = await create_row(world.editor, database, "A")
+    b = await create_row(world.editor, database, "B")
+    c = await create_row(world.editor, database, "C")
+    await create_row(world.editor, database, "First", before_id=a["id"])
+
+    assert await titles(world.editor, database) == ["First", "A", "B", "C"]
+    moved = await world.editor.client.post(
+        f"/database-rows/{c['id']}/move", json={"before_id": a["id"]}
+    )
+    assert moved.status_code == 200
+    await world.editor.client.post(f"/database-rows/{a['id']}/move", json={"after_id": b["id"]})
+    assert await titles(world.editor, database) == ["First", "C", "B", "A"]
+    # Many moves into the same gap keep the order exact.
+    for _ in range(60):
+        await world.editor.client.post(
+            f"/database-rows/{b['id']}/move", json={"before_id": a["id"]}
+        )
+        await world.editor.client.post(
+            f"/database-rows/{a['id']}/move", json={"before_id": b["id"]}
+        )
+    assert await titles(world.editor, database) == ["First", "C", "A", "B"]
+    elsewhere = await create_database(world.editor, world.general, "Other")
+    stranger = await create_row(world.editor, elsewhere, "X")
+    refused = await world.editor.client.post(
+        f"/database-rows/{a['id']}/move", json={"before_id": stranger["id"]}
+    )
+    assert refused.status_code == 404
+
+
+async def test_duplicate_copies_values_and_body_after_the_original(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    tags = await add_property(
+        world.editor, database, "Tags", "multi_select", options=[{"name": "a"}]
+    )
+    original = await create_row(world.editor, database, "Spec", values={tags["id"]: ["a"]})
+    await create_row(world.editor, database, "Next")
+    await world.editor.client.put(
+        f"/pages/{original['id']}/content", json={"base_version": 0, "text": "Body text"}
+    )
+
+    response = await world.editor.client.post(f"/database-rows/{original['id']}/duplicate")
+    assert response.status_code == 201
+    copy = response.json()
+    assert (copy["title"], copy["values"][tags["id"]]) == ("Spec", [option_id(tags, "a")])
+    assert copy["number"] == 3
+    assert await titles(world.editor, database) == ["Spec", "Spec", "Next"]
+    content = (await world.editor.client.get(f"/pages/{copy['id']}/content")).json()
+    assert content["text"] == "Body text"
+
+
+async def test_templates_give_defaults_for_new_rows(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    priority = await add_property(
+        world.editor, database, "Priority", "select", options=[{"name": "High"}, {"name": "Low"}]
+    )
+    response = await world.editor.client.post(
+        f"/databases/{database['id']}/templates",
+        json={
+            "name": "Bug",
+            "title": "Bug: ",
+            "icon": "🐞",
+            "values": {"Priority": "High"},
+            "body": "Steps to reproduce\nExpected",
+        },
+    )
+    assert response.status_code == 201
+    template = response.json()
+    assert template["values"] == {priority["id"]: option_id(priority, "High")}
+
+    row = await create_row(world.editor, database, "", template_id=template["id"])
+    assert (row["title"], row["icon"]) == ("Bug:", "🐞")
+    assert row["values"][priority["id"]] == option_id(priority, "High")
+    content = (await world.editor.client.get(f"/pages/{row['id']}/content")).json()
+    assert content["text"] == "Steps to reproduce\nExpected"
+    overridden = await create_row(
+        world.editor, database, "Crash", template_id=template["id"], values={"Priority": "Low"}
+    )
+    assert overridden["values"][priority["id"]] == option_id(priority, "Low")
+
+    detail = (await world.editor.client.get(f"/databases/{database['id']}")).json()
+    assert [t["name"] for t in detail["templates"]] == ["Bug"]
+    renamed = await world.editor.client.patch(
+        f"/database-templates/{template['id']}", json={"name": "Defect"}
+    )
+    assert renamed.json()["name"] == "Defect"
+    assert (
+        await world.editor.client.delete(f"/database-templates/{template['id']}")
+    ).status_code == 204
+
+
+# --- Lifecycle --------------------------------------------------------------
+
+
+async def test_rows_follow_the_page_trash(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    row = await create_row(world.editor, database, "Row")
+    other = await create_row(world.editor, database, "Other")
+
+    assert (await world.editor.client.delete(f"/database-rows/{row['id']}")).status_code == 204
+    assert await titles(world.editor, database) == ["Other"]
+    trash = (await world.editor.client.get(f"/projects/{world.general}/trash")).json()
+    assert [(item["title"], item["kind"]) for item in trash] == [("Row", "row")]
+    stale = await world.editor.client.patch(
+        f"/database-rows/{row['id']}", json={"base_version": 0, "title": "x"}
+    )
+    assert stale.status_code == 409
+
+    restored = await world.editor.client.post(f"/database-rows/{row['id']}/restore")
+    assert restored.status_code == 200
+    assert await titles(world.editor, database) == ["Row", "Other"]
+
+    # Trashing the database trashes its rows; a row cannot come back without it.
+    await world.editor.client.delete(f"/pages/{database['id']}")
+    assert (
+        await world.editor.client.post(f"/databases/{database['id']}/query", json={})
+    ).status_code == 409
+    refused = await world.editor.client.post(f"/database-rows/{other['id']}/restore")
+    assert refused.status_code == 409
+    await world.editor.client.post(f"/pages/{database['id']}/restore")
+    assert await titles(world.editor, database) == ["Row", "Other"]
+
+    await world.editor.client.delete(f"/database-rows/{row['id']}")
+    assert (await world.editor.client.post(f"/database-rows/{row['id']}/purge")).status_code == 403
+    assert (await world.admin.client.post(f"/database-rows/{row['id']}/purge")).status_code == 204
+    assert (await world.admin.client.get(f"/database-rows/{row['id']}")).status_code == 404
+
+
+async def test_bulk_update_and_bulk_trash(world: World, api) -> None:
+    database = await create_database(world.editor, world.general)
+    done = await add_property(world.editor, database, "Done", "checkbox")
+    rows = [await create_row(world.editor, database, f"R{i}") for i in range(4)]
+    url = f"/databases/{database['id']}/rows"
+
+    updated = await world.editor.client.post(
+        f"{url}/bulk-update",
+        json={"row_ids": [r["id"] for r in rows[:3]], "values": {done["id"]: True}},
+    )
+    assert len(updated.json()["row_ids"]) == 3
+    checked = await run_query(
+        world.editor,
+        database,
+        filter={"property": done["id"], "operator": "equals", "value": True},
+    )
+    assert checked["total"] == 3
+    assert {row["version"] for row in checked["rows"]} == {1}
+
+    trashed = await world.editor.client.post(
+        f"{url}/bulk-trash", json={"row_ids": [rows[0]["id"], rows[3]["id"]]}
+    )
+    assert len(trashed.json()["row_ids"]) == 2
+    assert await titles(world.editor, database) == ["R1", "R2"]
+    # One row out of reach fails the whole request without a trace.
+    elsewhere = await create_row(world.editor, await create_database(world.editor, world.general))
+    refused = await world.editor.client.post(
+        f"{url}/bulk-trash", json={"row_ids": [rows[1]["id"], elsewhere["id"]]}
+    )
+    assert refused.status_code == 404
+    assert await titles(world.editor, database) == ["R1", "R2"]
+    titles_ = await world.editor.client.post(
+        f"{url}/bulk-update", json={"row_ids": [rows[1]["id"]], "values": {"Name": "x"}}
+    )
+    assert titles_.status_code == 422
+
+    actions = [event["action"] for event in await api.audit(world.owner, world.acme)]
+    assert {"database_row.bulk_update", "database_row.bulk_trash"} <= set(actions)
+
+
+async def test_plain_text_of_a_row(world: World, db: AsyncSession) -> None:
+    database = await create_database(world.editor, world.general)
+    await add_property(world.editor, database, "Estimate", "number")
+    await add_property(world.editor, database, "Due", "date")
+    await add_property(world.editor, database, "Done", "checkbox")
+    await add_property(world.editor, database, "Empty", "text")
+    await add_property(
+        world.editor, database, "Double", "formula", expression='prop("Estimate") * 2'
+    )
+    row = await create_row(
+        world.editor,
+        database,
+        "Ship it",
+        values={"Estimate": 3, "Due": {"start": "2026-11-17", "end": "2026-11-20"}, "Done": True},
+    )
+
+    expected = "Ship it\nEstimate: 3\nDue: 2026-11-17 → 2026-11-20\nDone: Yes\nDouble: 6"
+    response = await world.editor.client.get(f"/database-rows/{row['id']}/text")
+    assert response.json()["text"] == expected
+    import uuid
+
+    assert await rows_service.row_text(db, uuid.UUID(row["id"])) == expected
+
+
+# --- Relations --------------------------------------------------------------
+
+
+async def two_databases(world: World) -> tuple[dict, dict, dict, dict]:
+    projects = await create_database(world.editor, world.general, "Projects")
+    tasks = await create_database(world.editor, world.general, "Tasks")
+    relation = await add_property(
+        world.editor,
+        tasks,
+        "Project",
+        "relation",
+        database_id=projects["id"],
+        two_way=True,
+        related_property_name="Tasks",
+    )
+    detail = (await world.editor.client.get(f"/databases/{projects['id']}")).json()
+    partner = next(p for p in detail["properties"] if p["name"] == "Tasks")
+    return projects, tasks, relation, partner
+
+
+async def test_two_way_relations_stay_consistent(world: World) -> None:
+    projects, tasks, relation, partner = await two_databases(world)
+    assert relation["config"]["related_property_id"] == partner["id"]
+    assert partner["config"] == {
+        "database_id": tasks["id"],
+        "two_way": True,
+        "related_property_id": relation["id"],
+    }
+    alpha = await create_row(world.editor, projects, "Alpha")
+    beta = await create_row(world.editor, projects, "Beta")
+    task = await create_row(world.editor, tasks, "Design", values={relation["id"]: [alpha["id"]]})
+
+    assert task["values"][relation["id"]] == [{"id": alpha["id"], "title": "Alpha", "icon": None}]
+    alpha_tasks = (await get_row(world.editor, alpha))["values"][partner["id"]]
+    assert [item["title"] for item in alpha_tasks] == ["Design"]
+
+    await update_row(world.editor, task, {relation["id"]: [beta["id"]]})
+    assert (await get_row(world.editor, alpha))["values"][partner["id"]] == []
+    assert [i["title"] for i in (await get_row(world.editor, beta))["values"][partner["id"]]] == [
+        "Design"
+    ]
+    # And from the other side.
+    await update_row(world.editor, alpha, {partner["id"]: [task["id"]]})
+    linked = (await get_row(world.editor, task))["values"][relation["id"]]
+    assert sorted(item["title"] for item in linked) == ["Alpha", "Beta"]
+
+    # Deleting one side leaves the other one-way.
+    await world.editor.client.delete(f"/databases/{tasks['id']}/properties/{relation['id']}")
+    detail = (await world.editor.client.get(f"/databases/{projects['id']}")).json()
+    kept = next(p for p in detail["properties"] if p["id"] == partner["id"])
+    assert kept["config"]["two_way"] is False
+    await update_row(world.editor, alpha, {partner["id"]: []})
+    await world.editor.client.post(f"/databases/{tasks['id']}/properties/{relation['id']}/restore")
+    restored = (await get_row(world.editor, task))["values"][relation["id"]]
+    assert sorted(item["title"] for item in restored) == ["Alpha", "Beta"]
+
+
+async def test_relations_only_point_to_rows_of_the_related_database(world: World) -> None:
+    projects, tasks, relation, _ = await two_databases(world)
+    wrong = await create_row(world.editor, tasks, "Not a project")
+
+    response = await world.editor.client.post(
+        f"/databases/{tasks['id']}/rows",
+        json={"title": "x", "values": {relation["id"]: [wrong["id"]]}},
+    )
+    assert response.status_code == 422
+    other_workspace = await create_database(world.outsider, world.other_general, "Theirs")
+    cross = await world.outsider.client.post(
+        f"/databases/{other_workspace['id']}/properties",
+        json={"name": "Link", "type": "relation", "config": {"database_id": projects["id"]}},
+    )
+    assert cross.status_code == 422
+
+
+async def test_a_self_relation_can_be_two_way(world: World) -> None:
+    database = await create_database(world.editor, world.general, "People")
+    parent = await add_property(
+        world.editor,
+        database,
+        "Parent",
+        "relation",
+        database_id=database["id"],
+        two_way=True,
+        related_property_name="Children",
+    )
+    mum = await create_row(world.editor, database, "Mum")
+    kid = await create_row(world.editor, database, "Kid", values={parent["id"]: [mum["id"]]})
+
+    children_id = parent["config"]["related_property_id"]
+    assert [i["title"] for i in (await get_row(world.editor, mum))["values"][children_id]] == [
+        "Kid"
+    ]
+    assert (await get_row(world.editor, kid))["values"][parent["id"]][0]["title"] == "Mum"
+
+
+# --- Rollups ----------------------------------------------------------------
+
+
+@pytest.fixture
+async def rollup_setup(world: World) -> dict:
+    projects, tasks, relation, partner = await two_databases(world)
+    hours = await add_property(world.editor, tasks, "Hours", "number")
+    due = await add_property(world.editor, tasks, "Due", "date")
+    done = await add_property(world.editor, tasks, "Done", "checkbox")
+    tags = await add_property(
+        world.editor, tasks, "Tags", "multi_select", options=[{"name": "a"}, {"name": "b"}]
+    )
+    alpha = await create_row(world.editor, projects, "Alpha")
+    specs = [
+        ("T1", 2, "2026-11-01", True, ["a"]),
+        ("T2", 3, "2026-12-01", False, ["a", "b"]),
+        ("T3", None, None, True, []),
+    ]
+    for title, h, d, check, t in specs:
+        values = {relation["id"]: [alpha["id"]], done["id"]: check, tags["id"]: t}
+        if h is not None:
+            values[hours["id"]] = h
+        if d is not None:
+            values[due["id"]] = d
+        await create_row(world.editor, tasks, title, values=values)
+    return {
+        "projects": projects,
+        "partner": partner,
+        "alpha": alpha,
+        "props": {"Hours": hours, "Due": due, "Done": done, "Tags": tags, "Name": {"id": "title"}},
+    }
+
+
+ROLLUPS = [
+    ("count", "Name", {"type": "number", "value": 3}),
+    ("count_values", "Hours", {"type": "number", "value": 2}),
+    ("count_values", "Tags", {"type": "number", "value": 3}),
+    ("count_unique", "Tags", {"type": "number", "value": 2}),
+    ("sum", "Hours", {"type": "number", "value": 5}),
+    ("average", "Hours", {"type": "number", "value": 2.5}),
+    ("min", "Hours", {"type": "number", "value": 2}),
+    ("max", "Hours", {"type": "number", "value": 3}),
+    ("earliest", "Due", {"type": "date", "value": "2026-11-01"}),
+    ("latest", "Due", {"type": "date", "value": "2026-12-01"}),
+    ("percent_checked", "Done", {"type": "number", "value": 66.67}),
+    ("show_original", "Name", {"type": "list", "value": ["T1", "T2", "T3"]}),
+    ("show_original", "Tags", {"type": "list", "value": ["a", "a", "b"]}),
+]
+
+
+@pytest.mark.parametrize(("function", "target", "expected"), ROLLUPS)
+async def test_rollups(
+    world: World, rollup_setup: dict, function: str, target: str, expected: dict
+) -> None:
+    prop = await add_property(
+        world.editor,
+        rollup_setup["projects"],
+        "Roll",
+        "rollup",
+        relation_property_id=rollup_setup["partner"]["id"],
+        target_property_id=rollup_setup["props"][target]["id"],
+        function=function,
+    )
+
+    cell = (await get_row(world.editor, rollup_setup["alpha"]))["values"][prop["id"]]
+    assert cell == {**expected, "partial": False}
+
+
+async def test_rollup_functions_must_fit_the_target(world: World, rollup_setup: dict) -> None:
+    response = await world.editor.client.post(
+        f"/databases/{rollup_setup['projects']['id']}/properties",
+        json={
+            "name": "Bad",
+            "type": "rollup",
+            "config": {
+                "relation_property_id": rollup_setup["partner"]["id"],
+                "target_property_id": "title",
+                "function": "sum",
+            },
+        },
+    )
+    assert response.status_code == 422
+
+
+async def test_formulas_over_rollups_and_cycles_become_cell_errors(
+    world: World, rollup_setup: dict
+) -> None:
+    projects = rollup_setup["projects"]
+    total = await add_property(
+        world.editor,
+        projects,
+        "Total",
+        "rollup",
+        relation_property_id=rollup_setup["partner"]["id"],
+        target_property_id=rollup_setup["props"]["Hours"]["id"],
+        function="sum",
+    )
+    label = await add_property(
+        world.editor, projects, "Label", "formula", expression='prop("Name") + ": " + prop("Total")'
+    )
+    broken = await add_property(world.editor, projects, "Broken", "formula", expression="1 / 0")
+    first = await add_property(world.editor, projects, "A", "formula", expression="1")
+    second = await add_property(world.editor, projects, "B", "formula", expression='prop("A") + 1')
+    # A now reads B, which reads A.
+    await world.editor.client.patch(
+        f"/databases/{projects['id']}/properties/{first['id']}",
+        json={"config": {"expression": 'prop("B") + 1'}},
+    )
+
+    values = (await get_row(world.editor, rollup_setup["alpha"]))["values"]
+    assert values[total["id"]]["value"] == 5
+    assert values[label["id"]] == {"type": "text", "value": "Alpha: 5"}
+    assert values[broken["id"]] == {"error": "Division by zero"}
+    assert "Circular reference" in values[first["id"]]["error"]
+    assert "Circular reference" in values[second["id"]]["error"]
+
+
+async def test_cycles_through_relations_end_as_errors(world: World) -> None:
+    projects, tasks, relation, partner = await two_databases(world)
+    alpha = await create_row(world.editor, projects, "Alpha")
+    await create_row(world.editor, tasks, "T", values={relation["id"]: [alpha["id"]]})
+    up = await add_property(
+        world.editor,
+        tasks,
+        "Up",
+        "formula",
+        expression="1",
+    )
+    down = await add_property(
+        world.editor,
+        projects,
+        "Down",
+        "rollup",
+        relation_property_id=partner["id"],
+        target_property_id=up["id"],
+        function="sum",
+    )
+    back = await add_property(
+        world.editor,
+        tasks,
+        "Back",
+        "rollup",
+        relation_property_id=relation["id"],
+        target_property_id=down["id"],
+        function="sum",
+    )
+    await world.editor.client.patch(
+        f"/databases/{tasks['id']}/properties/{up['id']}",
+        json={"config": {"expression": 'prop("Back")'}},
+    )
+
+    response = await world.editor.client.post(f"/databases/{projects['id']}/query", json={})
+    assert response.status_code == 200
+    cell = response.json()["rows"][0]["values"][down["id"]]
+    assert "Circular reference" in cell["error"]
+    assert back["type"] == "rollup"
+
+
+async def test_database_and_row_pages_made_through_the_pages_api_work(world: World) -> None:
+    async def page(**fields) -> dict:
+        response = await world.editor.client.post(f"/projects/{world.general}/pages", json=fields)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    database = await page(title="Loose", kind="database")
+    row = await page(title="Orphan", kind="row", parent_id=database["id"])
+
+    detail = (await world.editor.client.get(f"/databases/{database['id']}")).json()
+    assert [p["name"] for p in detail["properties"]] == ["Name"]
+    notes = await add_property(world.editor, database, "Notes", "text")
+    found = await run_query(world.editor, database)
+    assert [(r["title"], r["version"], r["number"]) for r in found["rows"]] == [("Orphan", 0, None)]
+    updated = await update_row(world.editor, row, {notes["id"]: "now with values"})
+    assert (updated["version"], updated["values"][notes["id"]]) == (1, "now with values")
+    second = await create_row(world.editor, database, "Second", before_id=row["id"])
+    assert await titles(world.editor, database) == ["Second", "Orphan"]
+    assert second["number"] == 1
+    # A plain page is not a database.
+    doc = await page(title="Doc")
+    assert (await world.editor.client.get(f"/databases/{doc['id']}")).status_code == 404
+    assert (await world.editor.client.get(f"/database-rows/{doc['id']}")).status_code == 404
+
+
+async def test_formula_check(world: World) -> None:
+    database = await create_database(world.editor, world.general)
+    await add_property(world.editor, database, "Hours", "number")
+    url = f"/databases/{database['id']}/formula/check"
+
+    ok = (await world.editor.client.post(url, json={"expression": 'prop("Hours") * 2'})).json()
+    assert ok == {"valid": True, "error": None, "position": None, "references": ["Hours"]}
+    broken = (await world.editor.client.post(url, json={"expression": "1 + (2"})).json()
+    assert (broken["valid"], broken["error"], broken["position"]) == (False, "Expected ')'", 6)
+    unknown = (await world.editor.client.post(url, json={"expression": 'prop("Nope")'})).json()
+    assert unknown["error"] == "Unknown property 'Nope'"
+    itself = (
+        await world.editor.client.post(
+            url, json={"expression": 'prop("Hours")', "property_name": "Hours"}
+        )
+    ).json()
+    assert itself["error"] == "A formula cannot read its own property"

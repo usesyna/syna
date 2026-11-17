@@ -1,13 +1,14 @@
 """Identity providers and the one place where accounts come into being.
 
 Every identity flow (first-time setup, accepting an invite, signing in, and
-later OIDC) proves who the person is in its own way and then calls
+single sign-on) proves who the person is in its own way and then calls
 :func:`provision_user`. That function returns the account of the identity,
 creating it when the provider allows the flow to.
 
 An :class:`AuthProvider` is listed by ``GET /api/v1/instance`` so the sign-in
-screen knows what to offer. The core ships :class:`LocalProvider`; extensions
-add others with ``registry.add_auth_provider``.
+screen knows what to offer; one that defines ``is_available(session)`` is
+listed only while it returns True. The core ships :class:`LocalProvider` and
+:class:`OidcProvider`; extensions add others with ``registry.add_auth_provider``.
 """
 
 import asyncio
@@ -20,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
-from syna.auth.models import User
+from syna.auth.models import IdentityProvider, User
 from syna.errors import ApiError
 from syna.extensions import registry
 from syna.security import hash_password
@@ -78,11 +79,49 @@ class LocalProvider:
         )
 
 
+class OidcProvider:
+    """Single sign-on through the OpenID Connect providers of the instance (``syna.auth.sso``).
+
+    Claims: ``may_create`` (required to create an account), set by the flow when
+    the email domain is allowed by the provider or a pending invite exists.
+    """
+
+    key = "oidc"
+    label = "Single sign-on"
+    kind: Literal["password", "redirect"] = "redirect"
+
+    async def is_available(self, session: AsyncSession) -> bool:
+        enabled = await session.scalar(
+            select(IdentityProvider.id).where(IdentityProvider.enabled).limit(1)
+        )
+        return enabled is not None
+
+    async def new_user(self, identity: Identity, claims: Mapping[str, Any]) -> User:
+        if not claims.get("may_create"):
+            raise ApiError(
+                status.HTTP_403_FORBIDDEN,
+                "oidc.invitation_required",
+                "There is no account for this email: ask for an invitation",
+            )
+        return User(email=identity.email, name=identity.name, password_hash=None)
+
+
 local_provider = LocalProvider()
+oidc_provider = OidcProvider()
 
 
 def providers() -> list[AuthProvider]:
-    return [local_provider, *registry.auth_providers]
+    return [local_provider, oidc_provider, *registry.auth_providers]
+
+
+async def available_providers(session: AsyncSession) -> list[AuthProvider]:
+    """The providers the sign-in screen offers now."""
+    offered = []
+    for provider in providers():
+        is_available = getattr(provider, "is_available", None)
+        if is_available is None or await is_available(session):
+            offered.append(provider)
+    return offered
 
 
 def _provider(key: str) -> AuthProvider:

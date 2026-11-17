@@ -1,5 +1,7 @@
 """Passwords, browser sessions and personal access tokens.
 
+Two-step verification lives in ``syna.auth.two_step``.
+
 Functions add and flush; the caller commits. Accounts are created by
 ``syna.auth.providers.provision_user``.
 """
@@ -13,12 +15,21 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
-from syna.auth.models import PersonalAccessToken, User, UserSession
+from syna.auth.models import (
+    PersonalAccessToken,
+    SessionMethod,
+    TwoStepChallenge,
+    User,
+    UserSession,
+)
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.permissions import Principal
 from syna.security import PAT_PREFIX, hash_password, hash_token, new_token, verify_password
 from syna.workspaces.models import WorkspaceMember
+
+# How recent a sign-in must be for a change that needs one.
+RECENT_SIGN_IN = timedelta(minutes=10)
 
 
 async def get_user_by_email(session: AsyncSession, email: str) -> User | None:
@@ -53,20 +64,35 @@ async def set_password(
 ) -> int:
     """Replace the password and end the browser sessions of the user.
 
-    The session of ``keep_token`` (the cookie of the caller) stays open. Returns
-    how many sessions ended.
+    The session of ``keep_token`` (the cookie of the caller) stays open; sign-ins
+    waiting for their second step must start again. Returns how many sessions ended.
     """
     user.password_hash = await asyncio.to_thread(hash_password, password)
     # Update (and lock) the account first, so a sign-in in progress either sees the
     # new password or opens its session before the sessions are ended.
     await session.flush()
+    await session.execute(delete(TwoStepChallenge).where(TwoStepChallenge.user_id == user.id))
     ended = await end_sessions(session, user.id, keep_token=keep_token)
     await session.flush()
     return ended
 
 
+async def ensure_recent_sign_in(session: AsyncSession, principal: Principal) -> None:
+    """Refuse a sensitive change from a session opened too long ago."""
+    created_at = await session.scalar(
+        select(UserSession.created_at).where(UserSession.id == principal.session_id)
+    )
+    if created_at is None or datetime.now(UTC) - created_at > RECENT_SIGN_IN:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "auth.recent_sign_in_required",
+            "Sign out and sign in again, then retry within ten minutes",
+        )
+
+
 async def revoke_credentials(session: AsyncSession, user_id: uuid.UUID) -> dict[str, int]:
     """End every session and revoke every token of a user. Returns how many of each."""
+    await session.execute(delete(TwoStepChallenge).where(TwoStepChallenge.user_id == user_id))
     sessions = await session.execute(delete(UserSession).where(UserSession.user_id == user_id))
     tokens = await session.execute(
         delete(PersonalAccessToken).where(PersonalAccessToken.user_id == user_id)
@@ -77,13 +103,26 @@ async def revoke_credentials(session: AsyncSession, user_id: uuid.UUID) -> dict[
 # --- Browser sessions -------------------------------------------------------
 
 
-async def create_session(session: AsyncSession, user_id: uuid.UUID) -> str:
-    """Store a new session and return its token, the value of the cookie."""
+async def create_session(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    two_step: bool = False,
+    method: SessionMethod = SessionMethod.PASSWORD,
+) -> str:
+    """Store a new session and return its token, the value of the cookie.
+
+    ``two_step``: the person has just passed a second step.
+    """
     token = new_token()
-    lifetime = timedelta(days=get_settings().session_lifetime_days)
+    now = datetime.now(UTC)
     session.add(
         UserSession(
-            user_id=user_id, token_hash=hash_token(token), expires_at=datetime.now(UTC) + lifetime
+            user_id=user_id,
+            token_hash=hash_token(token),
+            expires_at=now + timedelta(days=get_settings().session_lifetime_days),
+            two_step_at=now if two_step else None,
+            method=method,
         )
     )
     await session.flush()
