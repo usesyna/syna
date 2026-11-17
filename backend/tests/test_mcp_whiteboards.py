@@ -23,7 +23,13 @@ from .test_whiteboards_nesting import page
 from .test_whiteboards_realtime import draw, server  # noqa: F401
 
 READ_TOOLS = {"list_whiteboards", "get_whiteboard"}
-WRITE_TOOLS: set[str] = set()
+WRITE_TOOLS = {
+    "create_whiteboard",
+    "rename_whiteboard",
+    "move_whiteboard",
+    "trash_whiteboard",
+    "restore_whiteboard",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -343,3 +349,147 @@ async def test_the_trash_is_listed_like_the_api_lists_it(api: Api, world: World)
     assert [item["title"] for item in trashed.data["whiteboards"]] == ["Old"]
     assert trashed.data["whiteboards"][0]["purge_at"]
     assert current.data["whiteboards"] == []
+
+
+# --- Creating and organising --------------------------------------------------
+
+
+async def test_boards_are_created_renamed_moved_trashed_and_restored(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    handbook = await page(world.editor, world.general, "Handbook", level_rank=10)
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(client, "create_whiteboard", project_id=world.general, title="Flow")
+        board_id = created.data["whiteboard"]["id"]
+        renamed = await ok(client, "rename_whiteboard", id=board_id, title="Release flow")
+        moved = await ok(client, "move_whiteboard", id=board_id, parent_page_id=handbook["id"])
+        listed = await ok(client, "list_pages", parent_id=handbook["id"])
+        back = await ok(client, "move_whiteboard", id=board_id)
+        trashed = await ok(client, "trash_whiteboard", id=board_id)
+        hidden = await ok(client, "list_whiteboards", project_id=world.general)
+        restored = await ok(client, "restore_whiteboard", id=board_id)
+        not_in_trash = await call(client, "restore_whiteboard", id=board_id)
+
+    assert created.data["whiteboard"]["level"] == {"rank": 10, "name": "Internal"}
+    assert created.data["whiteboard"]["parent_page_id"] is None
+    assert renamed.data["whiteboard"]["title"] == "Release flow"
+    assert moved.data["whiteboard"]["parent_page_id"] == handbook["id"]
+    assert [(node["node"], node["id"]) for node in listed.data["pages"]] == [
+        ("whiteboard", board_id)
+    ]
+    assert back.data["whiteboard"]["parent_page_id"] is None
+    assert trashed.data["in_trash"] is True
+    assert hidden.data["whiteboards"] == []
+    assert restored.data["whiteboard"]["title"] == "Release flow"
+    assert not_in_trash.error["code"] == "request.conflict"
+    stored_board = (await world.editor.client.get(f"/whiteboards/{board_id}")).json()
+    assert (stored_board["title"], stored_board["trashed_at"]) == ("Release flow", None)
+    assert stored_board["created_by_id"] == str(world.editor.id)
+    events = await api.audit(world.owner, world.acme, action="mcp.write")
+    assert [(e["metadata"]["tool"], e["target_type"]) for e in reversed(events)] == [
+        ("create_whiteboard", "whiteboard"),
+        ("rename_whiteboard", "whiteboard"),
+        ("move_whiteboard", "whiteboard"),
+        ("move_whiteboard", "whiteboard"),
+        ("trash_whiteboard", "whiteboard"),
+        ("restore_whiteboard", "whiteboard"),
+    ]
+    assert all(e["target_id"] == board_id for e in events)
+    assert all(e["metadata"]["token_id"] for e in events)
+    # Titles are content: never in the audit metadata.
+    assert "Release flow" not in str(events)
+
+
+async def test_a_nested_board_follows_its_page(api: Api, world: World) -> None:
+    handbook = await page(world.editor, world.general, "Handbook", level_rank=10)
+    async with connect(await token(api, world.editor)) as client:
+        nested = await ok(
+            client,
+            "create_whiteboard",
+            project_id=world.general,
+            title="Sketch",
+            parent_page_id=handbook["id"],
+        )
+        below = await call(
+            client,
+            "create_whiteboard",
+            project_id=world.general,
+            title="Low",
+            parent_page_id=handbook["id"],
+            level_rank=0,
+        )
+    by_api = await world.editor.client.post(
+        f"/projects/{world.general}/whiteboards",
+        json={"title": "Low", "parent_page_id": handbook["id"], "level_rank": 0},
+    )
+    assert nested.data["whiteboard"]["level"]["rank"] == 10
+    assert by_api.status_code == 409
+    assert below.error["code"] == by_api.json()["code"] == "whiteboard.level_below_parent"
+
+    raised = await world.owner.client.put(f"/pages/{handbook['id']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+    board_id = nested.data["whiteboard"]["id"]
+    async with connect(await token(api, world.owner)) as client:
+        read = await ok(client, "get_whiteboard", id=board_id)
+    async with connect(await token(api, world.editor)) as client:
+        gone = await call(client, "get_whiteboard", id=board_id)
+    assert read.data["whiteboard"]["level"]["rank"] == 20
+    assert read.data["whiteboard"]["path"] == [{"id": handbook["id"], "title": "Handbook"}]
+    assert gone.error["code"] == "whiteboard.not_found"
+
+
+async def test_a_move_that_widens_the_audience_is_left_to_a_person(api: Api, world: World) -> None:
+    board = await drawn_board(world.owner, world.secret, "Payroll", level_rank=0)
+    rest, created = await api.token(world.owner)
+    by_api = await rest.post(f"/whiteboards/{board['id']}/move", json={"project_id": world.general})
+    confirmed = await rest.post(
+        f"/whiteboards/{board['id']}/move",
+        json={"project_id": world.general, "confirm_widening": True},
+    )
+    async with connect(created["token"]) as client:
+        refused = await call(client, "move_whiteboard", id=board["id"], project_id=world.general)
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+    assert by_api.status_code == 409
+    assert confirmed.json()["code"] == "auth.session_required"
+    assert refused.error["code"] == by_api.json()["code"]
+    assert refused.error["code"] == "whiteboard.widening_confirmation_required"
+    assert refused.error["params"]["move_change"]["widening"] is True
+    # Nothing that changes who reads a board is offered.
+    assert "confirm_widening" not in tools["move_whiteboard"].input_schema["properties"]
+    assert not any("level" in name or "share" in name or "purge" in name for name in tools)
+    stored_board = (await world.owner.client.get(f"/whiteboards/{board['id']}")).json()
+    assert stored_board["project_id"] == world.secret
+
+
+ROLE_REFUSALS = {
+    "create_whiteboard": ("post", "/projects/{project}/whiteboards", {"title": "x"}),
+    "rename_whiteboard": ("patch", "/whiteboards/{board}", {"title": "x"}),
+    "move_whiteboard": ("post", "/whiteboards/{board}/move", {}),
+    "trash_whiteboard": ("delete", "/whiteboards/{board}", None),
+    "restore_whiteboard": ("post", "/whiteboards/{trashed}/restore", None),
+}
+
+
+@pytest.mark.parametrize("name", sorted(ROLE_REFUSALS))
+async def test_a_viewer_is_refused_like_the_api_refuses_them(
+    api: Api, world: World, name: str
+) -> None:
+    board = await drawn_board(world.owner, world.general, "Lunch", level_rank=0)
+    trashed = await create(world.owner, world.general, "Old", level_rank=0)
+    assert (await world.owner.client.delete(f"/whiteboards/{trashed['id']}")).status_code == 204
+    rest, created = await api.token(world.viewer)
+    method, path, body = ROLE_REFUSALS[name]
+    path = path.format(project=world.general, board=board["id"], trashed=trashed["id"])
+    response = await rest.request(method, path, json=body)
+    arguments = {
+        "create_whiteboard": {"project_id": world.general, "title": "x"},
+        "rename_whiteboard": {"id": board["id"], "title": "x"},
+        "move_whiteboard": {"id": board["id"]},
+        "trash_whiteboard": {"id": board["id"]},
+        "restore_whiteboard": {"id": trashed["id"]},
+    }[name]
+    async with connect(created["token"]) as client:
+        refused = await call(client, name, **arguments)
+    assert response.status_code == 403
+    assert refused.error["code"] == response.json()["code"] == "permission.role_required"
+    assert (await world.owner.client.get(f"/whiteboards/{board['id']}")).json()["version"] == 1

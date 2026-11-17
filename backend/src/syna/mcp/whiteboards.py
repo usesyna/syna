@@ -41,8 +41,11 @@ from syna.mcp.tools import (
     Arguments,
     Call,
     Id,
+    LevelRank,
     Names,
     Outcome,
+    Title,
+    _audit_write,
     _lines,
     tool,
 )
@@ -296,3 +299,197 @@ async def get_whiteboard(call: Call, args: GetWhiteboard) -> Outcome:
     if text:
         lines += ["", "Text, top to bottom:", data["text"]]
     return Outcome(data, "\n".join(lines))
+
+
+# --- Creating and organising ------------------------------------------------------
+
+
+class CreateWhiteboard(Arguments):
+    project_id: Id
+    title: Title
+    parent_page_id: Id | None = Field(
+        default=None,
+        description="Put it under this page of the project (not a database). Omit for the top "
+        "level of the project.",
+    )
+    level_rank: LevelRank | None = Field(
+        default=None,
+        description="Rank of its confidentiality level: never below the page it is under, never "
+        "above your clearance. Omit it to use the page's, or the project default at the top "
+        "level.",
+    )
+
+
+@tool(
+    "create_whiteboard",
+    CreateWhiteboard,
+    target="project",
+    writes=True,
+    description=(
+        "Create an empty whiteboard in a project where you can write, at its top level or under "
+        "one of its pages. Draw on it with add_whiteboard_elements or add_whiteboard_diagram."
+    ),
+)
+async def create_whiteboard(call: Call, args: CreateWhiteboard) -> Outcome:
+    access = await permissions.require_project_access(
+        call.session, call.principal, args.project_id, Role.EDITOR
+    )
+    board = await service.create_whiteboard(
+        call.session,
+        access,
+        title=args.title,
+        level_rank=args.level_rank,
+        parent_page_id=args.parent_page_id,
+        principal=call.principal,
+    )
+    await _audit_write(
+        call, workspace_id=board.workspace_id, target_type="whiteboard", target_id=board.id
+    )
+    board = await _fresh(call, board.id)
+    names = await _names(call, board)
+    return Outcome(
+        {"whiteboard": _summary(board, names)}, f"Created the whiteboard: {_line(board, names)}"
+    )
+
+
+class RenameWhiteboard(Arguments):
+    id: Id
+    title: Title
+
+
+@tool(
+    "rename_whiteboard",
+    RenameWhiteboard,
+    target="whiteboard",
+    writes=True,
+    description="Give a whiteboard you can edit a new title.",
+)
+async def rename_whiteboard(call: Call, args: RenameWhiteboard) -> Outcome:
+    found = await service.get_whiteboard(
+        call.session, call.principal, args.id, Role.EDITOR, in_trash=False
+    )
+    await service.rename_whiteboard(call.session, found, args.title)
+    await _audit_write(
+        call,
+        workspace_id=found.whiteboard.workspace_id,
+        target_type="whiteboard",
+        target_id=args.id,
+    )
+    board = await _fresh(call, args.id)
+    names = await _names(call, board)
+    return Outcome({"whiteboard": _summary(board, names)}, f"Renamed: {_line(board, names)}")
+
+
+class MoveWhiteboard(Arguments):
+    id: Id
+    parent_page_id: Id | None = Field(
+        default=None,
+        description="The page to put it under, in the target project. Omit for the top level.",
+    )
+    project_id: Id | None = Field(
+        default=None, description="Another project of the same workspace. Omit to stay."
+    )
+    before_id: Id | None = Field(
+        default=None,
+        description="Under a page: the sub-page or board to place it before. Omit to place it "
+        "last.",
+    )
+
+
+@tool(
+    "move_whiteboard",
+    MoveWhiteboard,
+    target="whiteboard",
+    writes=True,
+    description=(
+        "Move a whiteboard under a page or to the top level, in its project or another one of "
+        "the workspace where you can write. Under a more confidential page it takes the page's "
+        "level. A move that lets more people read it is refused with "
+        "whiteboard.widening_confirmation_required: only a person can confirm it, in Syna."
+    ),
+)
+async def move_whiteboard(call: Call, args: MoveWhiteboard) -> Outcome:
+    found = await service.get_whiteboard(
+        call.session, call.principal, args.id, Role.EDITOR, in_trash=False
+    )
+    origin = (found.whiteboard.project_id, found.whiteboard.parent_page_id)
+    moved, _ = await service.move_whiteboard(
+        call.session,
+        call.principal,
+        found,
+        args.project_id,
+        parent_page_id=args.parent_page_id,
+        before_id=args.before_id,
+    )
+    if moved:
+        _recheck_after_commit(call, args.id)
+    await _audit_write(
+        call,
+        workspace_id=found.whiteboard.workspace_id,
+        target_type="whiteboard",
+        target_id=args.id,
+        from_project_id=origin[0],
+        from_parent_page_id=origin[1],
+    )
+    board = await _fresh(call, args.id)
+    names = await _names(call, board)
+    return Outcome({"whiteboard": _summary(board, names)}, f"Moved: {_line(board, names)}")
+
+
+class WhiteboardRef(Arguments):
+    id: Id
+
+
+@tool(
+    "trash_whiteboard",
+    WhiteboardRef,
+    target="whiteboard",
+    writes=True,
+    description=(
+        "Move a whiteboard you can edit to the trash of its project, where it stays for 30 days "
+        "before it is deleted for good; restore_whiteboard takes it back."
+    ),
+)
+async def trash_whiteboard(call: Call, args: WhiteboardRef) -> Outcome:
+    found = await service.get_whiteboard(
+        call.session, call.principal, args.id, Role.EDITOR, in_trash=False
+    )
+    await service.trash_whiteboard(call.session, found)
+    _recheck_after_commit(call, args.id)
+    await _audit_write(
+        call,
+        workspace_id=found.whiteboard.workspace_id,
+        target_type="whiteboard",
+        target_id=args.id,
+    )
+    names = await _names(call, found.whiteboard)
+    return Outcome(
+        {"whiteboard": _summary(found.whiteboard, names), "in_trash": True},
+        f"Moved to the trash: {_line(found.whiteboard, names)}",
+    )
+
+
+@tool(
+    "restore_whiteboard",
+    WhiteboardRef,
+    target="whiteboard",
+    writes=True,
+    description=(
+        "Take a whiteboard out of the trash (list_whiteboards with trash lists them). When the "
+        "page it was under is still in the trash, it comes back at the top level of its project."
+    ),
+)
+async def restore_whiteboard(call: Call, args: WhiteboardRef) -> Outcome:
+    found = await service.get_whiteboard(
+        call.session, call.principal, args.id, Role.EDITOR, in_trash=True
+    )
+    await service.restore_whiteboard(call.session, found)
+    await _audit_write(
+        call,
+        workspace_id=found.whiteboard.workspace_id,
+        target_type="whiteboard",
+        target_id=args.id,
+    )
+    board = await _fresh(call, args.id)
+    names = await _names(call, board)
+    return Outcome({"whiteboard": _summary(board, names)}, f"Restored: {_line(board, names)}")

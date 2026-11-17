@@ -277,6 +277,11 @@ INTERNAL_TOOLS = {
     # Syna's own whiteboards.
     "list_whiteboards",
     "get_whiteboard",
+    "create_whiteboard",
+    "rename_whiteboard",
+    "move_whiteboard",
+    "trash_whiteboard",
+    "restore_whiteboard",
 }
 
 
