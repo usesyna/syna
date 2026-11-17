@@ -852,7 +852,7 @@ async def test_provider_errors_fall_back_to_words_and_are_retried(
     embedder.status = 503
     item = await note(db, world.editor, world.general, "Car wash", "Bucket and sponge")
 
-    await run_jobs()
+    await run_jobs(failing=[indexing.EMBED_TASK])
 
     entry = await entry_of(db, item.id)
     assert entry.embedding_state is EmbeddingState.PENDING
