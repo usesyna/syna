@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { ProjectPages } from '@/features/pages/ProjectPages'
+import { ProjectBoards } from '@/features/whiteboards/ProjectBoards'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
@@ -104,6 +105,7 @@ export function ProjectHomePage() {
           />
         }
       />
+      <ProjectBoards workspace={workspace} project={project} />
     </Page>
   )
 }
