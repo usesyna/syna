@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import Select, delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
@@ -22,13 +23,19 @@ from syna.errors import ApiError
 from syna.memory import service as memory
 from syna.memory.models import WHITEBOARD_SOURCE_TYPE
 from syna.pages import service as pages
-from syna.pages.models import Page, PageKind
+from syna.pages.models import Page, PageKind, ReferenceTarget
 from syna.pages.schemas import PageBreadcrumb
 from syna.pages.service import TRASH_RETENTION
 from syna.permissions import Principal, ProjectAccess
 from syna.storage import service as storage
 from syna.storage.models import Attachment
-from syna.whiteboards.models import MirrorState, Whiteboard, WhiteboardImage
+from syna.whiteboards import document
+from syna.whiteboards.models import (
+    MirrorState,
+    Whiteboard,
+    WhiteboardImage,
+    WhiteboardReference,
+)
 from syna.whiteboards.schemas import (
     WhiteboardAudienceMember,
     WhiteboardLevelChange,
@@ -45,6 +52,9 @@ MIRROR_DELAY = timedelta(seconds=30)
 # A mirror still pending after this long is enqueued again by the sweeper.
 MIRROR_STALE_AFTER = timedelta(minutes=10)
 MIRROR_SOURCE_TYPE = WHITEBOARD_SOURCE_TYPE
+
+# A whiteboard that shows more targets keeps the first ones: the scene is written by clients.
+MAX_REFERENCES = 1000
 
 # The largest preview a client may store.
 PREVIEW_MAX_BYTES = 512 * 1024
@@ -812,6 +822,7 @@ async def store_content(
         .values(**values)
         .execution_options(synchronize_session=False)
     )
+    await replace_references(session, whiteboard_id, snapshot)
     if pending:
         await enqueue_mirror(session, whiteboard_id, delay=MIRROR_DELAY)
     await events.emit(
@@ -826,6 +837,50 @@ async def store_content(
         audit=False,
     )
     return version
+
+
+def _reference_of(card: document.Card) -> tuple[ReferenceTarget, uuid.UUID]:
+    kind = ReferenceTarget.WHITEBOARD if card.kind == "whiteboard" else ReferenceTarget.PAGE
+    return kind, card.id
+
+
+async def replace_references(
+    session: AsyncSession, whiteboard_id: uuid.UUID, snapshot: dict[str, Any] | None
+) -> None:
+    """Make the stored targets of a whiteboard's cards equal to the ones of its scene.
+
+    Every store of the document comes through here (realtime, scene replacement,
+    sample content), so the rows follow every change of the scene. A card for
+    the whiteboard itself is not a reference, as a page never links to itself.
+    """
+    elements = (snapshot or {}).get("elements")
+    found = document.cards(elements if isinstance(elements, list) else [])
+    wanted = [_reference_of(card) for card in found if card.id != whiteboard_id]
+    kept = set(wanted[:MAX_REFERENCES])
+    stored = (
+        await session.execute(
+            select(
+                WhiteboardReference.id,
+                WhiteboardReference.target_type,
+                WhiteboardReference.target_id,
+            ).where(WhiteboardReference.whiteboard_id == whiteboard_id)
+        )
+    ).all()
+    gone = [row.id for row in stored if (row.target_type, row.target_id) not in kept]
+    if gone:
+        await session.execute(delete(WhiteboardReference).where(WhiteboardReference.id.in_(gone)))
+    new = kept - {(row.target_type, row.target_id) for row in stored}
+    if new:
+        await session.execute(
+            insert(WhiteboardReference)
+            .values(
+                [
+                    {"whiteboard_id": whiteboard_id, "target_type": kind, "target_id": target}
+                    for kind, target in sorted(new)
+                ]
+            )
+            .on_conflict_do_nothing()
+        )
 
 
 async def add_image(session: AsyncSession, found: WhiteboardAccess, attachment: Attachment) -> None:

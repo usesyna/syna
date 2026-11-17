@@ -14,6 +14,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -21,6 +22,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, string_enum
+from syna.pages.models import ReferenceTarget
 
 
 class MirrorState(enum.StrEnum):
@@ -125,3 +127,29 @@ class WhiteboardImage(Base):
     attachment_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("attachments.id", ondelete="CASCADE"), unique=True
     )
+
+
+class WhiteboardReference(Base):
+    """A page, a database or a whiteboard a whiteboard shows as a card, derived from its scene.
+
+    The twin of ``page_references`` for a whiteboard as the source: that table
+    belongs to pages (its source is a foreign key to the page, and every query
+    on it reads ``page_id`` as a page). One row per distinct target, without a
+    foreign key to it: a card whose target is deleted still shows that it is
+    gone. The rows of a whiteboard go with the whiteboard.
+    """
+
+    __tablename__ = "whiteboard_references"
+    __table_args__ = (
+        UniqueConstraint("whiteboard_id", "target_type", "target_id"),
+        # Backlinks: the whiteboards that show this target.
+        Index(None, "target_type", "target_id"),
+    )
+
+    whiteboard_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("whiteboards.id", ondelete="CASCADE")
+    )
+    target_type: Mapped[ReferenceTarget] = mapped_column(
+        string_enum(ReferenceTarget, "target_type")
+    )
+    target_id: Mapped[uuid.UUID] = mapped_column()
