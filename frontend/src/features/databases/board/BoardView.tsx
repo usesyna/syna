@@ -362,11 +362,7 @@ export function BoardView() {
     >
       {groupsQuery.isPending
         ? Array.from({ length: 3 }, (_, index) => (
-            <div
-              key={index}
-              className="grid shrink-0 gap-2 p-2"
-              style={{ width }}
-            >
+            <div key={index} className="grid shrink-0 gap-2 p-2" style={{ width }}>
               <Skeleton className="w-24" />
               <Skeleton className="h-16 w-full rounded-md" />
               <Skeleton className="h-16 w-full rounded-md" />
