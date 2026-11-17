@@ -51,6 +51,8 @@ class WhiteboardRoom(Room):
         state: bytes,
         restored_from_id: uuid.UUID | None,
         session: AsyncSession | None = None,
+        *,
+        record: realtime.Record | None = None,
     ) -> int | None:
         async with contextlib.AsyncExitStack() as stack:
             if session is None:
@@ -68,6 +70,8 @@ class WhiteboardRoom(Room):
                 snapshot=snapshot,
                 editor_id=self.last_editor_id,
             )
+            if version is not None and record is not None:
+                await record(session, version)
             await session.commit()
         return version
 

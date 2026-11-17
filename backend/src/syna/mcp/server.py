@@ -201,11 +201,11 @@ def _invalid_arguments(exc: ValidationError) -> CallToolResult:
 
 async def _refusal_unless_revoked(call: tools.Call, refusal: CallToolResult) -> CallToolResult:
     """A refusal may quote what is stored (a property's name): it leaves, like a result, only
-    while the token and its person are still allowed what the call started with."""
+    while the call is still allowed what it started with, the content it loaded included."""
     if refusal.structured_content["error"]["code"].startswith("auth."):
         return refusal
     try:
-        await tools.still_authorized(call, content=False)
+        await tools.still_authorized(call, rolled_back=True)
     except tools.ToolError as exc:
         await call.session.rollback()
         return _error(exc.code, exc.message, exc.params)
@@ -242,9 +242,9 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
         except Exception as exc:
             await session.rollback()
             if getattr(getattr(exc, "orig", None), "sqlstate", None) == DEADLOCK:
-                # A call takes its content or its conversation, then what the person's
-                # access rests on; removing a member takes them the other way round.
-                # When the two cross, the database ends the call, which waited first.
+                # Calls and the changes of a person's access take their locks in one
+                # order, so none is expected to cross; whatever the database ended in a
+                # deadlock all the same wrote nothing and can be made again.
                 result = _error(
                     "server.busy",
                     "Another change ran at the same time: nothing was written, try again.",
@@ -254,13 +254,21 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
                 result = _error(
                     "server.error", "Something went wrong on the server; try again later."
                 )
+        if result.is_error and call.committed:
+            # A room committed the change with its audit entry: it happened, whatever
+            # failed after. The answer says so by id and version, nothing else.
+            result = _result(call.committed[-1])
+        await session.commit()
         if principal.token_id is not None:
+            # After the commit, in a transaction of its own: calls with one token hold
+            # its row together until they commit, and a call that wrote the row while
+            # holding it would wait for the others while they wait for it.
             await session.execute(
                 update(PersonalAccessToken)
                 .where(PersonalAccessToken.id == principal.token_id)
                 .values(mcp_calls=PersonalAccessToken.mcp_calls + 1)
             )
-        await session.commit()
+            await session.commit()
     return result
 
 

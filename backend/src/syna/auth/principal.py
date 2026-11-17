@@ -217,7 +217,9 @@ async def principal_of_token(
     revocation either came first and is seen here, or waits for the transaction."""
     stmt = _valid_token().where(PersonalAccessToken.id == token_id)
     if lock:
-        stmt = stmt.with_for_update(key_share=True, of=PersonalAccessToken)
+        # A share lock: calls with one token hold it together, and whatever changes or
+        # deletes the row (a revocation, a restriction) waits for all of them.
+        stmt = stmt.with_for_update(read=True, of=PersonalAccessToken)
     row = (await session.execute(stmt)).one_or_none()
     return None if row is None else _token_principal(*row)
 

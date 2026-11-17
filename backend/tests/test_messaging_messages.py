@@ -7,11 +7,12 @@ import uuid
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select, text, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
 from syna.config import get_settings
+from syna.db import SessionLocal
 from syna.messaging import messages as messages_service
 from syna.messaging import tasks
 from syna.messaging.conversations import IN_TIMELINE
@@ -19,6 +20,7 @@ from syna.messaging.models import Conversation, Message, MessageAttachment, Mess
 from syna.realtime.models import RealtimeEvent
 from syna.storage import tasks as storage_tasks
 from syna.storage.models import Attachment
+from syna.workspaces.models import WorkspaceMember
 
 from .conftest import Actor, Api, World, wait_until_blocked
 from .messaging import add_member, create_channel, history, join, mention, open_direct, post
@@ -791,3 +793,32 @@ async def test_message_events_tell_other_domains_where_the_content_belongs(
     logged = await api.audit(world.owner, world.acme)
     assert not [event for event in logged if event["action"].startswith("message.")]
     assert "hello" not in str(logged)
+
+
+async def test_a_post_asked_while_its_author_is_removed_waits_and_posts_nothing(
+    world: World,
+) -> None:
+    """A public channel: removing a member locks no channel. The post takes its author's
+    membership first, as a scheduled send and an agent's write do, so it waits for the
+    removal, then reads its access again and finds none."""
+    channel = await create_channel(world.editor, world.general, "launch")
+    async with SessionLocal() as holder:
+        # As removing a member does: the membership is locked first, and goes.
+        await holder.execute(
+            delete(WorkspaceMember).where(
+                WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+                WorkspaceMember.user_id == world.editor.id,
+            )
+        )
+        posting = asyncio.create_task(
+            world.editor.client.post(
+                f"/conversations/{channel['id']}/messages", json={"body": "hello"}
+            )
+        )
+        await wait_until_blocked(posting)
+        assert not posting.done()
+        await holder.commit()
+    refused = await posting
+
+    assert refused.status_code == 404, refused.text
+    assert (await history(world.admin, channel))["items"] == []

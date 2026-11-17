@@ -894,8 +894,20 @@ def _project_member_out(member: ProjectMember, user: User) -> ProjectMemberOut:
 
 
 async def _get_project_member(
-    session: AsyncSession, project_id: uuid.UUID, user_id: uuid.UUID
+    session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID
 ) -> ProjectMember:
+    """The member, after their membership of the workspace is locked: what acts for them in
+    a conversation share-locks it first (``syna.messaging.access.lock_person``), so a change
+    of what they reach waits for it, or it for the change."""
+    await session.execute(
+        select(WorkspaceMember.id)
+        .where(
+            WorkspaceMember.workspace_id == actor.workspace_id,
+            WorkspaceMember.user_id == user_id,
+        )
+        .with_for_update(key_share=True)
+    )
+    project_id = actor.project_id
     member = await session.scalar(
         select(ProjectMember).where(
             ProjectMember.project_id == project_id, ProjectMember.user_id == user_id
@@ -968,7 +980,7 @@ async def update_project_member(
 ) -> ProjectMemberOut:
     """``principal``: the caller, who needs a browser session to give a higher role inside
     the project than the member has there now (None replaces it with the workspace role)."""
-    member = await _get_project_member(session, actor.project_id, user_id)
+    member = await _get_project_member(session, actor, user_id)
     user = await session.get_one(User, user_id)
     if principal is not None and role is not member.role:
         workspace_role = await session.scalar(
@@ -992,7 +1004,7 @@ async def update_project_member(
 async def remove_project_member(
     session: AsyncSession, actor: ProjectAccess, user_id: uuid.UUID
 ) -> None:
-    member = await _get_project_member(session, actor.project_id, user_id)
+    member = await _get_project_member(session, actor, user_id)
     user = await session.get_one(User, user_id)
     role = member.role
     await session.delete(member)

@@ -10,7 +10,13 @@ from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, declares, responses
 from syna.messaging import messages
-from syna.messaging.access import ConversationAccess, ConversationDep, may_wake_assistant
+from syna.messaging.access import (
+    ConversationAccess,
+    ConversationDep,
+    lock_person,
+    may_wake_assistant,
+    require_access,
+)
 from syna.messaging.models import Message
 from syna.messaging.schemas import (
     MessageAttachmentOut,
@@ -58,6 +64,11 @@ async def post_message(
     """Post a message. Everyone who can read the conversation can; posting in a public
     channel joins it. A mention of the assistant asks it only from a browser session: with
     an access token it stays text."""
+    # The author's membership first, as whatever acts for a person in a conversation
+    # takes it; access is read again after it, so a removal or a suspension either waits
+    # for the post or is seen by it.
+    await lock_person(session, principal.user_id, access.conversation.workspace_id)
+    access = await require_access(session, principal, access.conversation.id)
     message = await messages.post_message(
         session,
         access,

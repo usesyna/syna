@@ -20,6 +20,7 @@ from syna.messaging.models import (
     ScheduledMessage,
     ScheduledState,
 )
+from syna.workspaces.models import WorkspaceMember
 
 from .conftest import Actor, Api, World, wait_until_blocked
 from .messaging import add_member, create_channel, history, join, mention, open_direct
@@ -427,10 +428,11 @@ async def test_a_token_expiring_while_the_send_waits_posts_nothing(
 async def test_a_send_that_loses_a_deadlock_stays_pending_and_is_sent_again(
     api: Api, db: AsyncSession, world: World
 ) -> None:
-    """Removing a member revokes the tokens bound to the workspace, then locks its private
-    channels; a send locks its conversation, then the token. When the two cross, the
-    database ends the send, which waited first: nothing is posted, the message stays
-    pending and the next attempt decides."""
+    """Whatever ends a send in a deadlock, nothing is posted, the message stays pending and
+    the next attempt decides. No change of a person's access crosses a send any more (a
+    removal takes the membership first, as the send does), so the crossing is built by
+    hand: a transaction that deletes the token, then takes the conversation, without the
+    membership."""
     channel = await create_channel(world.editor, world.general, "core", is_private=True)
     scheduled_id, token_id = await _scheduled_with_a_token(api, world, channel)
 
@@ -459,3 +461,71 @@ async def test_a_send_that_loses_a_deadlock_stays_pending_and_is_sent_again(
     await scheduled.send_due(uuid.UUID(scheduled_id))
     failed = (await world.editor.client.get(f"/scheduled-messages/{scheduled_id}")).json()
     assert (failed["state"], failed["failure"]) == ("failed", "no_access")
+
+
+async def test_an_author_removed_from_the_workspace_while_the_send_starts_gets_nothing_posted(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    """A token not bound to the workspace, in a public channel: removing the author neither
+    revokes the token nor locks the channel. The send takes the author's membership first,
+    so it waits for the removal, then finds no access."""
+    channel = await create_channel(world.editor, world.general, "launch")
+    scheduled_id, _ = await _scheduled_with_a_token(api, world, channel)
+
+    async with SessionLocal() as holder:
+        # As removing a member does: the membership is locked first, and goes.
+        await holder.execute(
+            delete(WorkspaceMember).where(
+                WorkspaceMember.workspace_id == uuid.UUID(world.acme),
+                WorkspaceMember.user_id == world.editor.id,
+            )
+        )
+        await _send_while_held(db, holder, scheduled_id)
+
+    assert (await history(world.admin, channel))["items"] == []
+    row = await db.scalar(
+        select(ScheduledMessage).where(ScheduledMessage.id == uuid.UUID(scheduled_id))
+    )
+    assert (row.state, row.failure) == ("failed", "no_access")
+
+
+@pytest.mark.parametrize("removal", ["workspace", "project"])
+async def test_a_member_removal_asked_while_a_send_posts_waits_for_it(
+    api: Api, db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch, removal: str
+) -> None:
+    """The send holds its locks and posts in a private channel; taking its author out of
+    the workspace or of the channel's project, asked meanwhile, waits for the send, then
+    goes through: the database ends neither, and nothing is posted after the removal."""
+    project_id = world.general
+    url = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    if removal == "project":
+        project_id = (
+            await api.create_project(world.owner, world.acme, "Labs", visibility="private")
+        )["id"]
+        added = await world.owner.client.post(
+            f"/projects/{project_id}/members", json={"user_id": str(world.editor.id)}
+        )
+        assert added.status_code == 201, added.text
+        url = f"/projects/{project_id}/members/{world.editor.id}"
+    channel = await create_channel(world.editor, project_id, "core", is_private=True)
+    scheduled_id, _ = await _scheduled_with_a_token(api, world, channel)
+    post = scheduled.messages.post_message
+    removing: list[asyncio.Task] = []
+
+    async def removed_meanwhile(*args, **kwargs):
+        removing.append(asyncio.create_task(world.owner.client.delete(url)))
+        await wait_until_blocked(removing[0])
+        assert not removing[0].done()
+        return await post(*args, **kwargs)
+
+    monkeypatch.setattr(scheduled.messages, "post_message", removed_meanwhile)
+    await _due(db, scheduled_id)
+    async with asyncio.timeout(20):
+        await scheduled.send_due(uuid.UUID(scheduled_id))
+        removed = await removing[0]
+
+    assert removed.status_code == 204, removed.text
+    row = await db.scalar(
+        select(ScheduledMessage).where(ScheduledMessage.id == uuid.UUID(scheduled_id))
+    )
+    assert row.state is ScheduledState.SENT
