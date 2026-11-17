@@ -112,22 +112,6 @@ def install_embeddings(monkeypatch: pytest.MonkeyPatch) -> FakeEmbeddings:
     return fake
 
 
-async def finished_or_blocked(task: asyncio.Task) -> None:
-    """Wait until ``task`` has finished or waits for a lock another transaction holds."""
-    async with asyncio.timeout(10):
-        while not task.done():
-            async with SessionLocal() as session:
-                waiting = await session.scalar(
-                    text(
-                        "SELECT count(*) FROM pg_stat_activity "
-                        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
-                    )
-                )
-            if waiting:
-                return
-            await asyncio.sleep(0.01)
-
-
 async def run_jobs() -> None:
     """Run the queued jobs, and the jobs they enqueue, that are due now."""
     for _ in range(5):

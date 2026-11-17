@@ -19,10 +19,9 @@ from syna.search.models import EmbeddingState, IndexedItem, MemoryChunk
 from syna.search.router import search_index_section
 from syna.search.text import CHUNK_OVERLAP, CHUNK_SIZE, chunk_text, snippet
 
-from .conftest import Api, World
+from .conftest import Api, World, wait_until_blocked
 from .search_support import (
     FakeEmbeddings,
-    finished_or_blocked,
     imported,
     install_embeddings,
     note,
@@ -432,7 +431,7 @@ async def test_nothing_more_of_an_item_is_sent_once_it_may_no_longer_be(
     await embedder.held.wait()
     assert embedder.sent("alpha") is (in_flight == "its_first_part")
     changing = asyncio.create_task(apply())
-    await finished_or_blocked(changing)
+    await wait_until_blocked(changing)
     # A change to what is in flight waits for the provider's answer.
     assert changing.done() is (in_flight == "another_item" and change != "ceiling")
     embedder.release()
