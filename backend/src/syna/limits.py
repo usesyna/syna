@@ -94,3 +94,20 @@ class BodySizeLimitMiddleware:
             headers={"Connection": "close"},
         )
         await response(scope, receive, send)
+
+
+# --- The realtime event stream (``syna.realtime``) --------------------------
+
+# Streams one person may hold open on one API process (tabs, devices), and all the
+# streams of the process. Over the first the stream closes with 4429, over the
+# second with 1013 (try again later).
+STREAM_CONNECTIONS_PER_PERSON = 20
+STREAM_CONNECTIONS_PER_PROCESS = 10_000
+# Frames a client may send over a window of seconds: per stream and per person over
+# all their streams. Over either the stream that sent it closes with 4429.
+STREAM_FRAMES_WINDOW = 10.0
+STREAM_FRAMES_PER_CONNECTION = 100
+STREAM_FRAMES_PER_PERSON = 300
+# Seconds between two presence changes stored for one stream: the changes asked
+# for meanwhile collapse into the last one.
+STREAM_PRESENCE_INTERVAL = 1.0

@@ -23,13 +23,14 @@ from pydantic_core import to_jsonable_python
 from sqlalchemy import func, make_url, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import crypto, events, permissions
+from syna import crypto, events, limits, permissions
 from syna.auth.models import User, UserSession
 from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
 from syna.config import get_settings
 from syna.cross_site import origin_allowed
 from syna.db import SessionLocal
 from syna.errors import ApiError
+from syna.ratelimit import RateLimiter
 from syna.realtime import presence
 from syna.realtime.models import RealtimeEvent
 from syna.realtime.publishing import CHANNEL, frame, notify, publish_ephemeral
@@ -42,6 +43,7 @@ logger = logging.getLogger("syna.realtime")
 CLOSE_UNAUTHENTICATED = 4401  # no session, or the session has ended: sign in again
 CLOSE_SLOW_CONSUMER = 4408  # the client fell behind: reconnect with its cursor
 CLOSE_TRY_AGAIN = 1013  # the server cannot serve the stream right now
+CLOSE_TOO_MANY = 4429  # too many streams or frames from the person: do not reconnect at once
 
 # Frames a connection may have waiting before it is considered too slow.
 QUEUE_SIZE = 1000
@@ -90,6 +92,11 @@ class Connection:
         # Grows with every change that may have revoked access (see ``revoke``).
         self.epoch = 0
         self.rechecked: dict[Recipients, bool] = {}
+        # The presence stored for this stream, the one the client asked for last, and the
+        # task that stores it (``Hub.want_active``).
+        self.active = True
+        self.wanted_active = True
+        self.presence_task: asyncio.Task[None] | None = None
 
     @property
     def user_id(self) -> uuid.UUID:
@@ -133,6 +140,28 @@ async def _still_allowed(connection: Connection, recipients: Recipients) -> bool
     return connection.rechecked[recipients]
 
 
+class TooManyConnections(Exception):
+    def __init__(self, code: int, reason: str) -> None:
+        super().__init__(reason)
+        self.code = code
+        self.reason = reason
+
+
+# Frames received, per stream and per person (``limits``).
+_frames_of_connection = RateLimiter(
+    limits.STREAM_FRAMES_PER_CONNECTION, limits.STREAM_FRAMES_WINDOW
+)
+_frames_of_person = RateLimiter(limits.STREAM_FRAMES_PER_PERSON, limits.STREAM_FRAMES_WINDOW)
+
+
+def _admit_frame(connection: Connection) -> bool:
+    """Count a frame from the client; False once it or its person sent too many."""
+    return (
+        _frames_of_connection.hit(str(connection.id)) is None
+        and _frames_of_person.hit(str(connection.user_id)) is None
+    )
+
+
 def cursor_of(seq: int) -> str:
     """The cursor a client sees for a position of the stream: opaque, and different every
     time it is made, so that it tells nothing of the events of other people."""
@@ -171,8 +200,17 @@ class Hub:
         return [connection for group in self._connections.values() for connection in group]
 
     async def attach(self, connection: Connection) -> None:
-        """Start delivering to the connection, and listening if it is the first one."""
+        """Start delivering to the connection, and listening if it is the first one.
+
+        Raises :class:`TooManyConnections` over the limits of ``syna.limits``.
+        """
         async with self._lock:
+            if len(self._connections.get(connection.user_id, ())) >= (
+                limits.STREAM_CONNECTIONS_PER_PERSON
+            ):
+                raise TooManyConnections(CLOSE_TOO_MANY, "Too many streams are open")
+            if len(self.connections()) >= limits.STREAM_CONNECTIONS_PER_PROCESS:
+                raise TooManyConnections(CLOSE_TRY_AGAIN, "The server has too many streams")
             self._connections.setdefault(connection.user_id, set()).add(connection)
             if not self._tasks:
                 self._listening = asyncio.Event()
@@ -188,8 +226,13 @@ class Hub:
 
     async def detach(self, connection: Connection) -> None:
         tasks: list[asyncio.Task[None]] = []
+        if connection.presence_task is not None:
+            connection.presence_task.cancel()
+            await asyncio.gather(connection.presence_task, return_exceptions=True)
         async with self._lock:
             group = self._connections.get(connection.user_id, set())
+            if connection not in group:
+                return  # refused by ``attach``
             group.discard(connection)
             if not group:
                 self._connections.pop(connection.user_id, None)
@@ -201,6 +244,20 @@ class Hub:
         async with SessionLocal() as session:
             await presence.disconnect(session, connection.id, connection.user_id)
             await session.commit()
+
+    def want_active(self, connection: Connection, active: bool) -> None:
+        """Store the presence the client asks for: at once, or once
+        ``STREAM_PRESENCE_INTERVAL`` has passed since the last change, the last one asked."""
+        connection.wanted_active = active
+        if connection.presence_task is None or connection.presence_task.done():
+            connection.presence_task = asyncio.create_task(self._store_presence(connection))
+
+    async def _store_presence(self, connection: Connection) -> None:
+        while connection.active != connection.wanted_active and connection.closing is None:
+            active = connection.wanted_active
+            await self.set_active(connection, active)
+            connection.active = active
+            await asyncio.sleep(limits.STREAM_PRESENCE_INTERVAL)
 
     async def set_active(self, connection: Connection, active: bool) -> None:
         async with SessionLocal() as session:
@@ -402,6 +459,8 @@ async def serve(websocket: WebSocket, hub: Hub) -> None:
         finally:
             reader.cancel()
             await asyncio.gather(reader, return_exceptions=True)
+    except TooManyConnections as refused:
+        await websocket.close(refused.code, refused.reason)
     except TimeoutError:
         await websocket.close(CLOSE_TRY_AGAIN, "The event stream is not available")
     except (WebSocketDisconnect, RuntimeError):
@@ -473,11 +532,14 @@ async def _read(websocket: WebSocket, connection: Connection, hub: Hub) -> None:
             message = json.loads(await websocket.receive_text())
         except (ValueError, KeyError):
             message = None
+        if not _admit_frame(connection):
+            connection.close(CLOSE_TOO_MANY, "Too many messages")
+            return
         kind = message.get("type") if isinstance(message, dict) else None
         if kind == "ping":
             connection.send(frame("pong", None))
         elif kind == "presence" and message.get("state") in ("active", "away"):
-            await hub.set_active(connection, message["state"] == "active")
+            hub.want_active(connection, message["state"] == "active")
         elif kind in _client_handlers:
             await _handle(connection, kind, message)
         else:

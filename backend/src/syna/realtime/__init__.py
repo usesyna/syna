@@ -88,7 +88,13 @@ Close codes: ``4401`` the session is missing or has ended (signed out,
 password changed, account deactivated): sign in again. ``4408`` the client
 read too slowly: reconnect with the cursor. ``1013`` reconnect with the cursor,
 at once when the reason is ``Reconnect`` (the person turned two-step
-verification on or off), later otherwise.
+verification on or off), later otherwise (also when the process holds
+``STREAM_CONNECTIONS_PER_PROCESS`` streams). ``4429`` the person has
+``STREAM_CONNECTIONS_PER_PERSON`` streams open on the process, or a stream sent
+more frames than ``STREAM_FRAMES_PER_CONNECTION`` (or the person more than
+``STREAM_FRAMES_PER_PERSON``) in ``STREAM_FRAMES_WINDOW`` seconds
+(``syna.limits``): do not reconnect at once. Presence changes of a stream are
+stored at most once per ``STREAM_PRESENCE_INTERVAL``; the last one asked wins.
 
 Revocation: a suspended or removed member stops receiving the events of the
 workspace because recipients are resolved at delivery; the stream of an ended

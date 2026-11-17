@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from syna import realtime
+from syna import limits, realtime
 from syna.auth.models import UserSession
 from syna.auth.principal import SESSION_COOKIE, Principal
 from syna.db import SessionLocal
@@ -20,9 +20,13 @@ from syna.errors import ApiError
 from syna.realtime import presence, tasks
 from syna.realtime.hub import (
     CLOSE_SLOW_CONSUMER,
+    CLOSE_TOO_MANY,
+    CLOSE_TRY_AGAIN,
     CLOSE_UNAUTHENTICATED,
     QUEUE_SIZE,
     Connection,
+    _frames_of_connection,
+    _frames_of_person,
     seq_of,
 )
 from syna.realtime.hub import serve as serve_stream
@@ -522,3 +526,98 @@ async def test_connections_of_a_dead_process_stop_counting(db: AsyncSession, wor
         world.admin.id: "offline",
         world.owner.id: "offline",
     }
+
+
+# --- Limits -----------------------------------------------------------------
+
+
+async def refused_with(streams: Streams, actor: Actor) -> int:
+    """The close code of a stream the server refuses before its first frame."""
+    cookie = {"Cookie": f"{SESSION_COOKIE}={actor.client.cookies.get(SESSION_COOKIE)}"}
+    async with connect(streams.url, additional_headers=cookie) as socket:
+        with pytest.raises(ConnectionClosed) as closed:
+            await socket.recv()
+    assert closed.value.rcvd is not None
+    return closed.value.rcvd.code
+
+
+async def test_a_person_and_a_process_hold_a_bounded_number_of_streams(
+    streams: Streams, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits, "STREAM_CONNECTIONS_PER_PERSON", 2)
+    monkeypatch.setattr(limits, "STREAM_CONNECTIONS_PER_PROCESS", 3)
+    first = await streams.connect(world.editor)
+    await streams.connect(world.editor)
+
+    assert await refused_with(streams, world.editor) == CLOSE_TOO_MANY
+    await streams.connect(world.admin)
+    assert await refused_with(streams, world.viewer) == CLOSE_TRY_AGAIN
+
+    # A stream that ends makes room again.
+    await first.close()
+    for _ in range(500):
+        if len(realtime.hub.connections()) < 3:
+            break
+        await asyncio.sleep(0.01)
+    again = await streams.connect(world.viewer)
+    await again.send(type="ping")
+    assert (await again.expect("pong"))["type"] == "pong"
+
+
+async def test_a_stream_or_a_person_sending_too_many_frames_is_disconnected(
+    streams: Streams, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_frames_of_connection, "limit", 3)
+    monkeypatch.setattr(_frames_of_person, "limit", 5)
+    flooding = await streams.connect(world.editor)
+    for _ in range(4):
+        await flooding.send(type="ping")
+    assert await flooding.closed() == CLOSE_TOO_MANY
+
+    # Over two streams of the same person: their sum counts too.
+    one, two = await streams.connect(world.admin), await streams.connect(world.admin)
+    for stream in (one, two, one, two, one):
+        await stream.send(type="ping")
+    await two.send(type="ping")
+    assert await two.closed() == CLOSE_TOO_MANY
+    # Someone else is not affected.
+    other = await streams.connect(world.viewer)
+    await other.send(type="ping")
+    assert (await other.expect("pong"))["type"] == "pong"
+
+
+async def test_presence_changes_of_a_stream_are_coalesced(
+    streams: Streams, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stored: list[bool] = []
+    store = presence.set_active
+
+    async def counted(session, connection_id, user_id, active) -> None:
+        stored.append(active)
+        await store(session, connection_id, user_id, active)
+
+    monkeypatch.setattr(presence, "set_active", counted)
+    stream = await streams.connect(world.editor)
+
+    async def burst(last: str) -> None:
+        other = "active" if last == "away" else "away"
+        for n in range(21):
+            await stream.send(type="presence", state=last if n % 2 == 0 else other)
+
+    async def stored_count(count: int) -> None:
+        for _ in range(500):
+            if len(stored) >= count:
+                return
+            await asyncio.sleep(0.01)
+
+    # A burst of changes is stored once, as its last one.
+    await burst("away")
+    await stored_count(1)
+    assert stored == [False]
+    assert (await realtime.presence_of(db, [world.editor.id]))[world.editor.id] == "away"
+    # Another burst right after waits for the interval, then stores its last change.
+    await burst("active")
+    await stored_count(2)
+    await asyncio.sleep(limits.STREAM_PRESENCE_INTERVAL + 0.2)
+    assert stored == [False, True]
+    assert (await realtime.presence_of(db, [world.editor.id]))[world.editor.id] == "online"
