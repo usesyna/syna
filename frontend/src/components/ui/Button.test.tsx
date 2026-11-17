@@ -16,7 +16,7 @@ describe('Button', () => {
       </>,
     )
     expect(screen.getByRole('button', { name: 'Save' })).toHaveClass('bg-secondary')
-    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('border-border-control')
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('bg-raised')
     expect(screen.getByRole('button', { name: 'Filter' })).toHaveClass('text-fg-muted')
     expect(screen.getByRole('button', { name: 'Delete' })).toHaveClass('bg-danger')
   })
