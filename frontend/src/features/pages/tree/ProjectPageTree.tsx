@@ -8,6 +8,7 @@ import {
   FolderInput,
   PencilLine,
   Plus,
+  Table2,
   Trash2,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -36,6 +37,7 @@ import { PageIcon } from '../PageIcon'
 import { pagePaths } from '../paths'
 import { pageIdIn, usePageActions } from '../usePageActions'
 import { canEditIn } from '../roles'
+import { useCreateDatabase } from '@/features/databases/useCreateDatabase'
 import { dropPosition, dropTarget, stepTarget } from './drop'
 import type { DropPosition, DropRow } from './drop'
 import { MoveDialog } from './MoveDialog'
@@ -77,6 +79,7 @@ interface TreeContext {
   actions: ReturnType<typeof usePageActions>
   move: (page: { id: string; title: string }, target: MoveTarget) => void
   openMoveDialog: (page: PageNode) => void
+  createDatabase: (parentId: string | null) => void
 }
 
 /** A project in the sidebar with its pages: lazily loaded, editable and reorderable. */
@@ -90,7 +93,9 @@ export function ProjectPageTree({
   pathname: string
 }) {
   const { t } = useTranslation('pages')
+  const { t: tDb } = useTranslation('databases')
   const notify = useToast()
+  const databases = useCreateDatabase(workspace)
   const href = paths.project(workspace.slug, project.slug)
   const inside = pathname === href || pathname.startsWith(`${href}/`)
   const activeId = inside ? pageIdIn(pathname) : null
@@ -133,6 +138,7 @@ export function ProjectPageTree({
         },
       ),
     openMoveDialog: setMoving,
+    createDatabase: (parentId) => databases.createDatabase(project, parentId),
   }
 
   const branchId = `project-${project.id}-pages`
@@ -184,17 +190,37 @@ export function ProjectPageTree({
         </Link>
         {canEdit ? (
           <span className={hoverActions}>
-            <IconButton
-              size="xs"
-              label={t('tree.newPageIn', { name: project.name })}
-              icon={<Plus aria-hidden className={iconSm} />}
-              onClick={() => {
-                setExpanded(true)
-                actions.createPage(null)
-              }}
-              disabled={actions.creating}
-              className={ghostOnCanvas}
-            />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton
+                  size="xs"
+                  label={tDb('tree.newIn', { name: project.name })}
+                  icon={<Plus aria-hidden className={iconSm} />}
+                  disabled={actions.creating || databases.creating}
+                  className={ghostOnCanvas}
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="min-w-44">
+                <DropdownMenuItem
+                  icon={<FilePlus aria-hidden />}
+                  onSelect={() => {
+                    setExpanded(true)
+                    actions.createPage(null)
+                  }}
+                >
+                  {tDb('tree.newPage')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  icon={<Table2 aria-hidden />}
+                  onSelect={() => {
+                    setExpanded(true)
+                    context.createDatabase(null)
+                  }}
+                >
+                  {tDb('tree.newDatabase')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </span>
         ) : null}
       </div>
@@ -313,10 +339,14 @@ function PageRow({
   siblingIds: string[]
 }) {
   const { t } = useTranslation('pages')
+  const { t: tDb } = useTranslation('databases')
   const { workspace, project, canEdit, activeId, actions } = context
   const [renaming, setRenaming] = useState(false)
   const [drop, setDrop] = useState<DropPosition | null>(null)
-  const open = page.has_children && context.isOpen(page.id)
+  // The rows of a database are not listed in the tree, and only rows go inside it.
+  const isDatabase = page.kind === 'database'
+  const hasChildren = page.has_children && !isDatabase
+  const open = hasChildren && context.isOpen(page.id)
   const title = page.title || t('untitled')
   const indent = 26 + depth * INDENT
   const place: DropRow = {
@@ -337,7 +367,7 @@ function PageRow({
     if (!dragging || !canEdit) return
     const box = event.currentTarget.getBoundingClientRect()
     const position = dropPosition(event.clientY - box.top, box.height)
-    if (!dropTarget(dragging, place, position)) {
+    if ((isDatabase && position === 'inside') || !dropTarget(dragging, place, position)) {
       setDrop(null)
       return
     }
@@ -364,7 +394,7 @@ function PageRow({
   }
 
   function onKeyDown(event: KeyboardEvent) {
-    if (!page.has_children) return
+    if (!hasChildren) return
     if (event.key === 'ArrowRight' && !open) {
       event.preventDefault()
       context.setOpen(page.id, true)
@@ -389,7 +419,7 @@ function PageRow({
           dragging = null
         }}
       >
-        {page.has_children ? (
+        {hasChildren ? (
           <button
             type="button"
             aria-expanded={open}
@@ -425,17 +455,19 @@ function PageRow({
         )}
         {canEdit && !renaming ? (
           <span className={hoverActions}>
-            <IconButton
-              size="xs"
-              label={t('tree.newSubpage', { title })}
-              icon={<Plus aria-hidden className={iconSm} />}
-              onClick={() => {
-                context.setOpen(page.id, true)
-                actions.createPage(page.id)
-              }}
-              disabled={actions.creating}
-              className={ghostOnCanvas}
-            />
+            {isDatabase ? null : (
+              <IconButton
+                size="xs"
+                label={t('tree.newSubpage', { title })}
+                icon={<Plus aria-hidden className={iconSm} />}
+                onClick={() => {
+                  context.setOpen(page.id, true)
+                  actions.createPage(page.id)
+                }}
+                disabled={actions.creating}
+                className={ghostOnCanvas}
+              />
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <IconButton
@@ -446,15 +478,28 @@ function PageRow({
                 />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">
-                <DropdownMenuItem
-                  icon={<FilePlus aria-hidden />}
-                  onSelect={() => {
-                    context.setOpen(page.id, true)
-                    actions.createPage(page.id)
-                  }}
-                >
-                  {t('tree.addSubpage')}
-                </DropdownMenuItem>
+                {isDatabase ? null : (
+                  <>
+                    <DropdownMenuItem
+                      icon={<FilePlus aria-hidden />}
+                      onSelect={() => {
+                        context.setOpen(page.id, true)
+                        actions.createPage(page.id)
+                      }}
+                    >
+                      {t('tree.addSubpage')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      icon={<Table2 aria-hidden />}
+                      onSelect={() => {
+                        context.setOpen(page.id, true)
+                        context.createDatabase(page.id)
+                      }}
+                    >
+                      {tDb('tree.addDatabase')}
+                    </DropdownMenuItem>
+                  </>
+                )}
                 <DropdownMenuItem
                   icon={<PencilLine aria-hidden />}
                   onSelect={() => setRenaming(true)}

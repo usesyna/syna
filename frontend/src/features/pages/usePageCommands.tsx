@@ -1,10 +1,11 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
-import { FilePlus } from 'lucide-react'
+import { FilePlus, Table2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
+import { useCreateDatabase } from '@/features/databases/useCreateDatabase'
 import type { PaletteCommand } from '@/features/shell/CommandPalette'
 import { invalidatePages, pageKeys } from './api'
 import { PageIcon } from './PageIcon'
@@ -18,6 +19,8 @@ export function usePageCommands(
   pathname: string,
 ): PaletteCommand[] {
   const { t } = useTranslation('pages')
+  const { t: tDb } = useTranslation('databases')
+  const databases = useCreateDatabase(workspace)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const projects = useProjects(workspace?.id).data ?? []
@@ -64,6 +67,14 @@ export function usePageCommands(
             })
           },
         }),
+    })
+    commands.push({
+      id: 'database-new',
+      label: tDb('palette.newDatabase', { project: here.name }),
+      group: t('palette.group'),
+      icon: <Table2 aria-hidden />,
+      keywords: ['new', 'create', 'database', 'table', 'nuovo', 'crea', 'tabella'],
+      onSelect: () => databases.createDatabase(here, null),
     })
   }
   for (const recent of recents) {
