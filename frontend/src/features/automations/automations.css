@@ -1,0 +1,13 @@
+/* Results appear rather than pop in; nothing moves for people who asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .syna-appear {
+    animation: syna-appear var(--duration-base) var(--ease-out);
+  }
+}
+
+@keyframes syna-appear {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
