@@ -14,6 +14,7 @@ import {
 import { iconSm } from '@/components/ui/icon'
 import { ghostOnCanvas, hoverActions, rowClasses } from '@/features/pages/tree/ProjectPageTree'
 import { canEditIn } from '@/features/pages/roles'
+import { FavouriteMenuItem, useFavouriteControls } from '@/features/sidebar/FavouriteControls'
 import { cn } from '@/lib/cn'
 import { startDragging, stopDragging } from '@/features/pages/tree/ProjectPageTree'
 import { useWhiteboards } from '../api'
@@ -93,6 +94,7 @@ function BoardRow({
 }) {
   const { t } = useTranslation('whiteboards')
   const [renaming, setRenaming] = useState(false)
+  const favourites = useFavouriteControls()
   const title = board.title || t('untitled')
   return (
     <div className={rowClasses} style={{ paddingLeft: INDENT }} onDragEnd={stopDragging}>
@@ -127,7 +129,7 @@ function BoardRow({
           {title}
         </Link>
       )}
-      {canEdit && !renaming ? (
+      {(canEdit || favourites) && !renaming ? (
         <span className={hoverActions}>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -139,19 +141,28 @@ function BoardRow({
               />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
-              <DropdownMenuItem
-                icon={<PencilLine aria-hidden />}
-                onSelect={() => setRenaming(true)}
-              >
-                {t('tree.rename')}
-              </DropdownMenuItem>
-              <DropdownMenuItem icon={<FolderInput aria-hidden />} onSelect={onMove}>
-                {t('tree.moveTo')}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem icon={<Trash2 aria-hidden />} onSelect={onTrash}>
-                {t('tree.trash')}
-              </DropdownMenuItem>
+              <FavouriteMenuItem
+                target={{ kind: 'whiteboard', target_id: board.id }}
+                name={title}
+              />
+              {canEdit ? (
+                <>
+                  {favourites ? <DropdownMenuSeparator /> : null}
+                  <DropdownMenuItem
+                    icon={<PencilLine aria-hidden />}
+                    onSelect={() => setRenaming(true)}
+                  >
+                    {t('tree.rename')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem icon={<FolderInput aria-hidden />} onSelect={onMove}>
+                    {t('tree.moveTo')}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem icon={<Trash2 aria-hidden />} onSelect={onTrash}>
+                    {t('tree.trash')}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         </span>

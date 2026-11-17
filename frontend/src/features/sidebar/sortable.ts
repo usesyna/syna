@@ -11,8 +11,11 @@ import type { OrderKind, Placement } from './layout'
  * tools, a channel among the channels of its group.
  */
 
+/** What can be dragged: a list of the layout, or the favourites (kept on their own). */
+type SortKind = OrderKind | 'favourite'
+
 interface Dragged {
-  kind: OrderKind
+  kind: SortKind
   scope: string
   key: string
   label: string
@@ -38,7 +41,7 @@ export function useSortable({
   enabled,
   onMove,
 }: {
-  kind: OrderKind
+  kind: SortKind
   scope: string
   id: string
   /** What the browser shows as the dragged text. */

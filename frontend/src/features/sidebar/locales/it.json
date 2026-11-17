@@ -13,11 +13,37 @@
   },
   "sections": {
     "tools": "Strumenti",
+    "favourites": "Preferiti",
     "projects": "Progetti",
     "conversations": "Conversazioni",
     "sources": "Fonti"
   },
   "allHidden": "Qui è tutto nascosto",
+  "allProjects": "Tutti i progetti",
+  "favourites": {
+    "title": "Preferiti",
+    "add": "Aggiungi ai preferiti",
+    "remove": "Rimuovi dai preferiti",
+    "addThis": "Aggiungi “{{name}}” ai preferiti",
+    "removeThis": "Rimuovi “{{name}}” dai preferiti",
+    "added": "Aggiunto ai preferiti: “{{name}}”",
+    "removed": "Tolto dai preferiti: “{{name}}”",
+    "addFailed": "Non è stato possibile aggiungere “{{name}}” ai preferiti",
+    "removeFailed": "Non è stato possibile togliere “{{name}}” dai preferiti",
+    "moveFailed": "Non è stato possibile riordinare i preferiti. Sono tornati come prima.",
+    "loadFailed": "Non è stato possibile caricare i preferiti.",
+    "unread": "da leggere",
+    "kinds": {
+      "project": "Progetto",
+      "page": "Pagina",
+      "database": "Database",
+      "whiteboard": "Lavagna",
+      "channel": "Canale",
+      "privateChannel": "Canale privato",
+      "direct": "Messaggio diretto",
+      "group": "Conversazione di gruppo"
+    }
+  },
   "more": {
     "title": "Altro",
     "count_one": "{{count}} nascosto",

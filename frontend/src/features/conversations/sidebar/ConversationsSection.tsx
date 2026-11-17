@@ -43,6 +43,7 @@ import {
   yieldsToActions,
 } from '@/features/sidebar/ArrangeMenu'
 import { useSidebarArrangement } from '@/features/sidebar/context'
+import { FavouriteMenuItem } from '@/features/sidebar/FavouriteControls'
 import { useArrangeSlot } from '@/features/sidebar/slot'
 import { useSortable } from '@/features/sidebar/sortable'
 import { useConversations, useMyStatus } from '../api'
@@ -470,7 +471,9 @@ function ArrangedRow({
         id={id}
         name={name}
         hideAs="conversation"
-      />
+      >
+        <FavouriteMenuItem target={{ kind: 'conversation', target_id: id }} name={name} />
+      </ArrangeMenu>
     </div>
   )
 }

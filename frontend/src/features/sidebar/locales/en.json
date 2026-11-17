@@ -13,11 +13,37 @@
   },
   "sections": {
     "tools": "Tools",
+    "favourites": "Favourites",
     "projects": "Projects",
     "conversations": "Conversations",
     "sources": "Sources"
   },
   "allHidden": "Everything here is hidden",
+  "allProjects": "All projects",
+  "favourites": {
+    "title": "Favourites",
+    "add": "Add to favourites",
+    "remove": "Remove from favourites",
+    "addThis": "Add “{{name}}” to favourites",
+    "removeThis": "Remove “{{name}}” from favourites",
+    "added": "Added to favourites: “{{name}}”",
+    "removed": "Removed from favourites: “{{name}}”",
+    "addFailed": "“{{name}}” could not be added to your favourites",
+    "removeFailed": "“{{name}}” could not be removed from your favourites",
+    "moveFailed": "Your favourites could not be reordered. They are back as they were.",
+    "loadFailed": "Your favourites could not be loaded.",
+    "unread": "unread",
+    "kinds": {
+      "project": "Project",
+      "page": "Page",
+      "database": "Database",
+      "whiteboard": "Whiteboard",
+      "channel": "Channel",
+      "privateChannel": "Private channel",
+      "direct": "Direct message",
+      "group": "Group conversation"
+    }
+  },
   "more": {
     "title": "More",
     "count_one": "{{count}} hidden",

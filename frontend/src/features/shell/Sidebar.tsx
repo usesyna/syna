@@ -3,6 +3,7 @@ import {
   ChevronRight,
   ChevronsUpDown,
   FileText,
+  FolderTree,
   LogOut,
   Moon,
   PanelLeftClose,
@@ -48,6 +49,7 @@ import {
   yieldsToActions,
 } from '@/features/sidebar/ArrangeMenu'
 import { useSidebarArrangement, WithoutArrangement } from '@/features/sidebar/context'
+import { FavouriteMenuItem } from '@/features/sidebar/FavouriteControls'
 import { SECTION_KEYS } from '@/features/sidebar/layout'
 import type { SectionKey } from '@/features/sidebar/layout'
 import { ArrangeSlot } from '@/features/sidebar/slot'
@@ -127,6 +129,10 @@ interface SidebarProps {
   nav: SidebarNavItem[]
   /** A section of its own under the navigation, such as the conversations of the workspace. */
   conversations?: ReactNode
+  /** The person's favourites; left out while they have none. */
+  favourites?: ReactNode
+  /** The first row of Projects: the workspace-wide page with the tabs of every project. */
+  allProjects?: { href: string; current: boolean }
   projects: SidebarProject[]
   onCreateProject?: () => void
   /** Shows placeholder rows while the projects load. */
@@ -176,6 +182,8 @@ export function Sidebar({
   onCreateWorkspace,
   nav,
   conversations,
+  favourites,
+  allProjects,
   projects,
   onCreateProject,
   projectsLoading = false,
@@ -191,6 +199,7 @@ export function Sidebar({
   more,
 }: SidebarProps) {
   const { t } = useTranslation()
+  const { t: tSidebar } = useTranslation('sidebar')
   const { openCommandPalette, canCollapseSidebar, sidebarCollapsed, setSidebarCollapsed } =
     useShell()
   const arranged = useSidebarArrangement()
@@ -198,7 +207,9 @@ export function Sidebar({
   const arranging = conversationsOnly ? null : arranged
   const available = conversationsOnly
     ? (['conversations'] as SectionKey[])
-    : SECTION_KEYS.filter((key) => key !== 'conversations' || conversations)
+    : SECTION_KEYS.filter(
+        (key) => (key !== 'conversations' || conversations) && (key !== 'favourites' || favourites),
+      )
   const sections = arranging
     ? arranging.arrangement.sections.visible.filter((key) => available.includes(key))
     : available
@@ -276,12 +287,11 @@ export function Sidebar({
             key={key}
             id={key}
             first={index === 0}
-            custom={key === 'conversations'}
+            custom={key === 'conversations' || key === 'favourites'}
             headless={key === 'tools'}
             title={key === 'projects' ? t('shell.projects') : t('shell.sources')}
             actionLabel={key === 'projects' ? t('shell.newProject') : t('shell.addSource')}
             onAction={key === 'projects' ? onCreateProject : onAddSource}
-            allHidden={key === 'projects' && Boolean(arranging?.arrangement.projects.allHidden)}
           >
             {key === 'tools' ? (
               <nav aria-label={t('shell.nav')} className="grid gap-px">
@@ -294,6 +304,8 @@ export function Sidebar({
                   </Fragment>
                 ))}
               </nav>
+            ) : key === 'favourites' ? (
+              favourites
             ) : key === 'conversations' ? (
               conversationsOnly ? (
                 <WithoutArrangement>{conversations}</WithoutArrangement>
@@ -302,6 +314,10 @@ export function Sidebar({
               )
             ) : key === 'projects' ? (
               <div className="grid gap-px">
+                {allProjects ? <AllProjectsRow {...allProjects} /> : null}
+                {arranging?.arrangement.projects.allHidden ? (
+                  <p className="px-2 py-1 text-xs text-fg-subtle">{tSidebar('allHidden')}</p>
+                ) : null}
                 {projectsLoading ? (
                   <div aria-busy className="grid gap-3 px-2 py-2">
                     <span className="sr-only">{t('ui.loading')}</span>
@@ -418,7 +434,6 @@ function SectionBlock({
   title,
   actionLabel,
   onAction,
-  allHidden = false,
   children,
 }: {
   id: SectionKey
@@ -428,7 +443,6 @@ function SectionBlock({
   title: string
   actionLabel: string
   onAction?: () => void
-  allHidden?: boolean
   children: ReactNode
 }) {
   const { t } = useTranslation('sidebar')
@@ -494,7 +508,6 @@ function SectionBlock({
               ) : null}
             </div>
           )}
-          {allHidden ? <p className="px-2 py-1 text-xs text-fg-subtle">{t('allHidden')}</p> : null}
           {children}
         </>
       )}
@@ -564,6 +577,20 @@ function NavRow({ item }: { item: SidebarNavItem }) {
   )
 }
 
+/**
+ * The first row of Projects, always there: it is not dragged or hidden with the
+ * projects, and the section's header is what moves or hides it.
+ */
+function AllProjectsRow({ href, current }: { href: string; current: boolean }) {
+  const { t } = useTranslation('sidebar')
+  return (
+    <Link to={href} aria-current={current ? 'page' : undefined} className={rowClasses}>
+      <FolderTree aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{t('allProjects')}</span>
+    </Link>
+  )
+}
+
 /** A project: dragged by its row among the other projects, with its "…" in the row. */
 function ProjectSlot({ project }: { project: SidebarProject }) {
   const arranging = useSidebarArrangement()
@@ -595,7 +622,12 @@ function ProjectSlot({ project }: { project: SidebarProject }) {
               name={project.name}
               hideAs="project"
               placement="inline"
-            />
+            >
+              <FavouriteMenuItem
+                target={{ kind: 'project', target_id: project.id }}
+                name={project.name}
+              />
+            </ArrangeMenu>
           ),
         }}
       >
