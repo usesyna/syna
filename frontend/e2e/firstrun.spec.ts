@@ -54,9 +54,19 @@ test('the checklist stays away once it is hidden', async () => {
 })
 
 test('loading the sample company lands in a workspace with pages', async () => {
+  // The content is written by the worker; the whole test used to be cut at 30 s, whatever its waits.
+  test.setTimeout(240_000)
   await page.goto('/w/first-run')
   await page.getByRole('button', { name: 'Load the sample company' }).click()
-  await expect(page).not.toHaveURL(/\/w\/first-run$/, { timeout: 60_000 })
+  // What the app follows: the sample is ready when the API says so, and the app then goes in.
+  await expect
+    .poll(
+      async () =>
+        (await (await context.request.get('/api/v1/sample-workspace')).json()).sample?.state,
+      { timeout: 180_000, intervals: [500, 1_000, 2_000] },
+    )
+    .toBe('ready')
+  await expect(page).not.toHaveURL(/\/w\/first-run$/, { timeout: 30_000 })
 
   const banner = page.getByRole('region', { name: 'This is a sample workspace' })
   await expect(banner).toBeVisible()

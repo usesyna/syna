@@ -20,7 +20,9 @@ const CONFIDENTIAL = 30
 
 // One story, told in order, in workspaces of its own. No real model is ever
 // called: the workspace's models point at a fake that cites what it is given.
-test.describe.configure({ mode: 'serial' })
+// An answer is followed to its end, which a loaded machine can take a while to reach: the waits
+// below are long and the test is allowed as much.
+test.describe.configure({ mode: 'serial', timeout: 120_000 })
 
 let fake: FakeModel
 let adaContext: BrowserContext
@@ -123,14 +125,18 @@ async function seed(request: APIRequestContext, browser: Browser) {
   await context.close()
 }
 
-/** Asks from the composer and waits until the answer is complete. */
+/**
+ * Asks from the composer and waits until the answer is complete: the turn is busy (aria-busy)
+ * for as long as the app follows the stream. The wait is generous for a loaded machine; it only
+ * costs time when the answer is really slow.
+ */
 async function ask(target: Page, question: string) {
   const composer = target.getByRole('textbox', { name: 'Your question' })
   await composer.fill(question)
   await composer.press('Enter')
   const turn = target.getByRole('article', { name: question }).last()
   await expect(turn).toBeVisible()
-  await expect(turn).not.toHaveAttribute('aria-busy', 'true', { timeout: 15_000 })
+  await expect(turn).not.toHaveAttribute('aria-busy', 'true', { timeout: 60_000 })
   return turn
 }
 
@@ -252,7 +258,7 @@ test('when the model fails, the answer says so and can be asked again', async ()
   await expect(turn.getByText("The model didn't finish this answer")).toBeVisible()
   await turn.getByRole('button', { name: 'Try again' }).click()
   const retried = page.getByRole('article', { name: 'When do releases ship?' }).last()
-  await expect(retried).not.toHaveAttribute('aria-busy', 'true', { timeout: 15_000 })
+  await expect(retried).not.toHaveAttribute('aria-busy', 'true', { timeout: 60_000 })
   await expect(retried).toContainText('Releases ship every second Tuesday')
 })
 
@@ -267,7 +273,7 @@ test('a stream that breaks midway is explained, and nothing is lost but the answ
   )
   const turn = await ask(page, 'When is the next release?')
   await page.unroute('**/api/v1/ask/stream')
-  await expect(turn.getByText('The answer was interrupted')).toBeVisible()
+  await expect(turn.getByText('The answer was interrupted')).toBeVisible({ timeout: 60_000 })
   await expect(turn.getByRole('button', { name: 'Ask again' })).toBeVisible()
 })
 
@@ -289,7 +295,7 @@ test('the command palette asks the typed question', async () => {
   await page.getByRole('button', { name: /Search or jump to/ }).click()
   await page.getByRole('combobox').fill('When do releases ship?')
   await page.getByRole('option', { name: /^Ask Syna: “When do releases ship\?”/ }).click()
-  await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/ask/[0-9a-f-]{36}`), { timeout: 15_000 })
+  await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/ask/[0-9a-f-]{36}`), { timeout: 60_000 })
   await expect(page.getByRole('article', { name: 'When do releases ship?' })).toContainText(
     'Releases ship every second Tuesday',
   )
