@@ -16,7 +16,6 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
-from urllib.parse import urlsplit
 
 import psycopg
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
@@ -28,6 +27,7 @@ from syna import events, permissions
 from syna.auth.models import User, UserSession
 from syna.auth.principal import SESSION_COOKIE, Principal, principal_from_session_token
 from syna.config import get_settings
+from syna.cross_site import origin_allowed
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.realtime import presence
@@ -319,12 +319,7 @@ hub = Hub()
 def _origin_allowed(websocket: WebSocket) -> bool:
     """Browsers send the session cookie with any WebSocket they open: accept only our pages."""
     origin = websocket.headers.get("origin")
-    if origin is None:
-        return True
-    settings = get_settings()
-    base = urlsplit(settings.public_base_url)
-    allowed = {f"{base.scheme}://{base.netloc}", *settings.cors_origins}
-    return origin in allowed or urlsplit(origin).netloc == websocket.headers.get("host")
+    return origin is None or origin_allowed(origin, websocket.headers.get("host"))
 
 
 def _cursor(value: str | None) -> int | None:
