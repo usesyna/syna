@@ -1,0 +1,270 @@
+"""Reading the memory through the access scope of ``syna.permissions``.
+
+Everything that returns memory to a caller builds on :func:`readable`: the
+project and level check of ``content_visible``, minus what is in the trash and
+minus the facts that are not approved.
+"""
+
+import enum
+import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from sqlalchemy import CTE, ColumnElement, Select, and_, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import permissions
+from syna.memory.errors import Conflict, ItemNotFound
+from syna.memory.models import FactEvidence, MemoryItem, MemoryKind, ReviewStatus
+from syna.permissions import Principal, ProjectAccess, Role
+
+EDITOR_ROLES = tuple(role for role in Role if role.at_least(Role.EDITOR))
+
+
+def shown(item: type[MemoryItem] = MemoryItem) -> ColumnElement[bool]:
+    """Not in the trash and, for a fact, approved."""
+    return and_(
+        item.trashed_at.is_(None),
+        or_(item.kind != MemoryKind.FACT, item.review_status == ReviewStatus.APPROVED),
+    )
+
+
+def readable(
+    principal: Principal, scope: CTE, item: type[MemoryItem] = MemoryItem
+) -> ColumnElement[bool]:
+    """Join condition between ``memory_items`` and the access scope for anything that reads."""
+    return and_(
+        permissions.content_visible(principal, scope, item.project_id, item.level_rank),
+        shown(item),
+    )
+
+
+def manageable(
+    principal: Principal, scope: CTE, item: type[MemoryItem] = MemoryItem
+) -> ColumnElement[bool]:
+    """Join condition for editors' views (review inbox, trash): any status, editor role."""
+    return and_(
+        permissions.content_visible(principal, scope, item.project_id, item.level_rank),
+        scope.c.role.in_(EDITOR_ROLES),
+    )
+
+
+def readable_items(
+    principal: Principal,
+    *,
+    workspace_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+) -> Select[tuple[MemoryItem]]:
+    """``SELECT memory_items`` the principal can read; add filters and ordering to it."""
+    scope = permissions.access_scope_cte(
+        principal, workspace_id=workspace_id, project_id=project_id
+    )
+    return select(MemoryItem).join(scope, readable(principal, scope))
+
+
+async def get_readable(
+    session: AsyncSession, principal: Principal, item_id: uuid.UUID, *, review: bool = False
+) -> MemoryItem:
+    """Load an item the caller can read, or raise ``ItemNotFound``.
+
+    With ``review``, editors of the project also get its facts that are pending
+    or rejected.
+    """
+    scope = permissions.access_scope_cte(principal)
+    visible = readable(principal, scope)
+    if review:
+        visible = or_(visible, and_(manageable(principal, scope), MemoryItem.trashed_at.is_(None)))
+    item = await session.scalar(
+        select(MemoryItem).join(scope, visible).where(MemoryItem.id == item_id)
+    )
+    if item is None:
+        raise ItemNotFound()
+    return item
+
+
+async def get_manageable(
+    session: AsyncSession,
+    principal: Principal,
+    item_id: uuid.UUID,
+    *,
+    trashed: bool = False,
+) -> tuple[MemoryItem, ProjectAccess]:
+    """Load an item to change it: the caller must reach it and be an editor of its project.
+
+    The row is locked until the end of the transaction. A caller who can read
+    the item but not edit it gets 403; one who cannot read it gets 404, also
+    when it exists (in the trash, pending review, above their clearance).
+    """
+    scope = permissions.access_scope_cte(principal)
+    row = (
+        await session.execute(
+            select(MemoryItem, scope.c.role, scope.c.clearance_rank)
+            .join(
+                scope,
+                permissions.content_visible(
+                    principal, scope, MemoryItem.project_id, MemoryItem.level_rank
+                ),
+            )
+            .where(MemoryItem.id == item_id)
+            .with_for_update(of=MemoryItem)
+        )
+    ).one_or_none()
+    if row is None:
+        raise ItemNotFound()
+    item, role, clearance_rank = row
+    access = ProjectAccess(
+        principal.user_id, item.workspace_id, item.project_id, role, clearance_rank
+    )
+    if not role.at_least(Role.EDITOR):
+        if item.trashed_at is not None or item.review_status in (
+            ReviewStatus.PENDING,
+            ReviewStatus.REJECTED,
+        ):
+            raise ItemNotFound()
+        permissions.ensure_role(access, Role.EDITOR)
+    if trashed and item.trashed_at is None:
+        raise Conflict("The item is not in the trash")
+    if not trashed and item.trashed_at is not None:
+        raise ItemNotFound()
+    return item, access
+
+
+# --- References -------------------------------------------------------------
+
+
+class ReferenceState(enum.StrEnum):
+    AVAILABLE = "available"
+    # It exists but the caller cannot read it: nothing about it may be shown.
+    RESTRICTED = "restricted"
+    # Purged, or in the trash of a project the caller can read.
+    REMOVED = "removed"
+
+
+@dataclass(frozen=True, slots=True)
+class Reference:
+    """How an item referenced from elsewhere may be shown to a caller."""
+
+    state: ReferenceState
+    item: MemoryItem | None = None
+
+
+RESTRICTED = Reference(ReferenceState.RESTRICTED)
+REMOVED = Reference(ReferenceState.REMOVED)
+
+
+async def resolve_references(
+    session: AsyncSession, principal: Principal, item_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, Reference]:
+    """Resolve item ids (citations, parents, evidence) into what the caller may see of each.
+
+    Only ``AVAILABLE`` references carry the item. Render the others as
+    placeholders, and never show how many of them there are.
+    """
+    ids = set(item_ids)
+    if not ids:
+        return {}
+    scope = permissions.access_scope_cte(principal)
+    reachable = await session.scalars(
+        select(MemoryItem)
+        .join(
+            scope,
+            permissions.content_visible(
+                principal, scope, MemoryItem.project_id, MemoryItem.level_rank
+            ),
+        )
+        .where(MemoryItem.id.in_(ids))
+    )
+    references = {}
+    for item in reachable:
+        if item.trashed_at is not None:
+            references[item.id] = REMOVED
+        elif item.kind is MemoryKind.FACT and item.review_status is not ReviewStatus.APPROVED:
+            references[item.id] = RESTRICTED
+        else:
+            references[item.id] = Reference(ReferenceState.AVAILABLE, item)
+    existing = set(await session.scalars(select(MemoryItem.id).where(MemoryItem.id.in_(ids))))
+    for item_id in ids - references.keys():
+        references[item_id] = RESTRICTED if item_id in existing else REMOVED
+    return references
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceReference:
+    reference: Reference
+    # The evidence no longer has the content the fact was derived from.
+    changed: bool = False
+
+
+def _collapse(references: Iterable[Reference]) -> list[Reference]:
+    """Keep the available references and at most one placeholder of each other state."""
+    available = [ref for ref in references if ref.state is ReferenceState.AVAILABLE]
+    states = {ref.state for ref in references}
+    placeholders = [ref for ref in (RESTRICTED, REMOVED) if ref.state in states]
+    return available + placeholders
+
+
+async def evidence_of(
+    session: AsyncSession, principal: Principal, fact_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, list[EvidenceReference]]:
+    """The evidence of each fact as the caller may see it, without a count of what is hidden."""
+    fact_ids = list(fact_ids)
+    links = (
+        await session.execute(
+            select(FactEvidence.fact_id, FactEvidence.source_id, FactEvidence.content_hash)
+            .where(FactEvidence.fact_id.in_(fact_ids))
+            .order_by(FactEvidence.created_at, FactEvidence.id)
+        )
+    ).all()
+    references = await resolve_references(session, principal, {link.source_id for link in links})
+    pinned = {(link.fact_id, link.source_id): link.content_hash for link in links}
+    evidence: dict[uuid.UUID, list[EvidenceReference]] = {}
+    for fact_id in fact_ids:
+        collapsed = _collapse(
+            [references[link.source_id] for link in links if link.fact_id == fact_id]
+        )
+        evidence[fact_id] = [
+            EvidenceReference(
+                ref,
+                changed=ref.item is not None
+                and pinned[fact_id, ref.item.id] != ref.item.content_hash,
+            )
+            for ref in collapsed
+        ]
+    return evidence
+
+
+async def facts_of(
+    session: AsyncSession, principal: Principal, source_id: uuid.UUID
+) -> list[Reference]:
+    """The facts derived from an item: those the caller can read, plus one placeholder
+    when approved facts exist beyond their access."""
+    derived = select(FactEvidence.fact_id).where(FactEvidence.source_id == source_id)
+    facts = list(
+        await session.scalars(
+            readable_items(principal)
+            .where(MemoryItem.id.in_(derived))
+            .order_by(MemoryItem.created_at, MemoryItem.id)
+        )
+    )
+    total = await session.scalar(
+        select(func.count()).select_from(MemoryItem).where(MemoryItem.id.in_(derived), shown())
+    )
+    references = [Reference(ReferenceState.AVAILABLE, fact) for fact in facts]
+    if total > len(facts):
+        references.append(RESTRICTED)
+    return references
+
+
+# --- Audience ---------------------------------------------------------------
+
+
+async def audience_size(
+    session: AsyncSession, workspace_id: uuid.UUID, project_id: uuid.UUID, level_rank: int
+) -> int:
+    """How many people can read content of this level in the project."""
+    overview = permissions.workspace_access_overview(workspace_id).subquery()
+    return await session.scalar(
+        select(func.count()).where(
+            overview.c.project_id == project_id, overview.c.clearance_rank >= level_rank
+        )
+    )
