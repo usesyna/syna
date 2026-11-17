@@ -1,0 +1,78 @@
+# The personal workspace of the solo demo account: a freelance consultant's
+# second brain. Only its owner ever sees it.
+
+notes:
+  - key: personal-note-clients
+    project: general
+    by: admin
+    title: Client calls this week
+    labels: [work]
+    body: |
+      Monday: Fernhill bakery chain, wants a stock dashboard by the end of the month. Send a proposal with two options.
+      Wednesday: follow-up with the cycling club about the membership spreadsheet. They export from the website every week by hand.
+  - key: personal-note-book
+    project: general
+    by: admin
+    title: "Reading notes: working in public"
+    labels: [reading]
+    body: |
+      Main idea: write down what you learn while you learn it, in small pieces, and link the pieces. Small notes you can find beat long documents you never reopen.
+  - key: personal-note-invoice
+    project: general
+    by: admin
+    title: Invoicing reminder
+    labels: [admin]
+    body: |
+      Invoices go out on the last working day of the month. Fernhill pays at 30 days, the cycling club at the end of the quarter.
+  - key: personal-note-ideas
+    project: general
+    by: admin
+    title: Ideas for the club newsletter
+    labels: [club]
+    body: |
+      - Route of the month with the elevation profile
+      - Interview with the oldest member
+      - How to fix a puncture in under ten minutes
+
+pages:
+  - key: personal-projects
+    project: general
+    by: admin
+    title: Current projects
+    body: |
+      # Current projects
+
+      | Project | Client | Next step | Due |
+      | --- | --- | --- | --- |
+      | Stock dashboard | Fernhill | Proposal with two options | Friday |
+      | Membership spreadsheet | Cycling club | Automate the weekly export | End of month |
+
+      Notes from the calls: {{cite:personal-note-clients}}
+  - key: personal-weekly-review
+    project: general
+    by: admin
+    title: Weekly review
+    body: |
+      # Weekly review
+
+      Every Friday afternoon, thirty minutes.
+
+      - [ ] Empty the inbox and file what matters
+      - [ ] Check {{page:personal-projects}} and update the next steps
+      - [ ] Send invoices if it is the end of the month {{cite:personal-note-invoice}}
+      - [ ] Pick one thing to learn next week
+  - key: personal-reading
+    project: general
+    by: admin
+    title: Reading list
+    body: |
+      # Reading list
+
+      ## Reading now
+
+      - A book on writing in public {{cite:personal-note-book}}
+
+      ## Next
+
+      - Something on spreadsheet design for non-technical users
+      - A history of the bicycle
