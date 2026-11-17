@@ -36,6 +36,7 @@
     "emptyBody": "The pages, databases and whiteboards of this project will be listed here, together with the sources that feed it.",
     "source": "Connect a source",
     "ask": "Ask Syna",
-    "notFound": "This project doesn't exist, or you don't have access to it."
+    "notFound": "This project doesn't exist, or you don't have access to it.",
+    "settings": "Project settings"
   }
 }
