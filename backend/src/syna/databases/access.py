@@ -8,7 +8,7 @@ it, so opening them follows the page rules (project, level, trash).
 import uuid
 from dataclasses import dataclass
 
-from fastapi import HTTPException, status
+from fastapi import status
 from sqlalchemy import ColumnElement, and_, exists, false, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import permissions
 from syna.databases.models import Database, DatabaseRow
 from syna.databases.properties import default_schema
+from syna.errors import ApiError
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
 from syna.pages.service import PageAccess
@@ -95,12 +96,15 @@ class RowAccess:
         return self.page.parent_id
 
 
-def not_found(what: str) -> HTTPException:
-    return HTTPException(status.HTTP_404_NOT_FOUND, f"{what} not found")
+def not_found(what: str) -> ApiError:
+    """``database.not_found`` for the database itself, ``database_<thing>.not_found`` else."""
+    thing = what.split()[0].lower()
+    code = "database.not_found" if thing == "database" else f"database_{thing}.not_found"
+    return ApiError(status.HTTP_404_NOT_FOUND, code, f"{what} not found")
 
 
-def conflict(detail: str) -> HTTPException:
-    return HTTPException(status.HTTP_409_CONFLICT, detail)
+def conflict(detail: str) -> ApiError:
+    return ApiError(status.HTTP_409_CONFLICT, "database.conflict", detail)
 
 
 def _check_trash(page: Page, in_trash: bool | None, what: str) -> None:

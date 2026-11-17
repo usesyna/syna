@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import ValidationError
 
 from syna.auth.principal import PrincipalDep
@@ -53,6 +53,7 @@ from syna.databases.schemas import (
     DatabaseViewUpdate,
 )
 from syna.db import SessionDep
+from syna.errors import ApiError
 from syna.pages import service as pages
 from syna.pages.realtime import rooms
 from syna.permissions import (
@@ -439,8 +440,10 @@ async def query_database_by_get(
     try:
         payload = DatabaseQuery.model_validate_json(query_json or "{}")
     except ValidationError as error:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "q is not a valid query"
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "database.invalid_query",
+            "q is not a valid query",
         ) from error
     return await _run_query(payload, found, principal, session)
 

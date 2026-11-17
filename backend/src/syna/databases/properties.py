@@ -35,6 +35,8 @@ from typing import Any
 
 from fastapi import HTTPException, status
 
+from syna.errors import ApiError
+
 
 class PropertyType(enum.StrEnum):
     TITLE = "title"
@@ -120,8 +122,8 @@ MAX_OPTIONS = 200
 TITLE_ID = "title"
 
 
-def invalid(detail: str) -> HTTPException:
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail)
+def invalid(detail: str) -> ApiError:
+    return ApiError(status.HTTP_422_UNPROCESSABLE_CONTENT, "database.invalid", detail)
 
 
 def new_id() -> str:
@@ -187,7 +189,9 @@ class Schema:
     def require(self, property_id: str) -> Property:
         prop = self.get(property_id)
         if prop is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Property not found")
+            raise ApiError(
+                status.HTTP_404_NOT_FOUND, "database_property.not_found", "Property not found"
+            )
         return prop
 
     def by_name(self, name: str) -> Property | None:
