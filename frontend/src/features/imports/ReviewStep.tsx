@@ -87,7 +87,7 @@ export function ReviewStep({ row, workspace, project }: ReviewStepProps) {
             </Link>
           </Callout>
         ) : null}
-        <div className="grid gap-2">
+        <div className="grid">
           <Issues
             tone="skip"
             title={t('issues.skipped', { count: analysis.skipped.length })}
@@ -101,7 +101,9 @@ export function ReviewStep({ row, workspace, project }: ReviewStepProps) {
             issues={analysis.degraded}
           />
           {analysis.skipped.length + analysis.degraded.length === 0 && !empty ? (
-            <p className="text-sm text-fg-muted">{t('issues.none')}</p>
+            <p className="border-b border-border py-2.5 text-sm text-fg-muted">
+              {t('issues.none')}
+            </p>
           ) : null}
         </div>
       </section>
@@ -115,7 +117,7 @@ export function ReviewStep({ row, workspace, project }: ReviewStepProps) {
             <span id="parent-label" className="text-sm font-semibold">
               {t('review.parent')}
             </span>
-            <div className="flex h-(--control-md) items-center gap-2 rounded-sm border border-border-control bg-surface px-2.5">
+            <div className="flex h-(--control-md) items-center gap-2 rounded-sm border border-border-control bg-surface pr-1 pl-2.5 shadow-control">
               {target.parent_page_id && parent.isPending ? (
                 <Skeleton className="w-1/2" />
               ) : parent.data ? (
@@ -182,17 +184,16 @@ export function ReviewStep({ row, workspace, project }: ReviewStepProps) {
 
       {errors.length ? <FormAlert>{errorMessage(errors[0])}</FormAlert> : null}
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-5">
+      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
         <Button
           variant="primary"
-          size="lg"
           disabled={empty || change.isPending}
           loading={confirm.isPending}
           onClick={() => confirm.mutate()}
         >
           {t('review.start', { count: analysis.pages })}
         </Button>
-        <Button size="lg" variant="ghost" loading={cancel.isPending} onClick={discard}>
+        <Button variant="ghost" loading={cancel.isPending} onClick={discard}>
           {t('review.discard')}
         </Button>
         <p className="basis-full text-sm text-fg-subtle sm:ml-auto sm:basis-auto">

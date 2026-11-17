@@ -11,6 +11,7 @@ import { FormAlert } from '@/components/FormAlert'
 import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useFileDrag } from '@/features/files/FileDrop'
+import { dropZoneFocus } from '@/features/files/modality'
 import { cn } from '@/lib/cn'
 import { formatBytes } from '@/lib/format'
 import { useCreateImport } from './api'
@@ -168,11 +169,12 @@ export function SourceStep({
             onClick={() => inputRef.current?.click()}
             aria-describedby="drop-hint"
             className={cn(
-              'grid w-full cursor-pointer justify-items-center gap-1 rounded-lg border-2 border-dashed px-6 py-10 text-center',
-              'transition-[background-color,border-color] duration-(--duration-fast) ease-out motion-reduce:transition-none',
+              'grid w-full cursor-pointer justify-items-center gap-1 rounded-lg border-[1.5px] border-dashed px-6 py-10 text-center outline-none',
+              'transition-[background-color,border-color,box-shadow] duration-(--duration-fast) ease-out motion-reduce:transition-none',
+              dropZoneFocus,
               dragging
                 ? 'border-secondary bg-secondary-soft'
-                : 'border-border-strong bg-subtle hover:border-border-control hover:bg-muted',
+                : 'border-border-control bg-subtle hover:border-secondary hover:bg-subtle',
             )}
           >
             <span className="mb-1 grid size-10 place-items-center rounded-full bg-surface text-secondary-text shadow-control">
@@ -186,10 +188,7 @@ export function SourceStep({
             </span>
           </button>
         ) : (
-          <div
-            className="grid gap-3 rounded-lg border border-border-strong bg-subtle p-4"
-            aria-busy
-          >
+          <div className="grid gap-3 rounded-lg border border-border bg-subtle p-4" aria-busy>
             <div className="flex items-center gap-3">
               <FileArchive aria-hidden className="shrink-0 text-fg-subtle" />
               <div className="min-w-0 flex-1">
