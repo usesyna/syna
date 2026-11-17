@@ -705,6 +705,7 @@ async def test_lowering_must_be_explicit_and_is_audited_with_the_audience(
         "project_id": world.general,
         "source_type": "manual",
         "level_rank": 0,
+        "audience_id": None,
         "from": 20,
         "to": 0,
         "audience_before": 2,

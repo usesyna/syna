@@ -1,8 +1,8 @@
 """Reading the memory through the access scope of ``syna.permissions``.
 
 Everything that returns memory to a caller builds on :func:`readable`: the
-project and level check of ``content_visible``, minus what is in the trash and
-minus the facts that are not approved.
+project, level and audience check of ``content_visible``, minus what is in the
+trash and minus the facts that are not approved.
 """
 
 import enum
@@ -14,11 +14,21 @@ from sqlalchemy import CTE, ColumnElement, Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
+from syna.audiences.models import AudienceMember
 from syna.memory.errors import Conflict, ItemNotFound
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind, ReviewStatus
 from syna.permissions import Principal, ProjectAccess, Role
 
 EDITOR_ROLES = tuple(role for role in Role if role.at_least(Role.EDITOR))
+
+
+def reachable(
+    principal: Principal, scope: CTE, item: type[MemoryItem] = MemoryItem
+) -> ColumnElement[bool]:
+    """The access check of an item: its project, its level and, when it has one, its audience."""
+    return permissions.content_visible(
+        principal, scope, item.project_id, item.level_rank, audience_id=item.audience_id
+    )
 
 
 def shown(item: type[MemoryItem] = MemoryItem) -> ColumnElement[bool]:
@@ -33,20 +43,14 @@ def readable(
     principal: Principal, scope: CTE, item: type[MemoryItem] = MemoryItem
 ) -> ColumnElement[bool]:
     """Join condition between ``memory_items`` and the access scope for anything that reads."""
-    return and_(
-        permissions.content_visible(principal, scope, item.project_id, item.level_rank),
-        shown(item),
-    )
+    return and_(reachable(principal, scope, item), shown(item))
 
 
 def manageable(
     principal: Principal, scope: CTE, item: type[MemoryItem] = MemoryItem
 ) -> ColumnElement[bool]:
     """Join condition for editors' views (review inbox, trash): any status, editor role."""
-    return and_(
-        permissions.content_visible(principal, scope, item.project_id, item.level_rank),
-        scope.c.role.in_(EDITOR_ROLES),
-    )
+    return and_(reachable(principal, scope, item), scope.c.role.in_(EDITOR_ROLES))
 
 
 def readable_items(
@@ -99,12 +103,7 @@ async def get_manageable(
     row = (
         await session.execute(
             select(MemoryItem, scope.c.role, scope.c.clearance_rank)
-            .join(
-                scope,
-                permissions.content_visible(
-                    principal, scope, MemoryItem.project_id, MemoryItem.level_rank
-                ),
-            )
+            .join(scope, reachable(principal, scope))
             .where(MemoryItem.id == item_id)
             .with_for_update(of=MemoryItem)
         )
@@ -164,18 +163,11 @@ async def resolve_references(
     if not ids:
         return {}
     scope = permissions.access_scope_cte(principal)
-    reachable = await session.scalars(
-        select(MemoryItem)
-        .join(
-            scope,
-            permissions.content_visible(
-                principal, scope, MemoryItem.project_id, MemoryItem.level_rank
-            ),
-        )
-        .where(MemoryItem.id.in_(ids))
+    within_reach = await session.scalars(
+        select(MemoryItem).join(scope, reachable(principal, scope)).where(MemoryItem.id.in_(ids))
     )
     references = {}
-    for item in reachable:
+    for item in within_reach:
         if item.trashed_at is not None:
             references[item.id] = REMOVED
         elif item.kind is MemoryKind.FACT and item.review_status is not ReviewStatus.APPROVED:
@@ -259,12 +251,24 @@ async def facts_of(
 
 
 async def audience_size(
-    session: AsyncSession, workspace_id: uuid.UUID, project_id: uuid.UUID, level_rank: int
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID,
+    level_rank: int,
+    audience_id: uuid.UUID | None = None,
 ) -> int:
-    """How many people can read content of this level in the project."""
+    """How many people can read content of this level in the project.
+
+    With ``audience_id``, only the members of that audience are counted.
+    """
     overview = permissions.workspace_access_overview(workspace_id).subquery()
-    return await session.scalar(
-        select(func.count()).where(
-            overview.c.project_id == project_id, overview.c.clearance_rank >= level_rank
-        )
+    stmt = select(func.count()).where(
+        overview.c.project_id == project_id, overview.c.clearance_rank >= level_rank
     )
+    if audience_id is not None:
+        stmt = stmt.where(
+            overview.c.user_id.in_(
+                select(AudienceMember.user_id).where(AudienceMember.audience_id == audience_id)
+            )
+        )
+    return await session.scalar(stmt)

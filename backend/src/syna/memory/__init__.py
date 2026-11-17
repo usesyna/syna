@@ -8,7 +8,9 @@ which keep the trust rules. Functions add and flush; the caller commits.
 Reading: ``syna.memory.access``
 -------------------------------
 Every read joins the access scope of ``syna.permissions``; these helpers add the
-rules of the memory (the trash is hidden, only approved facts are readable).
+rules of the memory (the trash is hidden, only approved facts are readable) and
+the audience check: an item with an ``audience_id`` (a private channel, a direct
+conversation) is read only by the members of that audience, whatever their role.
 
 * ``readable(principal, scope)``: the join condition between ``MemoryItem`` and
   ``permissions.access_scope_cte(principal)``. Use it in every query that returns
@@ -32,9 +34,12 @@ Writing: ``syna.memory.service``
 Trusted callers (no principal: the caller decided the audience):
 
 * ``upsert_source_item(session, connection_id=, project_id=, level_rank=,
-  source_type=, item=SourceItem, provenance=, seen_at=)``: idempotent import by
-  connection and external id; returns ``UpsertResult(item, outcome)`` with
-  outcome ``created``, ``updated``, ``unchanged`` or ``stale``.
+  source_type=, item=SourceItem, provenance=, seen_at=, audience_id=)``:
+  idempotent import by connection and external id; returns
+  ``UpsertResult(item, outcome)`` with outcome ``created``, ``updated``,
+  ``unchanged`` or ``stale``. Project, level and audience apply on creation only.
+* ``set_audience(session, item_ids, audience_id)``: restrict items to an
+  audience or clear it; the facts derived from them follow. No endpoint does this.
 * ``delete_source_item(session, connection_id=, external_id=, purge=False)``:
   the source deleted an item: trash (or purge) it with its descendants.
 * ``sweep_connection(session, connection_id=, seen_before=, purge=False)``:
@@ -55,7 +60,8 @@ On behalf of a caller (the principal's role, clearance and token limits apply):
 * ``create_note(session, principal, project_id=, title=, body=, ...)``.
 * ``create_fact(session, principal, body=, evidence_ids=, project_id=,
   level_rank=, origin=, source_type=, client_name=)``: the derived-content rule:
-  the fact lives in the project of its evidence at the highest level among it;
+  the fact lives in the project of its evidence at the highest level among it
+  and inherits its audience (evidence of two audiences is refused);
   ``AUTO`` facts (extraction, MCP) follow the project's ``fact_review_mode``.
 * ``update_item(session, principal, item_id, changes)``.
 * ``raise_level(...)`` / ``lower_level(...)`` -> ``LevelChange(item, audience)``;
@@ -76,12 +82,13 @@ Events
 ------
 Emitted through ``syna.events.emit`` in the transaction of the change, with
 ``target_type="memory_item"`` and metadata ``kind``, ``project_id``,
-``source_type``, ``level_rank`` (never content):
+``source_type``, ``level_rank``, ``audience_id`` (never content):
 
 ``memory_item.create``, ``memory_item.update`` (``changed``), ``memory_item.trash``
 (``reason``), ``memory_item.restore``, ``memory_item.purge`` (``reason``),
 ``memory_item.raise_level`` and ``memory_item.lower_level`` (``from``, ``to``,
-``audience_before``, ``audience_after``, ``gained``), ``memory_item.approve``,
+``audience_before``, ``audience_after``, ``gained``),
+``memory_item.change_audience`` (``from``, ``to``), ``memory_item.approve``,
 ``memory_item.reject``, ``memory_item.verify``, ``memory_item.unverify``; and
 ``memory_report.create``, ``memory_report.resolve``.
 

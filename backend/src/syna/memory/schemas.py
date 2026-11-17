@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import (
     AwareDatetime,
     BaseModel,
+    ConfigDict,
     Field,
     JsonValue,
     StringConstraints,
@@ -59,6 +60,9 @@ class MemoryItemOut(BaseModel):
     workspace_id: uuid.UUID
     project_id: uuid.UUID
     level_rank: int
+    audience_id: uuid.UUID | None = Field(
+        description="Set when only the participants of a private conversation can read the item."
+    )
     source_type: str = Field(description="A connector key, or ingest, manual, mcp, page.")
     connection_id: uuid.UUID | None
     external_id: str | None
@@ -99,6 +103,7 @@ class MemoryItemOut(BaseModel):
             workspace_id=item.workspace_id,
             project_id=item.project_id,
             level_rank=item.level_rank,
+            audience_id=item.audience_id,
             source_type=item.source_type,
             connection_id=item.connection_id,
             external_id=item.external_id,
@@ -237,6 +242,8 @@ class PageFilters(BaseModel):
 
 
 class ItemCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     kind: Literal["note", "fact"] = Field(
         default="note", description="A note is a source item written by hand."
     )
@@ -273,6 +280,8 @@ class ItemCreate(BaseModel):
 class ItemUpdate(BaseModel):
     """Only the fields present in the body change. A null title or URL clears it."""
 
+    model_config = ConfigDict(extra="forbid")
+
     title: Title | None = None
     body: Body | None = None
     url: Url | None = None
@@ -287,6 +296,8 @@ class ItemUpdate(BaseModel):
 
 
 class LevelUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     level_rank: int
     lowering: bool = Field(
         default=False,
@@ -397,6 +408,8 @@ class VerifiedUpdate(BaseModel):
 
 
 class IngestItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     project_id: uuid.UUID
     title: Title
     body: Body = Field(description="Text or Markdown.")
@@ -426,6 +439,8 @@ class IngestRequest(IngestItem):
 
 
 class IngestBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     client_name: ClientName | None = None
     items: list[IngestItem] = Field(min_length=1, max_length=MAX_BATCH_SIZE)
 

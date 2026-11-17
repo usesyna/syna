@@ -64,6 +64,7 @@ __all__ = [
     "resolve_report",
     "restore_item",
     "review_fact",
+    "set_audience",
     "set_summary",
     "set_verified",
     "sweep_connection",
@@ -97,6 +98,7 @@ async def _emit(session: AsyncSession, verb: str, item: MemoryItem, **metadata: 
             "project_id": item.project_id,
             "source_type": item.source_type,
             "level_rank": item.level_rank,
+            "audience_id": item.audience_id,
             **metadata,
         },
     )
@@ -425,6 +427,7 @@ async def _insert_source(
     provenance: Provenance,
     seen_at: datetime | None,
     match: Sequence[ColumnElement[bool]] | None,
+    audience_id: uuid.UUID | None = None,
 ) -> MemoryItem | None:
     """Insert the item; None when another transaction stored what ``match`` finds first."""
     row = MemoryItem(
@@ -432,6 +435,7 @@ async def _insert_source(
         workspace_id=project.workspace_id,
         project_id=project.id,
         level_rank=level_rank,
+        audience_id=audience_id,
         source_type=source_type,
         connection_id=connection_id,
         external_id=item.external_id,
@@ -547,12 +551,15 @@ async def upsert_source_item(
     item: SourceItem,
     provenance: Provenance | None = None,
     seen_at: datetime | None = None,
+    audience_id: uuid.UUID | None = None,
 ) -> UpsertResult:
     """Create or update the item of a connection with this external id. Idempotent.
 
-    ``project_id`` and ``level_rank`` (the audience the connection declares)
-    apply when the item is created. An existing item keeps its project and its
-    level: an import never moves content or changes a level.
+    ``project_id``, ``level_rank`` and ``audience_id`` (who may read what the
+    caller imports; the audience is for private channels and conversations)
+    apply when the item is created. An existing item keeps its project, level
+    and audience: an import never moves content, changes a level or opens a
+    private item. :func:`set_audience` is the explicit way to change the last.
 
     * An update whose ``updated_at`` is older than the stored one is ignored
       (``STALE``); the same content is detected by hash (``UNCHANGED``) and emits
@@ -581,6 +588,7 @@ async def upsert_source_item(
             provenance=provenance or Provenance(),
             seen_at=seen_at,
             match=match,
+            audience_id=audience_id,
         )
         if created is not None:
             return UpsertResult(created, UpsertOutcome.CREATED)
@@ -832,6 +840,8 @@ async def create_fact(
       required.
     * Its level is the highest among the evidence. ``level_rank`` may raise it,
       never lower it. Without evidence it defaults to the project's.
+    * It takes the audience of its evidence: restricted evidence makes a fact
+      for the same audience only. Evidence of two different audiences is refused.
     * ``origin=MANUAL`` (a person wrote it) is saved approved. ``origin=AUTO``
       (extraction, or an agent through MCP) follows the ``fact_review_mode`` of
       the project: approved in ``auto``, pending in ``queue``.
@@ -852,6 +862,10 @@ async def create_fact(
     if project_id is None and not projects:
         raise RuleViolation("A fact without evidence needs a project")
     project_id = project_id or projects.pop()
+    audiences = {item.audience_id for item in evidence} - {None}
+    if len(audiences) > 1:
+        raise RuleViolation("The evidence of a fact must belong to one audience")
+    audience_id = audiences.pop() if audiences else None
 
     access = None
     if principal is not None:
@@ -881,6 +895,7 @@ async def create_fact(
         workspace_id=project.workspace_id,
         project_id=project.id,
         level_rank=level_rank,
+        audience_id=audience_id,
         source_type=source_type,
         item_type="fact",
         title=title,
@@ -1013,8 +1028,12 @@ async def _audience_change(
     return AudienceChange(
         from_level_rank=item.level_rank,
         to_level_rank=level_rank,
-        before=await audience_size(session, item.workspace_id, item.project_id, item.level_rank),
-        after=await audience_size(session, item.workspace_id, item.project_id, level_rank),
+        before=await audience_size(
+            session, item.workspace_id, item.project_id, item.level_rank, item.audience_id
+        ),
+        after=await audience_size(
+            session, item.workspace_id, item.project_id, level_rank, item.audience_id
+        ),
     )
 
 
@@ -1122,6 +1141,54 @@ async def lower_level(
         gained=audience.gained,
     )
     return LevelChange(item, audience)
+
+
+# --- Audiences --------------------------------------------------------------
+
+
+async def set_audience(
+    session: AsyncSession, item_ids: Collection[uuid.UUID], audience_id: uuid.UUID | None
+) -> int:
+    """Restrict source or page items to an audience, or clear it with ``None``.
+
+    For the domain that owns the content, when a conversation becomes private
+    or stops being so; no endpoint reaches it. Clearing or replacing an
+    audience widens who can read: every change emits
+    ``memory_item.change_audience``. The facts derived from the items follow
+    their evidence; the change is refused when it would leave a fact with
+    evidence of two audiences. Returns the number of items changed, facts
+    included.
+    """
+    items = list(
+        await session.scalars(
+            select(MemoryItem).where(MemoryItem.id.in_(item_ids)).with_for_update()
+        )
+    )
+    if any(item.kind is MemoryKind.FACT for item in items):
+        raise RuleViolation("A fact takes the audience of its evidence")
+    changes = [(item, item.audience_id) for item in items if item.audience_id != audience_id]
+    for item, _ in changes:
+        item.audience_id = audience_id
+    await session.flush()
+    source = aliased(MemoryItem)
+    for fact in await _derived_facts(session, [item.id for item, _ in changes]):
+        audiences = set(
+            await session.scalars(
+                select(source.audience_id)
+                .join(FactEvidence, FactEvidence.source_id == source.id)
+                .where(FactEvidence.fact_id == fact.id)
+            )
+        ) - {None}
+        if len(audiences) > 1:
+            raise RuleViolation("A fact would be left with evidence of different audiences")
+        inherited = audiences.pop() if audiences else None
+        if fact.audience_id != inherited:
+            changes.append((fact, fact.audience_id))
+            fact.audience_id = inherited
+    await session.flush()
+    for item, previous in changes:
+        await _emit(session, "change_audience", item, **{"from": previous, "to": item.audience_id})
+    return len(changes)
 
 
 # --- Page mirrors -----------------------------------------------------------
