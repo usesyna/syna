@@ -10,6 +10,7 @@ import { ItemIcon, TrustMark, useSourceName } from '@/features/memories/marks'
 import { cn } from '@/lib/cn'
 import { formatDate } from '@/lib/format'
 import type { AskSource } from './api'
+import { useLeavingRows } from './leaving'
 import { useSourceTargets } from './sourceLinks'
 
 /** The number every citation of a source shares, in the text and in the list. */
@@ -54,6 +55,7 @@ export function Sources({
   title,
 }: SourcesProps) {
   const { t } = useTranslation('ask')
+  const rows = useLeavingRows(sources)
   const count = sources.filter((source) => source.state === 'available').length
   const headingId = `${turnKey}-sources`
   return (
@@ -64,8 +66,8 @@ export function Sources({
         </h3>
         {count ? <span>{t('sources.count', { count })}</span> : null}
       </div>
-      <ol className="mt-1.5 grid gap-px">
-        {sources.map((source, index) =>
+      <ol className="mt-1.5 grid">
+        {rows.map(({ source, leaving }, index) =>
           source.state === 'available' && source.number !== null ? (
             <SourceRow
               key={source.number}
@@ -73,6 +75,7 @@ export function Sources({
               source={source}
               active={active === source.number}
               dimmed={cited !== undefined && !cited.includes(source.number)}
+              leaving={leaving}
               onActive={onActive}
               onOpen={onOpen}
               expanded={passages}
@@ -91,6 +94,7 @@ function SourceRow({
   source,
   active,
   dimmed,
+  leaving,
   onActive,
   onOpen,
   expanded,
@@ -99,6 +103,8 @@ function SourceRow({
   source: AskSource
   active: boolean
   dimmed: boolean
+  /** No longer among the sources: it folds away instead of vanishing. */
+  leaving: boolean
   onActive: (number: number | null) => void
   onOpen: (source: AskSource) => void
   expanded: boolean
@@ -137,87 +143,96 @@ function SourceRow({
   return (
     <li
       id={id}
-      data-active={active || undefined}
-      onMouseEnter={() => onActive(number)}
-      onMouseLeave={() => onActive(null)}
-      onFocus={() => onActive(number)}
-      onBlur={() => onActive(null)}
+      aria-hidden={leaving || undefined}
       className={cn(
-        '-mx-2 grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2.5 rounded-sm px-2 py-2 text-sm leading-snug',
-        'transition-[background-color,opacity] duration-(--duration-fast) ease-out',
-        active ? 'bg-muted' : 'hover:bg-subtle',
-        dimmed && !active ? 'opacity-55' : undefined,
+        'grid grid-rows-[1fr] transition-[grid-template-rows,opacity] duration-(--duration-slow) ease-out',
+        leaving && 'grid-rows-[0fr] opacity-0',
       )}
     >
-      <span className="pt-px">
-        <SourceNumber value={number} active={active} />
-      </span>
-      <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <ItemIcon item={source} className={cn(iconXs, 'shrink-0')} />
-          {titleNode}
-          {source.url ? (
-            <a
-              href={source.url}
-              target="_blank"
-              rel="noreferrer"
-              className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded-xs text-xs font-semibold text-secondary-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus"
-            >
-              {t('sources.openOriginal', { source: sourceName(source.source_type ?? '') })}
-              <ArrowUpRight aria-hidden className={iconXs} />
-            </a>
-          ) : null}
-        </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-fg-subtle">
-          {where ? (
-            <>
-              <span>{where}</span>
-              <DotSeparator />
-            </>
-          ) : null}
-          <span>
-            {source.kind === 'fact'
-              ? t('sources.fact')
-              : source.kind === 'page'
-                ? t('sources.page')
-                : sourceName(source.source_type ?? '')}
-          </span>
-          {source.occurred_at ? (
-            <>
-              <DotSeparator />
-              <span>{formatDate(source.occurred_at, i18n.language)}</span>
-            </>
-          ) : null}
-          {source.level_rank !== null && source.workspace_id && !isPersonal(source) ? (
-            <SourceLevel workspaceId={source.workspace_id} rank={source.level_rank} />
-          ) : null}
-          <TrustMark item={source} />
-        </div>
-        {excerpt ? (
-          <div className="mt-1.5">
-            <p
-              ref={excerptRef}
-              id={`${id}-excerpt`}
-              className={cn(
-                'border-l-2 border-border-strong pl-2.5 text-fg-muted',
-                more ? undefined : expanded ? 'line-clamp-6' : 'line-clamp-2',
-              )}
-            >
-              {excerpt}
-            </p>
-            {clipped || more ? (
-              <button
-                type="button"
-                aria-expanded={more}
-                aria-controls={`${id}-excerpt`}
-                onClick={() => setMore((value) => !value)}
-                className="mt-0.5 ml-3 cursor-pointer rounded-xs text-xs font-semibold text-fg-subtle hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
+      <div
+        data-active={active || undefined}
+        onMouseEnter={() => onActive(number)}
+        onMouseLeave={() => onActive(null)}
+        onFocus={() => onActive(number)}
+        onBlur={() => onActive(null)}
+        className={cn(
+          '-mx-2 grid min-h-0 grid-cols-[1rem_minmax(0,1fr)] gap-x-2.5 rounded-md px-2 py-2 text-sm leading-snug',
+          'transition-[background-color,opacity] duration-(--duration-fast) ease-out',
+          active ? 'bg-muted' : 'hover:bg-subtle',
+          dimmed && !active ? 'opacity-55' : undefined,
+          leaving && 'overflow-hidden',
+        )}
+      >
+        <span className="pt-px">
+          <SourceNumber value={number} active={active} />
+        </span>
+        <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <ItemIcon item={source} className={cn(iconXs, 'shrink-0')} />
+            {titleNode}
+            {source.url ? (
+              <a
+                href={source.url}
+                target="_blank"
+                rel="noreferrer"
+                className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded-xs text-xs font-semibold text-secondary-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus"
               >
-                {more ? t('sources.less') : t('sources.more')}
-              </button>
+                {t('sources.openOriginal', { source: sourceName(source.source_type ?? '') })}
+                <ArrowUpRight aria-hidden className={iconXs} />
+              </a>
             ) : null}
           </div>
-        ) : null}
+          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-fg-subtle">
+            {where ? (
+              <>
+                <span>{where}</span>
+                <DotSeparator />
+              </>
+            ) : null}
+            <span>
+              {source.kind === 'fact'
+                ? t('sources.fact')
+                : source.kind === 'page'
+                  ? t('sources.page')
+                  : sourceName(source.source_type ?? '')}
+            </span>
+            {source.occurred_at ? (
+              <>
+                <DotSeparator />
+                <span>{formatDate(source.occurred_at, i18n.language)}</span>
+              </>
+            ) : null}
+            {source.level_rank !== null && source.workspace_id && !isPersonal(source) ? (
+              <SourceLevel workspaceId={source.workspace_id} rank={source.level_rank} />
+            ) : null}
+            <TrustMark item={source} />
+          </div>
+          {excerpt ? (
+            <div className="mt-1.5">
+              <p
+                ref={excerptRef}
+                id={`${id}-excerpt`}
+                className={cn(
+                  'border-l-2 border-border-strong pl-2.5 text-fg-muted',
+                  more ? undefined : expanded ? 'line-clamp-6' : 'line-clamp-2',
+                )}
+              >
+                {excerpt}
+              </p>
+              {clipped || more ? (
+                <button
+                  type="button"
+                  aria-expanded={more}
+                  aria-controls={`${id}-excerpt`}
+                  onClick={() => setMore((value) => !value)}
+                  className="mt-0.5 ml-3 cursor-pointer rounded-xs text-xs font-semibold text-fg-subtle hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  {more ? t('sources.less') : t('sources.more')}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
     </li>
   )
