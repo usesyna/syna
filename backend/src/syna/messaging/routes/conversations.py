@@ -201,6 +201,12 @@ async def update_conversation_preferences(
     payload: PreferencesUpdate, access: ConversationDep, session: SessionDep
 ) -> ConversationOut:
     """What the caller is notified of in this conversation, and whether it is muted."""
-    await conversations.set_preferences(session, access, notify=payload.notify, muted=payload.muted)
+    await conversations.set_preferences(
+        session,
+        access,
+        notify=payload.notify,
+        muted=payload.muted,
+        muted_until=payload.muted_until,
+    )
     await session.commit()
     return await conversations.describe(session, access)

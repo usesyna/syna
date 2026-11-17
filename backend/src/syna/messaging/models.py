@@ -47,6 +47,8 @@ class NotificationKind(enum.StrEnum):
     THREAD_REPLY = "thread_reply"
     # A message of a channel the person asked to be notified of entirely.
     MESSAGE = "message"
+    # Someone added the person to a channel.
+    CONVERSATION_ADDED = "conversation_added"
 
 
 class Conversation(UpdatedAtMixin, Base):
@@ -167,7 +169,9 @@ class ConversationMember(Base):
     # Sequence of the last message the person has read.
     last_read_seq: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     notify: Mapped[NotifyLevel] = mapped_column(string_enum(NotifyLevel, "notify"))
+    # For ever; ``muted_until`` mutes until a time.
     muted: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    muted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Message(Base):
@@ -315,38 +319,6 @@ class ThreadFollower(Base):
     following: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
 
 
-class Notification(Base):
-    """An entry of the in-app notifications list of a person.
-
-    It only points to the message: what is shown is read from the message when
-    the list is loaded, if the person can still read the conversation.
-    """
-
-    __tablename__ = "notifications"
-    __table_args__ = (
-        UniqueConstraint("user_id", "message_id"),
-        Index(None, "user_id", "created_at"),
-        Index(
-            "ix_notifications_unread",
-            "user_id",
-            "conversation_id",
-            postgresql_where=text("read_at IS NULL"),
-        ),
-    )
-
-    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    kind: Mapped[NotificationKind] = mapped_column(string_enum(NotificationKind, "kind"))
-    conversation_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
-    )
-    message_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("messages.id", ondelete="CASCADE"), index=True
-    )
-    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
-
 class UserStatus(UpdatedAtMixin, Base):
     """The custom status a person shows next to their name."""
 
@@ -359,3 +331,7 @@ class UserStatus(UpdatedAtMixin, Base):
     emoji: Mapped[str] = mapped_column(String(64), server_default="")
     # NULL: until the person clears it.
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# The notifications of messages live in the notification centre of each person.
+from syna.notifications.models import Notification  # noqa: E402, F401

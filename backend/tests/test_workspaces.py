@@ -570,6 +570,8 @@ DEFAULT_SHARING = {"public_links": "off", "public_links_show_workspace": False}
 DEFAULT_MESSAGING = {
     "index_direct_messages": True,
     "guests": "admins",
+    "notification_text": "summary",
+    "notification_text_limit": "full",
 }
 
 

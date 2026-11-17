@@ -71,6 +71,21 @@ class WorkspaceSettings(BaseModel):
             "managers of the channel."
         ),
     )
+    notification_text: Literal["summary", "full"] = Field(
+        default="summary",
+        description=(
+            "What e-mails and push notifications carry by default: `summary` (who and where, "
+            "no text of messages or comments) or `full`. People may choose otherwise within "
+            "`notification_text_limit`."
+        ),
+    )
+    notification_text_limit: Literal["summary", "full"] = Field(
+        default="full",
+        description=(
+            "The most e-mails and push notifications may carry, whatever people choose: "
+            "`summary` guarantees that no text of the workspace leaves the server that way."
+        ),
+    )
     index_direct_messages: bool = Field(
         default=True,
         description=(

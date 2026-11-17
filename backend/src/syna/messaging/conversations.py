@@ -9,6 +9,7 @@ event and publishes to the realtime stream as its last step.
 import hashlib
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from fastapi import status
@@ -196,6 +197,7 @@ def conversation_out(
             mention_count=mention_count,
             notify=member.notify,
             muted=member.muted,
+            muted_until=member.muted_until,
             joined_at=member.created_at,
         )
     return ConversationOut(
@@ -1099,12 +1101,17 @@ async def set_preferences(
     *,
     notify: NotifyLevel | None,
     muted: bool | None,
+    muted_until: datetime | None = None,
 ) -> ConversationMember:
     member = require_member(access)
     if notify is not None:
         member.notify = notify
     if muted is not None:
         member.muted = muted
+        if not muted:
+            member.muted_until = None
+    if muted_until is not None:
+        member.muted_until = muted_until
     await session.flush()
     await realtime.publish(
         session,
@@ -1113,6 +1120,7 @@ async def set_preferences(
             "conversation_id": access.conversation.id,
             "notify": member.notify,
             "muted": member.muted,
+            "muted_until": member.muted_until,
         },
         realtime.to_users([access.user_id]),
     )
