@@ -18,6 +18,10 @@ export default {
           path: 'usage',
           lazy: async () => ({ Component: (await import('./UsagePage')).UsagePage }),
         },
+        {
+          path: 'activity',
+          lazy: async () => ({ Component: (await import('./ActivityPage')).ActivityPage }),
+        },
       ],
     },
   ],
