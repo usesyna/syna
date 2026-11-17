@@ -156,6 +156,7 @@ async def test_threads_reactions_edits_and_deletions_are_announced(
         "conversation_id": channel["id"],
         "message_id": root["id"],
         "emoji": "🎉",
+        "custom_emoji_id": None,
         "user_id": str(peer.id),
     }
     assert (data[5]["message"]["body"], data[5]["message"]["edited_at"] is not None) == (

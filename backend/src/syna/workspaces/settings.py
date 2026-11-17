@@ -86,6 +86,10 @@ class WorkspaceSettings(BaseModel):
             "`summary` guarantees that no text of the workspace leaves the server that way."
         ),
     )
+    custom_emoji: Literal["everyone", "admins"] = Field(
+        default="everyone",
+        description="Who adds custom emoji: every member (guests never), or admins only.",
+    )
     index_direct_messages: bool = Field(
         default=True,
         description=(

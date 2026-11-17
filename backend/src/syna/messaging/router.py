@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from syna.messaging.routes import (
     conversations,
+    emoji,
     guests,
     messages,
     presence,
@@ -20,3 +21,4 @@ router.include_router(presence.router)
 router.include_router(search.router)
 router.include_router(guests.router)
 router.include_router(scheduled.router)
+router.include_router(emoji.router)

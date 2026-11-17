@@ -129,6 +129,7 @@ def message_out(
     message: Message,
     reactions: dict[str, list[uuid.UUID]] | None = None,
     attachments: Sequence[Attachment] = (),
+    custom: dict[str, uuid.UUID] | None = None,
 ) -> MessageOut:
     deleted = message.deleted_at is not None
     return MessageOut(
@@ -144,7 +145,12 @@ def message_out(
         reply_user_ids=message.reply_user_ids,
         last_reply_at=message.last_reply_at,
         reactions=[
-            ReactionOut(emoji=emoji, count=len(user_ids), user_ids=user_ids)
+            ReactionOut(
+                emoji=emoji,
+                count=len(user_ids),
+                user_ids=user_ids,
+                custom_emoji_id=(custom or {}).get(emoji),
+            )
             for emoji, user_ids in (reactions or {}).items()
         ],
         attachments=[MessageAttachmentOut.model_validate(item) for item in attachments],
@@ -160,14 +166,22 @@ async def serialize(session: AsyncSession, messages: Sequence[Message]) -> list[
     """The messages with their reactions and attachments, in the same order."""
     ids = [message.id for message in messages]
     reactions: dict[uuid.UUID, dict[str, list[uuid.UUID]]] = {}
+    custom: dict[uuid.UUID, dict[str, uuid.UUID]] = {}
     attachments: dict[uuid.UUID, list[Attachment]] = {}
     if ids:
-        for message_id, emoji, user_id in await session.execute(
-            select(MessageReaction.message_id, MessageReaction.emoji, MessageReaction.user_id)
+        for message_id, emoji, user_id, custom_id in await session.execute(
+            select(
+                MessageReaction.message_id,
+                MessageReaction.emoji,
+                MessageReaction.user_id,
+                MessageReaction.custom_emoji_id,
+            )
             .where(MessageReaction.message_id.in_(ids))
             .order_by(MessageReaction.created_at, MessageReaction.id)
         ):
             reactions.setdefault(message_id, {}).setdefault(emoji, []).append(user_id)
+            if custom_id is not None:
+                custom.setdefault(message_id, {})[emoji] = custom_id
         for message_id, attachment in await session.execute(
             select(MessageAttachment.message_id, Attachment)
             .join(Attachment, Attachment.id == MessageAttachment.attachment_id)
@@ -176,7 +190,12 @@ async def serialize(session: AsyncSession, messages: Sequence[Message]) -> list[
         ):
             attachments.setdefault(message_id, []).append(attachment)
     return [
-        message_out(message, reactions.get(message.id), attachments.get(message.id, ()))
+        message_out(
+            message,
+            reactions.get(message.id),
+            attachments.get(message.id, ()),
+            custom.get(message.id),
+        )
         for message in messages
     ]
 
@@ -663,7 +682,14 @@ async def set_reaction(
     _require_live(message)
     _require_writable(conversation)
     mine = (MessageReaction.message_id == message.id, MessageReaction.user_id == access.user_id)
+    custom_emoji_id = None
     if present:
+        from syna.messaging import emoji as custom_emoji
+
+        # A ``:name:`` must be a custom emoji of the workspace.
+        custom_emoji_id = await custom_emoji.reaction_emoji(
+            session, conversation.workspace_id, emoji
+        )
         used = set(
             await session.scalars(
                 select(MessageReaction.emoji)
@@ -680,7 +706,12 @@ async def set_reaction(
             )
         changed = await session.scalar(
             insert(MessageReaction)
-            .values(message_id=message.id, user_id=access.user_id, emoji=emoji)
+            .values(
+                message_id=message.id,
+                user_id=access.user_id,
+                emoji=emoji,
+                custom_emoji_id=custom_emoji_id,
+            )
             .on_conflict_do_nothing()
             .returning(MessageReaction.id)
         )
@@ -699,6 +730,7 @@ async def set_reaction(
                 "conversation_id": conversation.id,
                 "message_id": message.id,
                 "emoji": emoji,
+                "custom_emoji_id": custom_emoji_id,
                 "user_id": access.user_id,
             },
         )

@@ -810,6 +810,8 @@ _guest_routes: set[tuple[str, str]] = {
     ("GET", "/workspaces/{workspace_id}/saved-messages"),
     ("GET", "/workspaces/{workspace_id}/contacts"),
     ("GET", "/workspaces/{workspace_id}/scheduled-messages"),
+    ("GET", "/workspaces/{workspace_id}/emoji"),
+    ("GET", "/workspaces/{workspace_id}/emoji/{emoji_id}/image"),
 }
 
 _API_PREFIX = re.compile(r"^/api/v\d+")

@@ -572,6 +572,7 @@ DEFAULT_MESSAGING = {
     "guests": "admins",
     "notification_text": "summary",
     "notification_text_limit": "full",
+    "custom_emoji": "everyone",
 }
 
 

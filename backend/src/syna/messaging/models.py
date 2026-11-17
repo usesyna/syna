@@ -268,6 +268,10 @@ class MessageReaction(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     # A Unicode emoji, or the ``:name:`` of a custom one.
     emoji: Mapped[str] = mapped_column(String(64))
+    # The custom emoji ``emoji`` names; NULL once it is removed (the name stays, as text).
+    custom_emoji_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("custom_emoji.id", ondelete="SET NULL")
+    )
 
 
 class MessageAttachment(Base):
@@ -317,6 +321,23 @@ class ThreadFollower(Base):
     root_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     following: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+
+class CustomEmoji(Base):
+    """An emoji of a workspace (``syna.messaging.emoji``): ``:name:`` and a small image."""
+
+    __tablename__ = "custom_emoji"
+    __table_args__ = (UniqueConstraint("workspace_id", "name"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(48))
+    # A file of the workspace that no project owns (syna.storage).
+    attachment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("attachments.id", ondelete="CASCADE"), unique=True
+    )
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
 
 
 class ScheduledState(enum.StrEnum):

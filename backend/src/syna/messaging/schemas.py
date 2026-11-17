@@ -155,6 +155,11 @@ class ReactionOut(BaseModel):
     emoji: str
     count: int
     user_ids: list[uuid.UUID]
+    custom_emoji_id: uuid.UUID | None = Field(
+        default=None,
+        description="The custom emoji `:name:` stands for; null for a Unicode emoji, or once "
+        "the custom emoji was removed (show the name as text).",
+    )
 
 
 class MessageAttachmentOut(BaseModel):
