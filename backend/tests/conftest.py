@@ -102,11 +102,17 @@ def periodic_tasks() -> None:
 
 
 @pytest.fixture(autouse=True)
-async def _clean_state(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[None]:
+def _no_periodic_tasks(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Workers started by a test defer no periodic task unless it requests ``periodic_tasks``.
+
+    Its own fixture, so that a module overriding ``_clean_state`` keeps it.
+    """
     if "periodic_tasks" not in request.fixturenames:
         monkeypatch.setattr(Worker, "_periodic_deferrer", _no_periodic_deferrer)
+
+
+@pytest.fixture(autouse=True)
+async def _clean_state() -> AsyncIterator[None]:
     async with engine.begin() as conn:
         await conn.execute(text(f"TRUNCATE {', '.join(_JOB_TABLES)} CASCADE"))
     yield
