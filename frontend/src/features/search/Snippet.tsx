@@ -46,10 +46,18 @@ export function cleanSnippet(parts: Part[]): Part[] {
 }
 
 /** The best passage of a result, with the words that matched emphasised. Text only, never HTML. */
-export function Snippet({ parts, className }: { parts: Part[]; className?: string }) {
+export function Snippet({
+  parts,
+  id,
+  className,
+}: {
+  parts: Part[]
+  id?: string
+  className?: string
+}) {
   if (!parts.length) return null
   return (
-    <p className={cn('line-clamp-2 text-sm text-fg-muted', className)}>
+    <p id={id} className={cn('line-clamp-2 text-sm text-fg-muted', className)}>
       {cleanSnippet(parts).map((part, index) =>
         part.match ? (
           <mark key={index} className={markClasses}>

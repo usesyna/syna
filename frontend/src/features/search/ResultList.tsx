@@ -119,6 +119,7 @@ function ResultRow({
         <Link
           to={href}
           data-result={index}
+          aria-describedby={`result-${hit.item_id}`}
           aria-current={selected ? 'true' : undefined}
           onClick={onOpen}
           onMouseEnter={() => hit.page_id || prefetch(hit.item_id)}
@@ -146,7 +147,7 @@ function ResultRow({
           >
             <HighlightedTitle title={title} words={words} />
           </p>
-          <Snippet parts={hit.snippet} className="mt-0.5" />
+          <Snippet parts={hit.snippet} id={`result-${hit.item_id}`} className="mt-0.5" />
           <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-subtle">
             <span className="min-w-0 truncate">
               {showWorkspace ? `${hit.workspace_name} › ` : ''}

@@ -268,7 +268,7 @@ export function SearchPage() {
         ) : (
           <div
             className={cn(
-              'transition-opacity duration-(--duration-base) ease-out',
+              'transition-opacity duration-(--duration-base) ease-out motion-reduce:transition-none',
               stale && 'opacity-60',
             )}
           >
