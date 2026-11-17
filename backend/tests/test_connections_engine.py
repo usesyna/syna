@@ -275,14 +275,14 @@ async def test_new_settings_are_not_overwritten_by_the_checkpoint_of_a_running_s
 async def test_items_that_cannot_be_stored_are_counted_and_others_go_on(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
-    install(monkeypatch, Scenario(pages=[[item(1), item(2, url="https://x/" + "a" * 3000)]]))
+    install(monkeypatch, Scenario(pages=[[item(1), item(2, type="x" * 65)]]))
     connection_id = await connect(db, world)
 
     run = await sync(connection_id)
 
     assert totals(run) == (2, 1, 0, 0, 0, 1)
     assert run.errors == [
-        {"external_id": "2", "message": "This item could not be stored: invalid url."}
+        {"external_id": "2", "message": "This item could not be stored: invalid type."}
     ]
     assert run.message == "Items: 1 new. 1 could not be stored."
 
@@ -355,7 +355,7 @@ async def test_an_item_the_source_sends_invalid_is_kept_by_the_next_sweep(
     scenario = install(monkeypatch, Scenario(pages=[[item(1), item(2)]]))
     connection_id = await connect(db, world)
     await sync(connection_id)
-    scenario.pages = [[item(1), item(2, url="https://x/" + "a" * 3000)]]
+    scenario.pages = [[item(1), item(2, type="x" * 65)]]
     await world.admin.client.post(f"/connections/{connection_id}/sync", json={"full": True})
 
     full = await sync(connection_id)
@@ -471,6 +471,65 @@ async def test_restricted_items_go_up_and_never_come_down_on_their_own(
         10,
         world.owner.id,
     )
+
+
+async def test_a_restriction_is_applied_even_when_the_new_version_cannot_be_stored(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1), item(2)]]))
+    connection_id = await connect(db, world, level_rank=10)
+    await sync(connection_id)
+
+    # The source restricts both; the new version of 2 has a type storage refuses.
+    scenario.pages.append(
+        [item(1, restricted=True), item(2, type="x" * 65, title="Secret", restricted=True)]
+    )
+    run = await sync(connection_id)
+
+    assert (run.status, run.failed) == (RunStatus.SUCCEEDED, 1)
+    assert (await load(db, connection_id)).cursor == {"page": 2}
+    stored = await items_of(db, connection_id)
+    assert (stored["1"].level_rank, stored["2"].level_rank) == (30, 30)
+    # The stored version of 2 stays as it was, now at the top level.
+    assert stored["2"].title == "Item 2"
+    restricted = await db.scalar(
+        select(RestrictedItem.state).where(RestrictedItem.item_id == stored["2"].id)
+    )
+    assert restricted is RestrictionState.RESTRICTED
+
+
+async def test_details_storage_cannot_keep_are_fitted_instead_of_failing_the_item(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]]))
+    connection_id = await connect(db, world, level_rank=10)
+    await sync(connection_id)
+
+    scenario.pages.append(
+        [
+            item(
+                1,
+                title="Secret\x00plan",
+                body="Body\x00",
+                url="https://x/" + "a" * 3000,
+                author={"name": "N" * 300, "external_id": "i" * 300},
+                labels=("l" * 200,),
+                restricted=True,
+            )
+        ]
+    )
+    run = await sync(connection_id)
+
+    assert (run.status, run.failed, run.updated) == (RunStatus.SUCCEEDED, 0, 1)
+    stored = (await items_of(db, connection_id))["1"]
+    assert (stored.level_rank, stored.url, stored.title, stored.body) == (
+        30,
+        None,
+        "Secretplan",
+        "Body",
+    )
+    assert (len(stored.author_name), stored.author_external_id) == (255, None)
+    assert stored.labels == ["l" * 120]
 
 
 async def test_keeping_an_item_restricted_clears_the_flag(

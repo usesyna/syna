@@ -74,7 +74,7 @@ class CommentInput(BaseModel):
 def item(n: int | str, **fields) -> Item:
     return Item(
         external_id=str(n),
-        type="issue",
+        type=fields.pop("type", "issue"),
         title=fields.pop("title", f"Item {n}"),
         body=fields.pop("body", f"Body {n}"),
         updated_at=fields.pop("updated_at", datetime(2026, 3, 1, tzinfo=UTC)),
