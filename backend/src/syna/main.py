@@ -14,8 +14,11 @@ from syna.db import SessionLocal, engine
 from syna.events import RequestContextMiddleware
 from syna.extensions import load_extensions, registry
 from syna.instance.setup import announce_setup_token
+from syna.limits import BodySizeLimitMiddleware
 
 API_PREFIX = "/api/v1"
+# Routes that take a file: they get the upload size limit instead of the general one.
+UPLOAD_PATHS = (rf"{API_PREFIX}/projects/[^/]+/attachments",)
 
 
 @asynccontextmanager
@@ -63,6 +66,8 @@ def create_app() -> FastAPI:
             allow_methods=["*"],
             allow_headers=["*"],
         )
+    # Added last, so it runs first: nothing reads a body it refuses.
+    app.add_middleware(BodySizeLimitMiddleware, upload_paths=UPLOAD_PATHS)
     app.add_exception_handler(IntegrityError, _integrity_error)
     app.include_router(api_router, prefix=API_PREFIX)
     load_extensions()

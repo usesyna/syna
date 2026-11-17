@@ -1,9 +1,11 @@
 """Attachments: upload and download through the access scope, limits, trash and purge."""
 
 import hashlib
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -160,6 +162,35 @@ async def test_uploads_above_the_size_limit_are_refused_without_leftovers(
     assert exact.status_code == 201
     assert len(_files(storage_dir)) == 1
     assert len((await db.scalars(select(Attachment))).all()) == 1
+
+
+async def test_oversized_bodies_are_refused_before_anything_reads_them(
+    world: World, anonymous: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "upload_max_mb", 1)
+    monkeypatch.setattr(get_settings(), "request_max_mb", 1)
+    url = f"/projects/{world.general}/attachments"
+
+    async def unannounced() -> AsyncIterator[bytes]:
+        yield b'--b\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\n\r\n'
+        for _ in range(40):
+            yield b"x" * 64 * 1024
+        yield b"\r\n--b--\r\n"
+
+    announced = await anonymous.post(url, files={"file": ("a.txt", b"x" * 2 * 1024 * 1024)})
+    chunked = await anonymous.post(
+        url, content=unannounced(), headers={"content-type": "multipart/form-data; boundary=b"}
+    )
+    other = await anonymous.post(
+        "/memory/items", content=unannounced(), headers={"content-type": "application/json"}
+    )
+
+    # Refused as the body arrives, before authentication and before any parsing.
+    assert [response.status_code for response in (announced, chunked, other)] == [413] * 3
+    assert "limit of 1 MB" in chunked.json()["detail"]
+    # Uploads have their own limit, above the one of other requests.
+    monkeypatch.setattr(get_settings(), "upload_max_mb", 3)
+    assert (await upload(world.editor, world.general, b"x" * 2 * 1024 * 1024)).status_code == 201
 
 
 async def test_trash_requires_edit_rights_and_purge_removes_rows_and_blobs(

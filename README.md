@@ -131,6 +131,7 @@ Team conversations live next to the knowledge they are about.
 - Deleting a page or a memory item moves it to the trash for 30 days, then it is purged. A purge removes chunks and auto-extracted facts; pages citing a purged item show "source removed". Deletions in a source propagate on the next sync. Removing a connection asks whether to keep or purge what it imported.
 - Pages keep revisions that can be restored.
 - Files and attachments live in a blob store: a local volume by default, behind a small storage interface.
+- Request bodies are refused above `SYNA_REQUEST_MAX_MB` (uploads: `SYNA_UPLOAD_MAX_MB`) as they arrive, before anything parses them; a reverse proxy in front of the API should enforce the same ceiling.
 - A workspace can be exported (Markdown, JSON and attachments, with levels and citations).
 - A backup is the database dump, the blob store and the secret key. `syna backup` and `syna restore` handle it, and startup refuses to run with a secret key that cannot decrypt the stored secrets.
 

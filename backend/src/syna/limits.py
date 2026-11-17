@@ -1,0 +1,87 @@
+"""A ceiling on the size of request bodies, applied before anything reads them.
+
+Parsing a multipart form spools its files to disk before an endpoint runs,
+before authentication too, so an endpoint cannot bound an upload on its own.
+:class:`BodySizeLimitMiddleware` refuses a larger body with 413 as it arrives:
+at once when ``Content-Length`` announces it, and as soon as the bytes received
+pass the limit when it is sent in chunks. Upload routes get
+``SYNA_UPLOAD_MAX_MB`` plus room for the form around the file, every other
+request ``SYNA_REQUEST_MAX_MB``. The reverse proxy should apply the same
+ceiling (see the README).
+"""
+
+import re
+from collections.abc import Iterable
+
+from starlette.exceptions import HTTPException
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from syna.config import get_settings
+
+MB = 1024 * 1024
+# Room for the multipart envelope and the form fields around an uploaded file.
+MULTIPART_ENVELOPE = 64 * 1024
+
+
+class BodyTooLarge(HTTPException):
+    """Raised while the body is read; FastAPI lets ``HTTPException`` through body parsing."""
+
+    def __init__(self, limit_mb: int) -> None:
+        super().__init__(413, f"The request body is larger than the limit of {limit_mb} MB")
+
+
+class BodySizeLimitMiddleware:
+    def __init__(self, app: ASGIApp, *, upload_paths: Iterable[str]) -> None:
+        self.app = app
+        self.upload_paths = [re.compile(path) for path in upload_paths]
+
+    def _limit(self, path: str) -> tuple[int, int]:
+        """The limit of a path in bytes, and in megabytes for the message."""
+        settings = get_settings()
+        if any(pattern.fullmatch(path) for pattern in self.upload_paths):
+            return settings.upload_max_mb * MB + MULTIPART_ENVELOPE, settings.upload_max_mb
+        return settings.request_max_mb * MB, settings.request_max_mb
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        limit, limit_mb = self._limit(scope["path"])
+        headers = dict(scope["headers"])
+        length = headers.get(b"content-length", b"")
+        if length.isdigit() and int(length) > limit:
+            await self._refuse(scope, receive, send, limit_mb)
+            return
+
+        received = 0
+        started = False
+
+        async def counted_receive() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    raise BodyTooLarge(limit_mb)
+            return message
+
+        async def tracked_send(message: Message) -> None:
+            nonlocal started
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+
+        try:
+            await self.app(scope, counted_receive, tracked_send)
+        except BodyTooLarge:
+            if started:
+                raise
+            await self._refuse(scope, receive, send, limit_mb)
+
+    @staticmethod
+    async def _refuse(scope: Scope, receive: Receive, send: Send, limit_mb: int) -> None:
+        error = BodyTooLarge(limit_mb)
+        response = JSONResponse(
+            {"detail": error.detail}, status_code=error.status_code, headers={"Connection": "close"}
+        )
+        await response(scope, receive, send)
