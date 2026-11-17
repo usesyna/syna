@@ -5,10 +5,12 @@ import asyncio
 import uuid
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import realtime
 from syna.realtime.hub import CLOSE_TRY_AGAIN
+from syna.realtime.models import RealtimeEvent
 
 from .conftest import Actor, Api, Stream, Streams, World
 from .messaging import add_member, create_channel, join, mention, open_direct, post
@@ -377,6 +379,34 @@ async def test_a_client_that_reconnects_receives_what_it_missed_and_can_still_re
         ("message.created", "live again"),
     ]
     assert "private" not in str(frames)
+
+
+async def test_the_text_of_a_deleted_message_is_not_replayed(
+    world: World, peer: Actor, streams: Streams, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch")
+    first = await streams.connect(peer)
+    await post(world.editor, channel, "seen live")
+    cursor = (await first.expect("message.created"))["seq"]
+    await first.close()
+
+    regretted = await post(world.editor, channel, "the password is hunter2")
+    await world.editor.client.patch(
+        f"/messages/{regretted['id']}", json={"body": "the password is hunter3"}
+    )
+    await world.editor.client.delete(f"/messages/{regretted['id']}")
+    await post(world.editor, channel, "kept")
+    resumed = await streams.connect(peer, cursor=cursor)
+
+    assert resumed.hello["data"]["resumed"] is True
+    frames = (await received(db, {"peer": resumed}))["peer"]
+    assert [(f["type"], f["data"].get("message", {}).get("body")) for f in frames] == [
+        ("message.deleted", None),
+        ("message.created", "kept"),
+    ]
+    assert "hunter" not in str(frames)
+    stored = await db.scalars(select(RealtimeEvent.payload))
+    assert "hunter" not in str(stored.all())
 
 
 async def test_status_changes_reach_the_people_of_the_same_workspaces(

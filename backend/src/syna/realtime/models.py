@@ -29,7 +29,10 @@ class RealtimeEvent(Base):
     """
 
     __tablename__ = "realtime_events"
-    __table_args__ = (Index(None, "created_at"),)
+    __table_args__ = (
+        Index(None, "created_at"),
+        Index(None, "subject", postgresql_where=text("subject IS NOT NULL")),
+    )
 
     seq: Mapped[int] = mapped_column(BigInteger, Identity(always=True), unique=True)
     workspace_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -39,6 +42,8 @@ class RealtimeEvent(Base):
     # Who may receive it, resolved again at every delivery (``Recipients.to_json``).
     recipients: Mapped[dict[str, Any]] = mapped_column(JSONB)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # What the payload carries content of, so it can be forgotten with it (``forget``).
+    subject: Mapped[str | None] = mapped_column(String(100))
 
 
 class RealtimeConnection(Base):

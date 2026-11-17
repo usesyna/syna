@@ -343,15 +343,26 @@ async def _emit(
 
 
 async def _publish(
-    session: AsyncSession, conversation: Conversation, type: str, data: dict[str, Any]
+    session: AsyncSession,
+    conversation: Conversation,
+    type: str,
+    data: dict[str, Any],
+    *,
+    subject: str | None = None,
 ) -> None:
-    await realtime.publish(session, type, data, recipients(conversation))
+    await realtime.publish(session, type, data, recipients(conversation), subject=subject)
+
+
+def _subject(message: Message) -> str:
+    """Names the stored events that carry the text of a message."""
+    return f"message:{message.id}"
 
 
 async def _publish_message(
     session: AsyncSession, conversation: Conversation, type: str, message: Message
 ) -> None:
-    await _publish(session, conversation, type, {"message": await serialize_one(session, message)})
+    data = {"message": await serialize_one(session, message)}
+    await _publish(session, conversation, type, data, subject=_subject(message))
 
 
 async def _publish_thread(session: AsyncSession, conversation: Conversation, root: Message) -> None:
@@ -623,6 +634,8 @@ async def delete_message(
         await session.flush()
 
     await _emit(session, conversation, message, "message.delete")
+    # Its text is not replayed to a client that resumes either.
+    await realtime.forget(session, _subject(message))
     await _publish(
         session,
         conversation,

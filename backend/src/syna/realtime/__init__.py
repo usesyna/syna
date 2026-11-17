@@ -31,6 +31,8 @@ Publishing, with the session of the change:
   commit (the reason is in its documentation).
 * :func:`publish_ephemeral`: an event for whoever is connected (typing,
   presence): small, not stored, without a sequence.
+* :func:`forget`: remove the stored events published with a ``subject`` when
+  the content they carry is deleted, so that a replay never brings it back.
 
 Both are sent when the transaction commits and vanish if it rolls back. A
 payload is the same for every recipient: never put in it what only some of
@@ -93,7 +95,7 @@ workspace.
 
 from syna.realtime.hub import Hub, client_message, hub
 from syna.realtime.presence import HEARTBEAT_INTERVAL, Presence, presence_of
-from syna.realtime.publishing import EVENT_RETENTION, publish, publish_ephemeral
+from syna.realtime.publishing import EVENT_RETENTION, forget, publish, publish_ephemeral
 from syna.realtime.recipients import (
     Recipients,
     register_recipients,
@@ -111,6 +113,7 @@ __all__ = [
     "Presence",
     "Recipients",
     "client_message",
+    "forget",
     "hub",
     "presence_of",
     "publish",

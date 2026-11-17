@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pydantic_core import to_jsonable_python
-from sqlalchemy import func, insert, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.realtime.models import RealtimeEvent
@@ -57,8 +57,18 @@ async def notify(session: AsyncSession, message: dict[str, Any]) -> None:
     await session.execute(select(func.pg_notify(CHANNEL, payload)))
 
 
-async def publish(session: AsyncSession, type: str, data: Any, recipients: Recipients) -> int:
+async def publish(
+    session: AsyncSession,
+    type: str,
+    data: Any,
+    recipients: Recipients,
+    *,
+    subject: str | None = None,
+) -> int:
     """Publish a durable event in the transaction of the change; returns its sequence.
+
+    Name a ``subject`` when the payload carries content that can be deleted (the
+    text of a message): :func:`forget` then removes the event with it.
 
     Call it after the last write of the change, right before the commit: it
     takes a lock held until the transaction ends, so that sequences are
@@ -76,11 +86,18 @@ async def publish(session: AsyncSession, type: str, data: Any, recipients: Recip
             type=type,
             recipients=recipients.to_json(),
             payload=to_jsonable_python(data),
+            subject=subject,
         )
         .returning(RealtimeEvent.seq)
     )
     await notify(session, {"k": "event", "seq": seq})
     return seq
+
+
+async def forget(session: AsyncSession, subject: str) -> None:
+    """Remove the stored events of a subject: its content was deleted and must not be
+    replayed to a client that resumes. Publish what happened to it afterwards."""
+    await session.execute(delete(RealtimeEvent).where(RealtimeEvent.subject == subject))
 
 
 async def publish_ephemeral(

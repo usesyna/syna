@@ -59,6 +59,7 @@ def upgrade() -> None:
         sa.Column("type", sa.String(length=64), nullable=False),
         sa.Column("recipients", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("payload", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("subject", sa.String(length=100), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -76,6 +77,13 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_realtime_events_created_at"), "realtime_events", ["created_at"], unique=False
+    )
+    op.create_index(
+        op.f("ix_realtime_events_subject"),
+        "realtime_events",
+        ["subject"],
+        unique=False,
+        postgresql_where=sa.text("subject IS NOT NULL"),
     )
 
 
