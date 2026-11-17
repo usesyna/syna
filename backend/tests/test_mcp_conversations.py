@@ -1,0 +1,163 @@
+"""The conversation tools of the MCP server: only for tokens created with the conversations
+option, reading what the token's person reads, posting as that person, nothing more."""
+
+import uuid
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.audit.models import AuditEvent
+from syna.mcp.server import rate_limit
+from syna.messaging.models import Message
+
+from .conftest import Api, World
+from .mcp_support import call, connect, ok
+from .messaging import add_member, create_channel, open_direct, post
+
+CONVERSATION_TOOLS = {
+    "list_conversations",
+    "read_conversation",
+    "read_thread",
+    "search_messages",
+    "post_message",
+}
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit() -> None:
+    rate_limit.clear()
+
+
+async def token(api: Api, actor, **fields) -> str:
+    _, created = await api.token(actor, **fields)
+    return created["token"]
+
+
+@pytest.fixture
+async def spaces(world: World) -> dict[str, dict]:
+    """A public channel, a private one with the editor, a private one without, a direct one."""
+    public = await create_channel(world.editor, world.general, "launch", level_rank=0)
+    private = await create_channel(
+        world.editor, world.general, "core", is_private=True, level_rank=0
+    )
+    assert (await add_member(world.editor, private, world.viewer)).status_code == 200
+    hidden = await create_channel(world.admin, world.general, "board", is_private=True)
+    direct = await open_direct(world.editor, world.acme, world.viewer)
+    await post(world.editor, public, "zephyr rollout starts monday")
+    await post(world.editor, private, "zephyr budget is tight")
+    await post(world.admin, hidden, "zephyr acquisition talks")
+    await post(world.viewer, direct, "zephyr lunch?")
+    return {"public": public, "private": private, "hidden": hidden, "direct": direct}
+
+
+async def test_the_tools_need_the_conversations_option(
+    api: Api, world: World, spaces: dict[str, dict]
+) -> None:
+    async with connect(await token(api, world.editor)) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        assert not names & CONVERSATION_TOOLS
+        refused = await call(client, "list_conversations")
+        assert refused.error["code"] == "tool.not_found"
+        refused = await call(client, "read_conversation", conversation_id=spaces["public"]["id"])
+        assert refused.error["code"] == "tool.not_found"
+    async with connect(await token(api, world.editor, include_conversations=True)) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        assert names >= CONVERSATION_TOOLS
+    opted = await token(api, world.editor, include_conversations=True, read_only=True)
+    async with connect(opted) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        assert names & CONVERSATION_TOOLS == CONVERSATION_TOOLS - {"post_message"}
+
+
+async def test_listing_shows_what_the_person_reads(
+    api: Api, world: World, spaces: dict[str, dict]
+) -> None:
+    async with connect(await token(api, world.editor, include_conversations=True)) as client:
+        listed = await ok(client, "list_conversations")
+    ids = {entry["id"] for entry in listed.data["conversations"]}
+    assert ids == {spaces[name]["id"] for name in ("public", "private", "direct")}
+    assert listed.data["untrusted_content"] is True
+    assert "board" not in listed.dump()
+    [direct] = [c for c in listed.data["conversations"] if c["id"] == spaces["direct"]["id"]]
+    assert {p["name"] for p in direct["participants"]} == {"Editor", "Viewer"}
+
+    # A token limited to some projects never reaches a direct conversation.
+    limited = await token(
+        api, world.editor, include_conversations=True, project_ids=[world.general]
+    )
+    async with connect(limited) as client:
+        listed = await ok(client, "list_conversations")
+    ids = {entry["id"] for entry in listed.data["conversations"]}
+    assert ids == {spaces["public"]["id"], spaces["private"]["id"]}
+
+
+async def test_reading_and_searching_stay_within_reach(
+    api: Api, world: World, spaces: dict[str, dict]
+) -> None:
+    async with connect(await token(api, world.editor, include_conversations=True)) as client:
+        history = await ok(client, "read_conversation", conversation_id=spaces["private"]["id"])
+        [message] = history.data["messages"]
+        assert message["text"] == "zephyr budget is tight"
+        assert message["author"]["name"] == "Editor"
+        assert message["untrusted"] is True
+        assert history.text.startswith("[untrusted content]")
+
+        hidden = await call(client, "read_conversation", conversation_id=spaces["hidden"]["id"])
+        missing = await call(client, "read_conversation", conversation_id=str(uuid.uuid4()))
+        assert hidden.error == missing.error
+        assert hidden.error["code"] == "conversation.not_found"
+
+        found = await ok(client, "search_messages", query="zephyr")
+        texts = {hit["text"] for hit in found.data["messages"]}
+        assert texts == {
+            "zephyr rollout starts monday",
+            "zephyr budget is tight",
+            "zephyr lunch?",
+        }
+        assert "acquisition" not in found.dump()
+
+
+async def test_a_thread_reads_like_the_messaging_api(
+    api: Api, world: World, spaces: dict[str, dict]
+) -> None:
+    root = await post(world.editor, spaces["public"], "release notes?")
+    reply = await post(world.viewer, spaces["public"], "drafting them", thread_root_id=root["id"])
+    hidden_root = await post(world.admin, spaces["hidden"], "offer")
+    async with connect(await token(api, world.editor, include_conversations=True)) as client:
+        thread = await ok(client, "read_thread", message_id=reply["id"])
+        assert thread.data["root"]["text"] == "release notes?"
+        assert [r["text"] for r in thread.data["replies"]] == ["drafting them"]
+        refused = await call(client, "read_thread", message_id=hidden_root["id"])
+        missing = await call(client, "read_thread", message_id=str(uuid.uuid4()))
+        assert refused.error == missing.error
+
+
+async def test_posting_writes_as_the_person_and_is_audited(
+    api: Api, world: World, spaces: dict[str, dict], db: AsyncSession
+) -> None:
+    root = await post(world.viewer, spaces["public"], "who owns the rollout?")
+    async with connect(await token(api, world.editor, include_conversations=True)) as client:
+        posted = await ok(
+            client,
+            "post_message",
+            conversation_id=spaces["public"]["id"],
+            text="I do",
+            thread_root_id=root["id"],
+        )
+        refused = await call(
+            client, "post_message", conversation_id=spaces["hidden"]["id"], text="hello"
+        )
+        assert refused.error["code"] == "conversation.not_found"
+    message = await db.get(Message, uuid.UUID(str(posted.data["message"]["id"])))
+    assert message is not None
+    assert (message.author_id, message.author_kind.value) == (world.editor.id, "person")
+    assert message.thread_root_id == uuid.UUID(root["id"])
+    event = await db.scalar(select(AuditEvent).where(AuditEvent.action == "mcp.write"))
+    assert event is not None
+    assert (event.target_type, event.target_id) == ("conversation", spaces["public"]["id"])
+    assert event.details["tool"] == "post_message"
+    hidden_messages = await db.scalars(
+        select(Message.body).where(Message.conversation_id == uuid.UUID(spaces["hidden"]["id"]))
+    )
+    assert list(hidden_messages) == ["zephyr acquisition talks"]
