@@ -599,5 +599,28 @@
       "limit": "Questo spazio di lavoro ha raggiunto il limite di emoji personalizzate. Rimuovine una che non usi più per aggiungerne un'altra.",
       "throttled": "Troppi caricamenti in poco tempo. Riprova tra {{seconds}} secondi."
     }
+  },
+  "outside": {
+    "title": "Notifiche e anteprime dei link",
+    "lead": "Cosa delle conversazioni arriva alle e-mail, ai telefoni e ad altri siti.",
+    "limit": "Cosa possono mostrare le e-mail e le notifiche push",
+    "default": "Cosa mostrano se nessuno sceglie diversamente",
+    "texts": {
+      "summary": "Chi e dove",
+      "full": "Anche il testo"
+    },
+    "limitHelp": {
+      "summary": "Nessun testo di messaggi o commenti esce dallo spazio di lavoro in questo modo, qualunque cosa scelgano le persone.",
+      "full": "Ognuno può scegliere di ricevere il testo di ciò di cui viene avvisato."
+    },
+    "defaultHelp": {
+      "summary": "Chi vuole il testo lo attiva nelle proprie impostazioni delle notifiche.",
+      "full": "Chi preferisce meno lo disattiva nelle proprie impostazioni delle notifiche."
+    },
+    "previews": "Mostra le anteprime dei link",
+    "previewsHelp": "Il server legge titolo e descrizione delle pagine pubbliche citate nei messaggi.",
+    "integrationPreviews": "Anche per i link pubblicati da bot e webhook",
+    "integrationPreviewsHelp": "Se disattivato, un'integrazione non può far leggere al server gli indirizzi che sceglie.",
+    "saved": "Impostazioni salvate"
   }
 }

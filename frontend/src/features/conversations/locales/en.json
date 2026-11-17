@@ -599,5 +599,28 @@
       "limit": "This workspace has reached its limit of custom emoji. Remove one you no longer use to add another.",
       "throttled": "Too many uploads in a short time. Try again in {{seconds}} seconds."
     }
+  },
+  "outside": {
+    "title": "Notifications and link previews",
+    "lead": "What of the conversations reaches e-mail, phones and other sites.",
+    "limit": "What e-mails and push notifications may show",
+    "default": "What they show unless someone chooses otherwise",
+    "texts": {
+      "summary": "Who and where",
+      "full": "The text too"
+    },
+    "limitHelp": {
+      "summary": "No text of a message or a comment leaves the workspace that way, whatever people choose.",
+      "full": "People may choose to receive the text of what they are notified about."
+    },
+    "defaultHelp": {
+      "summary": "Who wants the text turns it on in their own notification settings.",
+      "full": "Who prefers less turns it off in their own notification settings."
+    },
+    "previews": "Show previews of links",
+    "previewsHelp": "The server fetches the title and description of public pages linked in messages.",
+    "integrationPreviews": "Also for links posted by bots and webhooks",
+    "integrationPreviewsHelp": "Off, an integration cannot make the server fetch the addresses it chooses.",
+    "saved": "Settings saved"
   }
 }

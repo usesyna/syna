@@ -486,6 +486,35 @@ test('who may invite guests follows the workspace setting, chosen under People',
   await choose(/^Admins Only owners/, 'Only admins invite guests now')
 })
 
+test('an admin chooses what notifications show and whether links get previews', async () => {
+  await adaPage.goto(`/w/${slug}/settings`)
+  const section = adaPage.getByRole('region', { name: 'Notifications and link previews' })
+  const limit = section.getByRole('group', { name: 'What e-mails and push notifications may show' })
+  const previews = section.getByRole('switch', { name: 'Show previews of links' })
+  await expect(previews).toBeChecked()
+
+  // Lowering the ceiling: no text leaves by e-mail or push, and there is no default to pick.
+  await limit.getByRole('radio', { name: /^Who and where/ }).click()
+  await expect(adaPage.getByText('Settings saved', { exact: true }).first()).toBeVisible()
+  await previews.click()
+  await expect(previews).not.toBeChecked()
+  await adaPage.reload()
+  await expect(limit.getByRole('radio', { name: /^Who and where/ })).toBeChecked()
+  await expect(
+    section.getByRole('group', { name: 'What they show unless someone chooses otherwise' }),
+  ).toHaveCount(0)
+  await expect(previews).not.toBeChecked()
+  await expect(section.getByRole('switch', { name: /bots and webhooks/ })).toHaveCount(0)
+
+  // Back as it was, for what follows.
+  await limit.getByRole('radio', { name: /^The text too/ }).click()
+  await expect(
+    section.getByRole('group', { name: 'What they show unless someone chooses otherwise' }),
+  ).toBeVisible()
+  await previews.click()
+  await expect(previews).toBeChecked()
+})
+
 test('screens of the notification centre', async () => {
   test.skip(!SHOTS, 'screenshots are written only when SYNA_E2E_SHOTS is set')
   await open(idaPage, `/w/${slug}`)
