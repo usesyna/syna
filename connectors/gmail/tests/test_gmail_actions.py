@@ -12,9 +12,11 @@ import syna_connector_google_common
 from gmail_fakes import GMAIL, MAILBOX, SYNA, connect, gmail, listing, message, thread
 from pydantic import ValidationError
 from syna_connector_gmail import DraftReply, GmailConnector
+from syna_connector_gmail.actions import CreateDraftReplyInput
+from syna_connector_gmail.mapping import thread_item
 from syna_connector_google_common.testing import TOKEN_URL, jwt_parts
 from syna_connector_sdk import ConnectorError, InvalidConfigurationError
-from syna_connector_sdk.testing import MockSource
+from syna_connector_sdk.testing import MockSource, target_finds
 
 DRAFTS = f"{GMAIL}/drafts"
 CONVERSATION = thread(
@@ -166,3 +168,10 @@ def test_no_send_endpoint_exists_in_the_code():
     for package in (syna_connector_gmail, syna_connector_google_common):
         for module in Path(package.__file__).parent.glob("*.py"):
             assert "/send" not in module.read_text(), f"{module.name} mentions a send endpoint"
+
+
+def test_a_draft_names_the_imported_conversation_it_replies_in():
+    (draft,) = GmailConnector.actions()
+    (target,) = draft.targets(CreateDraftReplyInput(thread_id="18c1a", body="Thanks"))
+    assert target_finds(target, thread_item(CONVERSATION, MAILBOX, {SYNA: "Syna"}))
+    assert not target_finds(target, thread_item(thread("18c1b"), MAILBOX, {SYNA: "Syna"}))

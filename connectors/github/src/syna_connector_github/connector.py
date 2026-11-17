@@ -27,7 +27,7 @@ from syna_connector_sdk import (
     verify_hmac_sha256,
 )
 
-from .actions import AddCommentInput, AddedComment, CreatedIssue, CreateIssueInput
+from .actions import AddCommentInput, AddedComment, CreatedIssue, CreateIssueInput, commented
 from .config import GitHubConfig, GitHubSecrets
 from .mapping import Repository, comment_item, is_pull_request_comment, issue_item
 from .version import __version__
@@ -170,7 +170,7 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         )
         return CreatedIssue(number=created["number"], url=created["html_url"])
 
-    @action(description="Add a comment to an issue or a pull request.")
+    @action(description="Add a comment to an issue or a pull request.", target=commented)
     async def add_comment(self, ctx: GitHubContext, input: AddCommentInput) -> AddedComment:
         created = await self._write(
             ctx,

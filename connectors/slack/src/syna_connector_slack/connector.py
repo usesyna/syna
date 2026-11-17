@@ -25,7 +25,7 @@ from syna_connector_sdk import (
     action,
 )
 
-from .actions import PostedMessage, PostMessageInput, plain_text
+from .actions import PostedMessage, PostMessageInput, plain_text, replied
 from .api import (
     INVITE_FIX,
     PAGE_SIZE,
@@ -421,7 +421,10 @@ class SlackConnector(Connector[SlackConfig, SlackSecrets]):
         item = Renderer(workspace, channel, users).day_item(day, plain)
         return [ItemUpsert(item)] if item else [ItemDelete(day_item_id(channel.id, day))]
 
-    @action(description="Post a message to a channel of the connection, or in one of its threads.")
+    @action(
+        description="Post a message to a channel of the connection, or in one of its threads.",
+        target=replied,
+    )
     async def post_message(self, ctx: SlackContext, input: PostMessageInput) -> PostedMessage:
         channel_id = await self._resolve(ctx, input.channel)
         body: dict[str, Any] = {"channel": channel_id, "text": plain_text(input.text)}
