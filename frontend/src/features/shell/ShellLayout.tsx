@@ -23,6 +23,10 @@ import { isAdminRole, personalWorkspace, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
+import { ConversationsRuntime } from '@/features/conversations/ConversationsRuntime'
+import { withConversations } from '@/features/conversations/PaletteConversations'
+import { ConversationsSection } from '@/features/conversations/sidebar/ConversationsSection'
+import { useConversationCommands } from '@/features/conversations/useConversationCommands'
 import { ActivityDock } from '@/features/files/ActivityDock'
 import { useImportCommands } from '@/features/imports/useImportCommands'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
@@ -49,6 +53,9 @@ import { useShell } from './ShellContext'
 import { ShellPageContext } from './WorkspaceContext'
 import type { ShellPageValue, TopBarSlots } from './WorkspaceContext'
 import { useWorkspaceLabel } from './workspaceLabel'
+
+// ⌘K finds conversations and people too, before pages and memories.
+const ShellPaletteSearch = withConversations(PaletteSearch)
 
 /** The signed-in app: sidebar, top bar and the page of the current route. */
 export function ShellLayout() {
@@ -112,6 +119,7 @@ export function ShellLayout() {
   const whiteboardCommands = useWhiteboardCommands(workspace, pathname)
   const whiteboards = useWhiteboardCreator(workspace)
   const importCommands = useImportCommands(workspace, pathname)
+  const conversationCommands = useConversationCommands(workspace)
 
   if (!workspace || !pageValue) {
     // Every account has a personal workspace; this only happens if it was removed.
@@ -209,6 +217,7 @@ export function ShellLayout() {
     })
 
   const commands: PaletteCommand[] = [
+    ...conversationCommands,
     ...pageCommands,
     ...whiteboardCommands,
     ...importCommands,
@@ -286,7 +295,7 @@ export function ShellLayout() {
     <ShellPageContext.Provider value={pageValue}>
       <AppShell
         commands={commands}
-        paletteSearch={PaletteSearch}
+        paletteSearch={ShellPaletteSearch}
         sidebar={
           <Sidebar
             workspace={{ id: workspace.id, name: workspaceName }}
@@ -297,6 +306,7 @@ export function ShellLayout() {
             }}
             onCreateWorkspace={() => setCreatingWorkspace(true)}
             nav={nav}
+            conversations={isPersonal ? undefined : <ConversationsSection workspace={workspace} />}
             projects={sidebarProjects}
             onCreateProject={
               isAdminRole(workspace.role) ? () => setCreatingProject(true) : undefined
@@ -337,6 +347,7 @@ export function ShellLayout() {
         onOpenChange={setCreatingProject}
       />
       <ActivityDock />
+      {isPersonal ? null : <ConversationsRuntime workspace={workspace} />}
     </ShellPageContext.Provider>
   )
 }

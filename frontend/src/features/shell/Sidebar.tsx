@@ -108,6 +108,8 @@ interface SidebarProps {
   onWorkspaceSelect?: (id: string) => void
   onCreateWorkspace?: () => void
   nav: SidebarNavItem[]
+  /** A section of its own under the navigation, such as the conversations of the workspace. */
+  conversations?: ReactNode
   projects: SidebarProject[]
   onCreateProject?: () => void
   /** Shows placeholder rows while the projects load. */
@@ -145,6 +147,7 @@ export function Sidebar({
   onWorkspaceSelect,
   onCreateWorkspace,
   nav,
+  conversations,
   projects,
   onCreateProject,
   projectsLoading = false,
@@ -203,6 +206,8 @@ export function Sidebar({
             </Link>
           ))}
         </nav>
+
+        {conversations}
 
         <SectionHead
           title={t('shell.projects')}
