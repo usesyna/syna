@@ -28,6 +28,10 @@ export default {
           path: 'levels',
           lazy: async () => ({ Component: (await import('./LevelsPage')).LevelsPage }),
         },
+        {
+          path: 'activity',
+          lazy: async () => ({ Component: (await import('./ActivityPage')).ActivityPage }),
+        },
       ],
     },
   ],
