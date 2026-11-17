@@ -69,8 +69,10 @@ BATCH_LIMIT = 50
 # Items looked at in one batch, matching the conditions or not.
 BATCH_SCAN = 500
 BATCH_WINDOW = timedelta(days=7)
-# A run left ``running`` this long belongs to a worker that died: it can be taken over.
-STALE_RUN = timedelta(minutes=30)
+# A run belongs to its worker this long after it last showed progress (``actions.renew_lease``);
+# past it, the worker died: a redelivery takes it over, or the sweeper runs it again.
+RUN_LEASE = timedelta(minutes=15)
+ABANDONED_BATCH = 100
 
 RUN_TASK = "automations.run_rule"
 
@@ -304,6 +306,7 @@ async def _claim(
             status=RunStatus.RUNNING,
             target_type=target_type,
             target_id=target_id,
+            lease_until=func.now() + RUN_LEASE,
         )
         .on_conflict_do_nothing(index_elements=["rule_id", "dedupe_key"])
         .returning(AutomationRun.id)
@@ -316,15 +319,14 @@ async def _claim(
         )
         if existing is None:
             return None
-        stale = (
-            existing.status is RunStatus.RUNNING
-            and existing.created_at < datetime.now(UTC) - STALE_RUN
-        )
+        held_until = existing.lease_until or existing.created_at + RUN_LEASE
+        stale = existing.status is RunStatus.RUNNING and held_until < datetime.now(UTC)
         if existing.status is not RunStatus.FAILED and not stale:
             return None
         existing.status = RunStatus.RUNNING
         existing.attempts += 1
         existing.error = None
+        existing.lease_until = datetime.now(UTC) + RUN_LEASE
         run_id = existing.id
     else:
         run_id = inserted
@@ -522,6 +524,7 @@ async def run_rule(
         rule = await session.get(AutomationRule, rule_id, populate_existing=True)
         assert rule is not None
         ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=False)
+        ctx.run_id, ctx.lease = run_id, RUN_LEASE
         batch, exhausted = False, False
         try:
             if action in MODEL_ACTIONS and ctx.budget_left <= 0:
@@ -604,6 +607,56 @@ async def _failed(
         )
         return True
     return False
+
+
+# --- Abandoned runs ---------------------------------------------------------------
+
+ABANDONED = "The run stopped before it finished (its worker ended): it is run again."
+
+
+async def recover_abandoned(session: AsyncSession) -> int:
+    """Fail the runs whose worker died, and queue each of them again; returns how many.
+
+    The new attempt takes the run over (``_claim``). An outward action it had
+    sent without knowing the answer is not sent again (``actions.connection_action``).
+    """
+    runs = list(
+        await session.scalars(
+            select(AutomationRun)
+            .where(
+                AutomationRun.status == RunStatus.RUNNING,
+                func.coalesce(AutomationRun.lease_until, AutomationRun.created_at + RUN_LEASE)
+                < func.now(),
+            )
+            .order_by(AutomationRun.created_at)
+            .limit(ABANDONED_BATCH)
+            .with_for_update(skip_locked=True)
+        )
+    )
+    for run in runs:
+        run.status = RunStatus.FAILED
+        run.error = ABANDONED
+        run.finished_at = datetime.now(UTC)
+        rule = await session.get(AutomationRule, run.rule_id)
+        if rule is None:
+            continue
+        item_id = run.target_id if run.target_type == "memory_item" else None
+        page_id = run.target_id if run.target_type == "page" else None
+        key = None
+        if run.trigger in ("schedule", "manual"):
+            key = run.dedupe_key.split(":", 1)[1]
+        await jobs.enqueue(
+            session,
+            RUN_TASK,
+            idempotency_key=job_key(rule, run.trigger, item_id=item_id, page_id=page_id, key=key),
+            rule_id=rule.id,
+            trigger=run.trigger,
+            item_id=item_id,
+            page_id=page_id,
+            key=key,
+        )
+    await session.flush()
+    return len(runs)
 
 
 # --- Dry run --------------------------------------------------------------------

@@ -17,7 +17,7 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,7 +46,7 @@ from syna.automations.schemas import (
     RuleSummariseAction,
 )
 from syna.connections import service as connections
-from syna.connections.errors import ConnectionFailure
+from syna.connections.errors import ConnectionFailure, ProblemCode
 from syna.connections.models import Connection, ConnectionState
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -111,6 +111,9 @@ class RunContext:
     cost: Decimal | None = None
     # What a dry run would have written.
     preview: dict[str, Any] = field(default_factory=dict)
+    # The run this is (None in a dry run), and how long a sign of progress keeps it.
+    run_id: uuid.UUID | None = None
+    lease: timedelta = timedelta(minutes=15)
     # A batch: the last item looked at, and whether items remain after it.
     checkpoint: tuple[datetime, uuid.UUID] | None = None
     more: bool = False
@@ -250,6 +253,7 @@ async def ask(
     """One model call on ``sources``; the parsed JSON, or None when it is not an object."""
     if not await reserve_model_call(ctx.workspace.id, ctx.budget_limit):
         raise BudgetExhausted()
+    await renew_lease(ctx)
     per_source = max(2_000, min(MAX_SOURCE_CHARS, MAX_SOURCES_CHARS // max(len(sources), 1)))
     prompt = "\n\n".join([task, *(_source_block(source, per_source) for source in sources)])
     try:
@@ -568,35 +572,111 @@ async def connection_action(ctx: RunContext, item: MemoryItem) -> None:
     if ctx.dry_run:
         ctx.written += 1
         return
+    key = f"{ctx.run_id}:{item.id}"
+    earlier = await _start_outward(ctx, connection.id, key)
+    if earlier == "done":
+        return ctx.skip("duplicate")
+    if earlier == "started":
+        raise ActionFailed(
+            "An earlier attempt sent this action and stopped before the source answered: it may "
+            "have been delivered, so it is not sent again. Check the source."
+        )
+    await renew_lease(ctx)
     try:
         with rule_writes():
             output = await connections.run_action(
                 ctx.session, ctx.principal, connection.id, action.action, inputs
             )
     except ConnectionFailure as failure:
+        if failure.problem.code in NOT_DELIVERED:
+            await _settle_outward(key, None)
         # The failure was audited by the connection: keep that record.
         await ctx.session.commit()
         raise ActionFailed(f"The connection refused the action: {failure.detail}") from None
-    except ApiError as refused:
-        if refused.code != TARGET_NOT_FOUND:
-            raise ActionFailed(f"The action could not run: {refused.detail}") from None
-        # The owner cannot read what the action would change (or it was never imported).
-        return ctx.skip("no_access")
     except HTTPException as refused:
+        # Refused before it reached the source: nothing was sent.
+        await _settle_outward(key, None)
+        if isinstance(refused, ApiError) and refused.code == TARGET_NOT_FOUND:
+            # The owner cannot read what the action would change (or it was never imported).
+            return ctx.skip("no_access")
         raise ActionFailed(f"The action could not run: {refused.detail}") from None
     url = output.get("url")
-    if isinstance(url, str) and url:
-        # When the source sends it back, it triggers no rule (``origin.imported_echo``).
-        ctx.session.add(
-            AutomationOutboundWrite(
+    # Its address there: when the source sends it back, it triggers no rule (``origin``).
+    await _settle_outward(key, url if isinstance(url, str) and url else "")
+    ctx.written += 1
+
+
+# A source that answered with one of these did not carry the action out.
+NOT_DELIVERED = frozenset(
+    {
+        ProblemCode.AUTHENTICATION_FAILED,
+        ProblemCode.PERMISSION_DENIED,
+        ProblemCode.INVALID_CONFIGURATION,
+        ProblemCode.CHECK_FAILED,
+        ProblemCode.RATE_LIMITED,
+        ProblemCode.UNSUPPORTED,
+        ProblemCode.CONNECTOR_MISSING,
+        ProblemCode.SECRETS_UNREADABLE,
+        ProblemCode.INVALID_INPUT,
+    }
+)
+
+
+async def _start_outward(ctx: RunContext, connection_id: uuid.UUID, key: str) -> str | None:
+    """Record an action as sent before sending it, in a transaction of its own.
+
+    Returns None when it is new; else the status of the earlier attempt of the
+    same run on the same item: ``done``, or ``started`` (it may have been delivered).
+    """
+    async with SessionLocal() as session:
+        started = await session.scalar(
+            insert(AutomationOutboundWrite)
+            .values(
                 workspace_id=ctx.workspace.id,
                 rule_id=ctx.rule.id,
-                connection_id=connection.id,
-                url=url,
+                connection_id=connection_id,
+                key=key,
+                status="started",
             )
+            .on_conflict_do_nothing(index_elements=["key"])
+            .returning(AutomationOutboundWrite.id)
         )
-        await ctx.session.flush()
-    ctx.written += 1
+        earlier = None
+        if started is None:
+            earlier = await session.scalar(
+                select(AutomationOutboundWrite.status).where(AutomationOutboundWrite.key == key)
+            )
+        await session.commit()
+    return earlier
+
+
+async def _settle_outward(key: str, url: str | None) -> None:
+    """The source answered: done (with its address there), or None: nothing was sent."""
+    async with SessionLocal() as session:
+        if url is None:
+            await session.execute(
+                delete(AutomationOutboundWrite).where(AutomationOutboundWrite.key == key)
+            )
+        else:
+            await session.execute(
+                update(AutomationOutboundWrite)
+                .where(AutomationOutboundWrite.key == key)
+                .values(status="done", url=url or None)
+            )
+        await session.commit()
+
+
+async def renew_lease(ctx: RunContext) -> None:
+    """The run is making progress: its worker keeps it (``engine.RUN_LEASE``)."""
+    if ctx.run_id is None:
+        return
+    async with SessionLocal() as session:
+        await session.execute(
+            update(AutomationRun)
+            .where(AutomationRun.id == ctx.run_id)
+            .values(lease_until=func.now() + ctx.lease)
+        )
+        await session.commit()
 
 
 ITEM_ACTIONS = {

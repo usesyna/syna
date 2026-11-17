@@ -16,7 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events
 from syna.audit.models import AuditEvent
 from syna.automations import engine, schedule, triggers
-from syna.automations.models import AutomationRule, RunStatus
+from syna.automations.models import (
+    AutomationOutboundWrite,
+    AutomationRule,
+    AutomationRun,
+    RunStatus,
+)
 from syna.automations.schemas import RuleScheduleTrigger
 from syna.connections import engine as connections_engine
 from syna.connections import service as connections_service
@@ -1255,3 +1260,106 @@ async def test_scheduled_batches_skip_no_matching_item(
     await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
     await run_due()
     assert sum(run.written_count for run in await runs_of(rule["id"])) == 3
+
+
+async def _abandoned(rule_id: str, item: MemoryItem) -> uuid.UUID:
+    """A run a dead worker left running on an item, its lease over."""
+    async with SessionLocal() as session:
+        run = AutomationRun(
+            rule_id=uuid.UUID(rule_id),
+            workspace_id=item.workspace_id,
+            trigger="memory_item",
+            dedupe_key=f"item:{item.id}:{item.content_hash}",
+            status=RunStatus.RUNNING,
+            target_type="memory_item",
+            target_id=item.id,
+            lease_until=datetime.now(UTC) - timedelta(seconds=1),
+        )
+        session.add(run)
+        await session.commit()
+        return run.id
+
+
+async def test_runs_left_running_by_a_dead_worker_are_run_again(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Summaries",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    redelivered = await note(db, world.admin, world.general, "Plan", LONG)
+    await db.commit()
+    await _abandoned(rule["id"], redelivered)
+    # The job comes again soon after: the run is taken over, not dropped.
+    await run_due()
+    assert (await item_of(redelivered.id)).summary is not None
+
+    # No job at all: the sweeper finds the run and queues it again.
+    await world.admin.client.patch(f"/automation-rules/{rule['id']}", json={"enabled": False})
+    lost = await note(db, world.admin, world.general, "Budget", LONG)
+    await db.commit()
+    await run_due()
+    await world.admin.client.patch(f"/automation-rules/{rule['id']}", json={"enabled": True})
+    await _abandoned(rule["id"], lost)
+    async with SessionLocal() as session:
+        assert await engine.recover_abandoned(session) == 1
+        await session.commit()
+    await run_due()
+    assert (await item_of(lost.id)).summary is not None
+    [run] = [run for run in await runs_of(rule["id"]) if run.target_id == lost.id]
+    assert (run.status, run.attempts) == (RunStatus.SUCCEEDED, 2)
+
+
+async def test_an_action_that_may_have_been_delivered_is_not_sent_again(
+    world: World, scenario: Scenario, db: AsyncSession
+) -> None:
+    from .test_connections_api import activate
+    from .test_connections_api import create as create_connection
+
+    await only_defaults(world.acme)
+    connection = await activate(world.admin, await create_connection(world.admin, world.acme))
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Copy",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "copy me"},
+        action={
+            "type": "connection_action",
+            "connection_id": connection["id"],
+            "action": "create_note",
+            "inputs": {"title": "{{item.title}}"},
+        },
+    )
+    await world.admin.client.patch(f"/automation-rules/{rule['id']}", json={"enabled": False})
+    item = await note(db, world.admin, world.general, "Plan", "Please copy me.")
+    await db.commit()
+    await run_due()
+    await world.admin.client.patch(f"/automation-rules/{rule['id']}", json={"enabled": True})
+    # The worker sent the action, then died before it knew the answer.
+    run_id = await _abandoned(rule["id"], item)
+    async with SessionLocal() as session:
+        session.add(
+            AutomationOutboundWrite(
+                workspace_id=item.workspace_id,
+                rule_id=uuid.UUID(rule["id"]),
+                connection_id=uuid.UUID(connection["id"]),
+                key=f"{run_id}:{item.id}",
+                status="started",
+            )
+        )
+        await session.commit()
+        assert await engine.recover_abandoned(session) == 1
+        await session.commit()
+    await run_due()
+
+    assert scenario.actions_run == []
+    [run] = await runs_of(rule["id"])
+    assert run.status is RunStatus.FAILED
+    assert "may have been delivered" in (run.error or "")

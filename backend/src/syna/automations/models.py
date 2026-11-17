@@ -109,6 +109,8 @@ class AutomationRun(Base):
     status: Mapped[RunStatus] = mapped_column(string_enum(RunStatus, "status"))
     target_type: Mapped[str | None] = mapped_column(String(16))
     target_id: Mapped[uuid.UUID | None] = mapped_column()
+    # Until when the worker running it holds it; past it, the run was abandoned.
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     read_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     written_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     # Reason -> how many: confidentiality, no_access, unchanged, duplicate, ...
@@ -157,7 +159,7 @@ class AutomationOutboundWrite(Base):
     """
 
     __tablename__ = "automation_outbound_writes"
-    __table_args__ = (Index(None, "connection_id", "url"),)
+    __table_args__ = (Index(None, "connection_id", "url"), UniqueConstraint("key"))
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     rule_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -166,7 +168,11 @@ class AutomationOutboundWrite(Base):
     connection_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("connections.id", ondelete="CASCADE")
     )
-    url: Mapped[str] = mapped_column(Text)
+    # The run and item it was sent for: a redelivery of the same run finds it.
+    key: Mapped[str | None] = mapped_column(String(300))
+    # ``started`` until the source answered (it may have been delivered), then ``done``.
+    status: Mapped[str] = mapped_column(String(16), server_default=text("'done'"))
+    url: Mapped[str | None] = mapped_column(Text)
 
 
 class AutomationModelUsage(Base):
