@@ -1,5 +1,6 @@
 """Living blocks: page regions kept up to date by a rule, in their page's scope, live."""
 
+import asyncio
 import json
 import uuid
 
@@ -31,7 +32,7 @@ from .automation_support import (
     runs_of,
     waiting_jobs,
 )
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_for_waiters
 from .search_support import imported, note
 from .test_pages import create, write
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
@@ -545,7 +546,8 @@ async def test_widening_a_page_blanks_what_its_new_readers_may_not_read(
     )
     assert lowered.status_code == 200, lowered.text
     moved = await world.owner.client.post(
-        f"/pages/{hidden['id']}/move", json={"project_id": world.general, "parent_id": None}
+        f"/pages/{hidden['id']}/move",
+        json={"project_id": world.general, "parent_id": None, "confirm_widening": True},
     )
     assert moved.status_code == 200, moved.text
 
@@ -553,6 +555,56 @@ async def test_widening_a_page_blanks_what_its_new_readers_may_not_read(
         stored = await content(world.editor, page)
         assert "on track" not in json.dumps(stored)
         assert [block["status"] for block in living_blocks(stored["content"])] == ["pending"]
+
+
+@pytest.mark.parametrize("first", ["blanking", "write"])
+async def test_a_blanking_and_a_server_write_of_the_same_page_never_cross(
+    world: World, model: FakeModel, db: AsyncSession, first: str
+) -> None:
+    """Two real sessions wait for the row of the page, in either order: both end, the
+    block is blank and the written text is there."""
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Status")
+    source = await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract")
+    await add_block(world.owner, page)
+    await run_due()
+    assert "Everything is on track." in (await content(world.owner, page))["text"]
+    page_id = uuid.UUID(page["id"])
+    added = {"type": "paragraph", "content": [{"type": "text", "text": "Added by the server."}]}
+
+    def append(doc: Doc) -> bool:
+        document.append_content(doc, {"type": "doc", "content": [added]})
+        return True
+
+    async def blank():
+        # Raising the source above the page takes its text out of the block.
+        return await world.owner.client.put(
+            f"/memory/items/{source.id}/level", json={"level_rank": 30}
+        )
+
+    async def write_page():
+        return await rooms.write(page_id, append)
+
+    await db.execute(select(Page.id).where(Page.id == page_id).with_for_update())
+    started = []
+    for number, start in enumerate(
+        (blank, write_page) if first == "blanking" else (write_page, blank)
+    ):
+        started.append(asyncio.create_task(start()))
+        await wait_for_waiters(number + 1)
+    await db.commit()
+    results = await asyncio.wait_for(asyncio.gather(*started), timeout=20)
+
+    raised = results[0 if first == "blanking" else 1]
+    assert raised.status_code == 200, raised.text
+    stored = await content(world.editor, page)
+    assert "on track" not in json.dumps(stored)
+    assert [block["status"] for block in living_blocks(stored["content"])] == ["pending"]
+    assert "Added by the server." in stored["text"]
+    # The open room agrees with what is stored.
+    async with rooms.open(page_id) as room:
+        await eventually(lambda: "on track" not in document.derive(room.doc)[0])
+        assert "Added by the server." in document.derive(room.doc)[0]
 
 
 async def test_only_who_reads_every_source_detaches_a_block(
