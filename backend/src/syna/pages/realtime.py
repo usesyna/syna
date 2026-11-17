@@ -203,7 +203,7 @@ class Room:
         self._autosave: asyncio.Task[None] | None = None
         self.manager: RoomManager = rooms
         # An estimate of the size of the stored document, exact when checked.
-        self._size = len(state or b"")
+        self.size = len(state or b"")
         self.awareness = Awareness(self.doc)
         # The server is not a participant.
         self.awareness.set_local_state(None)
@@ -292,11 +292,11 @@ class Room:
                 f"Update too large: the limit is {settings.realtime_max_update_bytes} bytes"
             )
         limit = settings.realtime_max_document_bytes
-        if self._size + len(update) > limit:
-            self._size = len(self.doc.get_update())
-            if self._size + len(update) > limit:
+        if self.size + len(update) > limit:
+            self.size = len(self.doc.get_update())
+            if self.size + len(update) > limit:
                 raise UpdateRejected(f"Document too large: the limit is {limit} bytes")
-        self._size += len(update)
+        self.size += len(update)
 
     def _on_update(self, event: TransactionEvent) -> None:
         update = event.update
