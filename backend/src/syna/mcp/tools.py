@@ -11,6 +11,7 @@ and callable only with a token that is not read-only; the services check the
 role in the target project on top of that.
 """
 
+import dataclasses
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
@@ -25,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, permissions
 from syna.ask import router as ask_router
 from syna.ask import service as ask_service
+from syna.auth.principal import still_valid
 from syna.databases import access as database_access
 from syna.databases import rows as database_rows
 from syna.databases.properties import Schema
@@ -1020,6 +1022,7 @@ _ASK_HEADERS = {
     "not_covered": "The knowledge this token can read does not cover this question.",
     "no_model": "No chat model is configured: these are the most relevant passages.",
     "provider_error": "The model could not answer this time.",
+    "withheld": "The answer relied on content this token can no longer read: it is not shown.",
 }
 
 
@@ -1031,8 +1034,9 @@ _ASK_HEADERS = {
         "Ask a question and get a short answer written only from the knowledge this token can "
         "read, citing its sources by number like [1]; each source has its id, title, kind and "
         "link. When that knowledge does not cover the question, the outcome is not_covered: "
-        "there is no answer from general knowledge. Nothing is kept: the question is not saved "
-        "as a conversation and is not logged."
+        "there is no answer from general knowledge. When access changed while the answer was "
+        "written, the outcome is withheld and there is no answer. Nothing is kept: the question "
+        "is not saved as a conversation and is not logged."
     ),
 )
 async def ask(call: Call, args: Ask) -> Outcome:
@@ -1057,16 +1061,27 @@ async def ask(call: Call, args: Ask) -> Outcome:
         workspace_ids=[workspace_id] if workspace_id else None,
         project_ids=[project_id] if project_id else None,
     )
-    # The answer was written from every item it depended on, cited or not.
+    # The model took a while: the token and every item the answer was written from,
+    # cited or not, are read again, as they are now.
+    call.session.expire_all()
+    if not await still_valid(call.session, call.principal):
+        raise ToolError("auth.invalid_token", "This access token is no longer valid")
     depended = await _readable_items(
         call.session,
         call.principal,
         {*result.item_ids, *(source.passage.item_id for source in result.sources)},
     )
-    names = await Names.load(call.session, {s.passage.workspace_id for s in result.sources})
+    outcome = result.outcome
+    if outcome == "answered" and not set(result.item_ids) <= depended.keys():
+        outcome = "withheld"
+    shown = [source for source in result.sources if source.passage.item_id in depended]
+    names = await Names.load(
+        call.session, {depended[s.passage.item_id].workspace_id for s in shown}
+    )
     sources, lines = [], []
-    for source in result.sources:
-        passage = source.passage
+    for source in shown:
+        item = depended[source.passage.item_id]
+        passage = dataclasses.replace(source.passage, title=item.title, level_rank=item.level_rank)
         link = (
             content.page_link(passage.page_id)
             if passage.page_id
@@ -1091,16 +1106,16 @@ async def ask(call: Call, args: Ask) -> Outcome:
         )
         label = passage.kind.value if passage.kind is not MemoryKind.SOURCE else passage.item_type
         line = f"[{source.number}] {passage.title or '(untitled)'} ({label}) {link}"
-        if result.outcome == "no_model":
+        if outcome == "no_model":
             line += f"\n    {' '.join(passage.text.split())}"
         lines.append(line)
     untrusted = any(source["untrusted"] for source in sources) or any(
         _item_untrusted(item) for item in depended.values()
     )
-    text = [_ASK_HEADERS[result.outcome] + (":" if result.outcome == "answered" else "")]
-    if result.answer and result.outcome == "answered":
+    text = [_ASK_HEADERS[outcome] + (":" if outcome == "answered" else "")]
+    if result.answer and outcome == "answered":
         text.append(result.answer)
-    if result.outcome == "provider_error":
+    if outcome == "provider_error":
         text.append("Try again later." if result.retryable else "Asking again will not help.")
     if result.ceiling_limited:
         text.append("(Some content you can read is not sent to the model and was left out.)")
@@ -1108,8 +1123,8 @@ async def ask(call: Call, args: Ask) -> Outcome:
         text += ["", "Sources:", *lines]
     return Outcome(
         {
-            "outcome": result.outcome,
-            "answer": result.answer if result.outcome == "answered" else None,
+            "outcome": outcome,
+            "answer": result.answer if outcome == "answered" else None,
             "sources": sources,
             "ceiling_limited": result.ceiling_limited,
             "retryable": result.retryable,

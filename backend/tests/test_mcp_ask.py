@@ -1,15 +1,21 @@
 """The ask tool of the MCP server: grounded answers within the token's reach, nothing kept."""
 
+import inspect
 import uuid
 
+import httpx2
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask.models import AskConversation, AskTurn, AskUnanswered
 from syna.audit.models import AuditEvent
+from syna.auth import service as auth_service
+from syna.db import SessionLocal
+from syna.llm import providers
 from syna.mcp import content
 from syna.mcp.server import rate_limit
+from syna.memory import service as memory
 
 from .ask_support import FakeChat, install_models
 from .conftest import Api, World
@@ -187,3 +193,67 @@ async def test_scopes_that_do_not_match_are_refused(api: Api, world: World, fake
 
     assert mismatch.error["code"] == "request.invalid"
     assert unknown.error["code"] == "workspace.not_found"
+
+
+# --- Access that changes while the model answers ----------------------------------------
+
+
+def while_answering(monkeypatch: pytest.MonkeyPatch, fake: FakeChat, change) -> None:
+    """The provider commits ``change`` when it receives the answer request, then answers."""
+    pending = [change]
+
+    async def handle(request: httpx2.Request) -> httpx2.Response:
+        if pending and not request.url.path.endswith("/embeddings"):
+            async with SessionLocal() as session:
+                await pending.pop()(session)
+                await session.commit()
+        response = fake.handle(request)
+        return await response if inspect.isawaitable(response) else response
+
+    monkeypatch.setattr(providers, "transport", httpx2.MockTransport(handle))
+
+
+async def test_an_answer_whose_source_was_raised_meanwhile_is_withheld(
+    api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, world: World, fake: FakeChat
+) -> None:
+    public = await note(db, world.owner, world.general, "Falcon colour", "The falcon is grey.")
+    nest = await note(db, world.owner, world.general, "Falcon nesting", NEST, level_rank=10)
+    await run_jobs()
+
+    async def raise_level(session: AsyncSession) -> None:
+        await memory.raise_level(session, world.owner.principal, nest.id, 20)
+
+    while_answering(monkeypatch, fake, raise_level)
+
+    async with connect(await token(api, world.owner, max_level_rank=10)) as client:
+        result = await ok(client, "ask", question="falcon nesting colour", workspace_id=world.acme)
+
+    assert "north tower" in fake.prompts()[0]
+    assert result.data["outcome"] == "withheld"
+    assert result.data["answer"] is None
+    assert "north tower" not in result.dump()
+    assert "Falcon nesting" not in result.dump()
+    assert [source["id"] for source in result.data["sources"]] == [str(public.id)]
+
+
+async def test_a_token_revoked_while_the_model_answers_gets_nothing(
+    api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, world: World, fake: FakeChat
+) -> None:
+    await note(db, world.owner, world.general, "Falcon nesting", NEST, level_rank=0)
+    await run_jobs()
+    value, created = await api.token(world.owner)
+    secret = value.headers["Authorization"].removeprefix("Bearer ")
+
+    async def revoke(session: AsyncSession) -> None:
+        await auth_service.delete_access_token(session, world.owner.id, uuid.UUID(created["id"]))
+
+    while_answering(monkeypatch, fake, revoke)
+
+    async with connect(secret) as client:
+        # Listed first: the client reads the tools again for a call it has not seen yet.
+        await client.list_tools()
+        result = await call(client, "ask", question="falcon nesting", workspace_id=world.acme)
+
+    assert result.error["code"] == "auth.invalid_token"
+    assert "north tower" not in result.dump()
+    assert "Falcon nesting" not in result.dump()
