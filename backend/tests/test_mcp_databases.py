@@ -12,7 +12,7 @@ from syna.mcp.server import rate_limit
 
 from .ask_support import FakeChat, install_models
 from .conftest import Api, World
-from .database_support import add_property, create_database, create_row
+from .database_support import add_property, create_database, create_row, option_id
 from .mcp_support import call, connect, ok
 from .search_support import run_jobs
 from .test_database_memory import sync_marked
@@ -623,3 +623,222 @@ async def test_row_writes_refuse_like_the_api(api: Api, world: World, tasks: dic
         assert tools[name].error["code"] == response.json()["code"], name
         assert tools[name].error["code"] == "permission.role_required"
     assert await mcp_writes(api, world, "create_rows") == []
+
+
+async def test_create_and_update_a_database(api: Api, world: World) -> None:
+    async with connect(await token(api, world.editor)) as client:
+        created = await ok(
+            client,
+            "create_database",
+            project_id=world.general,
+            title="Hiring",
+            description="Who we hire",
+            properties=[
+                {
+                    "name": "Stage",
+                    "type": "select",
+                    "config": {"options": [{"name": "Applied"}, {"name": "Hired"}]},
+                },
+                {"name": "Score", "type": "number"},
+            ],
+        )
+        database_id = created.data["database"]["id"]
+        added = await ok(
+            client,
+            "create_rows",
+            database_id=database_id,
+            rows=[{"title": "Ada", "values": {"Stage": "Hired", "Score": 9}}],
+        )
+        renamed = await ok(
+            client, "update_database", database_id=database_id, title="Hiring 2027", description=""
+        )
+        nothing = await call(client, "update_database", database_id=database_id)
+        above = await call(
+            client, "create_database", project_id=world.general, title="Pay", level_rank=20
+        )
+        missing = await call(client, "create_database", project_id=str(uuid.uuid4()), title="x")
+        hidden = await call(client, "create_database", project_id=world.secret, title="x")
+        listed = await ok(client, "list_databases", project_id=world.general)
+    rest = await world.editor.client.post(
+        f"/projects/{world.general}/databases", json={"title": "Pay", "level_rank": 20}
+    )
+
+    database = created.data["database"]
+    assert database["level"] == {"rank": 10, "name": "Internal"}
+    assert database["description"] == "Who we hire"
+    assert [prop["name"] for prop in created.data["properties"]] == ["Name", "Stage", "Score"]
+    assert [view["name"] for view in created.data["views"]] == ["Table"]
+    assert created.text.startswith(f"{content.UNTRUSTED_PREFACE}\n\nCreated the database:")
+    assert [row["title"] for row in added.data["rows"]] == ["Ada"]
+    assert renamed.data["database"]["title"] == "Hiring 2027"
+    assert renamed.data["database"]["description"] == ""
+    assert nothing.error["code"] == "request.invalid"
+    assert above.error["code"] == rest.json()["code"] == "permission.level_above_clearance"
+    assert missing.error["code"] == "project.not_found"
+    same_refusal(hidden, missing)
+    assert [entry["title"] for entry in listed.data["databases"]] == ["Hiring 2027"]
+    [create] = await mcp_writes(api, world, "create_database")
+    assert (create["target_type"], create["target_id"]) == ("database", database_id)
+    assert len(await mcp_writes(api, world, "update_database")) == 1
+
+
+async def test_properties_change_with_the_documented_effects(
+    api: Api, world: World, tasks: dict
+) -> None:
+    database_id = tasks["database"]["id"]
+    todo = option_id(tasks["status"], "Todo")
+    async with connect(await token(api, world.editor)) as client:
+        tags = await ok(
+            client,
+            "add_property",
+            database_id=database_id,
+            name="Tags",
+            type="multi_select",
+            before="points",
+        )
+        renamed = await ok(
+            client,
+            "update_property",
+            database_id=database_id,
+            property="Points",
+            name="Effort",
+            move_to_end=True,
+        )
+        options = await ok(
+            client,
+            "update_property",
+            database_id=database_id,
+            property="Status",
+            config={"options": [{"id": todo, "name": "Todo"}, {"name": "Blocked"}]},
+        )
+        no_status = await ok(
+            client,
+            "query_database",
+            database_id=database_id,
+            filter={"property": "Status", "operator": "is_empty"},
+        )
+        links = await ok(
+            client,
+            "add_property",
+            database_id=database_id,
+            name="Links",
+            type="relation",
+            config={"database_id": database_id},
+        )
+        rollup = await ok(
+            client,
+            "add_property",
+            database_id=database_id,
+            name="Linked effort",
+            type="rollup",
+            config={
+                "relation_property_id": "links",
+                "target_property_id": "Effort",
+                "function": "sum",
+            },
+        )
+        convert = await call(
+            client, "update_property", database_id=database_id, property="Notes", type="number"
+        )
+        deleted = await ok(client, "delete_property", database_id=database_id, property="Tags")
+        after_delete = await ok(client, "get_database", database_id=database_id)
+        restored = await ok(client, "restore_property", database_id=database_id, property="tags")
+        unknown = await call(
+            client, "update_property", database_id=database_id, property="Colour", name="Hue"
+        )
+        nothing = await call(client, "update_property", database_id=database_id, property="Notes")
+        title = await call(client, "delete_property", database_id=database_id, property="Name")
+        structure = await ok(client, "get_database", database_id=database_id)
+    rest = await world.editor.client.post(
+        f"/databases/{database_id}/properties/{tasks['notes']['id']}/convert",
+        json={"type": "number"},
+    )
+    async with connect(await token(api, world.owner)) as client:
+        preview = await ok(
+            client,
+            "update_property",
+            database_id=database_id,
+            property="Notes",
+            type="number",
+            dry_run=True,
+        )
+        converted = await ok(
+            client, "update_property", database_id=database_id, property="Notes", type="number"
+        )
+
+    assert tags.data["property"]["type"] == "multi_select"
+    assert renamed.data["property"]["name"] == "Effort"
+    assert [o["name"] for o in options.data["property"]["config"]["options"]] == ["Todo", "Blocked"]
+    # The option removed is removed from the rows that had it.
+    assert [row["title"] for row in no_status.data["rows"]] == ["Ship"]
+    assert rollup.data["property"]["config"]["relation_property_id"] == links.data["property"]["id"]
+    assert rollup.data["property"]["config"]["target_property_id"] == tasks["points"]["id"]
+    # The editor cannot read every row: a change of type is refused, as by the API.
+    assert convert.error["code"] == rest.json()["code"] == "database.conversion_needs_full_access"
+    assert deleted.data["property"]["deleted_at"]
+    assert "Tags" not in {prop["name"] for prop in after_delete.data["properties"]}
+    assert [p["name"] for p in after_delete.data["deleted_properties"]] == ["Tags"]
+    assert restored.data["property"]["name"] == "Tags"
+    assert unknown.error["code"] == "database_property.not_found"
+    assert nothing.error["code"] == "request.invalid"
+    assert title.error["code"] == "database.invalid"
+    assert [prop["name"] for prop in structure.data["properties"]] == [
+        "Name",
+        "Status",
+        "Tags",
+        "Owner",
+        "Notes",
+        "Effort",
+        "Links",
+        "Linked effort",
+    ]
+    assert preview.data["conversion"] == {
+        "applied": False,
+        "from_type": "text",
+        "to_type": "number",
+        "converted": 0,
+        "lost": 1,
+        "blocked": False,
+    }
+    assert "lose that of 1" in preview.text
+    assert converted.data["property"]["type"] == "number"
+    assert converted.data["conversion"]["applied"] is True
+    assert len(await mcp_writes(api, world, "add_property")) == 3
+    assert len(await mcp_writes(api, world, "update_property")) == 3
+
+
+async def test_structure_writes_refuse_like_the_api(api: Api, world: World, tasks: dict) -> None:
+    database_id, notes = tasks["database"]["id"], tasks["notes"]["id"]
+    rest_client, created = await api.token(world.viewer)
+    base = f"/databases/{database_id}/properties"
+    rest = {
+        "create_database": await rest_client.post(
+            f"/projects/{world.general}/databases", json={"title": "x"}
+        ),
+        "update_database": await rest_client.patch(
+            f"/databases/{database_id}", json={"title": "x"}
+        ),
+        "add_property": await rest_client.post(base, json={"name": "x", "type": "text"}),
+        "update_property": await rest_client.patch(f"{base}/{notes}", json={"name": "x"}),
+        "delete_property": await rest_client.delete(f"{base}/{notes}"),
+        "restore_property": await rest_client.post(f"{base}/{notes}/restore"),
+    }
+    target = {"database_id": database_id, "property": notes}
+    async with connect(created["token"]) as client:
+        tools = {
+            "create_database": await call(
+                client, "create_database", project_id=world.general, title="x"
+            ),
+            "update_database": await call(
+                client, "update_database", database_id=database_id, title="x"
+            ),
+            "add_property": await call(
+                client, "add_property", database_id=database_id, name="x", type="text"
+            ),
+            "update_property": await call(client, "update_property", **target, name="x"),
+            "delete_property": await call(client, "delete_property", **target),
+            "restore_property": await call(client, "restore_property", **target),
+        }
+    for name, response in rest.items():
+        assert response.status_code == 403, (name, response.text)
+        assert tools[name].error["code"] == response.json()["code"], name

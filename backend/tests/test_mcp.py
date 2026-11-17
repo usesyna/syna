@@ -39,6 +39,12 @@ WRITE_TOOLS = {
     "trash_rows",
     "restore_rows",
     "duplicate_row",
+    "create_database",
+    "update_database",
+    "add_property",
+    "update_property",
+    "delete_property",
+    "restore_property",
 }
 READ_TOOLS = {
     "ask",
@@ -290,6 +296,12 @@ async def test_no_tool_reaches_a_privilege_path(
             "duplicate_row": {"row_id": row_id},
             "trash_rows": {"database_id": database_id, "row_ids": [row_id]},
             "restore_rows": {"database_id": database_id, "row_ids": [row_id]},
+            "create_database": {"project_id": world.general, "title": "Valves"},
+            "update_database": {"database_id": database_id, "description": "Our pumps"},
+            "add_property": {"database_id": database_id, "name": "Flow", "type": "text"},
+            "update_property": {"database_id": database_id, "property": "Flow", "type": "number"},
+            "delete_property": {"database_id": database_id, "property": "Flow"},
+            "restore_property": {"database_id": database_id, "property": "Flow"},
         }
         assert listed == set(calls) | {"create_page"}
         for name, arguments in calls.items():

@@ -279,6 +279,12 @@ INTERNAL_TOOLS = {
     "trash_rows",
     "restore_rows",
     "duplicate_row",
+    "create_database",
+    "update_database",
+    "add_property",
+    "update_property",
+    "delete_property",
+    "restore_property",
     # Syna's own team conversations, with the conversations option.
     "list_conversations",
     "read_conversation",

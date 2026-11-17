@@ -18,6 +18,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Annotated, Any, Literal
 
+from fastapi import HTTPException
 from pydantic import Field, StringConstraints
 from sqlalchemy import select
 
@@ -34,8 +35,11 @@ from syna.mcp.tools import (
     Arguments,
     Call,
     Id,
+    LevelRank,
     Names,
     Outcome,
+    Title,
+    ToolError,
     _audit_write,
     _lines,
     _new_state,
@@ -60,6 +64,9 @@ BODY_MAX_CHARS = 20_000
 CLIP_TEXT = 1_000
 CLIP_ITEMS = 50
 
+PropertyName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+]
 PropertyRef = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=120),
@@ -896,3 +903,353 @@ async def duplicate_row(call: Call, args: DuplicateRow) -> Outcome:
     )
     row = await _read_row(call, row_id)
     return Outcome({"row": row}, "Copied the row:\n" + _row_line(row))
+
+
+# --- Structure --------------------------------------------------------------
+
+CONFIG_HELP = (
+    'By type: select and multi_select: {"options": [{"name", "color"}]}; status: options '
+    'with a "group" (to_do, in_progress, complete) and "default_option_id"; number: '
+    '{"format", "precision"}; date: {"date_format", "time_format"}; relation: '
+    '{"database_id", "two_way", "related_property_name"}; rollup: {"relation_property_id", '
+    '"target_property_id" (ids or names), "function"}; formula: {"expression"}; unique_id: '
+    '{"prefix"}. To change options give the whole list: keep the "id" of an option to keep '
+    "it; an option left out is removed from every row."
+)
+DESCRIPTION_MAX_CHARS = 10_000
+
+
+async def _config(
+    call: Call, schema: Schema, kind: PropertyType, config: Mapping[str, Any]
+) -> dict[str, Any]:
+    """A configuration with the properties of a rollup named by id; the service checks it."""
+    config = dict(config)
+    if kind is not T.ROLLUP or not isinstance(config.get("relation_property_id"), str):
+        return config
+    config["relation_property_id"] = _property_id(schema, config["relation_property_id"])
+    relation = schema.get(config["relation_property_id"])
+    target = config.get("target_property_id")
+    if relation is None or relation.type is not T.RELATION or not isinstance(target, str):
+        return config
+    try:
+        related = await get_database(
+            call.session, call.principal, uuid.UUID(str(relation.config.get("database_id")))
+        )
+    except (HTTPException, ValueError):
+        # The service answers for a related database the caller cannot open.
+        return config
+    config["target_property_id"] = _property_id(Schema(related.database.properties), target)
+    return config
+
+
+def _deleted_property_id(schema: Schema, key: str) -> str:
+    if schema.get(key, deleted=True) is not None:
+        return key
+    folded = key.strip().casefold()
+    matches = [p.id for p in schema.all if p.deleted_at and p.name.casefold() == folded]
+    return matches[0] if len(matches) == 1 else key
+
+
+async def _reloaded(call: Call, database_id: uuid.UUID) -> Outcome:
+    return await _database(
+        call, await get_database(call.session, call.principal, database_id, in_trash=None)
+    )
+
+
+class NewProperty(Arguments):
+    name: PropertyName
+    type: PropertyType
+    config: dict[str, Any] = Field(default_factory=dict, max_length=20, description=CONFIG_HELP)
+
+
+class CreateDatabase(Arguments):
+    project_id: Id
+    title: Title
+    description: str = Field(default="", max_length=DESCRIPTION_MAX_CHARS)
+    parent_id: Id | None = Field(default=None, description="Create it under this page.")
+    level_rank: LevelRank | None = Field(
+        default=None,
+        description=(
+            "Rank of its confidentiality level: never below the parent page's, never above "
+            "your clearance. Omit it to use the parent's, or the project default at the root."
+        ),
+    )
+    properties: list[NewProperty] = Field(
+        default_factory=list,
+        max_length=50,
+        description="Properties besides the title (add relations and rollups with add_property).",
+    )
+
+
+@tool(
+    "create_database",
+    CreateDatabase,
+    target="project",
+    writes=True,
+    description=(
+        "Create a database in a project where you can write, at the root or under a page, "
+        "with a title property, the properties you give and a table view. Returns it as "
+        "get_database does."
+    ),
+)
+async def create_database(call: Call, args: CreateDatabase) -> Outcome:
+    access = await permissions.require_project_access(
+        call.session, call.principal, args.project_id, Role.EDITOR
+    )
+    found = await service.create_database(
+        call.session,
+        call.principal,
+        access,
+        title=args.title,
+        description=args.description,
+        parent_id=args.parent_id,
+        level_rank=args.level_rank,
+        properties=[prop.model_dump() for prop in args.properties],
+    )
+    await _audit_write(
+        call, workspace_id=found.page.workspace_id, target_type="database", target_id=found.id
+    )
+    created = await _reloaded(call, found.id)
+    return Outcome(created.data, f"Created the database:\n{created.text}")
+
+
+class UpdateDatabase(Arguments):
+    database_id: Id
+    title: Title | None = None
+    description: str | None = Field(default=None, max_length=DESCRIPTION_MAX_CHARS)
+
+
+@tool(
+    "update_database",
+    UpdateDatabase,
+    target="database",
+    writes=True,
+    description="Rename a database you can edit, or change its description.",
+)
+async def update_database(call: Call, args: UpdateDatabase) -> Outcome:
+    changes = args.model_dump(include={"title", "description"}, exclude_none=True)
+    if not changes:
+        raise ToolError("request.invalid", "Give a title or a description")
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    await service.update_database(call.session, found, changes)
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database",
+        target_id=found.id,
+        changed=sorted(changes),
+    )
+    updated = await _reloaded(call, found.id)
+    return Outcome(updated.data, f"Updated the database:\n{updated.text}")
+
+
+async def _property_outcome(
+    call: Call, found: DatabaseAccess, property_id: str, verb: str, extra: Json | None = None
+) -> Outcome:
+    schema = Schema((await load_database(call.session, found.id)).properties)
+    prop = schema.get(property_id, deleted=True)
+    assert prop is not None
+    return Outcome(
+        {"database_id": found.id, "property": _property(prop), **(extra or {})},
+        f"{verb} the property:\n{_property_line(prop)}",
+    )
+
+
+class AddProperty(Arguments):
+    database_id: Id
+    name: PropertyName
+    type: PropertyType
+    config: dict[str, Any] = Field(default_factory=dict, max_length=20, description=CONFIG_HELP)
+    before: PropertyRef | None = Field(
+        default=None, description="Place it before this property. Omit it to place it last."
+    )
+
+
+@tool(
+    "add_property",
+    AddProperty,
+    target="database",
+    writes=True,
+    description=(
+        "Add a property (a column) to a database you can edit. A two-way relation also adds "
+        "its other side to the related database, where you need to be able to edit too."
+    ),
+)
+async def add_property(call: Call, args: AddProperty) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    schema = Schema(found.database.properties)
+    prop = await service.add_property(
+        call.session,
+        call.principal,
+        found,
+        name=args.name,
+        type=args.type,
+        config=await _config(call, schema, args.type, args.config),
+        before_id=_property_id(schema, args.before) if args.before else None,
+    )
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database",
+        target_id=found.id,
+        property_id=prop.id,
+    )
+    return await _property_outcome(call, found, prop.id, "Added")
+
+
+class UpdateProperty(Arguments):
+    database_id: Id
+    property: PropertyRef
+    name: PropertyName | None = Field(default=None, description="A new name.")
+    config: dict[str, Any] | None = Field(default=None, max_length=20, description=CONFIG_HELP)
+    type: PropertyType | None = Field(
+        default=None,
+        description=(
+            "A new type. Every row's value is converted; a value that does not fit the new "
+            "type is lost. Text becoming a select makes options from the values."
+        ),
+    )
+    dry_run: bool = Field(
+        default=False,
+        description="With type: only tell how many rows keep or lose their value.",
+    )
+    move_before: PropertyRef | None = Field(
+        default=None, description="Place it before this property."
+    )
+    move_to_end: bool = Field(default=False, description="Place it last.")
+
+
+@tool(
+    "update_property",
+    UpdateProperty,
+    target="database",
+    writes=True,
+    description=(
+        "Change a property of a database you can edit: rename it (formulas follow), change "
+        "its configuration such as the options of a select, move it, or change its type. A "
+        "change of type rewrites every row and loses the values that do not fit: preview it "
+        "with dry_run; only someone who can read every row of the database may make it."
+    ),
+)
+async def update_property(call: Call, args: UpdateProperty) -> Outcome:
+    if args.move_before is not None and args.move_to_end:
+        raise ToolError("request.invalid", "Give move_before or move_to_end, not both")
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    schema = Schema(found.database.properties)
+    property_id = _property_id(schema, args.property)
+    current = schema.require(property_id)
+    converting = args.type is not None and args.type is not current.type
+    if args.dry_run and not converting:
+        raise ToolError("request.invalid", "dry_run previews a change of type: give a new type")
+    moving = args.move_before is not None or args.move_to_end
+    if not (converting or moving or args.name is not None or args.config is not None):
+        raise ToolError("request.invalid", "Give something to change")
+    extra: Json = {}
+    if converting:
+        assert args.type is not None
+        conversion = await service.convert_property(
+            call.session,
+            call.principal,
+            found,
+            property_id,
+            type=args.type,
+            config=await _config(call, schema, args.type, args.config or {}),
+            dry_run=args.dry_run,
+        )
+        extra["conversion"] = {
+            "applied": conversion.applied,
+            "from_type": conversion.from_type,
+            "to_type": conversion.to_type,
+            "converted": conversion.converted,
+            "lost": conversion.lost,
+            "blocked": conversion.blocked,
+        }
+        if args.dry_run:
+            text = (
+                f"Changing {current.name} from {conversion.from_type} to {conversion.to_type} "
+                f"would keep the value of {conversion.converted} rows you can read and lose "
+                f"that of {conversion.lost}. Nothing was changed."
+            )
+            if conversion.blocked:
+                text += (
+                    " It would be refused: more confidential rows hold values that are not "
+                    "options yet; give the options yourself, knowing every reader sees them."
+                )
+            return Outcome({"database_id": found.id, **extra}, text)
+        found = await get_database(call.session, call.principal, found.id, Role.EDITOR)
+    config = None if converting or args.config is None else args.config
+    if args.name is not None or config is not None:
+        await service.update_property(
+            call.session,
+            call.principal,
+            found,
+            property_id,
+            name=args.name,
+            config=await _config(call, schema, current.type, config) if config else config,
+        )
+    if moving:
+        before = _property_id(schema, args.move_before) if args.move_before else None
+        await service.move_property(call.session, found, property_id, before)
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database",
+        target_id=found.id,
+        property_id=property_id,
+    )
+    return await _property_outcome(call, found, property_id, "Changed", extra)
+
+
+class PropertyTarget(Arguments):
+    database_id: Id
+    property: PropertyRef
+
+
+@tool(
+    "delete_property",
+    PropertyTarget,
+    target="database",
+    writes=True,
+    description=(
+        "Delete a property of a database you can edit, and with it the values of every row. "
+        "restore_property brings it back with its values for 30 days, then they are gone for "
+        "good. Formulas, rollups and views stop using it meanwhile; the other side of a "
+        "two-way relation becomes one-way, also after a restore."
+    ),
+)
+async def delete_property(call: Call, args: PropertyTarget) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    property_id = _property_id(Schema(found.database.properties), args.property)
+    prop = await service.delete_property(call.session, found, property_id)
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database",
+        target_id=found.id,
+        property_id=prop.id,
+    )
+    return await _property_outcome(call, found, prop.id, "Deleted")
+
+
+@tool(
+    "restore_property",
+    PropertyTarget,
+    target="database",
+    writes=True,
+    description=(
+        "Bring back a property deleted in the last 30 days, with its values (get_database "
+        "lists them as deleted_properties). A relation comes back one-way."
+    ),
+)
+async def restore_property(call: Call, args: PropertyTarget) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    property_id = _deleted_property_id(Schema(found.database.properties), args.property)
+    prop = await service.restore_property(call.session, found, property_id)
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database",
+        target_id=found.id,
+        property_id=prop.id,
+    )
+    return await _property_outcome(call, found, prop.id, "Restored")
