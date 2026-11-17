@@ -27,17 +27,18 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs, llm, permissions
+from syna import events, jobs, limits, llm, permissions
 from syna.auth.principal import principal_of_user
 from syna.automations import actions, living
 from syna.automations.actions import ActionFailed, BlockRemoved, BudgetExhausted, RunContext
 from syna.automations.living import human_hash
 from syna.automations.models import (
     AutomationPageBlock,
+    AutomationPreviewCount,
     AutomationRule,
     AutomationRun,
     RunStatus,
@@ -403,6 +404,7 @@ async def _finish(
     run.cost_usd = ctx.cost
     run.error = error
     run.finished_at = datetime.now(UTC)
+    run.input_ids = sorted(ctx.inputs)
     await session.flush()
     await events.emit(
         session,
@@ -469,6 +471,7 @@ async def _act(ctx: RunContext, items: list[MemoryItem] | None, batch: bool) -> 
                 ctx.more = True
                 return
             matched += 1
+        ctx.inputs.add(item.id)
         try:
             await get_readable(ctx.session, ctx.principal, item.id)
         except (ItemNotFound, ApiError):
@@ -715,13 +718,73 @@ async def recover_abandoned(session: AsyncSession) -> int:
 # --- Dry run --------------------------------------------------------------------
 
 
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+async def _reserve_preview(rule: AutomationRule, caller: Principal, *, saved: bool) -> int | None:
+    """Count one dry run against its limits, all of them or none; the seconds to wait when
+    one is reached.
+
+    A saved rule counts per rule, an unsaved one per caller (its id is new every time), and
+    both per workspace; real runs have their own limits (:func:`_rate_limited`). In a
+    transaction of its own, like the daily budget of model calls: concurrent dry runs each
+    take their own place.
+    """
+    now = _now()
+    hour, minute = timedelta(hours=1), timedelta(minutes=1)
+    first = (
+        (f"rule:{rule.id}", hour, limits.AUTOMATION_PREVIEWS_PER_RULE_PER_HOUR)
+        if saved
+        else (
+            f"caller:{rule.workspace_id}:{caller.user_id}",
+            hour,
+            limits.AUTOMATION_PREVIEWS_PER_CALLER_PER_HOUR,
+        )
+    )
+    workspace = (
+        f"workspace:{rule.workspace_id}",
+        minute,
+        limits.AUTOMATION_PREVIEWS_PER_WORKSPACE_PER_MINUTE,
+    )
+    async with SessionLocal() as session:
+        for key, window, limit in (first, workspace):
+            start = datetime.fromtimestamp(
+                now.timestamp() // window.total_seconds() * window.total_seconds(), UTC
+            )
+            counted = insert(AutomationPreviewCount).values(key=key, window_start=start, calls=1)
+            reserved = await session.scalar(
+                counted.on_conflict_do_update(
+                    index_elements=["key", "window_start"],
+                    set_={"calls": AutomationPreviewCount.calls + 1},
+                    where=AutomationPreviewCount.calls < limit,
+                ).returning(AutomationPreviewCount.calls)
+            )
+            if reserved is None:
+                await session.rollback()
+                return max(1, round((start + window - now).total_seconds()))
+            # The windows before this one are of no use any more.
+            await session.execute(
+                delete(AutomationPreviewCount).where(
+                    AutomationPreviewCount.key == key, AutomationPreviewCount.window_start < start
+                )
+            )
+        await session.commit()
+    return None
+
+
 async def dry_run(
     session: AsyncSession,
     rule: AutomationRule,
     caller: Principal,
     item_id: uuid.UUID | None,
+    *,
+    saved: bool = True,
 ) -> AutomationDryRun:
-    """What the rule would do now, on an item for item rules; nothing is saved."""
+    """What the rule would do now, on an item for item rules; nothing is saved.
+
+    Counts against the limits of dry runs (429 ``automation_rule.rate_limited``).
+    """
     principal, code, reason = await owner_access(session, rule)
     if principal is None:
         raise ApiError(409, f"automation_rule.{code}", reason)
@@ -735,6 +798,15 @@ async def dry_run(
             409,
             "automation_rule.waiting_for_model",
             "This rule needs a model and none is configured for automations",
+        )
+    wait = await _reserve_preview(rule, caller, saved=saved)
+    if wait is not None:
+        raise ApiError(
+            429,
+            "automation_rule.rate_limited",
+            "Too many dry runs in a short time: try again in a moment",
+            params={"retry_after": wait},
+            headers={"Retry-After": str(wait)},
         )
     ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=True)
     ctx.caller = caller

@@ -18,6 +18,7 @@ from syna.connections.models import Connection
 from syna.mcp.server import rate_limit
 from syna.memory.models import MemoryItem
 from syna.pages.models import Page
+from syna.permissions import UNLIMITED_CLEARANCE
 from syna.sample import demo, service
 from syna.sample.models import SampleWorkspace
 from syna.storage.models import Attachment
@@ -84,6 +85,52 @@ async def test_a_person_creates_explores_and_removes_their_sample(
     for model in (Page, MemoryItem, Connection, Attachment):
         assert await _rows(db, model, gone) == 0, model
     assert (await client.get("/sample-workspace")).json() == {"sample": None, "offered": True}
+
+
+async def test_a_sample_from_the_web_has_its_people_but_nobody_can_sign_in_as_them(
+    api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_embeddings(monkeypatch)
+    owner = await api.setup()
+    created = await owner.client.post("/sample-workspace", json={"language": "it"})
+    assert created.status_code == 202, created.text
+    workspace_id = created.json()["sample"]["workspace_id"]
+    await run_jobs()
+
+    owner_name = (await db.get_one(User, owner.id)).name
+    members = (await owner.client.get(f"/workspaces/{workspace_id}/members")).json()
+    by_name = {member["name"]: member for member in members}
+    assert {name: (m["role"], m["clearance_rank"]) for name, m in by_name.items()} == {
+        owner_name: ("owner", UNLIMITED_CLEARANCE),
+        "Marco Bellotti": ("editor", 20),
+        "Chiara Russo": ("viewer", 10),
+        "Luca Moretti": ("viewer", 10),
+    }
+    # They author the content, so that people pickers, mentions and conversations look real.
+    authors = set(
+        await db.scalars(
+            select(User.name)
+            .join(Page, Page.created_by_id == User.id)
+            .where(Page.workspace_id == uuid.UUID(workspace_id))
+        )
+    )
+    assert {"Marco Bellotti", "Luca Moretti"} <= authors
+
+    # Nobody signs in as them: no password, no session, a reserved address that gets no mail.
+    people = list(await db.scalars(select(User).where(User.email.like("%@sample.example"))))
+    assert {user.name for user in people} == {"Marco Bellotti", "Chiara Russo", "Luca Moretti"}
+    for user in people:
+        assert user.password_hash is None
+        assert user.is_active
+        login = await api.client().post(
+            "/auth/login", json={"email": user.email, "password": PASSWORD}
+        )
+        assert login.status_code == 401, user.email
+
+    removed = await owner.client.delete(f"/workspaces/{workspace_id}/sample")
+    assert removed.status_code == 204
+    assert not list(await db.scalars(select(User).where(User.email.like("%@sample.example"))))
+    assert (await db.get(User, owner.id)) is not None
 
 
 async def test_only_owners_remove_and_only_sample_workspaces(api: Api, db: AsyncSession) -> None:

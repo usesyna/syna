@@ -20,6 +20,7 @@ from syna.messaging.access import to_readers
 from syna.messaging.conversations import mention_count, unread_count
 from syna.messaging.models import Conversation, ConversationMember
 from syna.messaging.schemas import ReadStateOut
+from syna.workspaces.models import Workspace
 
 TASK = "messaging.publish_unread"
 # How long the first message of a burst waits before the counts are sent.
@@ -46,6 +47,15 @@ async def publish(session: AsyncSession, conversation_id: uuid.UUID) -> int:
     """
     conversation = await session.get(Conversation, conversation_id)
     if conversation is None:
+        return 0
+    # The events are written in the workspace: a removal of it waits for them, or is
+    # waited for here, and then there is nobody left to tell.
+    workspace = await session.scalar(
+        select(Workspace.id)
+        .where(Workspace.id == conversation.workspace_id)
+        .with_for_update(read=True, key_share=True)
+    )
+    if workspace is None:
         return 0
     rows = (
         await session.execute(

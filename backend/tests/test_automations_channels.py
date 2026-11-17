@@ -4,16 +4,20 @@ never mirrored back into the memory where it would trigger rules again."""
 
 import uuid
 
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.automations import actions
 from syna.automations.models import RunStatus
+from syna.db import SessionLocal
+from syna.memory import service as memory
 from syna.memory.models import MemoryItem
 from syna.messaging.integration_models import AssistantRequest
 from syna.messaging.models import Message
 
-from .automation_support import create_rule, run_due, runs_of
-from .conftest import Api, World
+from .automation_support import create_rule, install_model, only_defaults, run_due, runs_of
+from .conftest import Actor, Api, World
 from .messaging import create_channel, open_direct, post
 from .search_support import note
 from .test_guests import invite_guest
@@ -267,3 +271,211 @@ async def test_what_a_digest_imports_mentions_nobody_and_refers_to_nothing(
     after = await db.scalar(select(func.count()).select_from(Notification))
     await db.commit()
     assert after == before
+
+
+# --- Sources that change while a rule runs ------------------------------------------------
+
+CHANGED = "What this rule read changed while it ran, so nothing was written."
+
+
+def raise_after(
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+    by: Actor,
+    item_ids: list[uuid.UUID],
+    level_rank: int,
+) -> None:
+    """Raise the items once ``step`` of the action is done: between their retrieval and the
+    post."""
+    original = getattr(actions, step)
+
+    async def then_raise(*args, **kwargs):
+        result = await original(*args, **kwargs)
+        async with SessionLocal() as session:
+            for item_id in item_ids:
+                await memory.raise_level(session, by.principal, item_id, level_rank)
+            await session.commit()
+        return result
+
+    monkeypatch.setattr(actions, step, then_raise)
+
+
+@pytest.mark.parametrize("with_model", [True, False])
+async def test_a_digest_is_not_posted_when_a_source_was_raised_while_it_was_written(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, with_model: bool
+) -> None:
+    if with_model:
+        install_model(monkeypatch)
+    channel = await create_channel(world.admin, world.general, "weekly", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly",
+        trigger={"type": "manual"},
+        action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
+    )
+    item = await note(db, world.editor, world.general, "Roadmap", "Launch on 3 May.", level_rank=0)
+    await run_due()
+    # Above the channel's level once the digest is written, still readable by the rule's owner.
+    raise_after(monkeypatch, "_digest_statements", world.owner, [item.id], 20)
+    assert (await world.admin.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+
+    assert await rule_messages(db, channel) == []
+    last = (await runs_of(rule["id"]))[-1]
+    assert (last.status, last.written_count) == (RunStatus.FAILED, 0)
+    # The reason says nothing of which source changed, or how.
+    assert last.error == CHANGED
+
+
+async def test_a_notification_is_not_posted_when_its_item_was_raised_meanwhile(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = await create_channel(world.admin, world.general, "outages", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Outages",
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "OUTAGE"},
+        action={"type": "notify", "conversation_id": channel["id"]},
+    )
+    # The run has loaded the item and found the channel: raised before the post.
+    raised: list[uuid.UUID] = []
+    raise_after(monkeypatch, "_channel", world.owner, raised, 20)
+    item = await note(db, world.editor, world.general, "Status", "Outage in Milan.", level_rank=10)
+    raised.append(item.id)
+    await run_due()
+
+    assert await rule_messages(db, channel) == []
+    last = (await runs_of(rule["id"]))[-1]
+    assert (last.written_count, last.skipped) == (0, {"confidentiality": 1})
+
+
+@pytest.mark.parametrize("with_model", [True, False])
+async def test_a_dry_run_shows_nothing_built_from_what_the_caller_no_longer_reads(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, with_model: bool
+) -> None:
+    if with_model:
+        install_model(monkeypatch)
+    channel = await create_channel(world.admin, world.general, "weekly", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
+    )
+    item = await note(db, world.editor, world.general, "Roadmap", "Launch on 3 May.", level_rank=0)
+    await run_due()
+    url = f"/automation-rules/{rule['id']}/dry-run"
+    shown = await world.editor.client.post(url, json={})
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["statements"]
+
+    # The owner of the rule (clearance 20) still reads it, the caller (10) no longer does.
+    raise_after(monkeypatch, "_digest_statements", world.owner, [item.id], 20)
+    tried = await world.editor.client.post(url, json={})
+
+    assert tried.status_code == 409, tried.text
+    assert tried.json()["code"] == "automation_rule.action_failed"
+    assert tried.json()["detail"] == CHANGED
+    assert "Roadmap" not in tried.text
+
+
+# --- Who may know of the runs ---------------------------------------------------------------
+
+
+async def test_runs_on_a_private_conversation_are_only_for_who_reads_it(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    private = await create_channel(world.editor, world.general, "reorg", is_private=True)
+    rule = await create_rule(
+        world.editor,
+        world.acme,
+        name="Mentions of the reorg",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"source_types": ["messaging"]},
+        action={"type": "notify", "user_ids": [str(world.editor.id)]},
+    )
+    await post(world.editor, private, "the reorg starts in May")
+    await run_due()
+    url = f"/automation-rules/{rule['id']}/runs"
+    [run] = (await world.editor.client.get(url)).json()["items"]
+    assert run["target_type"] == "memory_item"
+    overview = f"/workspaces/{world.acme}/automation-overview"
+
+    async def known_to(client) -> tuple[list, tuple]:
+        listed = await client.get(url)
+        assert listed.status_code == 200, listed.text
+        rules = (await client.get(overview)).json()["rules"]
+        [entry] = [entry for entry in rules if entry["id"] == rule["id"]]
+        return listed.json()["items"], (entry["runs_24h"], entry["last_run_at"])
+
+    # The owner of the workspace is cleared for everything and is not in the conversation.
+    assert await known_to(world.owner.client) == ([], (0, None))
+    # A token of the member who reads it: only with the conversations option.
+    plain, _ = await api.token(world.editor)
+    assert await known_to(plain) == ([], (0, None))
+    opted, _ = await api.token(world.editor, include_conversations=True)
+    assert await known_to(opted) == ([run], (1, run["created_at"]))
+
+
+async def test_runs_that_post_in_a_channel_are_only_for_who_reads_the_channel(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    board = await create_channel(world.admin, world.general, "board", is_private=True)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "digest", "target": "channel", "conversation_id": board["id"]},
+    )
+    await note(db, world.editor, world.general, "Roadmap", "Q3.", level_rank=0)
+    assert (await world.admin.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+    assert len(await rule_messages(db, board)) == 1
+    url = f"/automation-rules/{rule['id']}/runs"
+    overview = f"/workspaces/{world.acme}/automation-overview"
+    assert len((await world.admin.client.get(url)).json()["items"]) == 1
+    missing = await world.owner.client.get(f"/automation-rules/{uuid.uuid4()}/runs")
+
+    plain, _ = await api.token(world.admin)
+    for outside in (world.owner.client, world.editor.client, plain):
+        # Like a rule that does not exist, and absent from the overview with its numbers.
+        hidden = await outside.get(url)
+        assert (hidden.status_code, hidden.json()) == (404, missing.json())
+        listed = (await outside.get(overview)).json()
+        assert rule["id"] not in {entry["id"] for entry in listed["rules"]}
+    opted, _ = await api.token(world.admin, include_conversations=True)
+    assert len((await opted.get(url)).json()["items"]) == 1
+
+
+async def test_a_run_that_posted_a_digest_is_hidden_from_who_no_longer_reads_a_source(
+    world: World, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.admin, world.general, "weekly", level_rank=10)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "digest", "target": "channel", "conversation_id": channel["id"]},
+    )
+    item = await note(db, world.editor, world.general, "Roadmap", "Q3.", level_rank=0)
+    assert (await world.admin.client.post(f"/automation-rules/{rule['id']}/run")).is_success
+    await run_due()
+    url = f"/automation-rules/{rule['id']}/runs"
+    assert len((await world.editor.client.get(url)).json()["items"]) == 1
+
+    # The editor (clearance 10) still reads the channel, no longer what the run read.
+    await memory.raise_level(db, world.owner.principal, item.id, 20)
+    await db.commit()
+    assert (await world.editor.client.get(url)).json()["items"] == []
+    assert len((await world.admin.client.get(url)).json()["items"]) == 1

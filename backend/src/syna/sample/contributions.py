@@ -14,9 +14,11 @@ from collections.abc import Awaitable, Callable
 
 from syna.sample import (
     answers,
+    channels,
     databases,
     discussions,
     documents,
+    embeds,
     memory,
     rules,
     sources,
@@ -26,6 +28,8 @@ from syna.sample.content import SampleContext
 
 Contribution = Callable[[SampleContext], Awaitable[None]]
 
+# What the first versions of the sample had. A workspace made then is brought up to
+# date with TOPUP alone (``syna sample top-up``).
 CONTRIBUTIONS: list[Contribution] = [
     structure.add_projects,
     structure.add_members,
@@ -45,3 +49,12 @@ CONTRIBUTIONS: list[Contribution] = [
     memory.trash_items,
     rules.add_rules,
 ]
+
+# What came later, each part added once whatever exists (see ``syna.sample.content.once``).
+TOPUP: list[Contribution] = [
+    databases.add_tracking,
+    embeds.add_nested_board,
+    embeds.add_embed_pages,
+    channels.add_channels,
+]
+CONTRIBUTIONS += TOPUP

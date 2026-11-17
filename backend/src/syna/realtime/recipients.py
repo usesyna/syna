@@ -34,6 +34,8 @@ class Recipients:
     id: uuid.UUID | None = None
     level_rank: int | None = None
     user_ids: tuple[uuid.UUID, ...] = ()
+    # What a registered kind resolves besides its target (the rows of a database).
+    ids: tuple[uuid.UUID, ...] = ()
 
     def to_json(self) -> dict[str, Any]:
         data: dict[str, Any] = {"kind": self.kind}
@@ -45,6 +47,8 @@ class Recipients:
             data["level_rank"] = self.level_rank
         if self.user_ids:
             data["user_ids"] = [str(user_id) for user_id in self.user_ids]
+        if self.ids:
+            data["ids"] = [str(item_id) for item_id in self.ids]
         return data
 
     @classmethod
@@ -58,6 +62,7 @@ class Recipients:
             id=optional("id"),
             level_rank=data.get("level_rank"),
             user_ids=tuple(uuid.UUID(user_id) for user_id in data.get("user_ids", ())),
+            ids=tuple(uuid.UUID(item_id) for item_id in data.get("ids", ())),
         )
 
 
@@ -77,10 +82,15 @@ def to_project(workspace_id: uuid.UUID, project_id: uuid.UUID, level_rank: int) 
 
 
 def to_recipients(
-    kind: str, target_id: uuid.UUID, *, workspace_id: uuid.UUID | None = None
+    kind: str,
+    target_id: uuid.UUID,
+    *,
+    workspace_id: uuid.UUID | None = None,
+    ids: Iterable[uuid.UUID] = (),
 ) -> Recipients:
-    """The recipients of a kind registered with :func:`register_recipients`."""
-    return Recipients(kind, workspace_id=workspace_id, id=target_id)
+    """The recipients of a kind registered with :func:`register_recipients`; ``ids`` are
+    more things its resolver looks at (the rows of a database)."""
+    return Recipients(kind, workspace_id=workspace_id, id=target_id, ids=tuple(ids))
 
 
 # (session, recipients, connected users) -> the ones who may receive the event.

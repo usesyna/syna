@@ -41,6 +41,15 @@ CAPTURE_PENDING_FETCHES_PER_PERSON = 20
 # Questions the assistant answers in the conversations of one workspace per day (UTC), on top
 # of the limits per person and per conversation (``syna.messaging.assistant``).
 ASSISTANT_ANSWERS_PER_DAY = 500
+# Dry runs of automation rules (``syna.automations.engine.dry_run``), counted apart from
+# real runs: per workspace a minute, per saved rule and per person trying unsaved rules
+# an hour. Over any of them the dry run is refused with 429 ``automation_rule.rate_limited``.
+AUTOMATION_PREVIEWS_PER_WORKSPACE_PER_MINUTE = 30
+AUTOMATION_PREVIEWS_PER_RULE_PER_HOUR = 60
+AUTOMATION_PREVIEWS_PER_CALLER_PER_HOUR = 60
+# Rows a live event about new rows of a database names (``database_rows.created``); a
+# larger batch is announced as ``database_rows.changed``, to load the view again.
+DATABASE_ROWS_EVENT_MAX = 500
 
 
 class BodyTooLarge(HTTPException):

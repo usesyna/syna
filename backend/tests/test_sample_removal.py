@@ -1,11 +1,12 @@
 """Removing a sample workspace takes away what every domain attached to it, and nothing else."""
 
+import asyncio
 import uuid
 from datetime import date
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import health
@@ -24,6 +25,7 @@ from syna.comments.models import Comment, CommentThread
 from syna.config import get_settings
 from syna.connections.models import Connection
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
+from syna.db import SessionLocal
 from syna.exports import tasks as export_tasks
 from syna.memory.models import MemoryItem
 from syna.messaging import tasks as messaging_tasks
@@ -38,10 +40,14 @@ from syna.messaging.models import (
     Notification,
     ScheduledMessage,
 )
+from syna.pages.models import Page
 from syna.realtime.models import RealtimeEvent
-from syna.sample import service
+from syna.sample import contributions, service, topup
+from syna.sample.models import SampleWorkspace
 from syna.sharing.models import PublicLink
 from syna.storage.models import Attachment
+from syna.whiteboards.models import Whiteboard
+from syna.workspaces.models import Workspace
 
 from .bot_support import add_bot, bot_post, bot_token, install_bot
 from .conftest import Api
@@ -361,3 +367,125 @@ async def test_removing_a_sample_takes_its_export_files_with_it(
     assert (await owner.client.delete(f"/workspaces/{ws}/sample")).status_code == 204
 
     assert not blob.exists()
+
+
+async def test_removing_a_sample_survives_a_deadlock_with_a_running_job(
+    api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A job holding a row of the workspace while it writes a run: the removal and the job
+    wait for each other. The database ends the removal, and the request does it again."""
+    owner = await api.setup()
+    sample = await service.start_sample_workspace(db, await db.get_one(User, owner.id))
+    await db.commit()
+    workspace_id = sample.workspace_id
+    rule_id = await db.scalar(
+        select(AutomationRule.id).where(AutomationRule.workspace_id == workspace_id).limit(1)
+    )
+    assert rule_id is not None
+    holding = asyncio.Event()
+
+    async def job() -> None:
+        """What a rule run does: lock the rule, then write its run (which needs the workspace)."""
+        async with SessionLocal() as session:
+            await session.execute(text("SET deadlock_timeout = '10s'"))
+            await session.execute(
+                select(AutomationRule.id).where(AutomationRule.id == rule_id).with_for_update()
+            )
+            holding.set()
+            await asyncio.sleep(1.0)  # The removal has the workspace and waits for the rule.
+            session.add(
+                AutomationRun(
+                    rule_id=rule_id,
+                    workspace_id=workspace_id,
+                    trigger="manual",
+                    dedupe_key="job:1",
+                    status=RunStatus.SUCCEEDED,
+                )
+            )
+            try:
+                await session.commit()
+            except Exception:  # The database may end the job instead: it is retried.
+                await session.rollback()
+
+    remove = service.remove_sample_workspace
+    attempts = []
+
+    async def impatient(session: AsyncSession, removed_id: uuid.UUID) -> None:
+        # The database ends the one whose wait it examines first: the removal, which
+        # starts waiting first, looks again once the job waits too (after one second).
+        attempts.append(removed_id)
+        await session.execute(text("SET LOCAL deadlock_timeout = '1500ms'"))
+        await remove(session, removed_id)
+
+    monkeypatch.setattr(service, "remove_sample_workspace", impatient)
+
+    async def removal() -> None:
+        await holding.wait()
+        removed = await owner.client.delete(f"/workspaces/{workspace_id}/sample")
+        assert removed.status_code == 204, removed.text
+
+    async with asyncio.timeout(60):
+        await asyncio.gather(job(), removal())
+
+    assert len(attempts) == 2
+    assert await count(db, Workspace, Workspace.id == workspace_id) == 0
+    assert await count(db, AutomationRule, AutomationRule.workspace_id == workspace_id) == 0
+
+
+@pytest.mark.parametrize("how", ["created", "topped_up"])
+async def test_removing_a_sample_leaves_nothing_of_the_newer_content(
+    api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    """Conversations, bots with their accounts, scheduled messages, databases with their rows
+    and views, whiteboards, pages that embed them and the fictional people: whether the sample
+    was created with them or topped up afterwards."""
+    owner = await api.setup()
+    user = await db.get_one(User, owner.id)
+    if how == "created":
+        workspace = await service.create_sample_workspace(db, user, language="it")
+    else:
+        monkeypatch.setattr(
+            service,
+            "CONTRIBUTIONS",
+            contributions.CONTRIBUTIONS[: -len(contributions.TOPUP)],
+        )
+        workspace = await service.create_sample_workspace(db, user, language="it", members={})
+        await topup.top_up(db, workspace.id)
+    workspace_id = workspace.id
+    conversation_ids = select(Conversation.id).where(Conversation.workspace_id == workspace_id)
+    bot_accounts = select(Bot.user_id).where(Bot.workspace_id == workspace_id)
+    page_ids = select(Page.id).where(Page.workspace_id == workspace_id)
+    before = {
+        Conversation: Conversation.workspace_id == workspace_id,
+        ConversationMember: ConversationMember.workspace_id == workspace_id,
+        Message: Message.conversation_id.in_(conversation_ids),
+        MessageReaction: MessageReaction.message_id.in_(
+            select(Message.id).where(Message.conversation_id.in_(conversation_ids))
+        ),
+        Bot: Bot.workspace_id == workspace_id,
+        ConversationBot: ConversationBot.workspace_id == workspace_id,
+        User: User.id.in_(bot_accounts),
+        ScheduledMessage: ScheduledMessage.workspace_id == workspace_id,
+        Notification: Notification.workspace_id == workspace_id,
+        Audience: Audience.workspace_id == workspace_id,
+        Database: Database.id.in_(page_ids),
+        DatabaseRow: DatabaseRow.id.in_(page_ids),
+        DatabaseView: DatabaseView.database_id.in_(page_ids),
+        Whiteboard: Whiteboard.workspace_id == workspace_id,
+        Page: Page.workspace_id == workspace_id,
+        RealtimeEvent: RealtimeEvent.workspace_id == workspace_id,
+    }
+    for model, condition in before.items():
+        assert await count(db, model, condition) > 0, model
+    people = User.email.like("%@sample.example")
+    assert await count(db, User, people) == 3
+    assert await count(db, SampleWorkspace, SampleWorkspace.workspace_id == workspace_id) == 1
+
+    removed = await owner.client.delete(f"/workspaces/{workspace_id}/sample")
+    assert removed.status_code == 204, removed.text
+
+    for model, condition in before.items():
+        assert await count(db, model, condition) == 0, model
+    assert await count(db, User, people) == 0
+    assert await count(db, SampleWorkspace, SampleWorkspace.workspace_id == workspace_id) == 0
+    assert await db.get(User, owner.id) is not None

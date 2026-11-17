@@ -455,6 +455,10 @@ class Computer:
         if self.budget < 0:
             raise _too_large()
 
+    def charge(self, units: int) -> None:
+        """Work done for this computer's reader outside of a cell (grouping a calculation)."""
+        self._spend(units)
+
     def _produce(self, value: Any) -> None:
         """Charge what a rollup gathers or a formula returns, before anything reads it."""
         self.output += output_size(value)

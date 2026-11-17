@@ -17,6 +17,8 @@ from syna.instance.models import InstanceSetting
 from syna.jobs import overview, worker
 from syna.jobs.models import JobError
 
+from .search_support import run_jobs
+
 calls: list[dict] = []
 
 
@@ -126,6 +128,26 @@ async def test_a_failed_job_keeps_its_error_and_can_be_retried(db: AsyncSession)
     [job] = await _jobs(db)
     assert (job.status, job.attempts) == ("todo", 2)
     assert await overview.retry_failed_job(db, job_id) is False
+
+
+async def test_the_helper_that_runs_jobs_fails_the_test_when_a_job_failed(
+    db: AsyncSession,
+) -> None:
+    """``run_jobs`` of the test helpers: a job that fails is not left to its retry."""
+    await jobs.enqueue(db, explode, reason="disk full")
+    await db.commit()
+    with pytest.raises(AssertionError, match="RuntimeError: cannot do it: disk full"):
+        await run_jobs()
+
+    # A test that expects the failure says so; what failed before the call does not count.
+    await jobs.enqueue(db, explode, reason="again")
+    await jobs.enqueue(db, record, n=1)
+    await db.commit()
+    await run_jobs(failing=["test.explode"])
+    await jobs.enqueue(db, record, n=2)
+    await db.commit()
+    await run_jobs()
+    assert sorted(call["n"] for call in calls) == [1, 2]
 
 
 async def _periodic_defers(session: AsyncSession) -> int:

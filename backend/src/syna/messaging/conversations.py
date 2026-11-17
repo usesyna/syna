@@ -937,12 +937,18 @@ async def publish_member_added(
 
 
 async def join(
-    session: AsyncSession, access: ConversationAccess, *, announce: bool = True
+    session: AsyncSession,
+    access: ConversationAccess,
+    *,
+    announce: bool = True,
+    record: bool = True,
 ) -> ConversationMember:
     """Become a member of a channel the caller can read. One click, no approval.
 
     With ``announce`` false the caller publishes :func:`publish_member_added` itself,
-    once it has finished writing.
+    once it has finished writing. With ``record`` false the history gets no line about
+    it: for content that is loaded with its past (an import, the sample company),
+    never for a request.
     """
     conversation = access.conversation
     if access.member is not None:
@@ -954,9 +960,10 @@ async def join(
     await _emit(
         session, conversation, "conversation_member.add", user_id=access.user_id, via="join"
     )
-    await record_system(
-        session, conversation, "member.joined", actor_id=access.user_id, user_id=access.user_id
-    )
+    if record:
+        await record_system(
+            session, conversation, "member.joined", actor_id=access.user_id, user_id=access.user_id
+        )
     if announce:
         await publish_member_added(session, conversation, member)
     return member
@@ -982,6 +989,7 @@ async def set_member(
     *,
     is_manager: bool,
     confirm_widening: bool = False,
+    record: bool = True,
 ) -> ConversationMember:
     """Add someone to a channel, or change whether they manage it.
 
@@ -994,6 +1002,9 @@ async def set_member(
     guest, only people they share a conversation with), at most
     :data:`MAX_DIRECT_PARTICIPANTS` in all. The person reads everything already said:
     a browser session and ``confirm_widening`` are needed, as for a private channel.
+
+    With ``record`` false a new member of a channel leaves no line in its history, as in
+    :func:`join`: every check stays.
     """
     conversation = access.conversation
     if not _is_channel(conversation):
@@ -1039,9 +1050,10 @@ async def set_member(
             via="add",
             is_manager=is_manager,
         )
-        await record_system(
-            session, conversation, "member.added", actor_id=access.user_id, user_id=user_id
-        )
+        if record:
+            await record_system(
+                session, conversation, "member.added", actor_id=access.user_id, user_id=user_id
+            )
         await publish_member_added(session, conversation, member)
     elif member.is_manager != is_manager:
         _require_manager(access)

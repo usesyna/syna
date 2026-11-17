@@ -1173,15 +1173,27 @@ async def reads_everything(
     session: AsyncSession, principal: Principal, connection: Connection
 ) -> bool:
     """Whether the caller reads whatever the connection may import, the items its source
-    restricts included (kept at the top level of the workspace).
+    restricts included (kept at the top level of the workspace), and everything it has
+    imported, wherever it went then.
 
     Only they see totals and source ids in its history: those count and name items
-    others may not know exist. The audience is checked when the connection is loaded.
+    others may not know exist. The audience is checked when the connection is loaded;
+    what it imported for another target (a project, or an audience it had before it was
+    opened) is read through the caller's access and credential like any item.
     """
     access = await permissions.get_project_access(session, principal, connection.project_id)
     if access is None:
         return False
-    return access.clearance_rank >= await engine.top_level_rank(session, connection.workspace_id)
+    if access.clearance_rank < await engine.top_level_rank(session, connection.workspace_id):
+        return False
+    scope = permissions.access_scope_cte(principal, workspace_id=connection.workspace_id)
+    out_of_reach = await session.scalar(
+        select(MemoryItem.id)
+        .outerjoin(scope, memory_access.reachable(principal, scope))
+        .where(MemoryItem.connection_id == connection.id, scope.c.project_id.is_(None))
+        .limit(1)
+    )
+    return out_of_reach is None
 
 
 async def item_counts(

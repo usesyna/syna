@@ -16,6 +16,8 @@
                    [--json PATH] [--force]
                                          demo accounts and the sample company, to try Syna
     syna demo remove [--force]           deactivate the demo accounts, remove their workspace
+    syna sample top-up [--workspace ID]  add what a sample workspace lacks of the sample company,
+                                         changing nothing that is there (safe to run twice)
     syna mail test <address>             send a test e-mail with the SMTP settings
     syna push keys                       print a new key pair for push notifications
 
@@ -48,7 +50,7 @@ from syna.extensions import load_extensions
 from syna.instance import setup, users
 from syna.jobs import worker
 from syna.pages import mirror
-from syna.sample import demo
+from syna.sample import demo, topup
 from syna.search import indexing
 from syna.workspaces.models import Workspace
 
@@ -226,6 +228,52 @@ async def demo_remove(session: AsyncSession, *, force: bool = False) -> str:
     return "\n".join(await demo.remove(session))
 
 
+def _top_up_lines(lines: Sequence[topup.Line]) -> list[str]:
+    marks = {"added": "added  ", "exists": "there  ", "skipped": "skipped"}
+    return [
+        f"  {marks[line.outcome]}  {line.kind}: {line.title}"
+        + (f" ({line.reason})" if line.reason else "")
+        for line in lines
+    ]
+
+
+async def sample_top_up(session: AsyncSession, workspace_id: uuid.UUID | None) -> str:
+    """Add what an existing sample workspace lacks: see ``syna.sample.topup``."""
+    if workspace_id is None:
+        samples = await topup.find_samples(session)
+        if len(samples) != 1:
+            listed = "".join(
+                f"\n  {workspace.id}  {workspace.name} (owner {owner.email})"
+                for workspace, owner in samples
+            )
+            raise CommandError(
+                "There is no sample workspace here."
+                if not samples
+                else f"There are {len(samples)} sample workspaces: pass --workspace ID.{listed}"
+            )
+        workspace_id = samples[0][0].id
+    try:
+        result = await topup.top_up(session, workspace_id)
+    except topup.TopUpError as error:
+        done = _top_up_lines(error.lines)
+        raise CommandError(
+            "\n".join([str(error), *done, "What was added is kept: run it again to continue."])
+        ) from None
+    summary = (
+        f"{result.count('added')} added, {result.count('exists')} already there, "
+        f"{result.count('skipped')} skipped."
+    )
+    return "\n".join(
+        [
+            f"Sample workspace {result.workspace_name} ({result.workspace_id}):",
+            *_top_up_lines(result.lines),
+            summary,
+            "Nothing that was there has been changed or removed. The worker mirrors the new "
+            "text into the search index in the next minutes.",
+        ]
+    )
+
+
 async def mail_test(address: str) -> str:
     """Send a test e-mail now; raise with the reason when it cannot be sent."""
     from syna import mail
@@ -343,6 +391,17 @@ def _parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="run even on an instance configured for production"
     )
 
+    sample_parser = groups.add_parser("sample", help="the sample workspace")
+    sample_commands = sample_parser.add_subparsers(dest="command", required=True)
+    top_up_parser = sample_commands.add_parser(
+        "top-up",
+        help="add what a sample workspace lacks of the sample company (conversations, "
+        "databases, a nested whiteboard, pages that embed them), changing nothing that exists",
+    )
+    top_up_parser.add_argument(
+        "--workspace", type=uuid.UUID, help="the sample workspace (default: the only one)"
+    )
+
     mail_parser = groups.add_parser("mail", help="outgoing e-mail")
     mail_commands = mail_parser.add_subparsers(dest="command", required=True)
     mail_test_parser = mail_commands.add_parser("test", help="send a test e-mail")
@@ -374,6 +433,8 @@ def _command(args: argparse.Namespace) -> Callable[[AsyncSession], Awaitable[str
         )
     if args.group == "demo":
         return lambda session: demo_remove(session, force=args.force)
+    if args.group == "sample":
+        return lambda session: sample_top_up(session, args.workspace)
     if args.group == "pages":
         return backfill_page_memory
     if args.command == "reindex":

@@ -2,8 +2,10 @@
 
 import enum
 import uuid
+from typing import Any
 
 from sqlalchemy import ForeignKey, Integer, String, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from syna.db import Base, string_enum
@@ -28,6 +30,10 @@ class SampleWorkspace(Base):
     """A workspace created with sample content. One per person at a time.
 
     ``steps_done`` out of ``steps_total`` is the progress shown while it is created.
+    ``parts`` names what the newer parts of the sample added (``channel:launch``,
+    ``database:launch-tasks``) and the id of each, so that a top-up of the workspace
+    (``syna sample top-up``) adds every part once, even when a person renamed or
+    removed it since.
     """
 
     __tablename__ = "sample_workspaces"
@@ -45,3 +51,4 @@ class SampleWorkspace(Base):
     )
     steps_done: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     steps_total: Mapped[int] = mapped_column(Integer)
+    parts: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))

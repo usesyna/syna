@@ -1,9 +1,10 @@
+# syntax=docker/dockerfile:1.27
 # Image of the API, the worker and the migrations: same code, different command.
 # Build from the repository root: docker build -f docker/backend.Dockerfile .
 
 FROM ghcr.io/astral-sh/uv:0.12.1 AS uv
 
-FROM python:3.12-slim-trixie AS build
+FROM python:3.12.16-slim-trixie AS build
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -11,25 +12,29 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PYTHON=/usr/local/bin/python3.12
 WORKDIR /app
 
-# Third-party dependencies first, so a code change does not reinstall them.
-COPY pyproject.toml uv.lock ./
-COPY packages packages
-COPY connectors connectors
-COPY backend/pyproject.toml backend/pyproject.toml
+# Third-party dependencies first, from the lockfile and the package manifests only,
+# so that a change to the code reuses this layer.
+COPY --parents pyproject.toml uv.lock backend/pyproject.toml packages/*/pyproject.toml connectors/*/pyproject.toml ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --all-packages --no-install-workspace
 
 # Then the workspace itself: backend, connector SDK and every connector, so the
 # connectors' entry points are discovered at startup.
-COPY backend/src backend/src
+COPY packages packages
+COPY connectors connectors
 COPY backend/alembic.ini backend/alembic.ini
 COPY backend/migrations backend/migrations
+COPY backend/src backend/src
+# uv notes when it installed each workspace package (uv_cache.json): without that note
+# the environment stays byte-identical while the dependencies do, and so does its layer.
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --all-packages \
+    && find .venv -name uv_cache.json -delete \
+    && sed -i '/\/uv_cache\.json,/d' .venv/lib/python3.12/site-packages/*.dist-info/RECORD \
     && python -m compileall -q backend/src packages connectors
 
 # Debian trixie, pinned: its postgresql-client-17 matches the server (pgvector/pgvector:pg17).
-FROM python:3.12-slim-trixie
+FROM python:3.12.16-slim-trixie
 # git: the Git repository connector reads repositories with it. pg_dump and pg_restore
 # for `syna backup`, of the server's major version.
 RUN apt-get update \
@@ -41,13 +46,20 @@ RUN groupadd --system --gid 10001 syna \
     && chown syna:syna /var/lib/syna/storage \
     && chown syna:syna /var/cache/syna/connectors \
     && chmod 700 /var/cache/syna/connectors
-COPY --from=build --chown=root:root /app /app
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/syna-entrypoint
+# The environment apart from the code: a change to the code leaves this layer as it is.
+COPY --from=build /app/.venv /app/.venv
+COPY --from=build /app/packages /app/packages
+COPY --from=build /app/connectors /app/connectors
+COPY --from=build /app/backend /app/backend
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     SYNA_STORAGE_DIR=/var/lib/syna/storage \
     SYNA_CONNECTOR_CACHE_DIR=/var/cache/syna/connectors
 WORKDIR /app/backend
 USER syna
+# The API's own check; the worker and the migrations have their own in docker-compose.prod.yml.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=5 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4)"]
 ENTRYPOINT ["syna-entrypoint"]
 CMD ["uvicorn", "syna.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
