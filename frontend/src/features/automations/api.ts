@@ -17,31 +17,9 @@ export type ActionType = Action['type']
 export type TriggerType = Trigger['type']
 export type RuleState = Rule['state']
 
-/*
- * The request shapes as the API reads them. The generated request types name
- * each trigger and action after its schema ("RuleMemoryTriggerInput") instead
- * of its `type`, because the discriminator of the OpenAPI document maps to the
- * response schemas: the shapes are the same, so the responses' types are used.
- */
-export type RuleCreate = Omit<
-  Schemas['AutomationRuleCreate'],
-  'trigger' | 'conditions' | 'action'
-> & {
-  trigger: Trigger
-  conditions?: Conditions
-  action: Action
-}
-export type RuleUpdate = Omit<
-  Schemas['AutomationRuleUpdate'],
-  'trigger' | 'conditions' | 'action'
-> & {
-  trigger?: Trigger
-  conditions?: Conditions
-  action?: Action
-}
-export type LivingBlockCreate = Omit<Schemas['AutomationLivingBlockCreate'], 'trigger'> & {
-  trigger?: Trigger
-}
+export type RuleCreate = Schemas['AutomationRuleCreate']
+export type RuleUpdate = Schemas['AutomationRuleUpdate']
+export type LivingBlockCreate = Schemas['AutomationLivingBlockCreate']
 
 export const automationKeys = {
   all: ['automations'] as const,
