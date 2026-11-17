@@ -15,6 +15,13 @@ export default {
           lazy: async () => ({ Component: (await import('./SecurityPage')).SecurityPage }),
         },
         {
+          path: 'notifications',
+          lazy: async () => ({
+            Component: (await import('@/features/notifications/settings/NotificationSettingsPage'))
+              .NotificationSettingsPage,
+          }),
+        },
+        {
           path: 'tokens',
           lazy: async () => ({ Component: (await import('./TokensPage')).TokensPage }),
         },

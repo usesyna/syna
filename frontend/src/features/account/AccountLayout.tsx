@@ -20,6 +20,9 @@ export function AccountLayout() {
         <NavLink to={paths.security} className={navTabClasses}>
           {t('tabs.security')}
         </NavLink>
+        <NavLink to={paths.notificationSettings} className={navTabClasses}>
+          {t('tabs.notifications')}
+        </NavLink>
         <NavLink to={paths.tokens} className={navTabClasses}>
           {t('tabs.tokens')}
         </NavLink>

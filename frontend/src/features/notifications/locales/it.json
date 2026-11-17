@@ -13,7 +13,111 @@
   },
   "markAll": "Segna tutte come lette",
   "more": "Mostra precedenti",
-  "settings": "Impostazioni notifiche",
+  "settings": {
+    "inApp": {
+      "title": "Nell'app",
+      "lead": "Sempre attive",
+      "body": "Menzioni, risposte e messaggi diretti arrivano sempre alla campanella. Qui sotto scegli cosa ti raggiunge anche fuori dall'app e quando non vuoi essere disturbato."
+    },
+    "saveFailed": "Impossibile salvare la modifica",
+    "email": {
+      "title": "Email",
+      "lead": "Per ciò che non hai visto",
+      "switch": "Inviami email sulle notifiche",
+      "delay": "Attesa prima dell'email",
+      "delayHelp": "L'email parte solo se la notifica è ancora non letta dopo questo tempo.",
+      "minutes_one": "{{count}} minuto",
+      "minutes_other": "{{count}} minuti",
+      "hours_one": "{{count}} ora",
+      "hours_other": "{{count}} ore",
+      "offNote": "Nessuna email viene inviata. Le notifiche arrivano comunque alla campanella.",
+      "unavailable": "Questo server non invia email, quindi qui non c'è nulla da impostare."
+    },
+    "push": {
+      "title": "Push",
+      "lead": "Su questo dispositivo",
+      "checking": "Controllo questo dispositivo",
+      "state": {
+        "unsupported": "Questo browser non riceve notifiche push",
+        "unavailable": "Le notifiche push non sono configurate su questo server",
+        "blocked": "Le notifiche sono bloccate in questo browser",
+        "on": "Le notifiche push sono attive su questo dispositivo",
+        "off": "Le notifiche push sono disattivate su questo dispositivo"
+      },
+      "body": {
+        "unsupported": "Su iPhone e iPad aggiungi prima Syna alla schermata Home e aprila da lì. Gli altri browser senza supporto push non possono usarle.",
+        "unavailable": "Un amministratore deve impostare le chiavi push del server prima che i dispositivi possano iscriversi. Email e campanella funzionano comunque.",
+        "blocked": "Hai bloccato le notifiche per questo sito. Consentile dalle impostazioni del sito nel browser, poi torna qui e attiva le push.",
+        "on": "Le notifiche ti raggiungono anche con Syna chiuso, tranne durante le ore di silenzio o una pausa.",
+        "off": "Attivale per ricevere menzioni e messaggi su questo dispositivo quando Syna è chiuso. Il browser ti chiederà il permesso."
+      },
+      "failure": {
+        "blocked": "Il browser ha bloccato le notifiche per questo sito. Consentile dalle sue impostazioni.",
+        "dismissed": "Non hai dato il permesso, quindi le push restano disattivate. Puoi riprovare quando vuoi.",
+        "unsupported": "Questo browser non riceve notifiche push.",
+        "failed": "Impossibile iscrivere questo dispositivo. Riprova tra poco."
+      },
+      "turnOn": "Attiva",
+      "turnOff": "Disattiva",
+      "offFailed": "Impossibile disattivare le push",
+      "test": "Invia una prova",
+      "testSent": "Prova inviata al dispositivo",
+      "testFailed": "La prova non è arrivata",
+      "others": "Altri dispositivi",
+      "unnamed": "Dispositivo senza nome",
+      "lastUsed": "usato {{when}}",
+      "remove": "Rimuovi"
+    },
+    "quiet": {
+      "title": "Ore di silenzio",
+      "lead": "Per stare tranquilli",
+      "switch": "Non disturbare ogni giorno",
+      "from": "Dalle",
+      "until": "Fino alle",
+      "save": "Salva orari",
+      "overnight": "Nessuna email o push dalle {{from}} alle {{until}} del mattino dopo.",
+      "sameDay": "Nessuna email o push dalle {{from}} alle {{until}}.",
+      "problem": {
+        "incomplete": "Indica sia l'inizio sia la fine.",
+        "same": "L'inizio e la fine non possono coincidere.",
+        "invalid": "Usa un orario come 22:00."
+      },
+      "zone": "Fuso orario",
+      "zoneHelp": "Le ore di silenzio e i messaggi programmati seguono questo fuso."
+    },
+    "pause": {
+      "title": "Pausa",
+      "help": "Ferma email e push per un po'. La campanella continua a raccogliere.",
+      "hour": "Per un'ora",
+      "tomorrow": "Fino a domani mattina",
+      "week": "Per una settimana",
+      "until": "In pausa fino a {{when}}.",
+      "resume": "Riprendi ora"
+    },
+    "text": {
+      "title": "Testo dei messaggi",
+      "lead": "Fuori dall'app",
+      "legend": "Cosa portano email e push",
+      "default": "Segui lo spazio di lavoro",
+      "defaultHelp": "Usa ciò che ha deciso ogni spazio di lavoro.",
+      "summary": "Solo chi e dove",
+      "summaryHelp": "Nessun testo di messaggi o commenti esce da Syna.",
+      "full": "Includi il testo",
+      "fullHelp": "L'inizio del messaggio, per rispondere senza aprirlo.",
+      "ceiling": "Uno spazio di lavoro può fissare un limite: dove consente solo i riepiloghi, vale più di questa scelta."
+    },
+    "levels": {
+      "title": "Conversazioni",
+      "lead": "Una per una",
+      "body": "Di cosa ti avvisa ogni conversazione di {{name}}. I messaggi diretti avvisano di tutto, i canali delle menzioni.",
+      "empty": "Non hai ancora aderito a nessuna conversazione qui.",
+      "muted": "Silenziata",
+      "for": "Avvisami per {{name}}",
+      "all": "Ogni messaggio",
+      "mentions": "Menzioni",
+      "nothing": "Niente"
+    }
+  },
   "elsewhere_one": "{{count}} non letta in un altro spazio di lavoro",
   "elsewhere_other": "{{count}} non lette in altri spazi di lavoro",
   "empty": {
@@ -57,5 +161,6 @@
     "failedTitle": "Questo link non ha funzionato",
     "failedBody": "Potrebbe essere incompleto o non più valido. Accedi e disattiva le email dalle impostazioni delle notifiche.",
     "retry": "Riprova"
-  }
+  },
+  "settingsLink": "Impostazioni notifiche"
 }

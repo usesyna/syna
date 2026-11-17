@@ -161,7 +161,7 @@ export function NotificationList({
           className="ml-auto inline-flex items-center gap-1 rounded-xs font-semibold text-secondary-text hover:underline focus-visible:shadow-focus focus-visible:outline-none"
         >
           <Settings2 aria-hidden className="size-3" />
-          {t('settings')}
+          {t('settingsLink')}
         </Link>
       </div>
     </div>

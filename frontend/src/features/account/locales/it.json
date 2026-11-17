@@ -4,7 +4,8 @@
     "label": "Sezioni dell'account",
     "profile": "Profilo",
     "security": "Sicurezza",
-    "tokens": "Token di accesso"
+    "tokens": "Token di accesso",
+    "notifications": "Notifiche"
   },
   "profile": {
     "title": "Profilo",

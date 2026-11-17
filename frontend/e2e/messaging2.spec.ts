@@ -109,6 +109,32 @@ test('mark all as read and the unread view', async () => {
   await expect(idaPage.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible()
 })
 
+test('notification settings: quiet hours persist, a conversation level changes, push says why not', async () => {
+  await idaPage.goto('/account/notifications')
+  await expect(idaPage.getByRole('heading', { name: 'Quiet hours' })).toBeVisible()
+  // The e2e server has no mail or push keys: the page says so instead of offering a dead switch.
+  await expect(idaPage.getByText("This server doesn't send email")).toBeVisible()
+  await expect(idaPage.getByText("Push isn't set up on this server")).toBeVisible()
+
+  await idaPage.getByRole('switch', { name: 'Do not disturb every day' }).click()
+  await expect(idaPage.getByLabel('From')).toHaveValue('22:00')
+  await idaPage.getByLabel('From').fill('21:30')
+  await idaPage.getByRole('button', { name: 'Save hours' }).click()
+  await idaPage.reload()
+  await expect(idaPage.getByLabel('From')).toHaveValue('21:30')
+  await idaPage.getByRole('button', { name: 'For an hour' }).click()
+  await expect(idaPage.getByText(/^Paused until/)).toBeVisible()
+  await idaPage.getByRole('button', { name: 'Resume now' }).click()
+  await expect(idaPage.getByRole('button', { name: 'For an hour' })).toBeVisible()
+
+  const level = idaPage.getByRole('combobox', { name: 'Notify me about launch' })
+  await level.selectOption('all')
+  await idaPage.reload()
+  await expect(level).toHaveValue('all')
+  await level.selectOption('mentions')
+  await shot(idaPage, 'p3-settings')
+})
+
 test('screens of the notification centre', async () => {
   test.skip(!SHOTS, 'screenshots are written only when SYNA_E2E_SHOTS is set')
   await open(idaPage, `/w/${slug}`)
