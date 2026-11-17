@@ -43,6 +43,9 @@ from syna.pages.realtime import DocumentTooLarge, PageGone, VersionConflict, roo
 from syna.permissions import Principal, Role
 from syna.search import service as search_service
 from syna.search.text import SnippetPart
+from syna.whiteboards import cards as board_cards
+from syna.whiteboards import service as whiteboards
+from syna.whiteboards.realtime import rooms as board_rooms
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import ConfidentialityLevel, Project, Workspace
 
@@ -549,7 +552,9 @@ def _provenance(item: MemoryItem) -> Json:
     description=(
         "Read one memory item in full: its text, where it comes from (provenance and source "
         "link), its confidentiality level and, among what you can read, the facts derived "
-        "from it or, for a fact, the evidence it rests on."
+        "from it or, for a fact, the evidence it rests on. The mirror of a whiteboard also "
+        "lists the pages, databases and whiteboards it shows as cards ('restricted' for one "
+        "you cannot read)."
     ),
 )
 async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
@@ -592,6 +597,9 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
         },
         key: [_item_summary(i, names) for i in related],
     }
+    shown_cards = await _board_cards(call, mirrored(item).whiteboard_id)
+    if shown_cards is not None:
+        data["cards"] = shown_cards
     written = item.client_name or ("an agent" if item.created_by_token_id else None)
     lines = [
         _item_line(item, names),
@@ -608,7 +616,53 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
     if related:
         lines += ["", "Evidence:" if key == "evidence" else "Facts derived from it:"]
         lines += [f"- {_item_line(i, names)}" for i in related]
+    if shown_cards:
+        lines += ["", "Cards on the whiteboard:"]
+        lines += [
+            f"- {entry.get('title') or entry.get('state')} [{entry['kind']}] {entry['uri']}"
+            for entry in shown_cards
+        ]
     return Outcome(data, "\n".join(lines))
+
+
+def _card_uri(kind: str, target_id: uuid.UUID) -> str:
+    if kind == "whiteboard":
+        return content.whiteboard_uri(target_id)
+    if kind == "database":
+        return content.database_uri(target_id)
+    return content.page_uri(target_id)
+
+
+async def _board_cards(call: Call, whiteboard_id: uuid.UUID | None) -> list[Json] | None:
+    """The cards of the whiteboard a memory item mirrors, resolved for the caller.
+
+    None when the item mirrors no whiteboard the caller can open. A target the
+    caller cannot read, or that is in the trash, is a placeholder with its state.
+    """
+    if whiteboard_id is None:
+        return None
+    found = await whiteboards.find_whiteboard(call.session, call.principal, whiteboard_id)
+    if found is None or found.whiteboard.trashed_at is not None:
+        return None
+    await board_rooms.flush(whiteboard_id)
+    resolved = await board_cards.resolve(call.session, call.principal, found.whiteboard)
+    shown = []
+    for entry in resolved.cards:
+        reference: Json = {
+            "kind": entry.kind,
+            "id": entry.id,
+            "uri": _card_uri(entry.kind, entry.id),
+        }
+        if entry.state is ReferenceState.AVAILABLE:
+            reference |= {
+                "title": entry.title,
+                "project_id": entry.project_id,
+                "level_rank": entry.level_rank,
+            }
+        else:
+            reference["state"] = entry.state.value
+        shown.append(reference)
+    return shown
 
 
 # --- Pages ------------------------------------------------------------------
