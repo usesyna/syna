@@ -1,0 +1,704 @@
+"""Databases: schema, views, rows, queries, templates and CSV."""
+
+import uuid
+from collections.abc import Awaitable, Callable
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from pydantic import ValidationError
+
+from syna.auth.principal import PrincipalDep
+from syna.databases import csvio, formula, rows, service, views
+from syna.databases.access import (
+    DatabaseAccess,
+    RowAccess,
+    get_database,
+    get_row,
+    not_found,
+)
+from syna.databases.models import DatabaseTemplate, DatabaseView
+from syna.databases.properties import Property, Schema
+from syna.databases.query import QuerySpec, query
+from syna.databases.schemas import (
+    DatabaseBulkOutcome,
+    DatabaseBulkTrash,
+    DatabaseBulkUpdate,
+    DatabaseCreate,
+    DatabaseFormulaCheck,
+    DatabaseFormulaCheckResult,
+    DatabaseImport,
+    DatabaseImportOutcome,
+    DatabaseOut,
+    DatabasePropertyConversion,
+    DatabasePropertyConvert,
+    DatabasePropertyCreate,
+    DatabasePropertyMove,
+    DatabasePropertyOut,
+    DatabasePropertyUpdate,
+    DatabaseQuery,
+    DatabaseQueryResult,
+    DatabaseRowCreate,
+    DatabaseRowDetail,
+    DatabaseRowMove,
+    DatabaseRowText,
+    DatabaseRowUpdate,
+    DatabaseSummary,
+    DatabaseTemplateCreate,
+    DatabaseTemplateOut,
+    DatabaseTemplateUpdate,
+    DatabaseUpdate,
+    DatabaseViewCreate,
+    DatabaseViewMove,
+    DatabaseViewOut,
+    DatabaseViewUpdate,
+)
+from syna.db import SessionDep
+from syna.pages import service as pages
+from syna.pages.realtime import rooms
+from syna.permissions import (
+    Principal,
+    ProjectAccess,
+    WorkspaceAccess,
+    require_project_role,
+    require_workspace_role,
+)
+from syna.workspaces.models import Role
+
+router = APIRouter(tags=["databases"])
+
+
+def _database(
+    minimum: Role = Role.VIEWER, *, in_trash: bool | None = False
+) -> Callable[..., Awaitable[DatabaseAccess]]:
+    """Dependency for routes with a ``database_id`` path parameter."""
+
+    async def dependency(
+        database_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    ) -> DatabaseAccess:
+        return await get_database(session, principal, database_id, minimum, in_trash=in_trash)
+
+    return dependency
+
+
+def _row(
+    minimum: Role = Role.VIEWER, *, in_trash: bool | None = False
+) -> Callable[..., Awaitable[RowAccess]]:
+    """Dependency for routes with a ``row_id`` path parameter."""
+
+    async def dependency(
+        row_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+    ) -> RowAccess:
+        return await get_row(session, principal, row_id, minimum, in_trash=in_trash)
+
+    return dependency
+
+
+AsProjectEditor = Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))]
+AsWorkspaceMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))]
+ReadableDatabase = Annotated[DatabaseAccess, Depends(_database(in_trash=None))]
+LiveDatabase = Annotated[DatabaseAccess, Depends(_database())]
+EditableDatabase = Annotated[DatabaseAccess, Depends(_database(Role.EDITOR))]
+ReadableRow = Annotated[RowAccess, Depends(_row(in_trash=None))]
+EditableRow = Annotated[RowAccess, Depends(_row(Role.EDITOR))]
+TrashedRow = Annotated[RowAccess, Depends(_row(Role.EDITOR, in_trash=True))]
+PurgeableRow = Annotated[RowAccess, Depends(_row(Role.ADMIN, in_trash=True))]
+
+
+def _property(prop: Property) -> DatabasePropertyOut:
+    return DatabasePropertyOut.model_validate(prop.dump())
+
+
+def _view(view: DatabaseView) -> DatabaseViewOut:
+    return DatabaseViewOut.model_validate(view, from_attributes=True)
+
+
+def _template(template: DatabaseTemplate) -> DatabaseTemplateOut:
+    return DatabaseTemplateOut.model_validate(template, from_attributes=True)
+
+
+async def _database_out(
+    session: SessionDep, principal: Principal, database_id: uuid.UUID
+) -> DatabaseOut:
+    """The database as the API returns it, read again so that it reflects the last change."""
+    found = await get_database(session, principal, database_id, in_trash=None)
+    page, schema = found.page, Schema(found.database.properties)
+    return DatabaseOut(
+        id=page.id,
+        workspace_id=page.workspace_id,
+        project_id=page.project_id,
+        parent_id=page.parent_id,
+        title=page.title,
+        icon=page.icon,
+        level_rank=page.level_rank,
+        description=found.database.description,
+        properties=[_property(prop) for prop in schema.active],
+        deleted_properties=[_property(prop) for prop in schema.all if prop.deleted_at],
+        schema_version=found.database.schema_version,
+        views=[_view(view) for view in await views.list_views(session, page.id)],
+        templates=[_template(t) for t in await rows.list_templates(session, page.id)],
+        role=found.access.role,
+        breadcrumbs=await pages.breadcrumbs(session, principal, page),
+        created_at=page.created_at,
+        updated_at=page.updated_at,
+        trashed_at=page.trashed_at,
+    )
+
+
+# --- Databases --------------------------------------------------------------
+
+
+@router.post("/projects/{project_id}/databases", status_code=status.HTTP_201_CREATED)
+async def create_database(
+    payload: DatabaseCreate, access: AsProjectEditor, principal: PrincipalDep, session: SessionDep
+) -> DatabaseOut:
+    """Create a database page with a title property, the given properties and a table view."""
+    found = await service.create_database(
+        session,
+        principal,
+        access,
+        title=payload.title,
+        icon=payload.icon,
+        description=payload.description,
+        parent_id=payload.parent_id,
+        level_rank=payload.level_rank,
+        properties=[spec.model_dump() for spec in payload.properties],
+    )
+    await session.commit()
+    return await _database_out(session, principal, found.id)
+
+
+@router.get("/workspaces/{workspace_id}/databases")
+async def list_workspace_databases(
+    access: AsWorkspaceMember, principal: PrincipalDep, session: SessionDep
+) -> list[DatabaseSummary]:
+    """Databases of the workspace the caller can open: the targets a relation can choose from."""
+    found = await service.list_databases(session, principal, access.workspace_id)
+    return [DatabaseSummary.model_validate(page, from_attributes=True) for page in found]
+
+
+@router.get("/databases/{database_id}")
+async def get_database_detail(
+    found: ReadableDatabase, principal: PrincipalDep, session: SessionDep
+) -> DatabaseOut:
+    return await _database_out(session, principal, found.id)
+
+
+@router.patch("/databases/{database_id}")
+async def update_database(
+    payload: DatabaseUpdate, found: EditableDatabase, principal: PrincipalDep, session: SessionDep
+) -> DatabaseOut:
+    await service.update_database(session, found, payload.model_dump(exclude_unset=True))
+    await session.commit()
+    return await _database_out(session, principal, found.id)
+
+
+# --- Properties -------------------------------------------------------------
+
+
+@router.post("/databases/{database_id}/properties", status_code=status.HTTP_201_CREATED)
+async def add_database_property(
+    payload: DatabasePropertyCreate,
+    found: EditableDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabasePropertyOut:
+    prop = await service.add_property(
+        session,
+        principal,
+        found,
+        name=payload.name,
+        type=payload.type,
+        config=payload.config,
+        before_id=payload.before_id,
+    )
+    await session.commit()
+    return _property(prop)
+
+
+@router.patch("/databases/{database_id}/properties/{property_id}")
+async def update_database_property(
+    property_id: str,
+    payload: DatabasePropertyUpdate,
+    found: EditableDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabasePropertyOut:
+    """Rename a property or change its configuration. Removed options are cleared from rows."""
+    prop = await service.update_property(
+        session, principal, found, property_id, name=payload.name, config=payload.config
+    )
+    await session.commit()
+    return _property(prop)
+
+
+@router.post("/databases/{database_id}/properties/{property_id}/move")
+async def move_database_property(
+    property_id: str, payload: DatabasePropertyMove, found: EditableDatabase, session: SessionDep
+) -> DatabasePropertyOut:
+    prop = await service.move_property(session, found, property_id, payload.before_id)
+    await session.commit()
+    return _property(prop)
+
+
+@router.post("/databases/{database_id}/properties/{property_id}/convert")
+async def convert_database_property(
+    property_id: str,
+    payload: DatabasePropertyConvert,
+    found: EditableDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabasePropertyConversion:
+    """Change the type of a property, or preview the change with ``dry_run``."""
+    outcome = await service.convert_property(
+        session,
+        principal,
+        found,
+        property_id,
+        type=payload.type,
+        config=payload.config,
+        dry_run=payload.dry_run,
+    )
+    await session.commit()
+    return DatabasePropertyConversion(
+        applied=outcome.applied,
+        from_type=outcome.from_type,
+        to_type=outcome.to_type,
+        converted=outcome.converted,
+        lost=outcome.lost,
+        blocked=outcome.blocked,
+        property=_property(outcome.property),
+    )
+
+
+@router.delete("/databases/{database_id}/properties/{property_id}")
+async def delete_database_property(
+    property_id: str, found: EditableDatabase, session: SessionDep
+) -> DatabasePropertyOut:
+    """Delete a property. It can be restored with its values for 30 days."""
+    prop = await service.delete_property(session, found, property_id)
+    await session.commit()
+    return _property(prop)
+
+
+@router.post("/databases/{database_id}/properties/{property_id}/restore")
+async def restore_database_property(
+    property_id: str, found: EditableDatabase, session: SessionDep
+) -> DatabasePropertyOut:
+    prop = await service.restore_property(session, found, property_id)
+    await session.commit()
+    return _property(prop)
+
+
+@router.post("/databases/{database_id}/formula/check")
+async def check_database_formula(
+    payload: DatabaseFormulaCheck, found: ReadableDatabase
+) -> DatabaseFormulaCheckResult:
+    """Parse a formula and check the properties it reads, without saving anything."""
+    schema = Schema(found.database.properties)
+    try:
+        node = formula.parse(payload.expression)
+    except formula.FormulaError as error:
+        return DatabaseFormulaCheckResult(
+            valid=False, error=error.message, position=error.position, references=[]
+        )
+    references = formula.references(node)
+    for name in references:
+        if name == payload.property_name:
+            error = "A formula cannot read its own property"
+        elif schema.by_name(name) is None:
+            error = f"Unknown property {name!r}"
+        else:
+            continue
+        return DatabaseFormulaCheckResult(
+            valid=False, error=error, position=None, references=references
+        )
+    return DatabaseFormulaCheckResult(valid=True, error=None, position=None, references=references)
+
+
+# --- Views ------------------------------------------------------------------
+
+
+async def _view_and_database(
+    view_id: uuid.UUID, principal: Principal, session: SessionDep, minimum: Role
+) -> tuple[DatabaseView, DatabaseAccess]:
+    view = await session.get(DatabaseView, view_id)
+    if view is None:
+        raise not_found("View")
+    found = await get_database(session, principal, view.database_id, minimum)
+    return view, found
+
+
+@router.get("/databases/{database_id}/views")
+async def list_database_views(
+    found: ReadableDatabase, session: SessionDep
+) -> list[DatabaseViewOut]:
+    return [_view(view) for view in await views.list_views(session, found.id)]
+
+
+@router.post("/databases/{database_id}/views", status_code=status.HTTP_201_CREATED)
+async def create_database_view(
+    payload: DatabaseViewCreate, found: EditableDatabase, session: SessionDep
+) -> DatabaseViewOut:
+    view = await views.create_view(
+        session, found, name=payload.name, layout=payload.layout, config=payload.config
+    )
+    await session.commit()
+    return _view(view)
+
+
+@router.patch("/database-views/{view_id}")
+async def update_database_view(
+    view_id: uuid.UUID, payload: DatabaseViewUpdate, principal: PrincipalDep, session: SessionDep
+) -> DatabaseViewOut:
+    """Rename, change the layout, or replace some keys of the configuration."""
+    view, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
+    await views.update_view(session, found, view, payload.model_dump(exclude_unset=True))
+    await session.commit()
+    await session.refresh(view)
+    return _view(view)
+
+
+@router.post("/database-views/{view_id}/move")
+async def move_database_view(
+    view_id: uuid.UUID, payload: DatabaseViewMove, principal: PrincipalDep, session: SessionDep
+) -> list[DatabaseViewOut]:
+    view, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
+    await views.move_view(session, found, view, payload.before_id)
+    await session.commit()
+    return [_view(item) for item in await views.list_views(session, found.id)]
+
+
+@router.delete("/database-views/{view_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_database_view(
+    view_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> None:
+    view, found = await _view_and_database(view_id, principal, session, Role.EDITOR)
+    await views.delete_view(session, found, view)
+    await session.commit()
+
+
+# --- Query ------------------------------------------------------------------
+
+
+async def _run_query(
+    payload: DatabaseQuery, found: DatabaseAccess, principal: Principal, session: SessionDep
+) -> DatabaseQueryResult:
+    result = await query(
+        session,
+        principal,
+        found,
+        QuerySpec(
+            view_id=payload.view_id,
+            filter=payload.filter,
+            sorts=[sort.model_dump() for sort in payload.sorts]
+            if payload.sorts is not None
+            else None,
+            group_by=payload.group_by,
+            group=payload.group.model_dump() if payload.group is not None else None,
+            search=payload.search,
+            cursor=payload.cursor,
+            limit=payload.limit,
+        ),
+    )
+    return DatabaseQueryResult(
+        rows=result.rows,
+        users=[{"id": user, "name": name} for user, name in result.users.items()],
+        total=result.total,
+        next_cursor=result.next_cursor,
+        groups=result.groups,
+    )
+
+
+@router.post("/databases/{database_id}/query")
+async def query_database(
+    payload: DatabaseQuery, found: LiveDatabase, principal: PrincipalDep, session: SessionDep
+) -> DatabaseQueryResult:
+    """Run a view, or an ad-hoc filter and sorts, over the rows the caller can read.
+
+    Rows come one page at a time: pass ``next_cursor`` back as ``cursor``.
+    Totals and group counts only count readable rows.
+    """
+    return await _run_query(payload, found, principal, session)
+
+
+@router.get("/databases/{database_id}/query")
+async def query_database_by_get(
+    found: LiveDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+    query_json: Annotated[
+        str | None,
+        Query(
+            alias="q",
+            max_length=20_000,
+            description="The body of the POST variant as JSON, for read-only tokens.",
+        ),
+    ] = None,
+) -> DatabaseQueryResult:
+    """The same as the POST variant, for clients limited to reading (read-only tokens)."""
+    try:
+        payload = DatabaseQuery.model_validate_json(query_json or "{}")
+    except ValidationError as error:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "q is not a valid query"
+        ) from error
+    return await _run_query(payload, found, principal, session)
+
+
+# --- Rows -------------------------------------------------------------------
+
+
+async def _row_out(
+    session: SessionDep, principal: Principal, row_id: uuid.UUID
+) -> DatabaseRowDetail:
+    found = await get_row(session, principal, row_id, in_trash=None)
+    row, users = await rows.read_row(session, principal, found)
+    return DatabaseRowDetail(
+        **row,
+        role=found.access.role,
+        users=[{"id": user, "name": name} for user, name in users.items()],
+    )
+
+
+@router.post("/databases/{database_id}/rows", status_code=status.HTTP_201_CREATED)
+async def create_database_row(
+    payload: DatabaseRowCreate,
+    found: EditableDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabaseRowDetail:
+    row_id = await rows.create_row(
+        session,
+        principal,
+        found,
+        title=payload.title,
+        icon=payload.icon,
+        values=payload.values,
+        level_rank=payload.level_rank,
+        template_id=payload.template_id,
+        before_id=payload.before_id,
+    )
+    await session.commit()
+    return await _row_out(session, principal, row_id)
+
+
+@router.get("/database-rows/{row_id}")
+async def get_database_row(
+    found: ReadableRow, principal: PrincipalDep, session: SessionDep
+) -> DatabaseRowDetail:
+    """A row with its cells. Its body is the content of the page with the same id."""
+    return await _row_out(session, principal, found.id)
+
+
+@router.patch("/database-rows/{row_id}")
+async def update_database_row(
+    payload: DatabaseRowUpdate, found: EditableRow, principal: PrincipalDep, session: SessionDep
+) -> DatabaseRowDetail:
+    """Change values, the title or the icon.
+
+    ``base_version`` is the version the caller read: when the row changed since,
+    nothing is written and the answer is 409.
+    """
+    changes = payload.model_dump(exclude_unset=True)
+    kwargs: dict[str, Any] = {}
+    if "icon" in changes:
+        kwargs["icon"] = changes["icon"]
+    await rows.update_row(
+        session,
+        principal,
+        found,
+        values=payload.values,
+        title=payload.title,
+        base_version=payload.base_version,
+        **kwargs,
+    )
+    await session.commit()
+    return await _row_out(session, principal, found.id)
+
+
+@router.post("/database-rows/{row_id}/move")
+async def move_database_row(
+    payload: DatabaseRowMove, found: EditableRow, principal: PrincipalDep, session: SessionDep
+) -> DatabaseRowDetail:
+    """Place the row before or after another one in the manual order, or last."""
+    await rows.move_row(
+        session, principal, found, before_id=payload.before_id, after_id=payload.after_id
+    )
+    await session.commit()
+    return await _row_out(session, principal, found.id)
+
+
+@router.post("/database-rows/{row_id}/duplicate", status_code=status.HTTP_201_CREATED)
+async def duplicate_database_row(
+    found: EditableRow, principal: PrincipalDep, session: SessionDep
+) -> DatabaseRowDetail:
+    """Copy the row, as the caller sees it, right after it: title, values and body."""
+    await rooms.flush(found.id)
+    database = await get_database(session, principal, found.database_id, Role.EDITOR)
+    row_id = await rows.duplicate_row(session, principal, found, database)
+    await session.commit()
+    return await _row_out(session, principal, row_id)
+
+
+@router.delete("/database-rows/{row_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def trash_database_row(found: EditableRow, session: SessionDep) -> None:
+    """Move the row to the trash, where it stays for 30 days."""
+    trashed = await rows.trash_row(session, found)
+    await session.commit()
+    rooms.recheck(trashed)
+
+
+@router.post("/database-rows/{row_id}/restore")
+async def restore_database_row(
+    found: TrashedRow, principal: PrincipalDep, session: SessionDep
+) -> DatabaseRowDetail:
+    await rows.restore_row(session, found)
+    await session.commit()
+    return await _row_out(session, principal, found.id)
+
+
+@router.post("/database-rows/{row_id}/purge", status_code=status.HTTP_204_NO_CONTENT)
+async def purge_database_row(found: PurgeableRow, session: SessionDep) -> None:
+    """Delete a trashed row for good."""
+    await rows.purge_row(session, found)
+    await session.commit()
+
+
+@router.get("/database-rows/{row_id}/text")
+async def get_database_row_text(
+    found: ReadableRow, principal: PrincipalDep, session: SessionDep
+) -> DatabaseRowText:
+    """The row as plain text: the title, then ``Property: value`` lines."""
+    return DatabaseRowText(text=await rows.row_text(session, found.id, principal=principal))
+
+
+@router.post("/databases/{database_id}/rows/bulk-update")
+async def bulk_update_database_rows(
+    payload: DatabaseBulkUpdate,
+    found: EditableDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabaseBulkOutcome:
+    """Set the same values on up to 500 rows. Answers 404 unless the caller can read all."""
+    changed = await rows.bulk_update(session, principal, found, payload.row_ids, payload.values)
+    await session.commit()
+    return DatabaseBulkOutcome(row_ids=changed)
+
+
+@router.post("/databases/{database_id}/rows/bulk-trash")
+async def bulk_trash_database_rows(
+    payload: DatabaseBulkTrash,
+    found: EditableDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabaseBulkOutcome:
+    """Move up to 500 rows to the trash. Answers 404 unless the caller can read all."""
+    trashed = await rows.bulk_trash(session, principal, found, payload.row_ids)
+    await session.commit()
+    rooms.recheck(trashed)
+    return DatabaseBulkOutcome(row_ids=trashed)
+
+
+# --- Templates --------------------------------------------------------------
+
+
+async def _template_and_database(
+    template_id: uuid.UUID, principal: Principal, session: SessionDep
+) -> tuple[DatabaseTemplate, DatabaseAccess]:
+    template = await session.get(DatabaseTemplate, template_id)
+    if template is None:
+        raise not_found("Template")
+    found = await get_database(session, principal, template.database_id, Role.EDITOR)
+    return template, found
+
+
+@router.get("/databases/{database_id}/templates")
+async def list_database_templates(
+    found: ReadableDatabase, session: SessionDep
+) -> list[DatabaseTemplateOut]:
+    return [_template(template) for template in await rows.list_templates(session, found.id)]
+
+
+@router.post("/databases/{database_id}/templates", status_code=status.HTTP_201_CREATED)
+async def create_database_template(
+    payload: DatabaseTemplateCreate,
+    found: EditableDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabaseTemplateOut:
+    template = await rows.save_template(session, principal, found, None, payload.model_dump())
+    await session.commit()
+    return _template(template)
+
+
+@router.patch("/database-templates/{template_id}")
+async def update_database_template(
+    template_id: uuid.UUID,
+    payload: DatabaseTemplateUpdate,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> DatabaseTemplateOut:
+    template, found = await _template_and_database(template_id, principal, session)
+    await rows.save_template(
+        session, principal, found, template, payload.model_dump(exclude_unset=True)
+    )
+    await session.commit()
+    await session.refresh(template)
+    return _template(template)
+
+
+@router.delete("/database-templates/{template_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_database_template(
+    template_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> None:
+    template, found = await _template_and_database(template_id, principal, session)
+    await rows.delete_template(session, found, template)
+    await session.commit()
+
+
+# --- CSV --------------------------------------------------------------------
+
+
+@router.get(
+    "/databases/{database_id}/export",
+    response_class=Response,
+    responses={200: {"content": {"text/csv": {}}}},
+)
+async def export_database_csv(
+    found: LiveDatabase,
+    principal: PrincipalDep,
+    session: SessionDep,
+    view_id: uuid.UUID | None = None,
+) -> Response:
+    """The rows the caller can read as CSV, filtered and ordered like the view if one is given."""
+    content = await csvio.export_csv(session, principal, found, view_id=view_id)
+    await session.commit()
+    name = "".join(c for c in found.page.title if c.isalnum() or c in " -_").strip() or "database"
+    return Response(
+        content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}.csv"'},
+    )
+
+
+@router.post("/databases/{database_id}/import")
+async def import_database_csv(
+    payload: DatabaseImport, found: EditableDatabase, principal: PrincipalDep, session: SessionDep
+) -> DatabaseImportOutcome:
+    """Create rows from a CSV with a header row; ``dry_run`` (the default) only reports."""
+    outcome = await csvio.import_csv(
+        session,
+        principal,
+        found,
+        csv_text=payload.csv,
+        mapping=payload.mapping,
+        create_missing=payload.create_missing,
+        dry_run=payload.dry_run,
+    )
+    await session.commit()
+    return DatabaseImportOutcome(
+        applied=outcome.applied,
+        rows=outcome.rows,
+        columns=[column.__dict__ for column in outcome.columns],
+        created=len(outcome.created),
+    )
