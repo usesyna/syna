@@ -154,9 +154,16 @@ def _result(outcome: tools.Outcome) -> CallToolResult:
 
 
 def _error(code: str, message: str, params: dict[str, Any] | None = None) -> CallToolResult:
+    """A refusal, labelled untrusted like a result: its message and parameters may quote what
+    is stored (the name of a property, a title)."""
     return CallToolResult(
-        content=[TextContent(type="text", text=f"Error {code}: {message}")],
-        structured_content={"error": {"code": code, "message": message, "params": params or {}}},
+        content=[
+            TextContent(type="text", text=f"{content.UNTRUSTED_PREFACE}\n\nError {code}: {message}")
+        ],
+        structured_content={
+            "error": {"code": code, "message": message, "params": params or {}},
+            "untrusted_content": True,
+        },
         is_error=True,
     )
 
