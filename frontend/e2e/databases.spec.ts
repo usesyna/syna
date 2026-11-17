@@ -345,7 +345,10 @@ test('open a row beside the table, write in it, and see the change in the table'
   const row = grid(page).locator('[role=row]').filter({ hasText: 'Translate the site' })
   await row.hover()
   await row.getByRole('button', { name: 'Open' }).click()
-  const peek = page.getByRole('dialog', { name: 'Translate the site' })
+  // Docked beside the table on wide screens, a floating sheet narrower.
+  const peek = page
+    .getByRole('complementary', { name: 'Translate the site' })
+    .or(page.getByRole('dialog', { name: 'Translate the site' }))
   await expect(peek).toBeVisible()
 
   // The level of the row is in view, and its properties sit above the text.
