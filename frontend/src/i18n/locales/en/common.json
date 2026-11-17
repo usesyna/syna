@@ -229,5 +229,14 @@
   "load": {
     "title": "This couldn't be loaded",
     "retry": "Try again"
+  },
+  "code": {
+    "label": "Verification code",
+    "help": "The six digits shown in your authenticator app. They change every 30 seconds.",
+    "recoveryLabel": "Recovery code",
+    "recoveryHelp": "One of the codes you saved when you turned on two-step verification. Each one works only once.",
+    "useRecovery": "Use a recovery code instead",
+    "useApp": "Use the code from your app instead",
+    "incomplete": "Enter all six digits of the code."
   }
 }

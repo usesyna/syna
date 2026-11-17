@@ -229,5 +229,14 @@
   "load": {
     "title": "Non è stato possibile caricarlo",
     "retry": "Riprova"
+  },
+  "code": {
+    "label": "Codice di verifica",
+    "help": "Le sei cifre mostrate dalla tua app di autenticazione. Cambiano ogni 30 secondi.",
+    "recoveryLabel": "Codice di recupero",
+    "recoveryHelp": "Uno dei codici che hai salvato quando hai attivato la verifica in due passaggi. Ognuno vale una volta sola.",
+    "useRecovery": "Usa invece un codice di recupero",
+    "useApp": "Usa invece il codice dell'app",
+    "incomplete": "Inserisci tutte e sei le cifre del codice."
   }
 }
