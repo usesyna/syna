@@ -450,7 +450,9 @@ async def test_presence_follows_the_connections_of_a_person(
 
     await laptop.close()
     await phone.close()
-    assert (await change(colleague))["presence"] == "offline"
+    # The server may see the active connection close first: away for a moment, then offline.
+    while (await change(colleague))["presence"] != "offline":
+        pass
     assert await state(world.editor) == "offline"
 
     # Someone who shares no workspace with the person never learns about them.
