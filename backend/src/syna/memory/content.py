@@ -24,7 +24,7 @@ class SourceItem(BaseModel):
     """The content of a source item.
 
     Field names follow ``syna_connector_sdk.Item``, so the connector engine
-    converts with ``SourceItem.model_validate(item, from_attributes=True)``.
+    converts one directly (see ``syna.connections.engine.storable``).
     The project and the level are not here: the caller that knows the audience
     (a connection, the ingest API) passes them separately.
     """
