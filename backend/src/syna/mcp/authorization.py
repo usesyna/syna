@@ -112,9 +112,15 @@ class Authorization:
         return None
 
     async def verify(
-        self, session: AsyncSession, principal: Principal, *, lock: bool = False
+        self,
+        session: AsyncSession,
+        principal: Principal,
+        *,
+        lock: bool = False,
+        content: bool = True,
     ) -> Refusal | None:
-        """Whether the call is still allowed what it started with; ``lock`` for a write."""
+        """Whether the call is still allowed what it started with; ``lock`` for a write,
+        ``content`` to compare the content it loaded too."""
         if principal.token_id is None:
             return None
         if lock:
@@ -123,7 +129,7 @@ class Authorization:
             return "revoked"
         if self.scope is not None and self._lost(await _scope(session, principal)):
             return "revoked"
-        if await self._content_changed(session):
+        if content and await self._content_changed(session):
             return "changed"
         return None
 

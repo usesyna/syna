@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 
 import pytest
+from mcp.shared.exceptions import MCPError
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,9 +20,11 @@ from syna.db import SessionLocal
 from syna.mcp import tools
 from syna.pages.models import Page
 from syna.pages.realtime import rooms
+from syna.workspaces.models import WorkspaceMember
 
 from .conftest import Api, World
 from .mcp_support import call, connect, ok
+from .test_mcp_conversations import revoke
 
 SECRET = "Kestrel"
 
@@ -144,3 +147,83 @@ async def test_a_write_waiting_for_its_room_stores_nothing_once_access_changed(
         )
     ).one()
     assert (text, version) == (f"The {SECRET} plan.", page["version"])
+
+
+# --- Every response passes the check -------------------------------------------
+
+
+class _NoArguments(tools.Arguments):
+    pass
+
+
+async def _clearance(world: World, rank: int) -> None:
+    await _set(
+        WorkspaceMember,
+        (WorkspaceMember.user_id == world.editor.id)
+        & (WorkspaceMember.workspace_id == uuid.UUID(world.acme)),
+        clearance_rank=rank,
+    )
+
+
+async def test_no_tool_and_no_resource_answers_once_access_changed(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever a tool is (a read, a write, a dry run of one, a conversation tool) and
+    however it reaches its result, the result leaves the server only after the check:
+    each tool of the catalogue answers here with content it read, after its person's
+    clearance went down; so does each kind of resource."""
+    _, created = await api.token(world.editor, include_conversations=True)
+
+    def answering(name: str) -> tools.Handler:
+        async def handler(call: tools.Call, args: tools.Arguments) -> tools.Outcome:
+            await _clearance(world, 0)
+            return tools.Outcome({"secret": SECRET}, f"{name}: {SECRET}")
+
+        return handler
+
+    catalogue = dict(tools.TOOLS)
+    assert len(catalogue) >= 71
+    for name, spec in catalogue.items():
+        monkeypatch.setitem(
+            tools.TOOLS,
+            name,
+            dataclasses.replace(spec, arguments=_NoArguments, handler=answering(name)),
+        )
+    monkeypatch.setattr(tools, "get_page", answering("page"))
+    monkeypatch.setattr(tools, "get_memory_item", answering("memory"))
+
+    refused: dict[str, str] = {}
+    async with connect(created["token"]) as client:
+        listed = {listed.name for listed in (await client.list_tools()).tools}
+        assert listed == set(catalogue)
+        for name in sorted(catalogue):
+            await _clearance(world, 10)
+            result = await call(client, name)
+            assert SECRET not in result.dump(), name
+            refused[name] = result.error["code"]
+        for uri in (f"syna://page/{uuid.uuid4()}", f"syna://memory/{uuid.uuid4()}"):
+            await _clearance(world, 10)
+            with pytest.raises(MCPError) as raised:
+                await client.read_resource(uri)
+            assert SECRET not in str(raised.value)
+    assert set(refused.values()) == {"auth.token_revoked"}, refused
+
+
+async def test_a_resource_read_returns_nothing_to_a_token_revoked_while_it_ran(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading a page waits for its room to store what people have open: a token
+    revoked meanwhile gets nothing."""
+    page = await _page(api, world, level_rank=0)
+    _, created = await api.token(world.editor)
+    flush = rooms.flush
+
+    async def revoked_meanwhile(page_id: uuid.UUID) -> None:
+        await flush(page_id)
+        await revoke(created["id"])
+
+    monkeypatch.setattr(tools.rooms, "flush", revoked_meanwhile)
+    async with connect(created["token"]) as client:
+        with pytest.raises(MCPError) as raised:
+            await client.read_resource(f"syna://page/{page['id']}")
+    assert SECRET not in str(raised.value)

@@ -190,6 +190,19 @@ def _invalid_arguments(exc: ValidationError) -> CallToolResult:
     return _error("request.invalid", f"The arguments are not valid ({summary})", {"errors": errors})
 
 
+async def _refusal_unless_revoked(call: tools.Call, refusal: CallToolResult) -> CallToolResult:
+    """A refusal may quote what is stored (a property's name): it leaves, like a result, only
+    while the token and its person are still allowed what the call started with."""
+    if refusal.structured_content["error"]["code"].startswith("auth."):
+        return refusal
+    try:
+        await tools.still_authorized(call, content=False)
+    except tools.ToolError as exc:
+        await call.session.rollback()
+        return _error(exc.code, exc.message, exc.params)
+    return refusal
+
+
 async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
     principal = _principal(ctx)
     spec = next((s for s in tools.available(principal) if s.name == params.name), None)
@@ -207,17 +220,16 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
         try:
             await tools.start(call)
             outcome = await spec.handler(call, arguments)
-            if not spec.writes and principal.token_id is not None:
-                # A write was checked again under its locks; what a read returns leaves
-                # only if the call is still allowed it now.
-                await tools.still_authorized(call)
+            # Whatever the tool is (a read, a write, a dry run of one), what it returns
+            # leaves only if the call is still allowed it now; a write under its locks.
+            await tools.still_authorized(call, writes=spec.writes)
             result = _result(outcome)
         except tools.ToolError as exc:
             await session.rollback()
-            result = _error(exc.code, exc.message, exc.params)
+            result = await _refusal_unless_revoked(call, _error(exc.code, exc.message, exc.params))
         except HTTPException as exc:
             await session.rollback()
-            result = _from_http_error(exc, spec)
+            result = await _refusal_unless_revoked(call, _from_http_error(exc, spec))
         except Exception:
             await session.rollback()
             logger.exception("MCP tool %s failed", spec.name)
@@ -278,8 +290,16 @@ async def read_resource(
     async with SessionLocal() as session:
         call = tools.Call(session, principal, _client_name(ctx), f"read_resource:{kind}")
         try:
+            await tools.start(call)
             outcome = await handler(call, arguments)
-        except (HTTPException, tools.ToolError):
+            # What a resource returns leaves, like a tool's result, only if the call is
+            # still allowed it now.
+            await tools.still_authorized(call)
+        except tools.ToolError as exc:
+            if exc.code.startswith("auth."):
+                raise MCPError(-32001, exc.message) from None
+            raise MCPError(RESOURCE_NOT_FOUND, "Resource not found") from None
+        except HTTPException:
             raise MCPError(RESOURCE_NOT_FOUND, "Resource not found") from None
     result = _result(outcome)
     return ReadResourceResult(
