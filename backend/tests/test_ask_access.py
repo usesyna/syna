@@ -5,8 +5,10 @@ the search permission tests. The fake model echoes every source it is given,
 so the codes in the prompt are exactly what an answer could reveal.
 """
 
+import importlib.util
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
@@ -505,6 +507,96 @@ async def test_a_down_vote_feeds_the_health_feed_as_answered_badly(
         "Out of date",
         1,
     )
+
+
+async def _voted_down(actor: Actor, **payload) -> dict:
+    turn = await ask(actor.client, **payload)
+    assert turn["outcome"] == "answered"
+    url = f"/ask/conversations/{turn['conversation_id']}/turns/{turn['id']}/feedback"
+    voted = await actor.client.put(url, json={"vote": "down", "reason": "Wrong tower"})
+    assert voted.status_code == 200, voted.text
+    return turn
+
+
+async def test_a_down_vote_keeps_the_level_of_what_the_answer_relied_on(
+    api: Api, world: World, fake: FakeChat, corpus: dict[str, uuid.UUID]
+) -> None:
+    turn = await _voted_down(world.owner, question="Falcon confidential", workspace_id=world.acme)
+    assert "confidential tower" in turn["answer"]
+
+    [entry] = (await _unanswered(world.owner.client, world.acme, kind="answered_badly"))["items"]
+    assert (entry["question"], entry["last_reason"]) == ("Falcon confidential", "Wrong tower")
+    # The admin's clearance (20) does not reach the confidential source, nor does a capped token.
+    assert await _unanswered(world.admin.client, world.acme) == {"items": [], "total": 0}
+    capped, _ = await api.token(world.owner, max_level_rank=20)
+    assert (await _unanswered(capped, world.acme))["total"] == 0
+
+
+async def test_a_down_vote_on_a_private_conversation_stays_with_its_audience(
+    world: World, fake: FakeChat, corpus: dict[str, uuid.UUID]
+) -> None:
+    turn = await _voted_down(world.editor, question="Falcon dm", project_id=world.general)
+    assert "dm tower" in turn["answer"]
+
+    # The owner and admins see the feed, but the owner is not part of the conversation.
+    assert await _unanswered(world.owner.client, world.acme) == {"items": [], "total": 0}
+    [entry] = (await _unanswered(world.admin.client, world.acme))["items"]
+    assert entry["question"] == "Falcon dm"
+    assert (await _unanswered(world.editor.client, world.acme))["total"] == 1
+
+
+async def test_existing_entries_are_restricted_by_the_migration(
+    db: AsyncSession, world: World, fake: FakeChat, corpus: dict[str, uuid.UUID]
+) -> None:
+    await _voted_down(world.editor, question="Falcon dm", project_id=world.general)
+    await _voted_down(world.editor, question="Falcon internal", project_id=world.general)
+    gone = await _voted_down(world.owner, question="Falcon public", project_id=world.general)
+    await world.owner.client.delete(f"/ask/conversations/{gone['conversation_id']}")
+    await ask(world.viewer.client, "Parking rules for visitors?", project_id=world.general)
+    dm = await db.scalar(select(MemoryItem.audience_id).where(MemoryItem.id == corpus["dm"]))
+    # As entries were before the restrictions were kept.
+    await db.execute(
+        text(
+            "UPDATE ask_unanswered SET level_rank = 0, project_ids = '{}', audience_ids = '{}', "
+            "admins_only = false"
+        )
+    )
+    await db.commit()
+
+    await db.execute(text(_migration("ask_unanswered_restrictions").BACKFILL))
+    await db.commit()
+
+    rows = (await db.execute(text("SELECT * FROM ask_unanswered"))).mappings().all()
+    entries = {row["question"]: row for row in rows}
+    restricted = entries["Falcon dm"]
+    assert (restricted["level_rank"], restricted["admins_only"]) == (0, False)
+    assert restricted["project_ids"] == [uuid.UUID(world.general)]
+    assert restricted["audience_ids"] == [dm]
+    internal = entries["Falcon internal"]
+    assert (internal["level_rank"], internal["admins_only"], internal["audience_ids"]) == (
+        10,
+        False,
+        [],
+    )
+    # Its conversation is gone: owners and admins with the highest clearance only.
+    unknown = entries["Falcon public"]
+    assert (unknown["level_rank"], unknown["admins_only"]) == (30, True)
+    raw = entries["Parking rules for visitors?"]
+    assert (raw["level_rank"], raw["admins_only"], raw["audience_ids"]) == (0, False, [])
+    shown = (await _unanswered(world.admin.client, world.acme))["items"]
+    assert {entry["question"] for entry in shown} == {
+        "Falcon dm",
+        "Falcon internal",
+        "Parking rules for visitors?",
+    }
+
+
+def _migration(name: str):
+    [path] = (Path(__file__).parents[1] / "migrations" / "versions").glob(f"*{name}*.py")
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 # --- Answers several people read --------------------------------------------------------
