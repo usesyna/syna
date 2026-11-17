@@ -13,12 +13,35 @@ from syna.crypto import verify_secret_key
 from syna.db import SessionLocal, engine
 from syna.events import RequestContextMiddleware
 from syna.extensions import load_extensions, registry
+from syna.files import service as files_service
 from syna.instance.setup import announce_setup_token
-from syna.limits import BodySizeLimitMiddleware
+from syna.limits import MB, MULTIPART_ENVELOPE, BodySizeLimitMiddleware
 
 API_PREFIX = "/api/v1"
-# Routes that take a file: they get the upload size limit instead of the general one.
-UPLOAD_PATHS = (rf"{API_PREFIX}/projects/[^/]+/attachments",)
+
+
+def _upload_limit() -> int:
+    return get_settings().upload_max_mb * MB + MULTIPART_ENVELOPE
+
+
+# Routes that take files or large documents, with the limit of their body in bytes;
+# every other request gets SYNA_REQUEST_MAX_MB.
+BODY_LIMITS = (
+    (rf"{API_PREFIX}/projects/[^/]+/attachments", _upload_limit),
+    (rf"{API_PREFIX}/whiteboards/[^/]+/images", _upload_limit),
+    (
+        rf"{API_PREFIX}/projects/[^/]+/files",
+        lambda: files_service.MAX_FILES_PER_UPLOAD * get_settings().upload_max_mb * MB + 256 * 1024,
+    ),
+    (
+        rf"{API_PREFIX}/projects/[^/]+/imports",
+        lambda: get_settings().import_max_mb * MB + MULTIPART_ENVELOPE,
+    ),
+    (
+        rf"{API_PREFIX}/whiteboards/[^/]+/scene",
+        lambda: max(get_settings().realtime_max_document_bytes, get_settings().request_max_mb * MB),
+    ),
+)
 
 
 @asynccontextmanager
@@ -60,7 +83,7 @@ def create_app() -> FastAPI:
         )
     errors.install(app)
     # Added last, so it runs first: nothing reads a body it refuses.
-    app.add_middleware(BodySizeLimitMiddleware, upload_paths=UPLOAD_PATHS)
+    app.add_middleware(BodySizeLimitMiddleware, route_limits=BODY_LIMITS)
     app.include_router(api_router, prefix=API_PREFIX)
     load_extensions()
     for router in registry.routers:

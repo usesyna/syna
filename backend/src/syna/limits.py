@@ -4,14 +4,14 @@ Parsing a multipart form spools its files to disk before an endpoint runs,
 before authentication too, so an endpoint cannot bound an upload on its own.
 :class:`BodySizeLimitMiddleware` refuses a larger body with 413 as it arrives:
 at once when ``Content-Length`` announces it, and as soon as the bytes received
-pass the limit when it is sent in chunks. Upload routes get
-``SYNA_UPLOAD_MAX_MB`` plus room for the form around the file, every other
-request ``SYNA_REQUEST_MAX_MB``. The reverse proxy should apply the same
-ceiling (see the README).
+pass the limit when it is sent in chunks. Routes that take files or large
+documents get their own limit (``main.BODY_LIMITS``: uploads, imports,
+whiteboard scenes), every other request ``SYNA_REQUEST_MAX_MB``. The reverse
+proxy should apply the same ceiling (see the README).
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
@@ -29,18 +29,25 @@ class BodyTooLarge(HTTPException):
 
     def __init__(self, limit_mb: int) -> None:
         super().__init__(413, f"The request body is larger than the limit of {limit_mb} MB")
+        self.limit_mb = limit_mb
 
 
 class BodySizeLimitMiddleware:
-    def __init__(self, app: ASGIApp, *, upload_paths: Iterable[str]) -> None:
+    def __init__(
+        self, app: ASGIApp, *, route_limits: Iterable[tuple[str, Callable[[], int]]]
+    ) -> None:
+        """``route_limits``: path patterns with the limit of their body in bytes, read
+        at each request so that a change of the settings applies."""
         self.app = app
-        self.upload_paths = [re.compile(path) for path in upload_paths]
+        self.route_limits = [(re.compile(path), limit) for path, limit in route_limits]
 
     def _limit(self, path: str) -> tuple[int, int]:
         """The limit of a path in bytes, and in megabytes for the message."""
+        for pattern, limit in self.route_limits:
+            if pattern.fullmatch(path):
+                limit_bytes = limit()
+                return limit_bytes, limit_bytes // MB
         settings = get_settings()
-        if any(pattern.fullmatch(path) for pattern in self.upload_paths):
-            return settings.upload_max_mb * MB + MULTIPART_ENVELOPE, settings.upload_max_mb
         return settings.request_max_mb * MB, settings.request_max_mb
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -82,6 +89,8 @@ class BodySizeLimitMiddleware:
     async def _refuse(scope: Scope, receive: Receive, send: Send, limit_mb: int) -> None:
         error = BodyTooLarge(limit_mb)
         response = JSONResponse(
-            {"detail": error.detail}, status_code=error.status_code, headers={"Connection": "close"}
+            {"detail": error.detail, "code": "request.too_large", "params": {"limit_mb": limit_mb}},
+            status_code=error.status_code,
+            headers={"Connection": "close"},
         )
         await response(scope, receive, send)
