@@ -4,7 +4,7 @@ nav: Instance admin
 description: What the instance admin manages: accounts, identity providers, instance settings, usage, background jobs and the status page. The role gives no access to workspace content.
 ---
 
-The instance admin is the operator of a Syna installation. The first account created on a fresh instance gets the role; others can be promoted from the web interface or with `syna admin promote <email>`. Every instance admin action needs a signed-in browser session: a token is never enough.
+The instance admin is the operator of a Syna installation. The first account created on a fresh instance gets the role; others can be promoted from the web interface or with `syna admin promote <email>`. In the web app, instance administration opens from **Administration** in the account menu at the bottom of the sidebar (`/admin`), with the tabs Users, Single sign-on, Status, Usage and Activity. Every instance admin action needs a signed-in browser session: a token is never enough.
 
 The role gives no access to any workspace's content. An instance admin reads a company's pages only as a member of that workspace, like anyone else.
 
@@ -17,7 +17,7 @@ The instance admin lists every account (`GET /api/v1/instance/users`) and can:
 - **grant or remove the instance admin role**. The instance always keeps at least one active instance admin;
 - **turn off someone's two-step verification** when they lost their device. This needs the admin's own password, and a code when the admin uses two-step verification, and it ends that person's sessions. Nobody turns off their own this way.
 
-There is no self sign-up: people join by invitation from a workspace admin or through [single sign-on](single-sign-on.md). Invitation links are copied and sent by the person who invites; Syna does not send email.
+There is no self sign-up: people join by invitation from a workspace admin or through [single sign-on](single-sign-on.md). Invitation links can always be copied and sent by hand; Syna also e-mails them when the operator has configured e-mail (see [E-mail and push notifications](install.md#e-mail-and-push-notifications)).
 
 ## Instance settings
 

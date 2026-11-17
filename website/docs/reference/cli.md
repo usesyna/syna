@@ -1,7 +1,7 @@
 ---
 title: Command-line reference
 nav: Command line
-description: The syna command: recovery, maintenance, the background worker and the demo data. It talks to the database directly and works without the web interface.
+description: The syna command: recovery, backups, maintenance, the background worker, e-mail and push checks, and the demo data. It talks to the database directly and works without the web interface.
 ---
 
 The `syna` command is installed with the backend. Every command talks to the database of `SYNA_DATABASE_URL`, and what it changes is recorded in the audit log with `"via": "cli"`.
@@ -50,6 +50,40 @@ Asks the worker to rebuild the search index of one workspace or of every workspa
 
 Mirrors into the memory the pages that are not there yet, so that they become searchable and citable.
 
+## Backups
+
+A backup is one archive with the database dump, the stored files and a manifest. The secret key is never in it. In the production stack, run these commands in a one-off container with a folder mounted for the archives: see [Back up and restore](../operate/install.md#back-up-and-restore).
+
+### syna backup create
+
+```bash
+syna backup create [--output PATH]
+```
+
+Writes `syna-backup-<date>-<time>.tar`, readable only by its owner, into the current folder or into `--output` (a folder, or the path of the archive). It can run while Syna runs, and prints the fingerprint of the secret key the instance uses.
+
+### syna backup verify &lt;path&gt;
+
+Checks the manifest, every checksum and that the database dump is readable. It touches no database.
+
+### syna backup restore &lt;path&gt;
+
+```bash
+syna backup restore PATH [--force]
+```
+
+Restores an archive into an empty database and file store, with the same `SYNA_SECRET_KEY` as the backed-up instance; it refuses another key and an archive from a newer version of Syna, and migrates an older one to the current version. `--force` replaces a database that holds data and writes over the file store: stop the API and the worker first. It refuses while anything else is connected to the database, and never replaces a database of a newer version.
+
+## E-mail and push
+
+### syna mail test &lt;address&gt;
+
+Sends a test e-mail with the `SYNA_SMTP_*` settings, to check them.
+
+### syna push keys
+
+Prints a new key pair for push notifications, for `SYNA_VAPID_PUBLIC_KEY` and `SYNA_VAPID_PRIVATE_KEY`.
+
 ## The worker
 
 ```bash
@@ -85,6 +119,14 @@ syna demo remove [--force]
 ```
 
 Deactivates the demo accounts and removes the sample workspace. The last active instance admin stays active. `--force` works as above.
+
+### syna sample top-up
+
+```bash
+syna sample top-up [--workspace ID]
+```
+
+Adds to a sample workspace what it lacks of the current sample company (conversations, databases, a nested whiteboard, pages that embed them), for a sample created by an older version. It changes and deletes nothing that is there, records each part it added so that a second run adds nothing, and prints what was added and what was already there. Without `--workspace` it works on the only sample workspace of the instance.
 
 ## Development targets
 

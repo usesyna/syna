@@ -1,7 +1,7 @@
 ---
 title: Installation and operations
 nav: Installation
-description: Install Syna on a server with Docker, create the first account, and keep the instance running: logs, upgrades, backups and restores.
+description: Install Syna on a server with Docker, create the first account, and keep the instance running: images, logs, upgrades, e-mail, push, backups and restores.
 ---
 
 The production stack is defined in `docker-compose.prod.yml` and configured by one file, `.env.production`. A few `make` targets wrap the Docker Compose commands.
@@ -23,17 +23,26 @@ Edit `.env.production`:
 
 | Setting | Value |
 | --- | --- |
-| `SYNA_SECRET_KEY` | The output of `openssl rand -hex 32`. It encrypts stored credentials: keep a copy with your backups. |
+| `SYNA_SECRET_KEY` | The output of `openssl rand -hex 32`. It encrypts stored credentials: keep a copy apart from your backups. |
 | `POSTGRES_PASSWORD` | The output of `openssl rand -hex 24`. Letters and digits only. |
 | `SYNA_DOMAIN` | Your domain, for example `syna.example.com`, or empty for plain HTTP on `SYNA_HTTP_PORT`. |
 
-Then start the stack:
+Then start the stack, building the images from your checkout:
 
 ```bash
-make up
+make up BUILD=1
 ```
 
-`make up` builds the images, applies the database migrations and starts the services, and returns once they are healthy. Every other setting is optional; see the [configuration reference](../reference/configuration.md). Model provider keys can be added later. Run `make up` again after any change to `.env.production`.
+The command builds the images, applies the database migrations, starts the services and returns once they are healthy. Every other setting is optional; see the [configuration reference](../reference/configuration.md). Model provider keys can be added later. Run the same command again after any change to `.env.production`.
+
+## Images
+
+The stack runs two images of its own, `syna-backend` (the API, the worker and the migrations) and `syna-web` (the web app behind Caddy), next to `pgvector/pgvector:pg17` for the database. There are two ways to get them:
+
+- **Build them from the checkout**: add `BUILD=1` to `make up` and `make upgrade`. The images are tagged `syna-backend:local` and `syna-web:local` (the file `docker-compose.build.yml` is added to the stack).
+- **Pull published images**: set `SYNA_IMAGE_PREFIX` to the registry and account that publish them, with the trailing slash (for example `ghcr.io/<owner>/`), and `SYNA_VERSION` to the tag to run, then use `make up` without `BUILD=1`. The tag is a release such as `1.4.0` to pin a version, `latest` for the newest release, or `edge` for the main branch.
+
+The example file holds a placeholder for `SYNA_IMAGE_PREFIX`: `make up` without `BUILD=1` works only once it names a registry you can pull from.
 
 ## The services
 
@@ -41,11 +50,11 @@ make up
 | --- | --- |
 | `db` | PostgreSQL 17 with pgvector. Data in the volume `db-data`. |
 | `migrate` | Applies the database migrations, then exits. The other services wait for it. |
-| `api` | The HTTP API, the realtime connections of collaborative pages and the agent server. |
-| `worker` | Background jobs: syncs, indexing, embeddings, rules, imports. |
+| `api` | The HTTP API, the realtime connections (pages, whiteboards, conversations) and the agent server. |
+| `worker` | Background jobs: syncs, indexing, embeddings, rules, imports, exports, notifications. |
 | `web` | The only published service. Serves the web app, proxies `/api` and `/mcp` to the API, and handles HTTPS. |
 
-Files and attachments live in the volume `storage`, shared by the API and the worker.
+Files and attachments live in the volume `storage`, shared by the API and the worker. The containers run as user id 10001.
 
 > The API runs as a single process: open collaborative documents live in its memory. Do not scale the `api` service or give it several workers. The `worker` service can run several copies.
 
@@ -59,14 +68,27 @@ make setup-token
 
 Open the address of the instance and create the first account with this token. That account becomes the instance admin. Only the hash of a generated token is stored, so every `make setup-token` prints a new one and the previous one stops working. If `SYNA_SETUP_TOKEN` is set, that value is the token instead. Until setup is done, the API also writes a token to its log at startup.
 
-After the first account, people join by invitation from a workspace admin, or through single sign-on for allowed email domains. Every account gets a personal workspace when it is created. See [People and roles](../admin/people.md) and [Single sign-on](single-sign-on.md).
+After the first account, people join by invitation from a workspace admin, or through single sign-on for allowed email domains. Every account gets a personal workspace when it is created. See [People](../admin/people.md) and [Single sign-on](single-sign-on.md).
+
+## E-mail and push notifications
+
+Both are optional and off until configured.
+
+- **E-mail** carries invitations and notification e-mails. Set `SYNA_SMTP_HOST` and, as your server needs, `SYNA_SMTP_PORT`, `SYNA_SMTP_USER`, `SYNA_SMTP_PASSWORD`, `SYNA_SMTP_TLS` (`starttls`, `tls` or `none`) and `SYNA_SMTP_SENDER`. Check them with `syna mail test <address>`. Without e-mail, invitation links are copied and sent by hand, and notifications stay in the app.
+- **Push** reaches the installed web app on people's devices. Print a key pair with `syna push keys`, put it in `SYNA_VAPID_PUBLIC_KEY` and `SYNA_VAPID_PRIVATE_KEY`, and set `SYNA_VAPID_SUBJECT` to a `mailto:` or `https:` contact.
+
+Run commands of the backend in the `api` container:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production exec api syna mail test you@example.com
+```
 
 ## Day to day
 
 ```bash
 make logs   # follow the logs of every service
 make down   # stop everything; the data is kept
-make up     # start again, or apply a changed .env.production
+make up     # start again, or apply a changed .env.production (add BUILD=1 if you build)
 ```
 
 Every service has a health check. The API answers `GET /api/v1/health` when it can reach the database; the worker is healthy while it has sent a heartbeat in the last minute. The instance admin's status page shows the worker, the job queues, failed jobs, the embedding backlog, the migration state and storage. See [Instance administration](instance-admin.md).
@@ -74,42 +96,49 @@ Every service has a health check. The API answers `GET /api/v1/health` when it c
 ## Upgrade
 
 ```bash
-make upgrade
+make upgrade          # published images
+make upgrade BUILD=1  # images built from the checkout
 ```
 
-This pulls the latest code with `git pull --ff-only`, rebuilds the images, applies the migrations and restarts the services. `SYNA_VERSION` sets the tag of the images the stack builds and runs (`latest` by default).
+Both pull the latest code with `git pull --ff-only`. Then `make upgrade` pulls the images of `SYNA_VERSION`, and `make upgrade BUILD=1` rebuilds them. The services restart, and the `migrate` service applies the new migrations before the API and the worker start. Take a backup first.
 
 ## Back up and restore
 
-A backup is three things. Without all three, a restore is incomplete.
+A backup is one archive with the database, every stored file and a manifest (versions, counts, checksums and a fingerprint of the secret key). It never contains `SYNA_SECRET_KEY`. Keep the key separately, for example in a password manager: a restore needs it, and without it the encrypted settings cannot be read (model provider keys, connection secrets, single sign-on client secrets, members' two-step verification, public links, the secrets of bots' outgoing events and of incoming webhooks, push subscription keys).
 
-1. **The database.**
-2. **The file store**: the Docker volume `syna-prod_storage`.
-3. **`SYNA_SECRET_KEY`.** It decrypts the stored provider keys, connection secrets and identity provider secrets. Without it, they cannot be read.
+The commands run in a one-off container of the backend image, which has the PostgreSQL client tools. The containers run as user id 10001, so the host folder that receives the archives must be writable by it. The examples use the published images; if you build your own, define `PROD` with the build file too, `docker compose -f docker-compose.prod.yml -f docker-compose.build.yml --env-file .env.production`, skip `$PROD pull` and use `make up BUILD=1`.
 
-Back up the database and the files while the stack runs:
+### Create and verify a backup
+
+A backup can be taken while Syna runs.
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production exec -T db \
-  pg_dump -U syna syna > syna.sql
-docker run --rm -v syna-prod_storage:/data:ro -v "$PWD":/backup alpine \
-  tar czf /backup/syna-storage.tgz -C /data .
+mkdir -p backups && sudo chown 10001:10001 backups   # once
+PROD="docker compose -f docker-compose.prod.yml --env-file .env.production"
+$PROD run --rm --no-deps -v "$PWD/backups:/backups" api syna backup create --output /backups
+$PROD run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup verify /backups/<archive>.tar
 ```
 
-Keep a copy of `.env.production` with them, in a safe place: it holds the secret key and the database password.
+`create` writes `syna-backup-<date>-<time>.tar`, readable only by its owner, and prints the fingerprint of the key it was made with. `verify` checks the manifest, every checksum and that the database dump is readable, without touching any database. Copy the archives off the server.
 
-To restore on a new server, install the code and put back the same `.env.production`, then load the database before the migrations and the API start:
+### Restore
+
+A restore goes into an empty database and file store, with the `.env.production` of the backed-up instance. The restore refuses another secret key, and an archive made by a newer version of Syna. Start only the database, restore, then start everything:
 
 ```bash
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --wait db
-docker compose -f docker-compose.prod.yml --env-file .env.production exec -T db \
-  psql -U syna -d syna < syna.sql
-docker run --rm -v syna-prod_storage:/data -v "$PWD":/backup alpine \
-  tar xzf /backup/syna-storage.tgz -C /data
+$PROD pull
+$PROD up -d --wait db
+$PROD run --rm --no-deps -v "$PWD/backups:/backups:ro" api syna backup restore /backups/<archive>.tar
 make up
 ```
 
-If the secret key does not match the database, the API refuses to start and says that `SYNA_SECRET_KEY` cannot decrypt the secrets stored in this database. Start it with the key the database was set up with.
+An archive from an older version is migrated to the current version after the restore. To replace an instance that already holds data, stop it first (`$PROD stop api worker`) and add `--force`: the command says what it replaces, refuses while anything else is connected to the database, and never replaces a database of a newer version. It ends with what to check.
+
+If the secret key does not match the database, the API and the worker refuse to start and say that `SYNA_SECRET_KEY` cannot decrypt the secrets stored in this database. Start them with the key the database was set up with.
+
+### Practise a restore
+
+Try a restore before you need one: on a spare machine, restore the latest archive with a copy of `.env.production`, sign in, open a few pages and attachments and run a sync of one connection, then remove the trial stack with `$PROD down -v`.
 
 ## Recovery from the command line
 
