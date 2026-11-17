@@ -115,10 +115,28 @@
   --color-focus: var(--color-focus);
   --color-focus-soft: var(--color-focus-soft);
 
+  /* Glass: fills, lines and text for things that sit on a glass layer */
+  --color-glass-hover: var(--glass-fill-hover);
+  --color-glass-active: var(--glass-fill-active);
+  --color-glass-selected: var(--glass-fill-selected);
+  --color-glass-accent: var(--glass-fill-accent);
+  --color-glass-control: var(--glass-fill-control);
+  --color-glass-divider: var(--glass-divider);
+  --color-glass-border: var(--glass-border);
+  --color-glass-highlight: var(--glass-highlight);
+  --color-glass-rim: var(--glass-rim);
+  --color-glass-fg-subtle: var(--glass-fg-subtle);
+  --color-veil: var(--glass-veil);
+
   /* Elevation */
   --shadow-control: var(--shadow-control);
   --shadow-pop: var(--shadow-pop);
   --shadow-dialog: var(--shadow-dialog);
+  --shadow-sheet: var(--shadow-sheet);
+  --shadow-glass-1: var(--glass-shadow-1);
+  --shadow-glass-2: var(--glass-shadow-2);
+  --shadow-glass-3: var(--glass-shadow-3);
+  --shadow-focus: var(--focus-ring);
 
   /* Typography */
   --font-sans: var(--font-text);
@@ -155,10 +173,13 @@
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius-md);
   --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
   --radius-full: var(--radius-full);
 
   /* Motion */
   --ease-out: var(--ease-out);
+  --ease-in: var(--ease-in);
+  --ease-spring: var(--ease-spring);
 }
 
 @layer base {
@@ -205,7 +226,7 @@
     *::before,
     *::after {
       transition-duration: 0.01ms !important;
-      animation-duration: 1.4s !important;
+      scroll-behavior: auto !important;
     }
   }
 }
