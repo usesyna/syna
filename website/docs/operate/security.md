@@ -1,0 +1,74 @@
+---
+title: Security and hardening
+nav: Security
+description: What the production stack already does to protect an instance, and the settings an operator should review before people put real content in it.
+---
+
+## Checklist
+
+- Set a real `SYNA_SECRET_KEY` and keep a copy with your backups.
+- Serve Syna over HTTPS: set `SYNA_DOMAIN`, or put it behind a proxy that terminates TLS and set `SYNA_PUBLIC_BASE_URL` to the https address.
+- Leave `SYNA_CORS_ORIGINS`, `SYNA_LLM_ALLOWED_HOSTS`, `SYNA_CONNECTOR_ALLOWED_HOSTS` and `SYNA_OIDC_ALLOWED_HOSTS` empty unless you need them, and list exact hosts when you do.
+- Turn on two-step verification for the instance admin, and require it in company workspaces.
+- Decide whether public links are allowed at all (`SYNA_PUBLIC_LINKS_ENABLED`) and whether the agent server is on.
+- Back up the database, the file store and the secret key.
+
+## The secret key
+
+`SYNA_SECRET_KEY` encrypts the secrets Syna stores: provider keys, connection credentials and identity provider secrets. The production containers refuse to start with an empty key or with the development default, and the API refuses the development default whenever `SYNA_PUBLIC_BASE_URL` is https.
+
+The key cannot be changed on an existing database: the API checks at startup that it can decrypt the stored secrets and stops if it cannot. Losing the key means entering every provider key and connection secret again.
+
+## HTTPS, cookies and origins
+
+With `SYNA_DOMAIN` set, the web service obtains and renews a certificate. The browser session is an httpOnly, `SameSite=Lax` cookie backed by a session row on the server, marked Secure when `SYNA_PUBLIC_BASE_URL` is https. Sessions last `SYNA_SESSION_LIFETIME_DAYS` (30 by default); people can see and end their sessions.
+
+A write that carries the session cookie (`POST`, `PUT`, `PATCH`, `DELETE`) is refused when the browser says it comes from another origin than `SYNA_PUBLIC_BASE_URL`, `SYNA_CORS_ORIGINS` or the API's own host. Realtime connections check their origin the same way. Keep `SYNA_CORS_ORIGINS` empty unless another web app must call the API with credentials.
+
+Sign-in attempts are throttled: after 5 failures for one email, or 20 from one address, within 15 minutes, further attempts are refused for a while.
+
+## Behind another reverse proxy
+
+Only the `web` service publishes ports; the database and the API are reachable only inside the stack. If you put Syna behind your own proxy:
+
+- set `SYNA_PUBLIC_BASE_URL` to the address people open;
+- forward WebSockets for `/api/v1/realtime/`, which collaborative pages and whiteboards use;
+- enforce the same request body ceilings as the API: `SYNA_REQUEST_MAX_MB` for most requests, `SYNA_UPLOAD_MAX_MB` for uploads and `SYNA_IMPORT_MAX_MB` for imports. The API refuses larger bodies as they arrive; the proxy should too;
+- send every request to the one `api` process. It must not be scaled.
+
+## Outgoing requests
+
+Requests to destinations that someone chose (a workspace's model endpoint, a connection's source, an identity provider) must use https and resolve to public addresses. Private, loopback and link-local addresses are refused, which also blocks cloud metadata endpoints. The allow lists open exceptions for named hosts or address ranges:
+
+| Setting | For |
+| --- | --- |
+| `SYNA_LLM_ALLOWED_HOSTS` | Model servers that workspace admins may point at |
+| `SYNA_CONNECTOR_ALLOWED_HOSTS` | Sources on your network, such as an internal Jira or Git server |
+| `SYNA_OIDC_ALLOWED_HOSTS` | An identity provider on your network |
+
+Plain http is accepted only for listed hosts. The Git connector never uses the environment's proxy; `SYNA_CONNECTOR_GIT_PROXY` gives it one, which then becomes responsible for refusing internal destinations.
+
+## Accounts and tokens
+
+- **Two-step verification**: authenticator codes plus recovery codes for local accounts. A workspace can require it from its members; see [Two-step verification](../admin/two-step.md).
+- **Personal access tokens** act as their owner and can be narrowed to a workspace, some projects, a maximum level and read-only, with an expiry date. They are shown once and stored as a hash. Creating one needs a browser session and, with two-step verification on, a recent second step.
+- **Revocation** is immediate: suspending or removing a member revokes their tokens for that workspace, and deactivating an account ends its sessions and revokes all its tokens.
+
+## Features you can switch off
+
+- **Public links.** `SYNA_PUBLIC_LINKS_ENABLED=false` forbids them on the whole instance and makes every existing link unavailable. Otherwise each workspace decides, and company workspaces start with them off. See [Public links](../admin/public-links.md).
+- **The agent server.** The instance setting `mcp_enabled` turns `/mcp` off for everyone. When it is on, each token may send `SYNA_MCP_RATE_LIMIT_PER_MINUTE` requests a minute (120 by default).
+- **Sending content to a model.** Each workspace sets an external processing ceiling, or uses no model at all. See [What leaves the instance](../concepts/what-leaves.md).
+
+## Untrusted input
+
+- Text from connectors, webhooks and the ingest API is treated as data in every prompt and labelled as untrusted for agents.
+- Uploaded files are recognised by their content, not their name. Text extraction runs in a separate process, stopped after `SYNA_EXTRACT_TIMEOUT_SECONDS` and limited to `SYNA_EXTRACT_MEMORY_MB` of memory (enforced on Linux).
+- Imports are bounded by `SYNA_IMPORT_MAX_MB`, `SYNA_IMPORT_MAX_FILES` and `SYNA_IMPORT_MAX_UNPACKED_MB`.
+- Collaborative editing disconnects clients that send oversized updates or too many messages: see `SYNA_REALTIME_MAX_UPDATE_BYTES` and the settings next to it in the [configuration reference](../reference/configuration.md#syna_realtime_max_update_bytes).
+- The Git connector never checks out files or runs anything from a repository; see [Git](../connectors/git.md).
+- The containers run as an unprivileged user.
+
+## Audit
+
+Sign-ins, membership, role, clearance, level and visibility changes, connection and token changes, agent writes and settings changes are recorded in an append-only audit log: the database refuses to update or delete its rows. See [Audit log](../admin/audit.md).

@@ -1,5 +1,6 @@
 [
   { "title": "Start", "pages": ["index", "quick-start"] },
   { "title": "Concepts", "pages": ["concepts/workspaces", "concepts/access", "concepts/trust-rules", "concepts/memory", "concepts/what-leaves"] },
-  { "title": "Reference", "pages": ["reference/configuration"] }
+  { "title": "Run a server", "pages": ["operate/install", "operate/model-providers", "operate/single-sign-on", "operate/security", "operate/instance-admin", "operate/troubleshooting"] },
+  { "title": "Reference", "pages": ["reference/configuration", "reference/cli"] }
 ]
