@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.ask import health
 from syna.ask.models import AskConversation, AskTurn, AskUnanswered
+from syna.audiences.models import Audience, AudienceMember
 from syna.auth.models import PersonalAccessToken, User
 from syna.automations.models import (
     AutomationPageBlock,
@@ -19,11 +20,24 @@ from syna.automations.models import (
 from syna.comments.models import Comment, CommentThread
 from syna.config import get_settings
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
+from syna.memory.models import MemoryItem
+from syna.messaging import tasks as messaging_tasks
+from syna.messaging.models import (
+    Conversation,
+    ConversationMember,
+    Message,
+    MessageAttachment,
+    MessageReaction,
+    Notification,
+)
+from syna.realtime.models import RealtimeEvent
 from syna.sample import service
 from syna.sharing.models import PublicLink
+from syna.storage.models import Attachment
 
 from .conftest import Api
 from .database_support import add_property, create_database, create_row
+from .messaging import create_channel, open_direct, post
 from .search_support import note
 from .test_pages import write
 
@@ -33,6 +47,10 @@ def storage_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "blobs"
     monkeypatch.setattr(get_settings(), "storage_dir", root)
     return root
+
+
+def stored_files(root: Path) -> list[Path]:
+    return [path for path in root.rglob("*") if path.is_file()]
 
 
 async def count(db: AsyncSession, model: type, *conditions) -> int:
@@ -171,3 +189,58 @@ async def test_removing_a_sample_leaves_nothing_of_the_newer_domains(
     assert (kept.question, kept.answer) == ("When do we launch?", None)
     assert [entry["excerpt"] for entry in kept.sources] == [""]
     assert kept.workspace_id is None
+
+
+async def test_removing_a_sample_takes_its_conversations_with_it(
+    api: Api, db: AsyncSession, storage_dir: Path
+) -> None:
+    """Channels, a private one and a direct conversation: messages, members, files, the
+    audiences that restrict them, their mirror in the memory and the replay log."""
+    owner = await api.setup()
+    sample = await service.start_sample_workspace(db, await db.get_one(User, owner.id))
+    await db.commit()
+    workspace_id = sample.workspace_id
+    ws = str(workspace_id)
+    project_id = (await api.default_project(owner, ws))["id"]
+    peer = await api.join(owner, ws, "peer@example.com")
+    public = await create_channel(owner, project_id, "Launch")
+    private = await create_channel(owner, project_id, "Reorg", is_private=True)
+    direct = await open_direct(owner, ws, peer)
+    uploaded = await owner.client.post(
+        f"/conversations/{public['id']}/attachments",
+        files={"file": ("plan.txt", b"the plan", "text/plain")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    said = await post(owner, public, "the plan", attachment_ids=[uploaded.json()["id"]])
+    await post(owner, public, "a reply", thread_root_id=said["id"])
+    await post(owner, private, "between a few")
+    await post(peer, direct, "between the two of us")
+    reacted = await peer.client.put(f"/messages/{said['id']}/reactions/👍")
+    assert reacted.status_code < 300, reacted.text
+    conversation_ids = [uuid.UUID(c["id"]) for c in (public, private, direct)]
+    for conversation_id in conversation_ids:
+        await messaging_tasks.sync_memory.func(conversation_id=str(conversation_id))
+    before = {
+        Conversation: Conversation.workspace_id == workspace_id,
+        ConversationMember: ConversationMember.workspace_id == workspace_id,
+        Message: Message.conversation_id.in_(conversation_ids),
+        MessageAttachment: MessageAttachment.conversation_id.in_(conversation_ids),
+        MessageReaction: MessageReaction.message_id == uuid.UUID(said["id"]),
+        Notification: Notification.workspace_id == workspace_id,
+        Audience: (Audience.workspace_id == workspace_id) & Audience.direct,
+        AudienceMember: AudienceMember.workspace_id == workspace_id,
+        MemoryItem: MemoryItem.connection_id.in_(conversation_ids),
+        RealtimeEvent: RealtimeEvent.workspace_id == workspace_id,
+        Attachment: Attachment.workspace_id == workspace_id,
+    }
+    for model, condition in before.items():
+        if model is not Notification:
+            assert await count(db, model, condition) > 0, model
+    assert stored_files(storage_dir)
+
+    assert (await owner.client.delete(f"/workspaces/{ws}/sample")).status_code == 204
+
+    for model, condition in before.items():
+        assert await count(db, model, condition) == 0, model
+    assert not stored_files(storage_dir)
+    assert (await peer.client.get(f"/conversations/{direct['id']}")).status_code == 404

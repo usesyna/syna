@@ -195,7 +195,8 @@ async def remove_sample_workspace(session: AsyncSession, workspace_id: uuid.UUID
     goes with it (the database cascades from its projects and from the
     workspace: pages with their databases, rows, views and templates, comment
     threads, public links, saved answers and the unanswered questions, rules
-    with their runs and living blocks, tokens limited to it), the blobs of its
+    with their runs and living blocks, tokens limited to it, conversations with
+    their messages, members, audiences and stored events), the blobs of its
     files first: deleting a blob is idempotent, so a failure leaves a
     workspace that can be removed again. Saved answers asked elsewhere keep no
     excerpt or answer built on its items, as when an item is purged.
@@ -216,6 +217,12 @@ async def remove_sample_workspace(session: AsyncSession, workspace_id: uuid.UUID
         select(Attachment.storage_key).where(Attachment.workspace_id == workspace_id)
     ):
         await storage.delete(key)
+    # Files of messages belong to no project: nothing cascades to their rows.
+    await session.execute(
+        delete(Attachment).where(
+            Attachment.workspace_id == workspace_id, Attachment.project_id.is_(None)
+        )
+    )
     await ask_conversations.forget_workspace(session, workspace_id)
     name = workspace.name
     session.expunge(workspace)
