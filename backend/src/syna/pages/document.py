@@ -84,7 +84,7 @@ A region of a page that an automation rule keeps up to date
 ``none``) whose nested blocks are what the rule generated::
 
     blockContainer {id}
-      livingBlock {ruleId, updatedAt, sources, status, contentHash}
+      livingBlock {ruleId, updatedAt, sources, status, state, contentHash}
       blockGroup
         blockContainer {id}
           bulletListItem
@@ -96,8 +96,12 @@ All attributes are strings: ``ruleId`` is the rule that owns the block,
 ``updatedAt`` the ISO 8601 time of the last change of its content,
 ``sources`` a JSON array of the memory item ids it cites, ``status`` is
 ``pending`` (not generated yet), ``ready`` or ``empty`` (nothing found: the
-nested block says so) and ``contentHash`` identifies the generated content, so
-an unchanged result is not written again. In ProseMirror JSON the block reads
+nested block says so). ``state`` is what clients translate (the nested text is
+for clients that only read text): ``preparing`` (waiting for its first
+refresh), ``pending`` (emptied, waiting for a refresh), ``ready``, ``empty`` or
+``failed`` (the last refresh failed; what is shown is from before).
+``contentHash`` identifies the generated content, so an unchanged result is not
+written again. In ProseMirror JSON the block reads
 ``{"type": "livingBlock", "attrs": {"ruleId": ..., ...}}`` followed by the
 ``blockGroup`` of its content.
 
@@ -401,6 +405,14 @@ def _living_containers(node: XmlElement | XmlFragment) -> list[XmlElement]:
     return found
 
 
+def living_block_elements(doc: Doc) -> list[XmlElement]:
+    """The ``livingBlock`` element of every living block of the document."""
+    return [
+        next(child for child in container.children if isinstance(child, XmlElement))
+        for container in _living_containers(_fragment(doc))
+    ]
+
+
 def blank_living_blocks(doc: Doc, rule_ids: set[str] | None = None) -> bool:
     """Replace what living blocks hold by a placeholder, pending a refresh; all, or a rule's.
 
@@ -418,7 +430,12 @@ def blank_living_blocks(doc: Doc, rule_ids: set[str] | None = None) -> bool:
             group = next((child for child in elements[1:] if child.tag == "blockGroup"), None)
             if group is None:
                 group = container.children.append(XmlElement("blockGroup"))
-            for key, value in (("updatedAt", ""), ("sources", "[]"), ("status", "pending")):
+            for key, value in (
+                ("updatedAt", ""),
+                ("sources", "[]"),
+                ("status", "pending"),
+                ("state", "pending"),
+            ):
                 block.attributes[key] = value
             if "contentHash" in block.attributes:
                 del block.attributes["contentHash"]

@@ -866,6 +866,7 @@ async def list_living_blocks(
         )
     ).all()
     ready = await model_configured(session, found.page.workspace_id)
+    states = await living.block_states(session, found.page.id)
     cited = {source for row in rows for source in row.AutomationPageBlock.source_ids}
     references = await resolve_references(session, principal, cited)
     blocks = []
@@ -888,6 +889,7 @@ async def list_living_blocks(
                 instruction=rule.action.get("instruction"),
                 action=rule.action["type"],
                 state=state_of(rule, ready),
+                content_state=states.get(rule.id, "pending"),
                 generated_at=binding.generated_at,
                 sources=sources,
             )

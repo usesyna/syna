@@ -1,6 +1,7 @@
 """What the automation screens need from the API: schemas, dry runs of unsaved rules, examples,
 run history paging, placing living blocks, labels and block states."""
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -14,6 +15,7 @@ from syna.automations.models import AutomationRule, AutomationRun, RunStatus
 from syna.db import SessionLocal
 from syna.main import app
 from syna.memory import service as memory
+from syna.memory.models import MemoryItem
 from syna.permissions import Principal
 
 from .automation_support import (
@@ -30,6 +32,7 @@ from .search_support import imported, note
 from .test_pages import create, write
 
 LONG = "The quarterly launch plan. " * 80
+INSTRUCTION = "vendor risk"
 
 
 @pytest.fixture
@@ -718,3 +721,69 @@ async def test_a_change_in_the_source_replaces_the_labels_and_their_origins(
     assert {label: origin["kind"] for label, origin in changed["label_origins"].items()} == {
         "p2": "unknown"
     }
+
+
+# --- The state of a living block -----------------------------------------------------
+
+
+def block_state(snapshot: dict) -> str:
+    [block] = [
+        container["content"][0]["attrs"]
+        for container in _containers(snapshot)
+        if container["content"][0]["type"] == "livingBlock"
+    ]
+    return block["state"]
+
+
+def _containers(snapshot: dict) -> list[dict]:
+    [group] = snapshot["content"]
+    return group["content"]
+
+
+async def api_states(actor, page: dict) -> list[str]:
+    response = await actor.client.get(f"/pages/{page['id']}/living-blocks")
+    assert response.status_code == 200, response.text
+    return [block["content_state"] for block in response.json()]
+
+
+async def test_a_living_block_carries_a_state_clients_can_translate(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract ends")
+    page = await create(world.editor, world.general, "Risks")
+    created = await place(world.editor, page)
+    assert created.status_code == 201, created.text
+    rule = created.json()
+
+    # Waiting for its first refresh: the text says so for readers of text, the state for the app.
+    assert block_state(await stored(world.editor, page)) == "preparing"
+    assert await api_states(world.editor, page) == ["preparing"]
+    await run_due()
+    assert block_state(await stored(world.editor, page)) == "ready"
+    assert await api_states(world.editor, page) == ["ready"]
+
+    # A refresh that fails leaves what was there and says it failed.
+    model.status = 400
+    await world.editor.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    assert (await runs_of(rule["id"]))[-1].status is RunStatus.FAILED
+    assert block_state(await stored(world.editor, page)) == "failed"
+    assert "Everything is on track." in json.dumps(await stored(world.editor, page))
+    assert await api_states(world.editor, page) == ["failed"]
+
+    # The same content again (nothing changed) still ends the failure.
+    model.status = 200
+    await world.editor.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    assert block_state(await stored(world.editor, page)) == "ready"
+    assert await api_states(world.editor, page) == ["ready"]
+
+    # When what it cited leaves the page's scope it waits for a refresh again.
+    [item] = (await db.scalars(select(MemoryItem).where(MemoryItem.title == "Contract"))).all()
+    await world.owner.client.put(f"/memory/items/{item.id}/level", json={"level_rank": 20})
+    assert block_state(await stored(world.editor, page)) == "pending"
+    assert await api_states(world.editor, page) == ["pending"]
+    await run_due()
+    assert await api_states(world.editor, page) == ["empty"]
+    assert block_state(await stored(world.editor, page)) == "empty"

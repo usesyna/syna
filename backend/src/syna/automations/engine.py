@@ -33,10 +33,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, llm, permissions
 from syna.auth.principal import principal_of_user
-from syna.automations import actions
+from syna.automations import actions, living
 from syna.automations.actions import ActionFailed, BlockRemoved, BudgetExhausted, RunContext
 from syna.automations.living import human_hash
-from syna.automations.models import AutomationRule, AutomationRun, RunStatus
+from syna.automations.models import (
+    AutomationPageBlock,
+    AutomationRule,
+    AutomationRun,
+    RunStatus,
+)
 from syna.automations.origin import imported_echo
 from syna.automations.schemas import (
     ITEM_ACTIONS,
@@ -600,6 +605,7 @@ async def run_rule(
             await session.commit()
             if retry and not paused:
                 raise RetryLater(message) from exc
+            await _mark_blocks_failed(session, rule_id)
             return
         status = (
             RunStatus.SKIPPED
@@ -624,6 +630,15 @@ async def run_rule(
             )
         await _finish(session, run, ctx, status, None)
         await session.commit()
+
+
+async def _mark_blocks_failed(session: AsyncSession, rule_id: uuid.UUID) -> None:
+    """The refresh failed for good: the blocks of the rule say so."""
+    page_ids = await session.scalars(
+        select(AutomationPageBlock.page_id).where(AutomationPageBlock.rule_id == rule_id)
+    )
+    for page_id in list(page_ids):
+        await living.mark_failed(page_id, rule_id)
 
 
 async def _failed(

@@ -819,7 +819,7 @@ async def _record_write(
         ctx.written += 1
     # Ends the lock on the page's project.
     await ctx.session.commit()
-    if outcome == "unchanged":
+    if outcome in ("unchanged", "recovered"):
         ctx.skip("unchanged")
     elif outcome in ("gone", "too_large"):
         ctx.skip("page_unavailable")

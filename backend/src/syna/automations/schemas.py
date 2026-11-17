@@ -556,5 +556,12 @@ class AutomationLivingBlockOut(BaseModel):
     instruction: str | None
     action: Literal["living_block", "digest"]
     state: RuleState
+    content_state: Literal["preparing", "pending", "ready", "empty", "failed"] = Field(
+        description=(
+            "What the block shows, for clients to translate its text: waiting for its first "
+            "refresh, emptied and waiting for one, ready, nothing found, or its last refresh "
+            "failed (what is shown is from before)."
+        )
+    )
     generated_at: datetime | None
     sources: list[AutomationBlockSource]
