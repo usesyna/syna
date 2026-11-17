@@ -1,0 +1,119 @@
+"""Databases shown inside a document: the ``databaseView`` block and every consumer of page
+content."""
+
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.memory.models import MemoryItem
+from syna.pages import document
+
+from .conftest import Actor, World
+from .database_support import create_database, create_row
+from .test_whiteboards_embedding import page, paragraph, store
+
+
+def view_block(database_id: str, view_id: str | None = None) -> dict:
+    """The block the editor writes for a database shown in a page."""
+    attrs = {"databaseId": database_id}
+    if view_id is not None:
+        attrs["viewId"] = view_id
+    return {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [{"type": "databaseView", "attrs": attrs}],
+    }
+
+
+async def mention_of(actor: Actor, page_id: str, target_id: str) -> dict:
+    response = await actor.client.get(f"/pages/{page_id}/references")
+    assert response.status_code == 200, response.text
+    return next(m for m in response.json()["mentions"] if m["page_id"] == target_id)
+
+
+def test_the_block_is_a_reference_to_the_database_and_adds_no_text() -> None:
+    database_id, view_id = str(uuid.uuid4()), str(uuid.uuid4())
+    doc = document.load(None)
+    document.replace_content(
+        doc,
+        {
+            "type": "doc",
+            "content": [
+                {
+                    "type": "blockGroup",
+                    "content": [paragraph("Tasks below"), view_block(database_id, view_id)],
+                }
+            ],
+        },
+    )
+    text, snapshot = document.derive(doc)
+    assert text == "Tasks below"
+    assert document.references(snapshot) == (set(), {uuid.UUID(database_id)})
+    assert snapshot["content"][0]["content"][1]["content"] == [
+        {"type": "databaseView", "attrs": {"databaseId": database_id, "viewId": view_id}}
+    ]
+
+
+async def test_an_inline_database_is_a_child_database_resolved_for_who_may_read_it(
+    world: World, db: AsyncSession
+) -> None:
+    host = await page(world.owner, world.general, "Host", level_rank=0)
+    # Creating it from the page: a database page under it, then the block.
+    inline = await create_database(world.owner, world.general, "Inline", parent_id=host["id"])
+    hidden = await create_database(world.owner, world.general, "Payroll", level_rank=20)
+    await create_row(world.owner, hidden, "Salary of Ada")
+    await store(
+        host["id"],
+        paragraph("Intro"),
+        view_block(inline["id"], inline["views"][0]["id"]),
+        view_block(hidden["id"]),
+    )
+
+    seen = await mention_of(world.viewer, host["id"], inline["id"])
+    assert (seen["state"], seen["title"], seen["kind"]) == ("available", "Inline", "database")
+    restricted = await mention_of(world.viewer, host["id"], hidden["id"])
+    assert restricted == {
+        "page_id": hidden["id"],
+        "state": "restricted",
+        "project_id": None,
+        "kind": None,
+        "title": None,
+        "icon": None,
+        "level_rank": None,
+    }
+    assert "Payroll" not in (await world.viewer.client.get(f"/pages/{host['id']}/references")).text
+    # The database lists the pages that show it, to who can open them.
+    backlinks = await world.admin.client.get(f"/pages/{hidden['id']}/backlinks")
+    assert [p["title"] for p in backlinks.json()] == ["Host"]
+    # The page's memory mirror and text hold no rows.
+    mirror = await db.scalar(select(MemoryItem).where(MemoryItem.external_id == host["id"]))
+    assert "Salary" not in (mirror.body or "")
+    # Trashed, then purged: removed for who can read the trash, then restricted.
+    await world.owner.client.delete(f"/pages/{hidden['id']}")
+    assert (await mention_of(world.admin, host["id"], hidden["id"]))["state"] == "removed"
+    await world.owner.client.post(f"/pages/{hidden['id']}/purge")
+    assert (await mention_of(world.admin, host["id"], hidden["id"]))["state"] == "restricted"
+
+
+async def test_a_view_of_another_database_or_none_is_refused_alike(world: World) -> None:
+    tasks = await create_database(world.owner, world.general, "Tasks", level_rank=0)
+    payroll = await create_database(world.owner, world.general, "Payroll", level_rank=20)
+
+    answers = []
+    for view_id in (payroll["views"][0]["id"], str(uuid.uuid4())):
+        response = await world.viewer.client.post(
+            f"/databases/{tasks['id']}/query", json={"view_id": view_id}
+        )
+        answers.append((response.status_code, response.json()))
+    assert answers[0] == answers[1]
+    assert answers[0][0] == 404
+    # The view's own database the viewer cannot read: as if it did not exist.
+    unreadable = await world.viewer.client.post(
+        f"/databases/{payroll['id']}/query", json={"view_id": payroll["views"][0]["id"]}
+    )
+    missing = await world.viewer.client.post(
+        f"/databases/{uuid.uuid4()}/query", json={"view_id": payroll["views"][0]["id"]}
+    )
+    assert (unreadable.status_code, unreadable.json()) == (missing.status_code, missing.json())
+    assert unreadable.status_code == 404

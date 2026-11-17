@@ -123,6 +123,23 @@ sees of it (title, level, preview) is decided when the page is read
 (``GET /pages/{id}/references``, ``GET /whiteboards/{id}/preview``). The server
 keeps it in ``page_references`` as a target of kind ``whiteboard``.
 
+Embedded databases
+------------------
+A database shown in a page (an inline database, or a view of one kept
+elsewhere) is a block of type ``databaseView`` (content ``none``) with the id
+of the database page in ``databaseId`` and, optionally, one of its saved views
+in ``viewId`` (missing, deleted or of another database: the first view)::
+
+    blockContainer {id}
+      databaseView {databaseId: "<database page id>", viewId: "<view id>"}
+
+In ProseMirror JSON: ``{"type": "databaseView", "attrs": {"databaseId": ...,
+"viewId": ...}}``. A database is a page, so the block is a reference of kind
+``page`` to it, resolved like a page mention. Its rows are never copied into
+the page: the editor reads them through the database query endpoints, which
+filter them for the reader, and they add nothing to the plain text. An inline
+database is a database page created under the page that shows it.
+
 Other kinds of page (whiteboards, databases) lay out their document on their
 own; the server stores and synchronizes it without interpreting it.
 """
@@ -145,6 +162,10 @@ USER_ATTRIBUTE = "userId"
 # The block that shows a whiteboard (see "Embedded whiteboards").
 WHITEBOARD_BLOCK = "whiteboard"
 WHITEBOARD_ATTRIBUTE = "whiteboardId"
+# The block that shows a database (see "Embedded databases").
+DATABASE_VIEW_BLOCK = "databaseView"
+DATABASE_ATTRIBUTE = "databaseId"
+VIEW_ATTRIBUTE = "viewId"
 # The mark of a passage a comment thread is anchored to (see "Comment anchors").
 COMMENT_ANCHOR = "commentAnchor"
 ANCHOR_ATTRIBUTE = "threadId"
@@ -298,12 +319,16 @@ def _text_nodes(node: XmlText) -> list[Json]:
 
 
 def references(snapshot: Json | None) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
-    """The ids of the memory items cited and of the pages mentioned in a JSON snapshot."""
+    """The ids of the memory items cited and of the pages mentioned in a JSON snapshot.
+
+    A database shown in the page (``databaseView``) is one of the pages.
+    """
     items: set[uuid.UUID] = set()
     pages: set[uuid.UUID] = set()
     targets = {
         MEMORY_CITATION: (CITATION_ATTRIBUTE, items),
         PAGE_MENTION: (MENTION_ATTRIBUTE, pages),
+        DATABASE_VIEW_BLOCK: (DATABASE_ATTRIBUTE, pages),
     }
     pending: list[Any] = [snapshot]
     while pending:
