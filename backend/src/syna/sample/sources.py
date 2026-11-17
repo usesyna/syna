@@ -198,7 +198,13 @@ async def import_github(context: SampleContext) -> None:
         name=spec["name"],
         scope=ConnectionScope.SHARED,
         project_id=context.projects[spec["project"]],
-        config={"repositories": [spec["repository"]], "api_url": f"{spec['host']}/api/v3"},
+        # Issues and pull requests: the fake GitHub serves no files and no releases.
+        config={
+            "repositories": [spec["repository"]],
+            "api_url": f"{spec['host']}/api/v3",
+            "documentation": False,
+            "releases": False,
+        },
         secrets={"access_token": f"sample-{secrets.token_hex(16)}"},
     )
     await connections.activate(session, principal, created.id, transport=fake.transport())
