@@ -225,7 +225,7 @@ async def test_an_unread_mention_is_e_mailed_once_without_its_text(
     [message] = smtp.messages
     assert message["Subject"] == "Editor mentioned you in #launch"
     assert "May 4" not in smtp.text() + smtp.html() + message["Subject"]
-    assert f"/conversations/{channel['id']}" in smtp.text()
+    assert f"/c/{channel['id']}?message=" in smtp.text()
     assert message["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
     # Never twice.
     assert await send_due(db, rita, channel["id"]) == 0

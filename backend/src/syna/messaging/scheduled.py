@@ -23,7 +23,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import ColumnElement, Select, false, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import jobs
+from syna import jobs, weblinks
 from syna.auth.principal import principal_of_user
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -429,7 +429,7 @@ class ScheduledSource:
                 rendered[notification.id] = Rendered(
                     place=None,
                     excerpt=row.body[:280] or None,
-                    path=f"/w/{slugs[row.workspace_id]}/scheduled?message={row.id}",
+                    path=weblinks.scheduled_messages(slugs[row.workspace_id]),
                 )
         return rendered
 

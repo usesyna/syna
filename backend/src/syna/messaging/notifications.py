@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from sqlalchemy import Select, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, realtime
+from syna import events, realtime, weblinks
 from syna.auth.models import User
 from syna.messaging.access import reaches_private, readable_conversations, readers
 from syna.messaging.models import (
@@ -246,15 +246,14 @@ class ConversationSource:
             conversation = conversations.get(notification.source_id)
             if conversation is None:
                 continue
-            path = f"/w/{slugs[conversation.workspace_id]}/conversations/{conversation.id}"
+            slug = slugs[conversation.workspace_id]
+            path = weblinks.conversation(slug, conversation.id)
             excerpt = None
             if notification.target_type == "message":
                 message = messages.get(notification.target_id)
                 if message is None:
                     continue
-                path += f"?message={message.id}"
-                if message.thread_root_id is not None:
-                    path += f"&thread={message.thread_root_id}"
+                path = weblinks.message(slug, conversation.id, message.id, message.thread_root_id)
                 excerpt = with_names(message.body, names)[:EXCERPT_LENGTH] or None
             name = f"#{conversation.name}" if conversation.name is not None else None
             rendered[notification.id] = Rendered(place=name, excerpt=excerpt, path=path)

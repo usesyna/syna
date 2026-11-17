@@ -86,7 +86,7 @@ class Rendered:
     place: str | None
     # A short text of the target (a message, a comment), when there is one.
     excerpt: str | None
-    # Where the web app opens it, from the root: ``/w/<workspace slug>/...``.
+    # Where the web app opens it, from its root (built with ``syna.weblinks``).
     path: str
     extra: dict = field(default_factory=dict)
 

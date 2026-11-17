@@ -26,7 +26,7 @@ from hashlib import sha256
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import jobs, mail, realtime
+from syna import jobs, mail, realtime, weblinks
 from syna.auth.models import User
 from syna.auth.principal import principal_of_user
 from syna.config import get_settings
@@ -288,9 +288,12 @@ async def _send(
         _subject(actors, kinds, place, len(visible)),
         title=place or "Syna",
         paragraphs=lines,
-        action=("Open in Syna", _base() + shown[visible[-1].id].path),
+        action=("Open in Syna", weblinks.absolute(shown[visible[-1].id].path)),
         footer="You receive this because you did not read these notifications in Syna.",
-        footer_link=("Turn off notification e-mails", f"{_base()}/email/unsubscribe?token={token}"),
+        footer_link=(
+            "Turn off notification e-mails",
+            weblinks.absolute(weblinks.email_unsubscribe(token)),
+        ),
         headers={
             "List-Unsubscribe": (
                 f"<{_base()}/api/v1/notifications/email/unsubscribe?token={token}>"

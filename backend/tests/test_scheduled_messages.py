@@ -139,6 +139,7 @@ async def test_an_author_who_lost_access_gets_a_failure_and_nothing_is_posted(
     assert notification["kind"] == "scheduled_message_failed"
     assert notification["place"] is None
     assert "board" not in str(notification)
+    assert notification["path"].endswith("/c/scheduled")
 
 
 async def test_tokens_reach_scheduled_messages_as_they_reach_their_conversations(

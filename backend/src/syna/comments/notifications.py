@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events
+from syna import events, weblinks
 from syna.comments import targets
 from syna.comments.models import Comment, CommentThread
 from syna.memory.access import readable_items
@@ -32,7 +32,7 @@ from syna.notifications.registry import Notice, Ref, Rendered
 from syna.pages.models import Page
 from syna.pages.service import visible_pages
 from syna.permissions import Principal
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Project, Workspace
 
 EXCERPT_LENGTH = 280
 
@@ -53,9 +53,8 @@ def plain_text(body: list[dict[str, Any]] | None) -> str:
 class _TargetSource:
     """A kind of comment target as a source of notifications."""
 
-    def __init__(self, name: str, path: str) -> None:
+    def __init__(self, name: str) -> None:
         self.name = name
-        self._path = path
 
     def readable(self, principal: Principal, workspace_id: uuid.UUID | None) -> Select:
         if self.name == "page":
@@ -109,6 +108,15 @@ class _TargetSource:
                 )
             ).all()
         )
+        projects = dict(
+            (
+                await session.execute(
+                    select(Project.id, Project.slug).where(
+                        Project.id.in_({target.project_id for target in found.values()})
+                    )
+                )
+            ).all()
+        )
         comment_ids = {n.target_id for n in notifications if n.target_type == "comment"}
         bodies = dict(
             (
@@ -136,10 +144,18 @@ class _TargetSource:
                 if notification.target_id not in bodies:
                     continue
                 excerpt = plain_text(bodies[notification.target_id])[:EXCERPT_LENGTH] or None
-            path = (
-                f"/w/{slugs[target.workspace_id]}/{self._path}/{target.id}"
-                f"?thread={notification.thread_id}"
-            )
+            slug = slugs[target.workspace_id]
+            if self.name == "page":
+                path = weblinks.page(
+                    slug,
+                    projects[target.project_id],
+                    target.id,
+                    comment_thread_id=notification.thread_id,
+                )
+            else:
+                path = weblinks.memory_item(
+                    slug, target.id, comment_thread_id=notification.thread_id
+                )
             rendered[notification.id] = Rendered(
                 place=titles.get(target.id) or None, excerpt=excerpt, path=path
             )
@@ -151,8 +167,8 @@ class _TargetSource:
         return {row[0]: row[1] or "" for row in rows}
 
 
-registry.register_source(_TargetSource("page", "pages"))
-registry.register_source(_TargetSource("memory_item", "memories"))
+registry.register_source(_TargetSource("page"))
+registry.register_source(_TargetSource("memory_item"))
 
 
 def _notice(event: events.Event, kind: str, user_ids: Collection[uuid.UUID]) -> Notice:

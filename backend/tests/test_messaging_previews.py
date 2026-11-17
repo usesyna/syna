@@ -95,9 +95,13 @@ async def test_links_to_syna_are_references_and_never_fetched(world: World, site
     page_id = uuid.uuid4()
     channel = await create_channel(world.editor, world.general, "links")
     message = await post(
-        world.editor, channel, f"See http://localhost:5180/w/acme/pages/{page_id} please"
+        world.editor,
+        channel,
+        f"See http://localhost:5180/w/acme/p/general/pages/{page_id}?thread=1 please, "
+        f"and http://localhost:5180/w/acme/c/{channel['id']}/t/{uuid.uuid4()}",
     )
     assert {"type": "page", "id": str(page_id)} in message["mentions"]
+    assert {"type": "channel", "id": channel["id"]} in message["mentions"]
     await refresh(message)
     assert site.requests == []
     assert await shown(world, message) == []

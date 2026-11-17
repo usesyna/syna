@@ -62,7 +62,15 @@ async def test_a_mention_reads_with_the_place_and_the_text_rendered_now(world: W
     assert item["excerpt"] == "@Viewer ready for Friday?"
     assert item["source"] == {"type": "conversation", "id": channel["id"]}
     assert item["target"] == {"type": "message", "id": message["id"]}
-    assert item["path"].endswith(f"/conversations/{channel['id']}?message={message['id']}")
+    slug = (await world.viewer.client.get(f"/workspaces/{world.acme}")).json()["slug"]
+    assert item["path"] == f"/w/{slug}/c/{channel['id']}?message={message['id']}"
+    # A reply opens in its thread.
+    reply = await post(
+        world.editor, channel, f"{mention(world.viewer)} and", thread_root_id=message["id"]
+    )
+    [replied, _] = (await centre(world.viewer))["items"]
+    assert replied["path"] == f"/w/{slug}/c/{channel['id']}/t/{message['id']}?message={reply['id']}"
+    await world.viewer.client.post("/notifications/read", json={"target_id": reply["id"]})
     counts = (await world.viewer.client.get("/notifications/counts")).json()
     assert counts == {"total": 1, "workspaces": [{"workspace_id": world.acme, "unread": 1}]}
     # The author is never notified of their own message.
@@ -163,7 +171,9 @@ async def test_comment_mentions_replies_and_resolutions(world: World) -> None:
         "Roadmap",
         "@ can you check?",
     )
-    assert viewer["path"].endswith(f"/pages/{plan['id']}?thread={thread['id']}")
+    slug = (await world.viewer.client.get(f"/workspaces/{world.acme}")).json()["slug"]
+    project = (await world.viewer.client.get(f"/projects/{world.general}")).json()["slug"]
+    assert viewer["path"] == f"/w/{slug}/p/{project}/pages/{plan['id']}?thread={thread['id']}"
     reply = await world.viewer.client.post(
         f"/comment-threads/{thread['id']}/comments", json={"body": text("Done")}
     )

@@ -47,7 +47,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, jobs, net
+from syna import events, jobs, net, weblinks
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -102,13 +102,22 @@ def _is_internal(url: str) -> bool:
     ) == (base.port or None)
 
 
+# The kinds of ``syna.weblinks.reference`` as references of a message.
+_LINKED = {"conversation": "channel", "page": "page", "memory": "memory"}
+
+
 def internal_references(body: str) -> list[dict[str, Any]]:
     """Links to Syna's own pages, memories and conversations, as message references."""
     references = []
     for url in _links(body):
         if not _is_internal(url):
             continue
-        match = _INTERNAL.search(urlsplit(url).path)
+        path = urlsplit(url).path
+        linked = weblinks.reference(path)
+        if linked is not None:
+            references.append({"type": _LINKED[linked[0]], "id": str(linked[1])})
+            continue
+        match = _INTERNAL.search(path)
         if match is not None:
             kind = _INTERNAL_TYPES[match.group(1).lower()]
             references.append({"type": kind, "id": match.group(2).lower()})
