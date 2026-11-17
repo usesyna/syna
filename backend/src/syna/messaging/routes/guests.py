@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 
 from syna.auth import router as auth_routes
-from syna.auth.principal import PrincipalDep, allow_guests, endpoints_of
+from syna.auth.principal import PrincipalDep, SessionPrincipalDep, allow_guests, endpoints_of
 from syna.db import SessionDep
 from syna.errors import responses
 from syna.instance import router as instance_routes
@@ -82,10 +82,15 @@ async def preview_guest_conversion(
     "/workspaces/{workspace_id}/guests/{user_id}/conversion", responses=responses(404, 409)
 )
 async def convert_guest(
-    user_id: uuid.UUID, payload: GuestConversion, access: AsAdmin, session: SessionDep
+    user_id: uuid.UUID,
+    payload: GuestConversion,
+    access: AsAdmin,
+    principal: SessionPrincipalDep,
+    session: SessionDep,
 ) -> GuestConversionPreview:
-    """Make a guest a member of the workspace. Requires `confirm`, after the preview."""
-    gain = await guests.convert(session, access, user_id, payload)
+    """Make a guest a member of the workspace. Requires `confirm`, after the preview, and a
+    browser session."""
+    gain = await guests.convert(session, principal, access, user_id, payload)
     await session.commit()
     return gain
 

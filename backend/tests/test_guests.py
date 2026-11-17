@@ -349,3 +349,16 @@ async def test_the_audience_preview_counts_the_guests_of_the_channel(
     lowered_for = raised["current_readers"] - raised["new_readers"]
     assert raised["lost_readers"] == lowered_for
     assert raised["lost_readers"] >= 1
+
+
+async def test_a_token_never_converts_a_guest(
+    api: Api, world: World, channel: dict, guest: Actor
+) -> None:
+    # A token is not a person at a browser: converting a guest gives them projects.
+    client, _ = await api.token(world.owner, include_conversations=True)
+    url = f"/workspaces/{world.acme}/guests/{guest.id}/conversion"
+    response = await client.post(url, json={"role": "admin", "clearance_rank": 20, "confirm": True})
+    assert response.status_code == 403
+    assert response.json()["code"] == "auth.session_required"
+    workspaces = (await guest.client.get("/workspaces")).json()
+    assert [(w["id"], w["role"]) for w in workspaces] == [(world.acme, "guest")]

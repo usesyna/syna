@@ -354,9 +354,17 @@ async def conversion_preview(
 
 
 async def convert(
-    session: AsyncSession, actor: WorkspaceAccess, user_id: uuid.UUID, payload: GuestConversion
+    session: AsyncSession,
+    principal: Principal,
+    actor: WorkspaceAccess,
+    user_id: uuid.UUID,
+    payload: GuestConversion,
 ) -> GuestConversionPreview:
-    """Make a guest a member. The caller confirms having seen what they gain."""
+    """Make a guest a member. The caller confirms having seen what they gain.
+
+    Always a person at a browser: the conversion gives projects, a token never grants that.
+    """
+    permissions.ensure_browser_session(principal)
     gain = await conversion_preview(
         session, actor, user_id, role=payload.role, clearance_rank=payload.clearance_rank
     )
