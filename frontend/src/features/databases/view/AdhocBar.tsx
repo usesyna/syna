@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { useDatabaseContext } from '../context'
-import { countLeaves, toApiFilter } from '../model/filters'
+import { countLeaves } from '../model/filters'
 import { isAdhocEmpty } from '../model/viewState'
 import { useViewControls } from '../viewContext'
 
@@ -12,9 +12,9 @@ import { useViewControls } from '../viewContext'
  */
 export function AdhocBar() {
   const { t } = useTranslation('databases')
-  const { canEdit, actions, database } = useDatabaseContext()
+  const { canEdit, database } = useDatabaseContext()
   const controls = useViewControls()
-  const { adhoc, config, view } = controls
+  const { adhoc, config } = controls
   const nameOf = (id: string) => database.properties.find((prop) => prop.id === id)?.name ?? '?'
   const sorts = config.sorts
   const filters = countLeaves(config.filter)
@@ -67,20 +67,7 @@ export function AdhocBar() {
             {t('adhoc.reset')}
           </Button>
           {canEdit ? (
-            <Button
-              size="xs"
-              variant="secondary"
-              onClick={() => {
-                void actions.updateView(view.id, {
-                  config: {
-                    ...(adhoc.filter !== undefined ? { filter: toApiFilter(adhoc.filter) } : {}),
-                    ...(adhoc.sorts !== undefined ? { sorts: adhoc.sorts } : {}),
-                    ...(adhoc.group_by !== undefined ? { group_by: adhoc.group_by } : {}),
-                  },
-                })
-                controls.setAdhoc(RESET)
-              }}
-            >
+            <Button size="xs" variant="secondary" onClick={controls.saveAdhoc}>
               {t('adhoc.save')}
             </Button>
           ) : null}

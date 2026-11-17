@@ -22,6 +22,8 @@ export interface ViewControls {
   addFilter: (propertyId: string) => void
   filterOpen: boolean
   setFilterOpen: (open: boolean) => void
+  /** Saves the unsaved changes in the view, for everyone. */
+  saveAdhoc: () => void
   search: string
 }
 
