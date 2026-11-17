@@ -180,7 +180,8 @@ export function CommentRail() {
       ref={railRef}
       role="region"
       aria-label={t('rail.label')}
-      className="absolute inset-y-0 right-16 w-72"
+      // Only the cards take the pointer: the empty rail must not cover the edge of the text.
+      className="pointer-events-none absolute inset-y-0 right-16 w-72"
     >
       {threads.map((thread) => (
         <RailCard
@@ -259,7 +260,7 @@ function RailCard({
         opacity: y === undefined ? 0 : undefined,
       }}
       className={cn(
-        'absolute inset-x-0 top-0 rounded-lg border p-3 text-left',
+        'pointer-events-auto absolute inset-x-0 top-0 rounded-lg border p-3 text-left',
         'transition-[transform,box-shadow,border-color,background-color] duration-(--duration-base) ease-out',
         active
           ? 'z-10 -translate-x-1 border-border-strong bg-raised shadow-pop'
