@@ -57,6 +57,7 @@ from .mapping import (
     release_item,
     releases_scope,
     restricts,
+    revoke,
 )
 from .version import __version__
 from .webhook import is_imported, webhook_events
@@ -320,7 +321,13 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         self, ctx: GitHubContext, name: str, cursor: dict[str, Any]
     ) -> AsyncIterator[Event]:
         config = ctx.config
-        repository = Repository.from_api((await self._read(ctx, name)).json())
+        try:
+            found = await self._read(ctx, name)
+        except PermissionLostError:
+            async for event in self._revoke_unreadable(name, cursor):
+                yield event
+            raise
+        repository = Repository.from_api(found.json())
         state = dict(cursor["repositories"].get(name.lower(), {}))
         cursor["repositories"][name.lower()] = state
         # The name returned by GitHub is the current one, even after a rename.
@@ -330,11 +337,16 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
             async for event in self._forget(ctx, repository, state, cursor):
                 yield event
             return
-        if "skipped" in state or "forgetting" in state:
-            # The repository was left out while it was private and is importable again.
+        if "skipped" in state or "forgetting" in state or "revoked" in state:
+            # The repository was left out while it was private or unreadable, and is
+            # importable again.
             state.clear()
         restricted = restricts(config, repository)
         if bool(state.get("restricted")) != restricted:
+            if restricted and state:
+                # Stored openly until now: removed first, then imported again as restricted.
+                for event in revoke(repository.id):
+                    yield event
             # What was imported must be stored again with the new confidentiality.
             state.pop("issues", None)
             state.pop("comments", None)
@@ -345,7 +357,12 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
             else:
                 state.pop("restricted")
 
+        state["id"] = repository.id
         if config.issues or config.pull_requests:
+            if not state.get("scoped"):
+                # Issues stored before they had the repository as parent get it, once.
+                state.pop("issues", None)
+                state["scoped"] = True
             # This listing returns issues and pull requests alike.
             start = state.get("issues") or _start(config)
             async for records, since in self._changed(ctx, name, "/issues", start, state="all"):
@@ -420,7 +437,12 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         if "skipped" in state:
             return
         if state:
-            # Issues are deleted one by one, and their comments go with them.
+            # Everything goes at once, without reading GitHub.
+            for event in revoke(repository.id):
+                yield event
+        if state and not state.get("scoped"):
+            # Issues stored before they had the repository as parent are deleted one by one,
+            # and their comments go with them.
             async for records, since in self._changed(
                 ctx, repository.full_name, "/issues", state.get("forgetting"), state="all"
             ):
@@ -429,10 +451,24 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
                 if since:
                     state["forgetting"] = since
                 yield Checkpoint(cursor)
-            yield ItemDelete(files_scope(repository.id))
-            yield ItemDelete(releases_scope(repository.id))
         state.clear()
         state["skipped"] = True
+        yield Checkpoint(cursor)
+
+    async def _revoke_unreadable(self, name: str, cursor: dict[str, Any]) -> AsyncIterator[Event]:
+        """Remove what a repository left when it can no longer be read: it may be private now.
+
+        Nothing is asked from GitHub. The next sync that can read it imports it again.
+        """
+        known = cursor["repositories"].get(name.lower(), {})
+        if "id" not in known:
+            return
+        for event in revoke(known["id"]):
+            yield event
+        state = {"id": known["id"], "revoked": True}
+        if known.get("scoped"):
+            state["scoped"] = True
+        cursor["repositories"][name.lower()] = state
         yield Checkpoint(cursor)
 
     async def _pull_releases(

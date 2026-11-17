@@ -71,9 +71,9 @@ async def test_defaults_keep_the_old_behaviour_and_add_documentation_and_release
     assert after.upserts[:3] == before.upserts
     assert [item.type for item in after.upserts[3:]] == ["document", "release"]
     cursor = after.cursor["repositories"]["octo/app"]
-    assert {key: cursor[key] for key in ("issues", "comments")} == before.cursor["repositories"][
-        "octo/app"
-    ]
+    assert {key: cursor[key] for key in ("id", "scoped", "issues", "comments")} == before.cursor[
+        "repositories"
+    ]["octo/app"]
 
 
 async def test_an_existing_connection_picks_up_its_files_on_the_next_sync():
