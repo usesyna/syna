@@ -99,6 +99,8 @@ COLORS = (
 
 _QUERY_AWARENESS = 3
 _EMPTY_UPDATE = b"\x00\x00"
+# What a protocol message adds around the update it carries: its types and its length.
+_FRAME_OVERHEAD = 16
 
 
 class PageGone(LookupError):
@@ -108,9 +110,10 @@ class PageGone(LookupError):
 class UpdateRejected(Exception):
     """A client sent an update its room refuses. The connection closes with the reason."""
 
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, code: int = CLOSE_TOO_LARGE) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.code = code
 
 
 class VersionConflict(Exception):
@@ -140,6 +143,8 @@ class Connection:
         self.outbox: asyncio.Queue[bytes] = asyncio.Queue(OUTBOX_LIMIT)
         # Awareness client ids announced through this connection, removed when it closes.
         self.awareness_clients: set[int] = set()
+        # Every awareness client id it ever announced or removed: there is a limit.
+        self.announced: set[int] = set()
         # Stamped into the awareness state of this client, when set: see `Room.receive`.
         self.identity: dict[str, Any] | None = None
         self.close_code: int | None = None
@@ -237,6 +242,10 @@ class Room:
     def leave(self, connection: Connection) -> None:
         self.connections.discard(connection)
         self.awareness.remove_awareness_states(list(connection.awareness_clients), None)
+        # The clocks kept for its clients too, unless another connection of the user has them.
+        for client_id in connection.announced:
+            if not any(client_id in other.awareness_clients for other in self.connections):
+                self.awareness.meta.pop(client_id, None)
 
     def receive(self, connection: Connection, message: bytes) -> None:
         """Handle one protocol message. Raises on a malformed one."""
@@ -263,12 +272,23 @@ class Room:
         connection has an ``identity`` it is merged into the ``user`` field of
         every state, over what the client wrote, so nobody can present
         themselves as someone else.
+
+        A state over ``SYNA_REALTIME_MAX_AWARENESS_BYTES``, or more awareness
+        clients than ``SYNA_REALTIME_MAX_AWARENESS_CLIENTS`` over the life of
+        the connection, is refused and the connection closed: the room keeps
+        a bounded amount of presence for each client.
         """
+        settings = get_settings()
         decoder = Decoder(update)
         entries: list[tuple[int, int, str]] = []
         for _ in range(decoder.read_var_uint()):
             client_id, clock = decoder.read_var_uint(), decoder.read_var_uint()
             state = decoder.read_var_string()
+            if len(state.encode()) > settings.realtime_max_awareness_bytes:
+                raise UpdateRejected(
+                    "Awareness state too large: the limit is "
+                    f"{settings.realtime_max_awareness_bytes} bytes"
+                )
             if any(
                 client_id in other.awareness_clients and other.user_id != connection.user_id
                 for other in self.connections
@@ -277,6 +297,14 @@ class Room:
             if connection.identity is not None:
                 state = _stamp(state, connection.identity)
             entries.append((client_id, clock, state))
+        announced = connection.announced | {client_id for client_id, _, _ in entries}
+        if len(announced) > settings.realtime_max_awareness_clients:
+            raise UpdateRejected(
+                "Too many awareness clients: the limit is "
+                f"{settings.realtime_max_awareness_clients}",
+                CLOSE_RATE_LIMITED,
+            )
+        connection.announced = announced
         if not entries:
             return None
         encoder = Encoder()
@@ -562,11 +590,19 @@ ACCESS_EVENTS = frozenset(
         "member.change_status",
         "member.remove",
         "project_member.add",
+        "project_member.change_role",
         "project_member.remove",
         "project.change_visibility",
         "user.deactivate",
         "user.reset_password",
+        "user.change_password",
         "auth.sign_out",
+        "session.end",
+        "session.end_others",
+        # Two-step verification: a workspace starts requiring it, or a person loses it.
+        "workspace.change_settings",
+        "two_step.disable",
+        "user.reset_two_step",
     }
 )
 _RECHECK_PENDING = "realtime_recheck_pending"
@@ -635,6 +671,11 @@ async def _receive(connection: Connection, room: Room) -> None:
         data = message.get("bytes")
         if not data:
             continue
+        # Checked before anything is decoded, whatever the kind of message.
+        limit = get_settings().realtime_max_update_bytes
+        if len(data) > limit + _FRAME_OVERHEAD:
+            connection.close(CLOSE_TOO_LARGE, f"Update too large: the limit is {limit} bytes")
+            return
         if not connection.allow_message():
             connection.close(CLOSE_RATE_LIMITED, "Too many messages")
             return
@@ -642,7 +683,7 @@ async def _receive(connection: Connection, room: Room) -> None:
         try:
             room.receive(connection, data)
         except UpdateRejected as rejected:
-            connection.close(CLOSE_TOO_LARGE, rejected.reason)
+            connection.close(rejected.code, rejected.reason)
             return
         except Exception:
             log.warning("Malformed message on page %s", room.page_id, exc_info=True)

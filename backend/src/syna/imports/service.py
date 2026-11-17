@@ -24,7 +24,7 @@ from syna.db import SessionLocal
 from syna.files.extract import detect
 from syna.imports.archive import ArchiveRejected, Limits, read_archive
 from syna.imports.models import Import, ImportAsset, ImportState
-from syna.imports.plan import ImportFormat, Plan, build_plan
+from syna.imports.plan import ROOT_KEY, ImportFormat, Plan, build_plan
 from syna.memory.access import audience_size
 from syna.pages import document
 from syna.pages import service as pages
@@ -78,12 +78,19 @@ def import_archive(
     Raises ``ArchiveRejected`` when the archive cannot be imported at all.
     Blocking: call it in a thread.
     """
-    return build_plan(
-        read_archive(source, _limits()),
+    limits = _limits()
+    plan = build_plan(
+        read_archive(source, limits),
         archive_name=archive_name,
         plan_format=plan_format,
         max_file_bytes=storage.upload_limit_bytes(),
     )
+    if plan.stored_bytes > limits.max_unpacked_bytes:
+        raise ArchiveRejected(
+            "The files are linked from so many pages that importing them would store more "
+            f"than {limits.max_unpacked_bytes // 2**20} MB: import it in smaller parts"
+        )
+    return plan
 
 
 async def _analyze(
@@ -106,8 +113,15 @@ async def _check_target(
     access: ProjectAccess,
     parent_page_id: uuid.UUID | None,
     level_rank: int | None,
+    *,
+    keep: int | None = None,
 ) -> int:
-    """The level of the imported pages: by default the parent's, or the project's at the root."""
+    """The level of the imported pages.
+
+    ``level_rank`` when given; otherwise ``keep``, raised to the parent's level
+    when the parent requires more; otherwise the parent's, or the project's at
+    the root.
+    """
     if parent_page_id is None:
         floor = None
         default = await session.scalar(
@@ -125,7 +139,12 @@ async def _check_target(
         if found.page.kind is not PageKind.DOC:
             raise _conflict("Pages can only be imported under a doc page")
         floor = default = found.page.level_rank
-    level = default if level_rank is None else level_rank
+    if level_rank is not None:
+        level = level_rank
+    elif keep is not None:
+        level = keep if floor is None else max(keep, floor)
+    else:
+        level = default
     if floor is not None and level < floor:
         raise _conflict("A page cannot be less confidential than its parent")
     await ensure_level_exists(session, access.workspace_id, level)
@@ -231,12 +250,21 @@ async def audience(session: AsyncSession, row: Import) -> int:
     return await audience_size(session, row.workspace_id, row.project_id, row.level_rank)
 
 
-async def duplicates(session: AsyncSession, row: Import) -> list[Import]:
-    """Earlier imports of the same archive into the same project that were not undone."""
+async def duplicates(session: AsyncSession, principal: Principal, row: Import) -> list[Import]:
+    """Earlier imports of the same archive into the same project that were not undone.
+
+    Only those the caller may open themselves (:func:`get_import`): their own,
+    at a level within the clearance of the credential.
+    """
+    access = await permissions.get_project_access(session, principal, row.project_id)
+    if access is None or not access.role.at_least(Role.EDITOR):
+        return []
     rows = await session.scalars(
         select(Import)
         .where(
             Import.project_id == row.project_id,
+            Import.created_by_id == principal.user_id,
+            Import.level_rank <= access.clearance_rank,
             Import.sha256 == row.sha256,
             Import.id != row.id,
             Import.state.in_((ImportState.QUEUED, ImportState.RUNNING, ImportState.DONE)),
@@ -244,6 +272,28 @@ async def duplicates(session: AsyncSession, row: Import) -> list[Import]:
         .order_by(Import.created_at.desc())
     )
     return list(rows)
+
+
+async def visible_report(
+    session: AsyncSession, principal: Principal, row: Import
+) -> dict[str, Any] | None:
+    """The report, listing only the created pages the caller can open as they are now."""
+    if not row.report:
+        return None
+    created = row.report.get("created", [])
+    scope = permissions.access_scope_cte(principal)
+    visible = {
+        str(page_id)
+        for page_id in await session.scalars(
+            select(Page.id)
+            .join(
+                scope,
+                permissions.content_visible(principal, scope, Page.project_id, Page.level_rank),
+            )
+            .where(Page.id.in_([uuid.UUID(page["page_id"]) for page in created]))
+        )
+    }
+    return {**row.report, "created": [page for page in created if page["page_id"] in visible]}
 
 
 def undo_until(row: Import) -> datetime | None:
@@ -258,34 +308,76 @@ def _set_state(row: Import, state: ImportState) -> None:
     row.state_changed_at = datetime.now(UTC)
 
 
+_RUN_STATES = (ImportState.QUEUED, ImportState.RUNNING)
+
+
+async def _lock(session: AsyncSession, row: Import) -> None:
+    """Lock the import and read it again before a transition checks its state.
+
+    Transitions wait for each other here, so each sees the outcome of the
+    previous one: a cancelled import is never confirmed, a confirmed one never
+    changes its target.
+    """
+    await session.refresh(row, with_for_update=True)
+
+
 async def change_target(
     session: AsyncSession,
     principal: Principal,
     row: Import,
     changes: dict[str, Any],
 ) -> None:
-    """Choose another parent page or level before confirming."""
+    """Choose another parent page or level before confirming.
+
+    Another parent never lowers the level: it is kept, or raised to the
+    parent's. Only an explicit lower ``level_rank`` lowers it, for someone
+    cleared for both levels, and the change is recorded with who gains access.
+    """
+    await _lock(session, row)
     if row.state is not ImportState.ANALYZED:
         raise _conflict("Only an import that is not confirmed yet can change its target")
     access = await permissions.require_project_access(
         session, principal, row.project_id, Role.EDITOR
     )
+    await _lock_project(session, row.project_id)
     parent_page_id = changes.get("parent_page_id", row.parent_page_id)
-    # A new parent without a level takes the parent's level by default.
-    level_rank = changes.get("level_rank")
-    if level_rank is None and "parent_page_id" not in changes:
-        level_rank = row.level_rank
-    row.level_rank = await _check_target(session, principal, access, parent_page_id, level_rank)
+    old = row.level_rank
+    level = await _check_target(
+        session, principal, access, parent_page_id, changes.get("level_rank"), keep=old
+    )
+    gained = 0
+    if level < old:
+        permissions.ensure_can_assign_level(access, old)
+        gained = await audience_size(
+            session, row.workspace_id, row.project_id, level
+        ) - await audience_size(session, row.workspace_id, row.project_id, old)
+    row.level_rank = level
     row.parent_page_id = parent_page_id
     if row.archive_id is not None:
         archive = await session.get(Attachment, row.archive_id)
         if archive is not None:
-            archive.level_rank = row.level_rank
+            archive.level_rank = level
     await session.flush()
+    await _emit(
+        session,
+        row,
+        "change_target",
+        parent_page_id=parent_page_id,
+        gained_access=gained,
+        **{"from": old, "to": level},
+    )
+
+
+async def _lock_project(session: AsyncSession, project_id: uuid.UUID) -> None:
+    """Hold off tree and level changes in the project until the transaction ends."""
+    await session.execute(
+        select(Project.id).where(Project.id == project_id).with_for_update(read=True)
+    )
 
 
 async def confirm(session: AsyncSession, principal: Principal, row: Import) -> None:
     """Start the import in the background; a failed one can be started again."""
+    await _lock(session, row)
     if row.state not in (ImportState.ANALYZED, ImportState.FAILED):
         raise _conflict("This import was already started")
     if row.archive_id is None:
@@ -293,6 +385,7 @@ async def confirm(session: AsyncSession, principal: Principal, row: Import) -> N
     access = await permissions.require_project_access(
         session, principal, row.project_id, Role.EDITOR
     )
+    await _lock_project(session, row.project_id)
     await _check_target(session, principal, access, row.parent_page_id, row.level_rank)
     _set_state(row, ImportState.QUEUED)
     row.error = None
@@ -310,6 +403,7 @@ async def _enqueue(session: AsyncSession, import_id: uuid.UUID) -> None:
 
 async def cancel(session: AsyncSession, row: Import) -> None:
     """Drop an import that was not run (or failed) together with its archive."""
+    await _lock(session, row)
     if row.state not in (ImportState.ANALYZED, ImportState.FAILED):
         raise _conflict("Only an import that is not running or done can be cancelled")
     await _drop_archive(session, row)
@@ -326,6 +420,7 @@ async def _drop_archive(session: AsyncSession, row: Import) -> None:
 
 async def undo(session: AsyncSession, principal: Principal, row: Import) -> list[uuid.UUID]:
     """Move everything the import created to the trash, as one restorable batch."""
+    await _lock(session, row)
     if undo_until(row) is None:
         raise _conflict("Only an import that finished in the last 7 days can be undone")
     found = (
@@ -348,6 +443,10 @@ class _ImportFailed(Exception):
     """Stops the run with a reason shown to the person."""
 
 
+class _Stopped(Exception):
+    """The import is no longer queued or running (cancelled meanwhile): the run keeps nothing."""
+
+
 class _Bytes:
     def __init__(self, data: bytes) -> None:
         self._data = memoryview(data)
@@ -361,11 +460,14 @@ class _Bytes:
 
 
 async def _progress(import_id: uuid.UUID, step: str, done: int, total: int) -> None:
-    """Record the progress in its own transaction, so that it is visible while the run lasts."""
+    """Record the progress in its own transaction, so that it is visible while the run lasts.
+
+    Only while the import is queued or running: otherwise the run stops.
+    """
     async with SessionLocal() as session:
-        await session.execute(
+        result = await session.execute(
             update(Import)
-            .where(Import.id == import_id)
+            .where(Import.id == import_id, Import.state.in_(_RUN_STATES))
             .values(
                 state=ImportState.RUNNING,
                 state_changed_at=func.now(),
@@ -373,6 +475,8 @@ async def _progress(import_id: uuid.UUID, step: str, done: int, total: int) -> N
             )
         )
         await session.commit()
+    if result.rowcount == 0:
+        raise _Stopped
 
 
 async def _spool(attachment: Attachment) -> IO[bytes]:
@@ -446,37 +550,39 @@ async def _execute(session: AsyncSession, row: Import, written: list[str]) -> No
                 await _progress(row.id, "pages", number + 1, total)
 
         await _progress(row.id, "attachments", 0, len(plan.attachments))
-        urls: dict[str, str] = {}
+        urls: dict[tuple[str, str], str] = {}
         for number, path in enumerate(plan.attachments, start=1):
             data = await asyncio.to_thread(plan.read, path)
             name = posixpath.basename(path)
             _, content_type = detect(data, name)
-            attachment = await storage.create_attachment(
-                session,
-                access,
-                _Bytes(data),
-                file_name=name,
-                content_type=content_type,
-                level_rank=row.level_rank,
-            )
-            written.append(attachment.storage_key)
-            owner = plan.file_owner.get(path)
-            session.add(
-                ImportAsset(
-                    import_id=row.id,
-                    workspace_id=row.workspace_id,
-                    page_id=ids.get(owner, root.id) if owner else root.id,
-                    attachment_id=attachment.id,
+            # A copy per page: each follows the level, trash and purge of its own page.
+            for page_key in plan.file_pages[path]:
+                attachment = await storage.create_attachment(
+                    session,
+                    access,
+                    _Bytes(data),
+                    file_name=name,
+                    content_type=content_type,
+                    level_rank=row.level_rank,
                 )
-            )
-            urls[path] = ATTACHMENT_URL.format(id=attachment.id)
+                written.append(attachment.storage_key)
+                session.add(
+                    ImportAsset(
+                        import_id=row.id,
+                        workspace_id=row.workspace_id,
+                        page_id=root.id if page_key == ROOT_KEY else ids[page_key],
+                        attachment_id=attachment.id,
+                    )
+                )
+                urls[path, page_key] = ATTACHMENT_URL.format(id=attachment.id)
             if number % _PROGRESS_EVERY == 0:
                 await _progress(row.id, "attachments", number, len(plan.attachments))
         await session.flush()
 
         await _progress(row.id, "content", 0, total)
         contents, root_content, degraded = plan.render(
-            page_url=lambda key: f"{PAGE_LINK_PREFIX}{ids[key]}", file_url=urls.__getitem__
+            page_url=lambda key: f"{PAGE_LINK_PREFIX}{ids[key]}",
+            file_url=lambda path, page_key: urls[path, page_key],
         )
         await _store_content(session, root.id, root_content, principal.user_id)
         for number, planned in enumerate(plan.pages, start=1):
@@ -488,6 +594,10 @@ async def _execute(session: AsyncSession, row: Import, written: list[str]) -> No
     finally:
         handle.close()
 
+    # The end of the run waits for a transition in progress and sees its outcome.
+    await session.refresh(row, with_for_update=True)
+    if row.state not in _RUN_STATES:
+        raise _Stopped
     summary = plan.summary()
     titles = {page.key: page.title for page in plan.pages}
     parents = {page.key: page.parent for page in plan.pages}
@@ -524,9 +634,10 @@ async def _execute(session: AsyncSession, row: Import, written: list[str]) -> No
 
 
 async def _fail(import_id: uuid.UUID, reason: str) -> None:
+    """Record why the run stopped, unless the import left the run meanwhile."""
     async with SessionLocal() as session:
         row = await session.get(Import, import_id, with_for_update=True)
-        if row is None:
+        if row is None or row.state not in _RUN_STATES:
             return
         _set_state(row, ImportState.FAILED)
         row.error = reason
@@ -540,12 +651,14 @@ async def run_import(import_id: uuid.UUID) -> ImportState | None:
     """The background run: everything is created in one transaction, or nothing.
 
     Runs once at a time per import (an advisory lock); does nothing when the
-    import is not queued or running. Returns the final state.
+    import is not queued or running, and stops without keeping anything when
+    it is no longer (cancelled meanwhile). Returns the final state.
     """
     written: list[str] = []
+    stopped = False
     async with SessionLocal() as session:
         row = await session.get(Import, import_id)
-        if row is None or row.state not in (ImportState.QUEUED, ImportState.RUNNING):
+        if row is None or row.state not in _RUN_STATES:
             return None
         lock = func.pg_try_advisory_xact_lock(func.hashtextextended(f"imports.run:{row.id}", 0))
         if not await session.scalar(select(lock)):
@@ -556,7 +669,9 @@ async def run_import(import_id: uuid.UUID) -> ImportState | None:
             return ImportState.DONE
         except Exception as exc:
             await session.rollback()
-            if isinstance(exc, _ImportFailed):
+            if isinstance(exc, _Stopped):
+                stopped, reason = True, ""
+            elif isinstance(exc, _ImportFailed):
                 reason = str(exc)
             elif isinstance(exc, HTTPException):
                 reason = f"The import stopped: {exc.detail}"
@@ -565,6 +680,8 @@ async def run_import(import_id: uuid.UUID) -> ImportState | None:
                 reason = "An unexpected error stopped the import; nothing was created"
     for key in written:
         await get_storage().delete(key)
+    if stopped:
+        return None
     await _fail(import_id, reason)
     return ImportState.FAILED
 
@@ -576,7 +693,7 @@ async def sweep(session: AsyncSession) -> int:
         await session.scalars(
             select(Import.id)
             .where(
-                Import.state.in_((ImportState.QUEUED, ImportState.RUNNING)),
+                Import.state.in_(_RUN_STATES),
                 Import.state_changed_at < now - STALE_RUN,
             )
             .limit(100)

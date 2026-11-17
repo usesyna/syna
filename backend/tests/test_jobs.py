@@ -42,8 +42,7 @@ def _reset_calls() -> None:
 
 
 async def _jobs(session: AsyncSession) -> list:
-    """The jobs of the tasks of this module: a running worker may also defer the
-    periodic tasks of the domains (every minute for some)."""
+    """The jobs of the tasks of this module."""
     rows = await session.execute(
         text(
             "SELECT id, task_name, status::text AS status, args, attempts, scheduled_at, "
@@ -122,6 +121,24 @@ async def test_a_failed_job_keeps_its_error_and_can_be_retried(db: AsyncSession)
     [job] = await _jobs(db)
     assert (job.status, job.attempts) == ("todo", 2)
     assert await overview.retry_failed_job(db, job_id) is False
+
+
+async def _periodic_defers(session: AsyncSession) -> int:
+    return await session.scalar(text("SELECT count(*) FROM procrastinate_periodic_defers"))
+
+
+async def test_workers_of_tests_defer_periodic_tasks_only_when_asked(db: AsyncSession) -> None:
+    await worker.run(wait=False)
+
+    # Some domain tasks run every minute: a worker that deferred them would have.
+    assert await _periodic_defers(db) == 0
+    assert await overview.queue_depth(db) == []
+
+
+async def test_a_test_can_ask_for_the_periodic_tasks(db: AsyncSession, periodic_tasks) -> None:
+    await worker.run(wait=False)
+
+    assert await _periodic_defers(db) > 0
 
 
 async def test_failed_runs_are_retried_later_with_backoff(db: AsyncSession) -> None:

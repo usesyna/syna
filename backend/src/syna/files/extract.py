@@ -1,18 +1,22 @@
 """Recognizing a file by its content and extracting its text.
 
 Pure functions without I/O: the extraction job reads the blob and calls
-:func:`extract_text` in a thread. The type comes from the bytes (PDF and ZIP
-signatures, images, text), the name only tells apart flavors of text
-(Markdown, CSV, HTML). The text that comes out is untrusted content.
+:func:`extract_text` in a separate process with limits (``syna.files.isolation``).
+The type comes from the bytes (PDF and ZIP signatures, images, text), the
+name only tells apart flavors of text (Markdown, CSV, HTML). Every extractor
+stops once it has the text it may keep. The text that comes out is untrusted
+content.
 """
 
 import csv
 import enum
 import io
 import re
+import struct
 import zipfile
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from typing import IO
 
 import docx
 from docx.table import Table
@@ -23,6 +27,13 @@ CSV_MAX_ROWS = 10_000
 DOCX_MAX_ENTRIES = 5_000
 DOCX_MAX_UNPACKED_BYTES = 200 * 2**20
 DOCX_MAX_RATIO = 200
+# The XML parts of a Word file, parsed in memory as a whole.
+DOCX_MAX_XML_BYTES = 50 * 2**20
+# The list of parts of a Word file may take this many bytes per part allowed, on average.
+_DOCX_RECORD_MAX_BYTES = 1024
+# Plain text is decoded from at most this many bytes per character kept.
+_BYTES_PER_CHAR = 4
+_HTML_CHUNK = 64 * 1024
 
 _IMAGE_SIGNATURES = (
     (b"\x89PNG\r\n\x1a\n", "image/png"),
@@ -128,13 +139,54 @@ def detect(data: bytes, file_name: str = "") -> tuple[FileType, str]:
     return kind, CONTENT_TYPES[kind]
 
 
+def _docx_parts_fit(records: int, size: int) -> bool:
+    return records <= DOCX_MAX_ENTRIES and size <= DOCX_MAX_ENTRIES * _DOCX_RECORD_MAX_BYTES
+
+
 def _is_docx(data: bytes, file_name: str) -> bool:
+    handle = io.BytesIO(data)
+    directory = zip_directory(handle)
+    if directory is None or not _docx_parts_fit(*directory):
+        # Only the beginning of the file, or too many parts to look inside:
+        # trust the name until extraction.
+        return _extension(file_name) == "docx"
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        with zipfile.ZipFile(handle) as archive:
             return "word/document.xml" in archive.namelist()
     except (zipfile.BadZipFile, OSError, EOFError):
-        # Only the beginning of the file: trust the name until extraction.
         return _extension(file_name) == "docx"
+
+
+_END = struct.Struct("<4s4H2LH")
+_ZIP64_LOCATOR = struct.Struct("<4sLQL")
+_ZIP64_END = struct.Struct("<4sQ2H2L4Q")
+
+
+def zip_directory(source: IO[bytes]) -> tuple[int, int] | None:
+    """How many records a ZIP file declares, and how many bytes its list of files takes.
+
+    Read from the end record alone, before ``zipfile`` reads the whole list
+    and makes an object for every record. None when there is no end record.
+    The position of ``source`` is put back at the start.
+    """
+    source.seek(0, io.SEEK_END)
+    end = source.tell()
+    tail_size = min(end, _END.size + 0xFFFF)
+    source.seek(end - tail_size)
+    tail = source.read(tail_size)
+    source.seek(0)
+    at = tail.rfind(b"PK\x05\x06")
+    if at < 0 or len(tail) - at < _END.size:
+        return None
+    *_, records, size, _, _ = _END.unpack_from(tail, at)
+    # A ZIP64 locator right before the end record wins, as in ``zipfile``.
+    locator = at - _ZIP64_LOCATOR.size
+    start = locator - _ZIP64_END.size
+    if locator >= 0 and tail[locator : locator + 4] == b"PK\x06\x07":
+        if start < 0 or tail[start : start + 4] != b"PK\x06\x06":
+            return None
+        *_, records, size, _ = _ZIP64_END.unpack_from(tail, start)
+    return records, size
 
 
 def decode(data: bytes) -> str:
@@ -166,7 +218,7 @@ class _Unsupported(Exception):
     """A container that is not a Word document."""
 
 
-def _pdf(data: bytes, max_pages: int) -> tuple[str, int]:
+def _pdf(data: bytes, max_pages: int, max_chars: int) -> tuple[str, int, bool]:
     reader = PdfReader(io.BytesIO(data))
     if reader.is_encrypted:
         try:
@@ -179,18 +231,35 @@ def _pdf(data: bytes, max_pages: int) -> tuple[str, int]:
     count = len(reader.pages)
     if count > max_pages:
         raise _TooLarge(f"The PDF has {count} pages; the limit is {max_pages}", count)
-    texts = [(page.extract_text() or "").strip() for page in reader.pages]
-    return "\n\n".join(text for text in texts if text), count
+    texts: list[str] = []
+    size = 0
+    for number, page in enumerate(reader.pages, start=1):
+        text = (page.extract_text() or "").strip()
+        if text:
+            texts.append(text)
+            size += len(text) + 2
+        if size >= max_chars:
+            return "\n\n".join(texts), count, number < count
+    return "\n\n".join(texts), count, False
 
 
 def _check_zip(data: bytes) -> None:
     """Refuse ZIP containers that would unpack into something huge."""
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    handle = io.BytesIO(data)
+    directory = zip_directory(handle)
+    if directory is None:
+        raise zipfile.BadZipFile
+    if not _docx_parts_fit(*directory):
+        raise _Unreadable("The Word file contains too many parts")
+    with zipfile.ZipFile(handle) as archive:
         entries = archive.infolist()
         if len(entries) > DOCX_MAX_ENTRIES:
             raise _Unreadable("The Word file contains too many parts")
         if sum(entry.file_size for entry in entries) > DOCX_MAX_UNPACKED_BYTES:
             raise _TooLarge("The Word file is too large once unpacked")
+        markup = (entry for entry in entries if entry.filename.endswith((".xml", ".rels")))
+        if sum(entry.file_size for entry in markup) > DOCX_MAX_XML_BYTES:
+            raise _TooLarge("The Word file holds too much text to be read")
         for entry in entries:
             if entry.file_size > 2**20 and entry.file_size > DOCX_MAX_RATIO * max(
                 entry.compress_size, 1
@@ -200,19 +269,26 @@ def _check_zip(data: bytes) -> None:
             raise _Unsupported()
 
 
-def _docx(data: bytes) -> str:
+def _docx(data: bytes, max_chars: int) -> tuple[str, bool]:
     _check_zip(data)
     document = docx.Document(io.BytesIO(data))
-    lines = []
+    lines: list[str] = []
+    size = 0
     for block in document.iter_inner_content():
+        if size >= max_chars:
+            return "\n".join(lines), True
         if isinstance(block, Table):
             for row in block.rows:
                 cells = [cell.text.strip() for cell in row.cells]
                 if any(cells):
                     lines.append(" | ".join(cells))
+                    size += len(lines[-1]) + 1
+                if size >= max_chars:
+                    break
         elif block.text.strip():
             lines.append(block.text.strip())
-    return "\n".join(lines)
+            size += len(lines[-1]) + 1
+    return "\n".join(lines), False
 
 
 class _HtmlText(HTMLParser):
@@ -229,6 +305,8 @@ class _HtmlText(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.skipping = 0
+        # Visible text collected so far, about.
+        self.size = 0
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
         if tag in self._SKIP:
@@ -247,24 +325,52 @@ class _HtmlText(HTMLParser):
     def handle_data(self, data: str) -> None:
         if not self.skipping:
             self.parts.append(data)
+            self.size += len(data.strip())
 
 
-def html_to_text(html: str) -> str:
-    """The visible text of an HTML document, one line per block."""
+def _html(html: str, max_chars: int | None) -> tuple[str, bool]:
     parser = _HtmlText()
-    parser.feed(html)
-    parser.close()
+    stopped = False
+    for start in range(0, len(html), _HTML_CHUNK):
+        parser.feed(html[start : start + _HTML_CHUNK])
+        if max_chars is not None and parser.size >= max_chars:
+            stopped = start + _HTML_CHUNK < len(html)
+            break
+    else:
+        parser.close()
     lines = (" ".join(line.split()) for line in "".join(parser.parts).splitlines())
-    return "\n".join(line for line in lines if line)
+    return "\n".join(line for line in lines if line), stopped
 
 
-def _csv(text: str) -> tuple[str, bool]:
+def html_to_text(html: str, max_chars: int | None = None) -> str:
+    """The visible text of an HTML document, one line per block.
+
+    With ``max_chars``, the document is read only until that much text is found.
+    """
+    return _html(html, max_chars)[0]
+
+
+def _head(data: bytes, max_chars: int) -> bytes:
+    """The beginning of a text file that holds at least ``max_chars`` characters."""
+    limit = _BYTES_PER_CHAR * (max_chars + 1)
+    if len(data) <= limit:
+        return data
+    cut = limit
+    # Never split a UTF-8 character: back off to its first byte.
+    while cut > limit - _BYTES_PER_CHAR and data[cut] & 0xC0 == 0x80:
+        cut -= 1
+    return data[:cut]
+
+
+def _csv(text: str, max_chars: int) -> tuple[str, bool]:
     lines = []
+    size = 0
     try:
         for number, row in enumerate(csv.reader(io.StringIO(text))):
-            if number >= CSV_MAX_ROWS:
+            if number >= CSV_MAX_ROWS or size >= max_chars:
                 return "\n".join(lines), True
             lines.append(" | ".join(cell.strip() for cell in row))
+            size += len(lines[-1]) + 1
     except csv.Error:
         # Not well-formed: keep the text as it is.
         return text, False
@@ -302,17 +408,21 @@ def extract_text(
     truncated = False
     try:
         if file_type is FileType.PDF:
-            text, page_count = _pdf(data, max_pages)
+            text, page_count, truncated = _pdf(data, max_pages, max_chars)
         elif file_type is FileType.DOCX:
-            text = _docx(data)
+            text, truncated = _docx(data, max_chars)
         elif file_type is FileType.HTML:
-            text = html_to_text(decode(data))
-        elif file_type is FileType.CSV:
-            text, truncated = _csv(decode(data))
+            text, truncated = _html(decode(data), max_chars)
         else:
-            text = decode(data)
-            if file_type is FileType.MARKDOWN:
-                body_format = "markdown"
+            head = _head(data, max_chars)
+            truncated = len(head) < len(data)
+            if file_type is FileType.CSV:
+                text, cut = _csv(decode(head), max_chars)
+                truncated = truncated or cut
+            else:
+                text = decode(head)
+                if file_type is FileType.MARKDOWN:
+                    body_format = "markdown"
     except _Unsupported:
         return Extraction(
             ExtractionState.UNSUPPORTED,
@@ -328,6 +438,12 @@ def extract_text(
     except RecursionError:
         return Extraction(
             ExtractionState.FAILED, file_type, detail="The file is nested too deeply to be read"
+        )
+    except MemoryError:
+        return Extraction(
+            ExtractionState.TOO_LARGE,
+            file_type,
+            detail="Extracting the text needs too much memory: the file is too complex",
         )
     except Exception:
         # Parsers raise many kinds of errors on damaged files; none is worth more detail.

@@ -188,9 +188,18 @@ async def create_owned_attachment(
 
 
 async def get_visible(
-    session: AsyncSession, principal: Principal, attachment_id: uuid.UUID
+    session: AsyncSession, principal: Principal, attachment_id: uuid.UUID, *, lock: bool = False
 ) -> tuple[Attachment, Role]:
-    """The attachment and the caller's role in its project; 404 when it is out of reach."""
+    """The attachment and the caller's role in its project; 404 when it is out of reach.
+
+    ``lock``, to change it: the row is locked until the transaction ends before
+    the access is checked, so a change of its level or project made meanwhile
+    is seen.
+    """
+    if lock:
+        await session.execute(
+            select(Attachment.id).where(Attachment.id == attachment_id).with_for_update()
+        )
     scope = permissions.access_scope_cte(principal)
     row = (
         await session.execute(
@@ -202,6 +211,7 @@ async def get_visible(
                 ),
             )
             .where(Attachment.id == attachment_id, Attachment.trashed_at.is_(None))
+            .execution_options(populate_existing=True)
         )
     ).one_or_none()
     if row is None:
