@@ -222,7 +222,7 @@ async def _read(response: httpx.Response) -> Readable:
     limit_mb = MAX_PAGE_BYTES // 2**20
     too_large = FetchFailed(f"The page is larger than {limit_mb} MB: only the link was kept")
     length = response.headers.get("content-length", "")
-    if length.isdigit() and int(length) > MAX_PAGE_BYTES:
+    if length.isascii() and length.isdigit() and int(length) > MAX_PAGE_BYTES:
         raise too_large
     body = bytearray()
     async for chunk in response.aiter_bytes():

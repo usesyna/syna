@@ -43,6 +43,7 @@ def _reject_oversized_body(request: Request) -> None:
     length = request.headers.get("content-length")
     if (
         length
+        and length.isascii()
         and length.isdigit()
         and int(length) > service.upload_limit_bytes() + (_MULTIPART_OVERHEAD)
     ):
