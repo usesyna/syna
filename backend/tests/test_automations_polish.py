@@ -864,3 +864,42 @@ async def test_an_item_rule_that_would_write_what_is_there_says_so(
         True,
         {"unchanged": 1},
     )
+
+
+# --- Rules are for people at a browser -------------------------------------------------
+
+
+async def test_a_token_creates_and_takes_over_no_rule(
+    api: Api, world: World, model: FakeModel
+) -> None:
+    await only_defaults(world.acme)
+    token, _ = await api.token(world.editor)
+    manual = {"type": "manual"}
+    action = {"type": "summarise", "min_chars": 10}
+    page = await create(world.editor, world.general, "Risks")
+    saved = await create_rule(
+        world.editor,
+        world.acme,
+        name="Mine",
+        project_id=world.general,
+        trigger=manual,
+        action=action,
+    )
+    admin_token, _ = await api.token(world.admin)
+    known = len(await rules(world.editor, world.acme))
+
+    refused = [
+        await token.post(
+            f"/workspaces/{world.acme}/automation-rules",
+            json={"name": "x", "project_id": world.general, "trigger": manual, "action": action},
+        ),
+        await token.patch(f"/automation-rules/{saved['id']}", json={"action": action}),
+        await token.post(f"/pages/{page['id']}/living-blocks", json={"instruction": "vendor risk"}),
+        await admin_token.post(f"/automation-rules/{saved['id']}/take-ownership"),
+        await admin_token.post(f"/automation-rules/{saved['id']}/restore-default"),
+    ]
+    for response in refused:
+        assert (response.status_code, response.json()["code"]) == (403, "auth.session_required")
+    assert len(await rules(world.editor, world.acme)) == known
+    # Reading and running what exists stays open to a token.
+    assert (await token.get(f"/automation-rules/{saved['id']}")).status_code == 200

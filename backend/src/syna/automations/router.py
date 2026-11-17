@@ -82,8 +82,10 @@ async def create_automation_rule(
 ) -> AutomationRuleOut:
     """Create a rule: editors for a project, admins for the whole workspace.
 
-    The rule runs with the caller's access, checked again on every run.
+    The rule runs with the caller's access, checked again on every run: from a browser
+    session, not with an access token.
     """
+    permissions.ensure_browser_session(principal)
     rule = await service.create_rule(session, principal, workspace_id, payload)
     await session.commit()
     return await _out(session, principal, rule.id)
@@ -150,6 +152,7 @@ async def update_automation_rule(
     rule_id: uuid.UUID, payload: AutomationRuleUpdate, principal: PrincipalDep, session: SessionDep
 ) -> AutomationRuleOut:
     """Change a rule. Changing what it does makes it run with the caller's access."""
+    permissions.ensure_browser_session(principal)
     await service.update_rule(session, principal, rule_id, payload)
     await session.commit()
     return await _out(session, principal, rule_id)
@@ -173,6 +176,7 @@ async def delete_automation_rule(
 async def restore_automation_rule_default(
     rule_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
 ) -> AutomationRuleOut:
+    permissions.ensure_browser_session(principal)
     await service.restore_default(session, principal, rule_id)
     await session.commit()
     return await _out(session, principal, rule_id)
@@ -184,6 +188,7 @@ async def take_automation_rule_ownership(
 ) -> AutomationRuleOut:
     """An admin makes the rule run with their access; a rule paused because its owner
     lost access resumes."""
+    permissions.ensure_browser_session(principal)
     await service.take_ownership(session, principal, rule_id)
     await session.commit()
     return await _out(session, principal, rule_id)
@@ -291,6 +296,7 @@ async def create_living_block(
 
     It goes after `after_block_id`, at the start (`at_start`) or, by default, at the end.
     """
+    permissions.ensure_browser_session(principal)
     rule = await service.create_living_block(session, principal, page_id, payload)
     await session.commit()
     await living.insert_block(
