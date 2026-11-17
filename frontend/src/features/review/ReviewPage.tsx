@@ -376,20 +376,17 @@ function CaughtUp({ reviewed }: { reviewed: number }) {
   const { t } = useTranslation('review')
   const workspace = useCurrentWorkspace()
   return (
-    <div className="grid justify-items-start gap-1 py-10">
-      <span className="mb-3 grid size-10 place-items-center rounded-full bg-secondary-soft text-secondary-text">
-        <Check aria-hidden className="size-5 stroke-2" />
-      </span>
-      <h2 className="font-display text-xl leading-snug font-semibold tracking-heading">
-        {reviewed ? t('caughtUp.afterTitle', { count: reviewed }) : t('caughtUp.title')}
-      </h2>
-      <p className="max-w-(--measure) text-fg-muted">{t('caughtUp.body')}</p>
-      <div className="mt-3 flex gap-2">
+    <EmptyState
+      titleAs="h2"
+      title={reviewed ? t('caughtUp.afterTitle', { count: reviewed }) : t('caughtUp.title')}
+      description={t('caughtUp.body')}
+      actions={
         <Button asChild variant="secondary">
           <Link to={paths.memories(workspace.slug)}>{t('browse')}</Link>
         </Button>
-      </div>
-    </div>
+      }
+      className="py-10"
+    />
   )
 }
 
@@ -639,7 +636,7 @@ function Evidence({ evidence, words }: { evidence: RelatedItem; words: string[] 
             segment.match ? (
               <mark
                 key={index}
-                className="rounded-[2px] bg-warning-soft px-px text-fg [box-decoration-break:clone]"
+                className="rounded-xs bg-warning-soft px-px text-fg [box-decoration-break:clone]"
               >
                 {segment.text}
               </mark>
