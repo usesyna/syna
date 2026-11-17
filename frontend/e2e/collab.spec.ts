@@ -119,7 +119,10 @@ function rail(target: Page): Locator {
 
 async function openPanel(target: Page) {
   await target.getByRole('button', { name: /^Comments/ }).click()
-  return target.getByRole('dialog', { name: 'Comments' })
+  // Docked beside the page on wide screens, a floating sheet narrower.
+  return target
+    .getByRole('complementary', { name: 'Comments' })
+    .or(target.getByRole('dialog', { name: 'Comments' }))
 }
 
 test.beforeAll(async ({ browser }) => {

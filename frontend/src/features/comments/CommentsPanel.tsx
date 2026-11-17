@@ -1,5 +1,4 @@
 import { ArrowDownUp, Inbox, MessageSquare, X } from 'lucide-react'
-import { Dialog as DialogPrimitive } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -17,8 +16,8 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { modKeyLabel } from '@/components/ui/Kbd'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { DockedPanel } from '@/features/shell/DockedPanel'
 import { cn } from '@/lib/cn'
-import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
 import type { CommentThread } from './api'
 import { useComments } from './CommentsContext'
 import { Composer } from './Composer'
@@ -42,57 +41,34 @@ function involves(thread: CommentThread, userId: string): boolean {
 
 /**
  * Every thread of the page: open and resolved, on the whole page or on a
- * passage, including those whose passage was deleted. A side sheet, or a
- * bottom sheet on a phone.
+ * passage, including those whose passage was deleted. Docked beside the page
+ * on wide screens, floating over it narrower, a bottom sheet on a phone.
  */
 export function CommentsPanel() {
   const { t } = useTranslation('comments')
   const comments = useComments()
-  const phone = useMediaQuery(NARROW_SCREEN)
   if (!comments) return null
   return (
-    // Not modal: the text stays usable beside it, and so do the toasts with their Undo.
-    <DialogPrimitive.Root
-      modal={false}
+    <DockedPanel
+      label={t('panel.title')}
       open={comments.panelOpen}
       onOpenChange={comments.setPanelOpen}
+      className="overflow-y-hidden"
     >
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Content
-          aria-describedby={undefined}
-          onInteractOutside={(event) => {
-            const target = event.target as Element | null
-            // An Undo in a toast, or a highlighted passage, keeps the panel open.
-            if (target?.closest?.('[data-swipe-direction], [data-comment-thread]')) {
-              event.preventDefault()
-            }
-          }}
-          className={cn(
-            'fixed z-40 flex flex-col bg-panel shadow-dialog outline-none',
-            phone
-              ? 'inset-x-0 bottom-0 max-h-[88dvh] rounded-t-lg border-t border-border motion-safe:animate-[sheet-up_var(--duration-base)_var(--ease-out)]'
-              : 'inset-y-0 right-0 w-(--panel-width) max-w-full border-l border-border motion-safe:animate-[sheet-in_var(--duration-base)_var(--ease-out)]',
-          )}
-        >
-          {phone ? (
-            <span
-              aria-hidden
-              className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-border-strong"
-            />
-          ) : null}
-          <header className="flex h-(--topbar-height) shrink-0 items-center gap-2 border-b border-border pr-2 pl-4">
-            <MessageSquare aria-hidden className="text-fg-subtle" />
-            <DialogPrimitive.Title className="mr-auto font-display text-lg font-semibold tracking-heading">
-              {t('panel.title')}
-            </DialogPrimitive.Title>
-            <DialogPrimitive.Close asChild>
-              <IconButton label={t('panel.close')} icon={<X aria-hidden />} tooltip={false} />
-            </DialogPrimitive.Close>
-          </header>
-          {comments.panelOpen ? <PanelBody /> : null}
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+      <header className="flex h-(--topbar-height) shrink-0 items-center gap-2 border-b border-glass-divider pr-2 pl-4">
+        <MessageSquare aria-hidden className="text-fg-subtle" />
+        <h2 className="mr-auto font-display text-lg font-semibold tracking-heading">
+          {t('panel.title')}
+        </h2>
+        <IconButton
+          label={t('panel.close')}
+          icon={<X aria-hidden />}
+          tooltip={false}
+          onClick={() => comments.setPanelOpen(false)}
+        />
+      </header>
+      {comments.panelOpen ? <PanelBody /> : null}
+    </DockedPanel>
   )
 }
 
@@ -134,7 +110,7 @@ function PanelBody() {
 
   return (
     <>
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-glass-divider px-4 py-2.5">
         <SegmentedControl<Status>
           label={t('panel.status')}
           value={status}
@@ -186,7 +162,7 @@ function PanelBody() {
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {status === 'open' ? (
-          <div className="border-b border-border px-4 py-3">
+          <div className="border-b border-glass-divider px-4 py-3">
             <Composer
               compact
               label={t('page.label')}
@@ -240,7 +216,7 @@ function PanelBody() {
         )}
       </div>
 
-      <footer className="shrink-0 border-t border-border px-4 py-2.5 text-sm">
+      <footer className="shrink-0 border-t border-glass-divider px-4 py-2.5 text-sm">
         <Link
           to={commentPaths.mine(comments.workspace.slug)}
           onClick={() => comments.setPanelOpen(false)}
@@ -270,8 +246,8 @@ function ThreadGroup({ title, threads }: { title: string; threads: CommentThread
                 if (!active) comments.activate(thread.id)
               }}
               className={cn(
-                'rounded-md border px-2.5 py-3 transition-colors duration-(--duration-fast) ease-out',
-                active ? 'border-border-strong bg-surface shadow-control' : 'border-transparent',
+                'rounded-md px-2.5 py-3 transition-colors duration-(--duration-fast) ease-out',
+                active && 'bg-glass-selected shadow-lifted',
               )}
             >
               <ThreadView thread={thread} variant="panel" active={active} />
