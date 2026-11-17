@@ -820,9 +820,16 @@ async def _database_part(call: Call, page: Page) -> tuple[Json, str]:
     ``list_pages``.
     """
     if page.kind is PageKind.ROW:
-        _, values = await database_rows.row_values(call.session, page.id, principal=call.principal)
+        too_large: list[str] = []
+        _, values = await database_rows.row_values(
+            call.session, page.id, principal=call.principal, too_large=too_large
+        )
         properties = [{"name": name, "value": value} for name, value in values]
         lines = [f"- **{_one_line(name)}:** {_one_line(value)}" for name, value in values]
+        # Computed within the budget of the database services: an error, never the text.
+        error = {"error": "Too large to compute", "code": "too_large"}
+        properties += [{"name": name, **error} for name in too_large]
+        lines += [f"- **{_one_line(name)}:** {error['error']}" for name in too_large]
         return {"database_id": page.parent_id, "properties": properties}, "\n".join(lines)
     if page.kind is PageKind.DATABASE:
         found = await database_access.get_database(call.session, call.principal, page.id)

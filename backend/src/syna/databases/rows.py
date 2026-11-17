@@ -50,7 +50,14 @@ from syna.databases.access import (
     lock_databases,
     not_found,
 )
-from syna.databases.compute import Computer, _uuids, fitting_value, row_from, rows_select
+from syna.databases.compute import (
+    TOO_LARGE,
+    Computer,
+    _uuids,
+    fitting_value,
+    row_from,
+    rows_select,
+)
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate
 from syna.databases.properties import (
     AUTOMATIC,
@@ -898,11 +905,17 @@ async def row_text(
 
 
 async def row_values(
-    session: AsyncSession, row_id: uuid.UUID, *, principal: Principal | None = None
+    session: AsyncSession,
+    row_id: uuid.UUID,
+    *,
+    principal: Principal | None = None,
+    too_large: list[str] | None = None,
 ) -> tuple[str, list[tuple[str, str]]]:
     """The title of the row and its non-empty values as ``(property name, text)``.
 
-    Read for a principal or for the row's own audience, as :func:`row_text`.
+    Read for a principal or for the row's own audience, as :func:`row_text`. A
+    computed cell that fails has no text; the names of those too large to
+    compute are added to ``too_large`` for a caller that tells them from empty.
     """
     if principal is not None:
         found = await get_row(session, principal, row_id, in_trash=None)
@@ -931,6 +944,12 @@ async def row_values(
         # An unchecked box is the empty value of a checkbox.
         if value and not (prop.type is T.CHECKBOX and not fitting_value(row, prop)):
             values.append((prop.name, value))
+        elif too_large is not None and prop.type in COMPUTED:
+            try:
+                await computer.value(row, schema, prop)
+            except formula.FormulaError as error:
+                if error.code == TOO_LARGE:
+                    too_large.append(prop.name)
     return row.title or "Untitled", values
 
 

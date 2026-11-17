@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases import access as database_access
-from syna.databases import rows
+from syna.databases import compute, rows
 from syna.mcp import content
 from syna.mcp.server import rate_limit
 
@@ -77,6 +77,52 @@ async def test_a_row_reads_as_its_values_above_its_body(
     # The related row lives in a private project the editor cannot open: nothing of it shows.
     assert {p["name"] for p in editor_view.data["properties"]} == {"Notes", "Crates"}
     assert "Gold bars" not in editor_view.dump()
+
+
+async def test_a_cell_too_large_to_compute_reads_as_that_error_not_as_text(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Four rows of 100 characters related to each other, rolled up three times.
+    monkeypatch.setattr(compute, "MAX_OUTPUT", 5_000)
+    mesh = await create_database(world.editor, world.general, "Mesh")
+    links = await add_property(world.editor, mesh, "Links", "relation", database_id=mesh["id"])
+    notes = await add_property(world.editor, mesh, "Notes", "text")
+    ids = [
+        (await create_row(world.editor, mesh, f"N{n}", values={notes["id"]: str(n) * 100}))["id"]
+        for n in range(4)
+    ]
+    linked = await world.editor.client.post(
+        f"/databases/{mesh['id']}/rows/bulk-update",
+        json={"row_ids": ids, "values": {links["id"]: ids}},
+    )
+    assert linked.status_code == 200, linked.text
+    target = notes["id"]
+    for depth in range(1, 4):
+        level = await add_property(
+            world.editor,
+            mesh,
+            f"Level {depth}",
+            "rollup",
+            relation_property_id=links["id"],
+            target_property_id=target,
+            function="show_original",
+        )
+        target = level["id"]
+
+    async with connect(await token(api, world.editor)) as client:
+        row = await ok(client, "get_page", id=ids[0])
+
+    properties = {prop["name"]: prop for prop in row.data["properties"]}
+    assert properties["Level 3"] == {
+        "name": "Level 3",
+        "error": "Too large to compute",
+        "code": "too_large",
+    }
+    assert "- **Level 3:** Too large to compute" in row.data["markdown"]
+    assert "value" in properties["Level 1"]
+    # The row's own note, once in the first level and four times in the second: the
+    # sixteen of the third level never reach the agent.
+    assert row.data["markdown"].count("0" * 100) == 6
 
 
 async def test_a_database_reads_as_its_description_and_properties(
