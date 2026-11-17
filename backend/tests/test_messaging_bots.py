@@ -251,6 +251,21 @@ async def test_a_deactivated_bot_or_a_revoked_token_reaches_nothing(
     assert (await fresh.get("/bots/me")).status_code == 200
 
 
+async def test_reactivating_a_bot_needs_a_browser_session(
+    api: Api, world: World, bot: dict
+) -> None:
+    """A reactivated bot gets its private conversations back: a person at a browser decides."""
+    admin, _ = await api.token(world.admin, include_conversations=True)
+    assert (await admin.post(f"/bots/{bot['id']}/deactivate")).status_code == 200
+    refused = await admin.post(f"/bots/{bot['id']}/reactivate")
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "auth.session_required"
+    assert (await world.admin.client.get(f"/bots/{bot['id']}")).json()["active"] is False
+    reactivated = await world.admin.client.post(f"/bots/{bot['id']}/reactivate")
+    assert reactivated.status_code == 200
+    assert reactivated.json()["active"] is True
+
+
 async def test_a_bot_is_not_a_member_of_the_workspace(world: World, bot: dict, anonymous) -> None:
     members = await world.admin.client.get(f"/workspaces/{world.acme}/members")
     assert bot["user_id"] not in str(members.json())
