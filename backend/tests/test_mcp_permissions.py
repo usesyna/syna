@@ -15,6 +15,8 @@ from mcp.shared.exceptions import MCPError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
+from syna.mcp import server  # noqa: F401
+from syna.mcp.tools import TOOLS
 from syna.memory import service as memory
 from syna.memory.models import FactOrigin
 from syna.pages import mirror
@@ -330,6 +332,10 @@ INTERNAL_TOOLS = {
     "list_pinned_messages",
     "list_saved_messages",
 }
+
+
+def test_every_registered_tool_is_one_of_them() -> None:
+    assert set(TOOLS) == INTERNAL_TOOLS
 
 
 @pytest.mark.parametrize("kind", list(TOKENS))

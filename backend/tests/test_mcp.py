@@ -28,7 +28,7 @@ from .mcp_support import MCP_URL, call, connect, http_client, ok
 from .messaging import create_channel
 from .search_support import imported, note
 from .test_guests import invite_guest
-from .test_mcp_conversations import revoke
+from .test_mcp_conversations import CONVERSATION_READ_TOOLS, CONVERSATION_TOOLS, revoke
 
 WRITE_TOOLS = {
     "create_note",
@@ -122,6 +122,16 @@ async def test_tools_listed_depend_on_the_token(api: Api, world: World, mode: st
         assert all(tool.annotations.read_only_hint for tool in listed)
         refused = await call(client, "create_note", project_id=world.general, text="x")
         assert refused.error["code"] == "tool.not_found"
+    # The conversations option adds the conversation tools, and nothing else.
+    chat = await token(api, world.editor, include_conversations=True)
+    async with connect(chat, mode=mode) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        assert names == READ_TOOLS | WRITE_TOOLS | CONVERSATION_TOOLS
+    chat = await token(api, world.editor, include_conversations=True, read_only=True)
+    async with connect(chat, mode=mode) as client:
+        listed = (await client.list_tools()).tools
+        assert {tool.name for tool in listed} == READ_TOOLS | CONVERSATION_READ_TOOLS
+        assert all(tool.annotations.read_only_hint for tool in listed)
         search = next(tool for tool in listed if tool.name == "search")
         assert search.input_schema["required"] == ["query"]
         assert search.input_schema["properties"]["limit"]["maximum"] == 50

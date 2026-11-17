@@ -18,13 +18,38 @@ from .mcp_support import call, connect, ok
 from .messaging import add_member, create_channel, open_direct, post
 from .test_messaging_assistant import ASK, FakeResponder, Result, answer_all
 
-CONVERSATION_TOOLS = {
+CONVERSATION_READ_TOOLS = {
     "list_conversations",
     "read_conversation",
     "read_thread",
+    "get_message",
     "search_messages",
-    "post_message",
+    "list_conversation_members",
+    "list_mentions",
+    "list_my_threads",
+    "list_pinned_messages",
+    "list_saved_messages",
+    "list_scheduled_messages",
 }
+CONVERSATION_WRITE_TOOLS = {
+    "post_message",
+    "edit_message",
+    "delete_message",
+    "react_to_message",
+    "pin_message",
+    "save_message",
+    "mark_conversation_read",
+    "schedule_message",
+    "update_scheduled_message",
+    "cancel_scheduled_message",
+    "create_channel",
+    "update_channel",
+    "archive_channel",
+    "join_channel",
+    "leave_channel",
+    "open_direct_conversation",
+}
+CONVERSATION_TOOLS = CONVERSATION_READ_TOOLS | CONVERSATION_WRITE_TOOLS
 
 
 @pytest.fixture(autouse=True)
@@ -70,7 +95,7 @@ async def test_the_tools_need_the_conversations_option(
     opted = await token(api, world.editor, include_conversations=True, read_only=True)
     async with connect(opted) as client:
         names = {tool.name for tool in (await client.list_tools()).tools}
-        assert names & CONVERSATION_TOOLS == CONVERSATION_TOOLS - {"post_message"}
+        assert names & CONVERSATION_TOOLS == CONVERSATION_READ_TOOLS
 
 
 async def test_listing_shows_what_the_person_reads(
