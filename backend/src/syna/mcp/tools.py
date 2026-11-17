@@ -24,6 +24,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import events, permissions
 from syna.ask import router as ask_router
 from syna.ask import service as ask_service
+from syna.databases import access as database_access
+from syna.databases import rows as database_rows
+from syna.databases.properties import Schema
 from syna.mcp import content
 from syna.memory import access as memory_access
 from syna.memory import service as memory
@@ -32,7 +35,7 @@ from syna.memory.models import FactOrigin, MemoryItem, MemoryKind
 from syna.pages import document
 from syna.pages import references as page_references
 from syna.pages import service as pages
-from syna.pages.models import Page, PageKind
+from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
 from syna.pages.realtime import PageGone, VersionConflict, rooms
 from syna.permissions import Principal, Role
 from syna.search import service as search_service
@@ -623,7 +626,9 @@ async def get_memory_item(call: Call, args: GetMemoryItem) -> Outcome:
 
 class ListPages(Arguments):
     project_id: Id | None = Field(default=None, description="List the root pages of a project.")
-    parent_id: Id | None = Field(default=None, description="List the sub-pages of this page.")
+    parent_id: Id | None = Field(
+        default=None, description="List the sub-pages of this page, or the rows of a database."
+    )
 
 
 @tool(
@@ -632,13 +637,16 @@ class ListPages(Arguments):
     target="page",
     description=(
         "List pages you can open: the root pages of a project (project_id) or the sub-pages of "
-        "a page (parent_id). has_children tells whether a page has sub-pages to list."
+        "a page (parent_id). has_children tells whether a page has sub-pages to list. The rows "
+        "of a database are listed only with the database as parent_id."
     ),
 )
 async def list_pages(call: Call, args: ListPages) -> Outcome:
+    parent_kind = None
     if args.parent_id is not None:
         parent = await pages.get_page(call.session, call.principal, args.parent_id)
         project_id, parent_id = parent.page.project_id, parent.page.id
+        parent_kind = parent.page.kind
     elif args.project_id is not None:
         access = await permissions.require_project_access(
             call.session, call.principal, args.project_id
@@ -668,12 +676,21 @@ async def list_pages(call: Call, args: ListPages) -> Outcome:
     lines = [
         f"- {node.title or '(untitled)'} [{node.kind}, "
         f"{names.level_name(workspace_id, node.level_rank)}] {content.page_uri(node.id)}"
-        + (" (has sub-pages)" if node.has_children else "")
+        + (
+            (" (has rows)" if node.kind is PageKind.DATABASE else " (has sub-pages)")
+            if node.has_children
+            else ""
+        )
         for node in nodes
     ]
+    in_database = parent_kind is PageKind.DATABASE
     return Outcome(
         {"pages": out, "project_id": project_id, "parent_id": parent_id},
-        _lines("Pages:", lines, "No page here that you can open."),
+        _lines(
+            "Rows of the database:" if in_database else "Pages:",
+            lines,
+            "No row here that you can open." if in_database else "No page here that you can open.",
+        ),
     )
 
 
@@ -731,7 +748,8 @@ class GetPage(Arguments):
         "Read a page as Markdown. Citations of memory items read [title](syna://memory/<id>) "
         "and links to pages [title](syna://page/<id>); one you cannot read shows 'restricted'. "
         "Keep those links when you write the page back with update_page. 'version' is what "
-        "update_page takes as base_version."
+        "update_page takes as base_version. A database row starts with its values; a "
+        "database shows its description and properties."
     ),
 )
 async def get_page(call: Call, args: GetPage) -> Outcome:
@@ -745,7 +763,8 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
     ).one()
     crumbs = await pages.breadcrumbs(call.session, call.principal, page)
     names = await Names.load(call.session, [page.workspace_id], [page.project_id])
-    rendered = await _render(call, page, snapshot if page.kind is PageKind.DOC else None, names)
+    rendered = await _render(call, page, snapshot if page.kind in DOCUMENT_KINDS else None, names)
+    structure, heading = await _database_part(call, page)
     data = {
         "page": {
             **_page_summary(page, names),
@@ -753,7 +772,8 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
             "path": [{"id": crumb.id, "title": crumb.title} for crumb in crumbs],
             "can_edit": found.access.role.at_least(Role.EDITOR) and page.kind is PageKind.DOC,
         },
-        "markdown": rendered.markdown,
+        **structure,
+        "markdown": "\n\n".join(part for part in (heading, rendered.markdown.strip()) if part),
         "citations": rendered.citations,
         "mentions": rendered.mentions,
         "untrusted_content": rendered.untrusted,
@@ -766,14 +786,44 @@ async def get_page(call: Call, args: GetPage) -> Outcome:
         f"{content.page_uri(page.id)}",
         f"Path: {path}",
         "",
-        rendered.markdown.strip()
+        data["markdown"]
         or (
             "(empty page)"
-            if page.kind is PageKind.DOC
+            if page.kind in DOCUMENT_KINDS
             else f"(a {page.kind} page: its content is not text)"
         ),
     ]
     return Outcome(data, "\n".join(lines), rendered.untrusted)
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+async def _database_part(call: Call, page: Page) -> tuple[Json, str]:
+    """What a row or a database adds to its page, read through the database services.
+
+    A row: its values as the token sees them, as a short list above the body. A
+    database: its description and its properties; its rows are listed with
+    ``list_pages``.
+    """
+    if page.kind is PageKind.ROW:
+        _, values = await database_rows.row_values(call.session, page.id, principal=call.principal)
+        properties = [{"name": name, "value": value} for name, value in values]
+        lines = [f"- **{_one_line(name)}:** {_one_line(value)}" for name, value in values]
+        return {"database_id": page.parent_id, "properties": properties}, "\n".join(lines)
+    if page.kind is PageKind.DATABASE:
+        found = await database_access.get_database(call.session, call.principal, page.id)
+        description = (found.database.description or "").strip()
+        properties = [
+            {"id": prop.id, "name": prop.name, "type": prop.type}
+            for prop in Schema(found.database.properties).active
+        ]
+        lines = [description] if description else []
+        lines += ["Properties:", *(f"- {p['name']} ({p['type']})" for p in properties)]
+        lines.append(f"Its rows: list_pages with parent_id={page.id}.")
+        return {"description": description, "properties": properties}, "\n".join(lines)
+    return {}, ""
 
 
 class FindRelated(Arguments):
@@ -1271,6 +1321,11 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
     if args.mode == "replace" and args.base_version is None:
         raise ToolError("request.invalid", "base_version is required to replace a page")
     found = await pages.get_page(call.session, call.principal, args.id, Role.EDITOR, in_trash=False)
+    if found.page.kind is PageKind.ROW:
+        raise ToolError(
+            "page.not_text",
+            "This is a row of a database: its values and content are changed in Syna, not here",
+        )
     if found.page.kind is not PageKind.DOC:
         raise ToolError(
             "page.not_text", f"This is a {found.page.kind} page: only doc pages hold text"
