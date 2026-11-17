@@ -255,8 +255,10 @@ async def import_csv(
     if dry_run:
         return ImportOutcome(False, len(body), columns)
 
-    # Rows are pages: the tree is locked before the schema, as row creation does.
+    # Rows are pages: the tree is locked before the schema, as row creation does,
+    # and the schema with those its two-way relations write into, in their order.
     await pages.lock_tree(session, found.page.project_id)
+    await rows.lock_with_partners(session, found.id, exclusive=True)
     for column in columns:
         if column.action == "create":
             created = await service.add_property(

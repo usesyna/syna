@@ -33,6 +33,7 @@ from syna.databases.access import (
     conflict,
     get_database,
     load_database,
+    lock_databases,
     not_found,
 )
 from syna.databases.models import (
@@ -182,9 +183,29 @@ async def list_databases(
 # --- Schema helpers ---------------------------------------------------------
 
 
-async def _locked(session: AsyncSession, found: DatabaseAccess) -> tuple[Database, Schema]:
-    database = await load_database(session, found.id, for_update=True)
+async def _locked(
+    session: AsyncSession, found: DatabaseAccess, partners: set[uuid.UUID] | None = None
+) -> tuple[Database, Schema]:
+    """Lock the schema for a change, with those of the related databases it changes too
+    (``partners``: pairing and unpairing two-way relations), in one order."""
+    ids = {found.id, *(partners or ())}
+    database = (await lock_databases(session, ids, exclusive=ids))[found.id]
     return database, Schema(database.properties)
+
+
+def _target(value: Any) -> set[uuid.UUID]:
+    try:
+        return {uuid.UUID(str(value))}
+    except ValueError:
+        return set()
+
+
+def _related_of(found: DatabaseAccess, property_id: str) -> set[uuid.UUID]:
+    """The database a relation points to, read before the locks: it never changes."""
+    prop = Schema(found.database.properties).get(property_id)
+    if prop is None or prop.type is not T.RELATION:
+        return set()
+    return _target(prop.config.get("database_id"))
 
 
 async def _save(session: AsyncSession, database: Database, schema: Schema) -> None:
@@ -420,7 +441,9 @@ async def add_property(
     side (default "Related"): it is written into the related database.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
-    database, schema = await _locked(session, found)
+    wanted = config or {}
+    paired = wanted.get("database_id") if type is T.RELATION and wanted.get("two_way") else None
+    database, schema = await _locked(session, found, _target(paired) if paired else None)
     if type is T.TITLE:
         raise invalid("A database has exactly one title property")
     name = clean_name(name)
@@ -452,7 +475,8 @@ async def update_property(
     Removing options clears them from the rows that had them.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
-    database, schema = await _locked(session, found)
+    partners = _related_of(found, property_id) if config is not None else None
+    database, schema = await _locked(session, found, partners)
     prop = schema.require(property_id)
     changed = []
     if name is not None:
@@ -545,7 +569,7 @@ async def delete_property(
     The other side of a two-way relation stays, as a one-way relation.
     """
     permissions.ensure_role(found.access, Role.EDITOR)
-    database, schema = await _locked(session, found)
+    database, schema = await _locked(session, found, _related_of(found, property_id))
     prop = schema.require(property_id)
     if prop.type is T.TITLE:
         raise invalid("The title property cannot be deleted")
@@ -654,7 +678,10 @@ async def convert_property(
     await session.execute(
         select(Project.id).where(Project.id == found.page.project_id).with_for_update(read=True)
     )
-    database, schema = await _locked(session, found)
+    partners = _related_of(found, property_id)
+    if type is T.RELATION and config:
+        partners |= _target(config.get("database_id"))
+    database, schema = await _locked(session, found, partners)
     old = schema.require(property_id)
     if old.type is T.TITLE or type is T.TITLE:
         raise invalid("The title property keeps its type")

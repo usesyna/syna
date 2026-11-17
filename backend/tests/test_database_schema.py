@@ -1,15 +1,17 @@
 """Databases: creation, properties, value validation and type changes."""
 
 import asyncio
+import time
 import uuid
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.databases import access, rows, service
 from syna.databases.models import DatabaseRow
 from syna.databases.properties import PropertyType
+from syna.db import SessionLocal, engine
 
 from .conftest import Actor, World, wait_until_blocked
 from .database_support import (
@@ -557,6 +559,87 @@ async def test_a_row_created_during_a_type_change_is_checked_against_the_new_typ
     assert (await creating).status_code == 422
     result = await world.editor.client.post(f"/databases/{database['id']}/query", json={})
     assert result.json()["rows"] == []
+
+
+async def _wait_for_waiters(count: int) -> None:
+    """Wait (up to 5 seconds) until ``count`` locks of the test database are waited for."""
+    deadline = time.monotonic() + 5
+    async with engine.connect() as conn:
+        while time.monotonic() < deadline:
+            waiting = await conn.scalar(
+                text(
+                    "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
+                    "WHERE NOT l.granted AND a.datname = current_database()"
+                )
+            )
+            await conn.rollback()
+            if waiting >= count:
+                return
+            await asyncio.sleep(0.01)
+    raise AssertionError(f"{count} transactions never waited for a lock")
+
+
+@pytest.mark.parametrize("converting", ["tasks", "projects"])
+async def test_a_row_update_and_a_type_change_of_the_other_side_never_deadlock(
+    world: World, db: AsyncSession, converting: str
+) -> None:
+    databases = {
+        "projects": await create_database(world.owner, world.general, "Projects"),
+        "tasks": await create_database(world.owner, world.general, "Tasks"),
+    }
+    relation = await add_property(
+        world.owner,
+        databases["tasks"],
+        "Project",
+        "relation",
+        database_id=databases["projects"]["id"],
+        two_way=True,
+        related_property_name="Tasks",
+    )
+    detail = (await world.owner.client.get(f"/databases/{databases['projects']['id']}")).json()
+    partner = next(p for p in detail["properties"] if p["name"] == "Tasks")
+    alpha = await create_row(world.owner, databases["projects"], "Alpha")
+    task = await create_row(world.owner, databases["tasks"], "Task")
+    # Whichever side is converted, the update writes into the other database.
+    if converting == "projects":
+        writer, written, property_id = task, alpha, partner["id"]
+        values = {relation["id"]: [alpha["id"]]}
+    else:
+        writer, written, property_id = alpha, task, relation["id"]
+        values = {partner["id"]: [task["id"]]}
+    # The converted cell of the written row has a value: the type change locks that row.
+    other = "tasks" if converting == "projects" else "projects"
+    await create_row(world.owner, databases[other], "Other", values=values)
+
+    # The row being written is held: the update waits there, with its schema locks taken.
+    await db.execute(
+        text("SELECT 1 FROM database_rows WHERE id = :id FOR UPDATE"), {"id": writer["id"]}
+    )
+    linking = asyncio.create_task(
+        world.owner.client.patch(
+            f"/database-rows/{writer['id']}", json={"base_version": 0, "values": values}
+        )
+    )
+    await _wait_for_waiters(1)
+
+    async def convert() -> None:
+        async with SessionLocal() as session:
+            database_id = uuid.UUID(databases[converting]["id"])
+            found = await access.get_database(session, world.owner.principal, database_id)
+            await service.convert_property(
+                session, world.owner.principal, found, property_id, type=PropertyType.TEXT
+            )
+            await session.commit()
+
+    converting_task = asyncio.create_task(convert())
+    await _wait_for_waiters(2)
+    await db.rollback()
+
+    response = await linking
+    await converting_task
+    assert response.status_code == 200, response.text
+    other = await get_row(world.owner, written)
+    assert other["version"] >= 1
 
 
 async def test_a_bulk_update_during_a_type_change_is_checked_against_the_new_type(
