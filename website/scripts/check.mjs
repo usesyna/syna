@@ -1,9 +1,10 @@
 // Checks the built site: internal links and anchors resolve, images and assets exist,
-// nothing is loaded from another host, and every setting name the pages mention exists.
+// nothing is loaded from another host, and every setting name and agent tool the pages mention exists.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { envNames } from './env.mjs';
+import { agentToolNames } from './tools.mjs';
 
 const SITE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = join(SITE, '..');
@@ -105,9 +106,22 @@ for (const file of [...files(join(SITE, 'docs'), '.md'), join(SITE, 'src', 'land
   }
 }
 
+// Agent tools named in the pages, in code spans: a name shaped like a tool must be one.
+// Connector pages are left out (their write-back actions have names of the same shape),
+// and so are the fields below, which are arguments, not tools.
+const tools = new Set([...agentToolNames(REPO), 'read_only']);
+const TOOL = /`((?:list|get|read|search|create|update|delete|add|trash|restore|duplicate|query|calculate|import|post|edit|react|pin|save|mark|schedule|cancel|archive|join|leave|open|rename|move|find|recent)_[a-z_]+)`/g;
+for (const file of [...files(join(SITE, 'docs'), '.md'), join(SITE, 'src', 'landing.html')]) {
+  if (file.includes('/docs/connectors/')) continue;
+  const text = readFileSync(file, 'utf8').replace(/<\/?code>/g, '`');
+  for (const [, name] of text.matchAll(TOOL)) {
+    if (!tools.has(name)) problem(file, `mentions the agent tool ${name}, which the agent server does not have`);
+  }
+}
+
 if (problems.length) {
   console.error(problems.join('\n'));
   console.error(`\n${problems.length} problem(s).`);
   process.exit(1);
 }
-console.log(`Checked ${files(DIST, '.html').length} pages: links, anchors, images, local assets and setting names are fine.`);
+console.log(`Checked ${files(DIST, '.html').length} pages: links, anchors, images, local assets, setting names and agent tools are fine.`);

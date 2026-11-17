@@ -1,0 +1,81 @@
+// Reads the tools of the agent server from the backend's code and writes their reference,
+// so that the documented names, areas, access and descriptions cannot drift from it.
+//
+// Each tool is registered in backend/src/syna/mcp/ with a decorator call:
+//   @tool("name", Arguments, target="...", writes=True, conversations=True, description=(...))
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const MCP = ['backend', 'src', 'syna', 'mcp'];
+
+/** The four areas, in the order the reference lists them, with the module of each. */
+export const AREAS = [
+  { key: 'knowledge', title: 'Knowledge', file: 'tools.py' },
+  { key: 'databases', title: 'Databases', file: 'databases.py' },
+  { key: 'whiteboards', title: 'Whiteboards', file: 'whiteboards.py' },
+  { key: 'conversations', title: 'Conversations', file: 'conversations.py' },
+];
+
+/** The text of the adjacent Python string literals in `source` (plain or f-strings). */
+function pythonStrings(source, constants) {
+  const parts = [...source.matchAll(/(?<!\w)f?"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
+  return parts
+    .join('')
+    .replace(/\\(["\\])/g, '$1')
+    .replace(/\{([A-Z_][A-Z0-9_]*)\}/g, (whole, name) => {
+      if (!(name in constants)) throw new Error(`agent tools: ${name} in a description is not a constant of its module`);
+      return constants[name];
+    });
+}
+
+/** Every tool of the agent server, by area. */
+export function agentTools(repo) {
+  return AREAS.map((area) => {
+    const source = readFileSync(join(repo, ...MCP, area.file), 'utf8');
+    const constants = Object.fromEntries([...source.matchAll(/^([A-Z_][A-Z0-9_]*) = (\d+)$/gm)].map((m) => [m[1], m[2]]));
+    const tools = [];
+    for (const [, call] of source.matchAll(/\n@tool\(([\s\S]*?)\)\n(?:async )?def /g)) {
+      const name = call.match(/^\s*"([a-z_]+)"/)?.[1];
+      // The description runs from `description=` to the next keyword argument, if any.
+      const at = call.indexOf('description=');
+      const rest = at < 0 ? '' : call.slice(at + 'description='.length);
+      const next = rest.search(/\n\s+[a-z_]+=/);
+      const description = next < 0 ? rest : rest.slice(0, next);
+      if (!name || !description) throw new Error(`agent tools: a tool of ${area.file} could not be read`);
+      tools.push({
+        name,
+        writes: /\bwrites=True\b/.test(call),
+        conversations: /\bconversations=True\b/.test(call),
+        description: pythonStrings(description, constants).trim(),
+      });
+    }
+    if (!tools.length) throw new Error(`agent tools: no tool found in ${area.file}`);
+    return { ...area, tools };
+  });
+}
+
+const cell = (text) => text.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+
+/** The Markdown reference: one table per area, read tools first. */
+export function agentToolsReference(repo) {
+  const areas = agentTools(repo);
+  const total = areas.reduce((sum, area) => sum + area.tools.length, 0);
+  const lines = [
+    `The server offers ${total} tools in ${areas.length} areas: ${areas.map((a) => `${a.title.toLowerCase()} (${a.tools.length})`).join(', ')}. ` +
+      'A client sees only the tools its token may call. This reference is generated from the code of the server; the descriptions are the ones the agent reads.',
+  ];
+  for (const area of areas) {
+    const ordered = [...area.tools.filter((t) => !t.writes), ...area.tools.filter((t) => t.writes)];
+    lines.push('', `### ${area.title}`, '', '| Tool | Token | What it does |', '| --- | --- | --- |');
+    for (const tool of ordered) {
+      const token = [tool.writes ? 'read-write' : 'any', tool.conversations ? 'conversations option' : ''].filter(Boolean).join(', ');
+      lines.push(`| \`${tool.name}\` | ${token} | ${cell(tool.description)} |`);
+    }
+  }
+  return lines.join('\n');
+}
+
+/** The names of every tool, for the site check. */
+export function agentToolNames(repo) {
+  return new Set(agentTools(repo).flatMap((area) => area.tools.map((tool) => tool.name)));
+}

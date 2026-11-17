@@ -11,6 +11,7 @@ import json from 'highlight.js/lib/languages/json';
 import python from 'highlight.js/lib/languages/python';
 import yaml from 'highlight.js/lib/languages/yaml';
 import { configurationReference } from './env.mjs';
+import { agentToolsReference } from './tools.mjs';
 import { docsPage, landingPage, notFoundPage } from '../src/templates.mjs';
 
 export const SITE = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -207,7 +208,9 @@ export function build() {
   for (const slug of order) {
     const file = join(DOCS, `${slug}.md`);
     const { data, body } = frontMatter(readFileSync(file, 'utf8'), `docs/${slug}.md`);
-    const markdown = body.replace('<!-- generated: configuration -->', () => configurationReference(REPO));
+    const markdown = body
+      .replace('<!-- generated: configuration -->', () => configurationReference(REPO))
+      .replace('<!-- generated: agent-tools -->', () => agentToolsReference(REPO));
     const { html, headings } = renderMarkdown(slug, markdown);
     pages.set(slug, { slug, url: docUrl(slug), title: data.title, nav: data.nav, description: data.description || '', html, headings });
   }
