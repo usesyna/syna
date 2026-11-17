@@ -7,6 +7,7 @@
 # documentation: only README files are tracked
 *.md
 !README.md
+!website/**/*.md
 
 # python
 __pycache__/
