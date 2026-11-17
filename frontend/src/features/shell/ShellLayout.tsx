@@ -17,6 +17,7 @@ import { isAdminRole, personalWorkspace, useMe, useProjects } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
+import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { lastWorkspace, paths, rememberWorkspace } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -27,9 +28,10 @@ import { NotFoundPage } from './NotFoundPage'
 import { Sidebar } from './Sidebar'
 import type { SidebarNavItem, SidebarProject } from './Sidebar'
 import { TopBar } from './TopBar'
+import type { Crumb } from './TopBar'
 import { useShell } from './ShellContext'
 import { ShellPageContext } from './WorkspaceContext'
-import type { ShellPageValue } from './WorkspaceContext'
+import type { ShellPageValue, TopBarSlots } from './WorkspaceContext'
 import { useWorkspaceLabel } from './workspaceLabel'
 
 /** The signed-in app: sidebar, top bar and the page of the current route. */
@@ -45,7 +47,10 @@ export function ShellLayout() {
   const signOut = useSignOut()
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [creatingProject, setCreatingProject] = useState(false)
-  const [crumbs, setCrumbs] = useState<string[]>([])
+  const [crumbs, setCrumbs] = useState<Crumb[]>([])
+  const [levelSlot, setLevelSlot] = useState<HTMLElement | null>(null)
+  const [presenceSlot, setPresenceSlot] = useState<HTMLElement | null>(null)
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null)
 
   const { workspaces } = me
   const fromUrl = slug ? workspaces.find((item) => item.slug === slug) : undefined
@@ -62,13 +67,25 @@ export function ShellLayout() {
 
   const workspaceName = workspace ? label(workspace) : t('app.name')
   useEffect(() => {
-    document.title = [...crumbs].reverse().concat(t('app.name')).join(' · ')
+    document.title = crumbs
+      .map((crumb) => crumb.label)
+      .reverse()
+      .concat(t('app.name'))
+      .join(' · ')
   }, [crumbs, t])
 
-  const setTitle = useCallback((next: string[]) => setCrumbs(next), [])
+  const setTitle = useCallback(
+    (next: (string | Crumb)[]) =>
+      setCrumbs(next.map((crumb) => (typeof crumb === 'string' ? { label: crumb } : crumb))),
+    [],
+  )
+  const topBarSlots = useMemo<TopBarSlots>(
+    () => ({ level: levelSlot, presence: presenceSlot, actions: actionsSlot }),
+    [levelSlot, presenceSlot, actionsSlot],
+  )
   const pageValue = useMemo<ShellPageValue | null>(
-    () => (workspace ? { workspace, setTitle } : null),
-    [workspace, setTitle],
+    () => (workspace ? { workspace, setTitle, topBarSlots } : null),
+    [workspace, setTitle, topBarSlots],
   )
 
   const projects = useProjects(workspace?.id)
@@ -115,7 +132,14 @@ export function ShellLayout() {
 
   const sidebarProjects: SidebarProject[] = (projects.data ?? []).map((project) => {
     const href = paths.project(ws, project.slug)
-    return { id: project.id, name: project.name, items: [], href, current: pathname === href }
+    return {
+      id: project.id,
+      name: project.name,
+      items: [],
+      href,
+      current: pathname === href,
+      node: <ProjectPageTree workspace={workspace} project={project} pathname={pathname} />,
+    }
   })
 
   const doSignOut = () =>
@@ -205,10 +229,10 @@ export function ShellLayout() {
         }
         topBar={
           <TopBar
-            breadcrumb={[
-              { label: workspaceName, href: paths.workspace(ws) },
-              ...crumbs.map((crumb) => ({ label: crumb })),
-            ]}
+            breadcrumb={[{ label: workspaceName, href: paths.workspace(ws) }, ...crumbs]}
+            levelControl={<span ref={setLevelSlot} className="contents" />}
+            presence={<span ref={setPresenceSlot} className="contents" />}
+            actions={<span ref={setActionsSlot} className="contents" />}
           />
         }
       >

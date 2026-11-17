@@ -1,0 +1,550 @@
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  Ellipsis,
+  FilePlus,
+  FolderInput,
+  PencilLine,
+  Plus,
+  Trash2,
+} from 'lucide-react'
+import { useState } from 'react'
+import type { DragEvent, KeyboardEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import { errorMessage } from '@/api/errors'
+import type { Project, Workspace } from '@/api/hooks'
+import { Avatar } from '@/components/ui/Avatar'
+import { IconButton } from '@/components/ui/Button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/DropdownMenu'
+import { iconSm } from '@/components/ui/icon'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { cn } from '@/lib/cn'
+import { paths } from '@/lib/paths'
+import { useToast } from '@/lib/toast'
+import { usePage, usePageChildren, useMovePage, useUpdatePage } from '../api'
+import type { MoveTarget, PageNode } from '../api'
+import { KIND_ICONS } from '../kinds'
+import { pagePaths } from '../paths'
+import { pageIdIn, usePageActions } from '../usePageActions'
+import { canEditIn } from '../roles'
+import { dropPosition, dropTarget, stepTarget } from './drop'
+import type { DropPosition, DropRow } from './drop'
+import { MoveDialog } from './MoveDialog'
+
+// Long lists open a page of rows at a time.
+const BATCH = 50
+const INDENT = 18
+
+// The page being dragged, shared by the trees of every project.
+let dragging: (DropRow & { title: string }) | null = null
+
+const rowClasses = cn(
+  'group/row relative flex h-(--row-height) items-center gap-2 rounded-sm border border-transparent pr-1',
+  'text-sm font-medium whitespace-nowrap text-fg-muted',
+  'transition-colors duration-(--duration-fast) ease-out hover:bg-canvas-hover hover:text-fg',
+  'has-[a[aria-current=page]]:border-border-canvas has-[a[aria-current=page]]:bg-surface has-[a[aria-current=page]]:font-semibold has-[a[aria-current=page]]:text-fg',
+)
+// Shown on hover and while the row has keyboard focus, so Tab reaches them.
+const hoverActions =
+  'hidden items-center gap-px group-focus-within/row:flex group-hover/row:flex has-[[data-state=open]]:flex'
+const ghostOnCanvas = 'size-6 hover:not-disabled:bg-canvas-hover'
+
+const dropClasses: Record<DropPosition, string> = {
+  before:
+    'before:absolute before:inset-x-1 before:-top-px before:h-0.5 before:rounded-full before:bg-secondary',
+  after:
+    'after:absolute after:inset-x-1 after:-bottom-px after:h-0.5 after:rounded-full after:bg-secondary',
+  inside: 'border-secondary bg-secondary-soft',
+}
+
+interface TreeContext {
+  workspace: Workspace
+  project: Project
+  canEdit: boolean
+  activeId: string | null
+  /** Pages open in the tree: explicit choices, else the ancestors of the open page. */
+  isOpen: (id: string) => boolean
+  setOpen: (id: string, open: boolean) => void
+  actions: ReturnType<typeof usePageActions>
+  move: (page: { id: string; title: string }, target: MoveTarget) => void
+  openMoveDialog: (page: PageNode) => void
+}
+
+/** A project in the sidebar with its pages: lazily loaded, editable and reorderable. */
+export function ProjectPageTree({
+  workspace,
+  project,
+  pathname,
+}: {
+  workspace: Workspace
+  project: Project
+  pathname: string
+}) {
+  const { t } = useTranslation('pages')
+  const notify = useToast()
+  const href = paths.project(workspace.slug, project.slug)
+  const inside = pathname === href || pathname.startsWith(`${href}/`)
+  const activeId = inside ? pageIdIn(pathname) : null
+  const canEdit = canEditIn(project)
+  const actions = usePageActions(workspace, project)
+  const moveMutation = useMovePage()
+  const active = usePage(activeId ?? undefined)
+
+  const [expanded, setExpanded] = useState<boolean | null>(null)
+  const [choices, setChoices] = useState<Map<string, boolean>>(() => new Map())
+  const [moving, setMoving] = useState<PageNode | null>(null)
+  const [dropping, setDropping] = useState(false)
+  // Opening a page of this project opens the project in the tree again.
+  const [seenActive, setSeenActive] = useState(activeId)
+  if (activeId !== seenActive) {
+    setSeenActive(activeId)
+    if (activeId) setExpanded(true)
+  }
+  const projectOpen = expanded ?? inside
+
+  const ancestors = new Set(active.data?.breadcrumbs.map((crumb) => crumb.id) ?? [])
+  const context: TreeContext = {
+    workspace,
+    project,
+    canEdit,
+    activeId,
+    isOpen: (id) => choices.get(id) ?? ancestors.has(id),
+    setOpen: (id, open) => setChoices((current) => new Map(current).set(id, open)),
+    actions,
+    move: (page, target) =>
+      moveMutation.mutate(
+        { pageId: page.id, target },
+        {
+          onError: (error) =>
+            notify({
+              tone: 'error',
+              title: t('move.failed', { title: page.title || t('untitled') }),
+              description: errorMessage(error),
+            }),
+        },
+      ),
+    openMoveDialog: setMoving,
+  }
+
+  const branchId = `project-${project.id}-pages`
+  const Chevron = projectOpen ? ChevronDown : ChevronRight
+
+  function onProjectDragOver(event: DragEvent) {
+    if (!dragging || !canEdit || (dragging.projectId === project.id && !dragging.parentId)) return
+    event.preventDefault()
+    setDropping(true)
+  }
+
+  function onProjectDrop(event: DragEvent) {
+    setDropping(false)
+    const source = dragging
+    if (!source || !canEdit) return
+    event.preventDefault()
+    context.move(source, {
+      projectId: source.projectId !== project.id ? project.id : undefined,
+      parentId: null,
+      beforeId: null,
+    })
+  }
+
+  return (
+    <div className="min-w-0">
+      <div
+        className={cn(rowClasses, 'pl-0 font-semibold text-fg', dropping && dropClasses.inside)}
+        onDragOver={onProjectDragOver}
+        onDragLeave={() => setDropping(false)}
+        onDrop={onProjectDrop}
+      >
+        <button
+          type="button"
+          aria-expanded={projectOpen}
+          aria-controls={branchId}
+          aria-label={t(projectOpen ? 'tree.collapse' : 'tree.expand', { name: project.name })}
+          onClick={() => setExpanded(!projectOpen)}
+          className="grid h-full w-6 shrink-0 cursor-pointer place-items-center rounded-sm text-fg-subtle hover:text-fg"
+        >
+          <Chevron aria-hidden className="size-3.5" />
+        </button>
+        <Link
+          to={href}
+          aria-current={pathname === href ? 'page' : undefined}
+          className="-ml-1.5 flex min-w-0 flex-1 items-center gap-2 self-stretch outline-offset-[-2px]"
+        >
+          <Avatar name={project.name} size="xs" shape="square" decorative />
+          <span className="min-w-0 flex-1 truncate">{project.name}</span>
+        </Link>
+        {canEdit ? (
+          <span className={hoverActions}>
+            <IconButton
+              size="xs"
+              label={t('tree.newPageIn', { name: project.name })}
+              icon={<Plus aria-hidden className={iconSm} />}
+              onClick={() => {
+                setExpanded(true)
+                actions.createPage(null)
+              }}
+              disabled={actions.creating}
+              className={ghostOnCanvas}
+            />
+          </span>
+        ) : null}
+      </div>
+      {projectOpen ? (
+        <div id={branchId}>
+          <PageList context={context} parentId={null} depth={0} ancestorIds={[]} />
+        </div>
+      ) : null}
+      {moving ? (
+        <MoveDialog
+          workspace={workspace}
+          project={project}
+          page={moving}
+          onClose={() => setMoving(null)}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function PageList({
+  context,
+  parentId,
+  depth,
+  ancestorIds,
+}: {
+  context: TreeContext
+  parentId: string | null
+  depth: number
+  ancestorIds: string[]
+}) {
+  const { t } = useTranslation('pages')
+  const children = usePageChildren(context.project.id, parentId)
+  const [shown, setShown] = useState(BATCH)
+  const guide = 16 + depth * INDENT
+
+  if (children.isPending) {
+    return (
+      <div aria-busy className="grid gap-3 py-2" style={{ paddingLeft: guide + 10 }}>
+        <span className="sr-only">{t('tree.loading')}</span>
+        <Skeleton className="w-3/4" />
+      </div>
+    )
+  }
+  if (children.isError) {
+    return (
+      <p className="py-1 pr-2 text-xs text-danger-text" style={{ paddingLeft: guide + 10 }}>
+        {t('tree.loadFailed')}{' '}
+        <button
+          type="button"
+          onClick={() => void children.refetch()}
+          className="cursor-pointer font-semibold underline-offset-2 hover:underline"
+        >
+          {t('tree.retry')}
+        </button>
+      </p>
+    )
+  }
+
+  const pages = children.data
+  if (pages.length === 0) {
+    if (parentId !== null) return null
+    return (
+      <p className="py-1 pr-2 text-xs text-fg-subtle" style={{ paddingLeft: guide + 10 }}>
+        {t('tree.empty')}
+      </p>
+    )
+  }
+
+  const siblingIds = pages.map((page) => page.id)
+  return (
+    <div className="relative">
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-y-0.5 border-l border-border-canvas"
+        style={{ left: guide }}
+      />
+      {pages.slice(0, shown).map((page, index) => (
+        <PageRow
+          key={page.id}
+          context={context}
+          page={page}
+          depth={depth}
+          ancestorIds={ancestorIds}
+          nextSiblingId={pages[index + 1]?.id ?? null}
+          siblingIds={siblingIds}
+        />
+      ))}
+      {pages.length > shown ? (
+        <button
+          type="button"
+          onClick={() => setShown((count) => count + BATCH)}
+          className="block h-(--row-height) w-full cursor-pointer rounded-sm pr-2 text-left text-xs font-medium text-fg-subtle hover:bg-canvas-hover hover:text-fg"
+          style={{ paddingLeft: guide + 10 }}
+        >
+          {t('tree.showMore', { count: Math.min(BATCH, pages.length - shown) })}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+function PageRow({
+  context,
+  page,
+  depth,
+  ancestorIds,
+  nextSiblingId,
+  siblingIds,
+}: {
+  context: TreeContext
+  page: PageNode
+  depth: number
+  ancestorIds: string[]
+  nextSiblingId: string | null
+  siblingIds: string[]
+}) {
+  const { t } = useTranslation('pages')
+  const { workspace, project, canEdit, activeId, actions } = context
+  const [renaming, setRenaming] = useState(false)
+  const [drop, setDrop] = useState<DropPosition | null>(null)
+  const open = page.has_children && context.isOpen(page.id)
+  const Icon = KIND_ICONS[page.kind]
+  const title = page.title || t('untitled')
+  const indent = 26 + depth * INDENT
+  const place: DropRow = {
+    id: page.id,
+    projectId: project.id,
+    parentId: page.parent_id,
+    ancestorIds,
+    nextSiblingId,
+  }
+
+  function onDragStart(event: DragEvent) {
+    dragging = { ...place, title: page.title }
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', title)
+  }
+
+  function onDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!dragging || !canEdit) return
+    const box = event.currentTarget.getBoundingClientRect()
+    const position = dropPosition(event.clientY - box.top, box.height)
+    if (!dropTarget(dragging, place, position)) {
+      setDrop(null)
+      return
+    }
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    setDrop(position)
+  }
+
+  function onDrop(event: DragEvent) {
+    const position = drop
+    setDrop(null)
+    const source = dragging
+    if (!source || !position) return
+    const target = dropTarget(source, place, position)
+    if (!target) return
+    event.preventDefault()
+    if (position === 'inside') context.setOpen(page.id, true)
+    context.move({ id: source.id, title: source.title }, target)
+  }
+
+  function step(direction: 'up' | 'down') {
+    const target = stepTarget(siblingIds, page.id, page.parent_id, direction)
+    if (target) context.move(page, target)
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (!page.has_children) return
+    if (event.key === 'ArrowRight' && !open) {
+      event.preventDefault()
+      context.setOpen(page.id, true)
+    } else if (event.key === 'ArrowLeft' && open) {
+      event.preventDefault()
+      context.setOpen(page.id, false)
+    }
+  }
+
+  const Chevron = open ? ChevronDown : ChevronRight
+  const index = siblingIds.indexOf(page.id)
+
+  return (
+    <>
+      <div
+        className={cn(rowClasses, drop && dropClasses[drop])}
+        style={{ paddingLeft: indent }}
+        onDragOver={onDragOver}
+        onDragLeave={() => setDrop(null)}
+        onDrop={onDrop}
+        onDragEnd={() => {
+          dragging = null
+        }}
+      >
+        {page.has_children ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={t(open ? 'tree.collapse' : 'tree.expand', { name: title })}
+            onClick={() => context.setOpen(page.id, !open)}
+            className="absolute top-1/2 grid size-4.5 -translate-y-1/2 cursor-pointer place-items-center rounded-xs text-fg-subtle hover:bg-canvas-hover hover:text-fg"
+            style={{ left: indent - 20 }}
+          >
+            <Chevron aria-hidden className="size-3.5" />
+          </button>
+        ) : null}
+        <Icon
+          aria-hidden
+          className="shrink-0 text-fg-subtle group-has-[a[aria-current=page]]/row:text-fg"
+        />
+        {renaming ? (
+          <RenameField page={page} onDone={() => setRenaming(false)} />
+        ) : (
+          <Link
+            to={pagePaths.page(workspace.slug, project.slug, page.id)}
+            aria-current={page.id === activeId ? 'page' : undefined}
+            draggable={canEdit}
+            onDragStart={onDragStart}
+            onKeyDown={onKeyDown}
+            className={cn(
+              'min-w-0 flex-1 self-stretch truncate leading-(--row-height) outline-offset-[-2px]',
+              !page.title && 'text-fg-subtle',
+            )}
+          >
+            {title}
+          </Link>
+        )}
+        {canEdit && !renaming ? (
+          <span className={hoverActions}>
+            <IconButton
+              size="xs"
+              label={t('tree.newSubpage', { title })}
+              icon={<Plus aria-hidden className={iconSm} />}
+              onClick={() => {
+                context.setOpen(page.id, true)
+                actions.createPage(page.id)
+              }}
+              disabled={actions.creating}
+              className={ghostOnCanvas}
+            />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton
+                  size="xs"
+                  label={t('tree.actions', { title })}
+                  icon={<Ellipsis aria-hidden className={iconSm} />}
+                  className={ghostOnCanvas}
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem
+                  icon={<FilePlus aria-hidden />}
+                  onSelect={() => {
+                    context.setOpen(page.id, true)
+                    actions.createPage(page.id)
+                  }}
+                >
+                  {t('tree.addSubpage')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  icon={<PencilLine aria-hidden />}
+                  onSelect={() => setRenaming(true)}
+                >
+                  {t('tree.rename')}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  icon={<ArrowUp aria-hidden />}
+                  disabled={index <= 0}
+                  onSelect={() => step('up')}
+                >
+                  {t('tree.moveUp')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  icon={<ArrowDown aria-hidden />}
+                  disabled={index === siblingIds.length - 1}
+                  onSelect={() => step('down')}
+                >
+                  {t('tree.moveDown')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  icon={<FolderInput aria-hidden />}
+                  onSelect={() => context.openMoveDialog(page)}
+                >
+                  {t('tree.moveTo')}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  icon={<Trash2 aria-hidden />}
+                  onSelect={() => actions.trashPage(page)}
+                >
+                  {t('tree.trash')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </span>
+        ) : null}
+      </div>
+      {open ? (
+        <PageList
+          context={context}
+          parentId={page.id}
+          depth={depth + 1}
+          ancestorIds={[...ancestorIds, page.id]}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function RenameField({ page, onDone }: { page: PageNode; onDone: () => void }) {
+  const { t } = useTranslation('pages')
+  const notify = useToast()
+  const update = useUpdatePage()
+  const [value, setValue] = useState(page.title)
+
+  function save() {
+    onDone()
+    const title = value.trim()
+    if (title === page.title) return
+    update.mutate(
+      { pageId: page.id, title },
+      {
+        onError: (error) =>
+          notify({ tone: 'error', title: t('rename.failed'), description: errorMessage(error) }),
+      },
+    )
+  }
+
+  return (
+    <input
+      autoFocus
+      aria-label={t('rename.label')}
+      value={value}
+      maxLength={255}
+      placeholder={t('untitled')}
+      onChange={(event) => setValue(event.target.value)}
+      onFocus={(event) => event.target.select()}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          save()
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          onDone()
+        }
+      }}
+      className="h-6 min-w-0 flex-1 rounded-xs border border-border-control bg-surface px-1.5 text-sm font-medium text-fg outline-none focus-visible:border-focus"
+    />
+  )
+}

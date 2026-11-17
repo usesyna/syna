@@ -1,0 +1,29 @@
+import type { RefObject } from 'react'
+import type { SyncStatus } from '../page/syncStatus'
+
+/** Someone else on the page right now, from the presence the editors share. */
+export interface PagePerson {
+  id: string
+  name: string
+  canEdit: boolean
+}
+
+/** What the page can ask of the editor once it has loaded. */
+export interface EditorControls {
+  /** Try the connection again, for example after signing in in another tab. */
+  reconnect: () => void
+  /** Put the cursor at the start of the text. */
+  focusStart: () => void
+}
+
+export interface CollaborativeEditorProps {
+  pageId: string
+  user: { id: string; name: string }
+  /** Whether this person may change the page at all (editors and above). */
+  canEdit: boolean
+  /** False while the connection cannot be trusted with changes. */
+  editable: boolean
+  onStatus: (status: SyncStatus) => void
+  onPeople: (people: PagePerson[]) => void
+  controlsRef: RefObject<EditorControls | null>
+}

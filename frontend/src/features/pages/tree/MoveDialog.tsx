@@ -1,0 +1,286 @@
+import { ChevronDown, ChevronRight } from 'lucide-react'
+import { RadioGroup } from 'radix-ui'
+import { useState } from 'react'
+import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { errorMessage } from '@/api/errors'
+import { useLevels, useProjects } from '@/api/hooks'
+import type { Project, Workspace } from '@/api/hooks'
+import { FormAlert } from '@/components/FormAlert'
+import { levelName } from '@/components/LevelTag'
+import { Avatar } from '@/components/ui/Avatar'
+import { Button } from '@/components/ui/Button'
+import { Callout } from '@/components/ui/Callout'
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+} from '@/components/ui/Dialog'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { cn } from '@/lib/cn'
+import { useToast } from '@/lib/toast'
+import { usePageChildren, useMovePage } from '../api'
+import type { PageNode } from '../api'
+import { KIND_ICONS } from '../kinds'
+import { canEditIn } from '../roles'
+
+interface Destination {
+  projectId: string
+  parentId: string | null
+  /** How the destination is named in the confirmation. */
+  name: string
+  /** Level of the parent page; the top level of a project sets none. */
+  levelRank: number | null
+}
+
+const keyOf = (projectId: string, parentId: string | null) => `${projectId}|${parentId ?? ''}`
+
+interface MoveDialogProps {
+  workspace: Workspace
+  /** The project the page is in now. */
+  project: Project
+  page: Pick<PageNode, 'id' | 'title' | 'parent_id' | 'level_rank'>
+  onClose: () => void
+}
+
+/** Choose where a page goes, with the keyboard or the pointer: the accessible way to move. */
+export function MoveDialog({ workspace, project, page, onClose }: MoveDialogProps) {
+  const { t } = useTranslation('pages')
+  const { t: tCommon } = useTranslation()
+  const notify = useToast()
+  const projects = useProjects(workspace.id)
+  const levels = useLevels(workspace.id)
+  const move = useMovePage()
+  const current = keyOf(project.id, page.parent_id)
+  const [choice, setChoice] = useState<Destination | null>(null)
+  const title = page.title || t('untitled')
+
+  const targets = (projects.data ?? []).filter(canEditIn)
+  const raisedTo =
+    choice?.levelRank != null && choice.levelRank > page.level_rank && workspace.kind !== 'personal'
+      ? levels.data?.find((level) => level.rank === choice.levelRank)
+      : undefined
+
+  function submit() {
+    if (!choice) return
+    move.mutate(
+      {
+        pageId: page.id,
+        target: {
+          projectId: choice.projectId !== project.id ? choice.projectId : undefined,
+          parentId: choice.parentId,
+          beforeId: null,
+        },
+      },
+      {
+        onSuccess: () => {
+          notify({ title: t('move.moved', { title, destination: choice.name }) })
+          onClose()
+        },
+      },
+    )
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-120 flex-col">
+        <DialogHeader title={t('move.title', { title })} />
+        <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
+          <DialogDescription>{t('move.lead')}</DialogDescription>
+          {move.isError ? <FormAlert>{errorMessage(move.error)}</FormAlert> : null}
+          {projects.isPending ? (
+            <Skeleton className="h-24" />
+          ) : (
+            <RadioGroup.Root
+              aria-label={t('move.destination')}
+              value={choice ? JSON.stringify(choice) : ''}
+              onValueChange={(value) => setChoice(JSON.parse(value) as Destination)}
+              className="grid gap-3"
+            >
+              {targets.map((target) => {
+                const top: Destination = {
+                  projectId: target.id,
+                  parentId: null,
+                  name: target.name,
+                  levelRank: null,
+                }
+                return (
+                  <div key={target.id} className="grid">
+                    <Option
+                      destination={top}
+                      current={current === keyOf(target.id, null)}
+                      depth={0}
+                      icon={<Avatar name={target.name} size="xs" shape="square" decorative />}
+                      label={t('move.topLevel', { project: target.name })}
+                    />
+                    <Choices
+                      projectId={target.id}
+                      parentId={null}
+                      depth={1}
+                      excludeId={page.id}
+                      current={current}
+                    />
+                  </div>
+                )
+              })}
+            </RadioGroup.Root>
+          )}
+          {raisedTo ? (
+            <Callout tone="warning">
+              {t('move.raised', { level: levelName(raisedTo, tCommon) })}
+            </Callout>
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button>{t('move.cancel')}</Button>
+          </DialogClose>
+          <Button
+            variant="primary"
+            onClick={submit}
+            loading={move.isPending}
+            disabled={!choice || keyOf(choice.projectId, choice.parentId) === current}
+          >
+            {t('move.submit')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function Choices({
+  projectId,
+  parentId,
+  depth,
+  excludeId,
+  current,
+}: {
+  projectId: string
+  parentId: string | null
+  depth: number
+  excludeId: string
+  current: string
+}) {
+  const { t } = useTranslation('pages')
+  const children = usePageChildren(projectId, parentId)
+  if (children.isPending) return <Skeleton className="my-1 ml-8 w-1/2" />
+  if (children.isError) {
+    return <p className="ml-8 text-xs text-danger-text">{t('tree.loadFailed')}</p>
+  }
+  return children.data
+    .filter((page) => page.id !== excludeId)
+    .map((page) => {
+      const name = page.title || t('untitled')
+      return (
+        <ChoiceRow
+          key={page.id}
+          page={page}
+          name={name}
+          projectId={projectId}
+          depth={depth}
+          excludeId={excludeId}
+          current={current}
+        />
+      )
+    })
+}
+
+function ChoiceRow({
+  page,
+  name,
+  projectId,
+  depth,
+  excludeId,
+  current,
+}: {
+  page: PageNode
+  name: string
+  projectId: string
+  depth: number
+  excludeId: string
+  current: string
+}) {
+  const { t } = useTranslation('pages')
+  const [open, setOpen] = useState(false)
+  const Icon = KIND_ICONS[page.kind]
+  const Chevron = open ? ChevronDown : ChevronRight
+  return (
+    <>
+      <Option
+        destination={{ projectId, parentId: page.id, name, levelRank: page.level_rank }}
+        current={current === keyOf(projectId, page.id)}
+        depth={depth}
+        icon={<Icon aria-hidden className="text-fg-subtle" />}
+        label={name}
+        toggle={
+          page.has_children ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={t(open ? 'tree.collapse' : 'tree.expand', { name })}
+              onClick={() => setOpen(!open)}
+              className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-xs text-fg-subtle hover:bg-muted hover:text-fg"
+            >
+              <Chevron aria-hidden className="size-3.5" />
+            </button>
+          ) : (
+            <span className="size-5 shrink-0" />
+          )
+        }
+      />
+      {open ? (
+        <Choices
+          projectId={projectId}
+          parentId={page.id}
+          depth={depth + 1}
+          excludeId={excludeId}
+          current={current}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function Option({
+  destination,
+  current,
+  depth,
+  icon,
+  label,
+  toggle,
+}: {
+  destination: Destination
+  current: boolean
+  depth: number
+  icon: ReactNode
+  label: string
+  toggle?: ReactNode
+}) {
+  const { t } = useTranslation('pages')
+  return (
+    <div className="flex items-center gap-1" style={{ paddingLeft: depth * 18 }}>
+      {toggle ?? (depth > 0 ? <span className="size-5 shrink-0" /> : null)}
+      <label
+        className={cn(
+          'flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-md text-fg',
+          'hover:bg-subtle has-data-[state=checked]:bg-secondary-soft has-data-[state=checked]:font-semibold',
+        )}
+      >
+        <RadioGroup.Item
+          value={JSON.stringify(destination)}
+          className="grid size-4 shrink-0 cursor-pointer place-items-center rounded-full border-[1.5px] border-border-control bg-surface data-[state=checked]:border-secondary"
+        >
+          <RadioGroup.Indicator className="size-2 rounded-full bg-secondary" />
+        </RadioGroup.Item>
+        {icon}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {current ? <span className="text-xs text-fg-subtle">{t('move.current')}</span> : null}
+      </label>
+    </div>
+  )
+}
