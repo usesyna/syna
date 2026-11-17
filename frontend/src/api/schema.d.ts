@@ -3762,9 +3762,33 @@ export interface paths {
      * @description The review inbox of the projects the caller can edit, newest first.
      *
      *     It holds the facts waiting for approval, with an excerpt of their evidence,
-     *     and the items somebody reported as wrong or outdated.
+     *     and the items somebody reported as wrong or outdated. With `project_id`,
+     *     only that project's: a project the caller cannot edit gives an empty inbox.
      */
     get: operations['list_memory_review']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/review/count': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Count Memory Review
+     * @description How many entries wait in the caller's review inbox, as the inbox lists them.
+     *
+     *     Only what the caller manages is counted, so the number says nothing about
+     *     what they cannot see. It stops at the cap.
+     */
+    get: operations['count_memory_review']
     put?: never
     post?: never
     delete?: never
@@ -5707,6 +5731,8 @@ export interface paths {
     /**
      * Get Automation Overview
      * @description Rules the caller can see with their last run and failures, and the model budget.
+     *
+     *     With `project_id`, only the rules that act in that project, as in the list.
      */
     get: operations['get_automation_overview']
     put?: never
@@ -5728,8 +5754,10 @@ export interface paths {
      * List Automation Rules
      * @description The rules on content the caller can read; default rules first.
      *
-     *     The default rules of a workspace created before automations existed are
-     *     created on first use.
+     *     With `project_id`, the rules that act in that project: its own, and the
+     *     workspace-wide rules not limited to other projects. A project the caller
+     *     cannot reach is not found. The default rules of a workspace created before
+     *     automations existed are created on first use.
      */
     get: operations['list_automation_rules']
     put?: never
@@ -14687,6 +14715,14 @@ export interface components {
     ReviewBatchResult: {
       /** Results */
       results: components['schemas']['ReviewBatchOutcome'][]
+    }
+    /** ReviewCount */
+    ReviewCount: {
+      /**
+       * Count
+       * @description Entries waiting in the inbox, at most 1000.
+       */
+      count: number
     }
     /**
      * ReviewDecision
@@ -29369,6 +29405,47 @@ export interface operations {
       }
     }
   }
+  count_memory_review: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+        project_id?: string | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReviewCount']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   review_memory_facts: {
     parameters: {
       query?: never
@@ -36011,7 +36088,9 @@ export interface operations {
   }
   get_automation_overview: {
     parameters: {
-      query?: never
+      query?: {
+        project_id?: string | null
+      }
       header?: never
       path: {
         workspace_id: string
@@ -36038,6 +36117,15 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
       /** @description The request is not valid. */
       422: {
         headers: {
@@ -36051,7 +36139,9 @@ export interface operations {
   }
   list_automation_rules: {
     parameters: {
-      query?: never
+      query?: {
+        project_id?: string | null
+      }
       header?: never
       path: {
         workspace_id: string
@@ -36071,6 +36161,15 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }

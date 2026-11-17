@@ -37,6 +37,7 @@ import {
 } from './draft'
 import { ActionEditor, ConditionsEditor, TriggerEditor } from './PartEditors'
 import { ruleScopes } from './parts'
+import { paths } from '@/lib/paths'
 import { automationPaths } from './paths'
 import type { Part, SentenceContext } from './sentence'
 import { describeRule, modeOf, ruleName, usesConditions } from './sentence'
@@ -214,6 +215,13 @@ function Editor({
   }
 
   const pending = create.isPending || update.isPending
+  // A new rule started from a project's tab goes back there when cancelled.
+  const startedIn = rule ? undefined : projects.find((project) => project.id === requested)
+  const back = rule
+    ? automationPaths.rule(workspace.slug, rule.id)
+    : startedIn
+      ? paths.projectTab(workspace.slug, startedIn.slug, 'automations')
+      : automationPaths.home(workspace.slug)
   const general = problemFor('general')
   const scopeLabel = (scope: string | null) =>
     scope === null
@@ -234,15 +242,7 @@ function Editor({
     >
       <TopBarSlot slot="actions">
         <Button asChild size="sm" variant="ghost">
-          <Link
-            to={
-              rule
-                ? automationPaths.rule(workspace.slug, rule.id)
-                : automationPaths.home(workspace.slug)
-            }
-          >
-            {t('editor.cancel')}
-          </Link>
+          <Link to={back}>{t('editor.cancel')}</Link>
         </Button>
         <Button type="submit" form="rule-form" size="sm" variant="primary" loading={pending}>
           {rule ? t('editor.save') : t('editor.create')}

@@ -1,11 +1,18 @@
+import type { RouteObject } from 'react-router'
 import type { FeatureRoutes } from '@/app/featureRoutes'
 
-export default {
+const automations: RouteObject = {
+  path: 'automations',
+  lazy: async () => ({ Component: (await import('./AutomationsPage')).AutomationsPage }),
+}
+
+/**
+ * Automations are a tab of "All projects" (with a rule and its editor) and of
+ * each project: the projects feature mounts these routes.
+ */
+export const automationsTool = {
   workspace: [
-    {
-      path: 'automations',
-      lazy: async () => ({ Component: (await import('./AutomationsPage')).AutomationsPage }),
-    },
+    automations,
     {
       path: 'automations/new',
       lazy: async () => ({ Component: (await import('./RuleEditorPage')).RuleEditorPage }),
@@ -19,4 +26,7 @@ export default {
       lazy: async () => ({ Component: (await import('./RuleEditorPage')).RuleEditorPage }),
     },
   ],
-} satisfies FeatureRoutes
+  project: [automations],
+} satisfies { workspace: RouteObject[]; project: RouteObject[] }
+
+export default {} satisfies FeatureRoutes

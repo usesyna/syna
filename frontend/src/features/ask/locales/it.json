@@ -201,6 +201,8 @@
     "emptyOtherBody": "Le domande che segni come risolte o archivi restano qui, nel caso servano di nuovo.",
     "forbiddenTitle": "Per amministratori ed editor",
     "forbiddenBody": "Le domande senza risposta sono visibili agli amministratori dello spazio e agli editor di ciascun progetto. Chiedi a un amministratore se ti servono.",
-    "backToAsk": "Torna a Chiedi a Syna"
+    "backToAsk": "Torna a Chiedi a Syna",
+    "backToProject": "Torna al progetto",
+    "emptyBodyProject": "Quando Chiedi a Syna non sa rispondere a una domanda su {{name}}, o qualcuno segna una risposta come non utile, la domanda compare qui così puoi colmare la lacuna."
   }
 }

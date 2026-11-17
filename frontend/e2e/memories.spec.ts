@@ -63,7 +63,7 @@ test.afterAll(async () => {
 
 test('the list shows imported items, filters by source and opens one from the keyboard', async () => {
   await page.goto(`/w/${WORKSPACE}/memories`)
-  await expect(page.getByRole('heading', { name: 'Memories', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Memories', level: 2 })).toBeVisible()
   const list = page.getByRole('list', { name: 'Memories' })
   await expect(list.getByRole('link', { name: /ATL-142 Rotate the signing keys/ })).toBeVisible()
   await expect(list.getByRole('link', { name: /Add OIDC provider/ })).toBeVisible()
@@ -141,7 +141,7 @@ test('move a memory to the trash, undo, then restore it from the trash', async (
   await page.getByRole('menuitem', { name: 'Move to trash' }).click()
 
   await page.getByRole('link', { name: 'Trash' }).click()
-  await expect(page.getByRole('heading', { name: 'Trash', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Trash', level: 2 })).toBeVisible()
   await expect(page.getByText(/deleted for good 30 days after/)).toBeVisible()
   const trash = page.getByRole('list', { name: 'Trash' })
   await trash
@@ -169,7 +169,7 @@ test('report a problem from the detail page', async () => {
 
 test('the review inbox is a keyboard flow with undo', async () => {
   await page.goto(`/w/${WORKSPACE}/review`)
-  await expect(page.getByRole('heading', { name: 'Review inbox', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Review inbox', level: 2 })).toBeVisible()
   await expect(page.getByText('6 left')).toBeVisible()
 
   // The newest entries are the reports; move to the first fact.

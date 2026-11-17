@@ -4,10 +4,10 @@
     "label": "Workspace settings",
     "general": "General",
     "people": "People",
-    "projects": "Projects",
     "access": "Access",
     "levels": "Levels",
     "models": "Models and usage",
+    "agents": "Connect an agent",
     "data": "Data",
     "sharing": "Sharing",
     "activity": "Activity",
@@ -32,18 +32,8 @@
     "securityLead": "Rules for how people reach this workspace."
   },
   "projects": {
-    "title": "Projects",
-    "lead": "Who can see each project, the level new content starts at, and what happens to the facts Syna extracts. Open a project to change it or to manage its members.",
-    "create": "New project",
-    "name": "Project",
-    "visibility": "Who can see it",
-    "level": "New content starts at",
-    "review": "Extracted facts",
-    "default": "Default",
     "everyone": "Everyone in the workspace",
-    "private": "Only its members",
-    "auto": "Used right away",
-    "queue": "Reviewed first"
+    "private": "Only its members"
   },
   "project": {
     "lead": "Change who can open this project and how its content starts out. Owners and admins of the workspace can always open it.",
@@ -107,7 +97,9 @@
     "everyoneAdded": "Every member of the workspace is already listed here.",
     "addSubmit": "Add to project",
     "added": "{{name}} added to {{project}}",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "forbiddenTitle": "Only the people who manage this project can change it",
+    "forbiddenBody": "A project's settings decide who can open it and where its content starts out. Ask one of its admins, or a workspace admin, if something needs changing."
   },
   "access": {
     "title": "Access",

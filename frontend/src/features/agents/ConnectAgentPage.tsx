@@ -7,12 +7,12 @@ import { errorMessage } from '@/api/errors'
 import { queryKeys, useMe, useWorkspaces } from '@/api/hooks'
 import { FormAlert } from '@/components/FormAlert'
 import { LoadError } from '@/components/LoadError'
-import { Page } from '@/components/Page'
 import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { TwoStepConfirmProvider } from '@/features/account/confirmation'
 import { useTokens } from '@/features/account/tokens'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { SettingsPage } from '@/features/settings/SettingsPage'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { AgentLimits } from './AgentLimits'
 import { agentKeys, useClientConfig } from './api'
 import { ClientStep } from './ClientStep'
@@ -22,14 +22,16 @@ import { TokenStep } from './TokenStep'
 import type { TokenChoice } from './TokenStep'
 import { TryStep } from './TryStep'
 
-/** Three calm steps from nothing to an assistant that searches the company's knowledge. */
+/**
+ * `settings/agents`: three calm steps from nothing to an assistant that searches the
+ * company's knowledge, as a section of the workspace settings.
+ */
 export function ConnectAgentPage() {
   const { t } = useTranslation('agents')
-  usePageTitle(t('title'))
   const config = useClientConfig()
 
   return (
-    <Page title={t('title')} lead={t('lead')}>
+    <SettingsPage title={t('title')} lead={t('lead')}>
       {config.isPending ? (
         <div aria-busy className="grid gap-4 py-2">
           <Skeleton className="w-1/2" />
@@ -46,7 +48,7 @@ export function ConnectAgentPage() {
           <Steps url={config.data.url} />
         </TwoStepConfirmProvider>
       )}
-    </Page>
+    </SettingsPage>
   )
 }
 

@@ -11,13 +11,9 @@ export default {
           lazy: async () => ({ Component: (await import('./GeneralPage')).GeneralPage }),
         },
         {
-          path: 'projects',
-          lazy: async () => ({ Component: (await import('./ProjectsPage')).ProjectsPage }),
-        },
-        {
-          path: 'projects/:project',
+          path: 'agents',
           lazy: async () => ({
-            Component: (await import('./ProjectSettingsPage')).ProjectSettingsPage,
+            Component: (await import('@/features/agents/ConnectAgentPage')).ConnectAgentPage,
           }),
         },
         {
@@ -60,6 +56,15 @@ export default {
           }),
         },
       ],
+    },
+    // Projects have their own page now: the old settings addresses lead there.
+    {
+      path: 'settings/projects',
+      lazy: async () => ({ Component: (await import('./redirects')).ToAllProjects }),
+    },
+    {
+      path: 'settings/projects/:project',
+      lazy: async () => ({ Component: (await import('./redirects')).ToProjectSettings }),
     },
   ],
 } satisfies FeatureRoutes

@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 from sqlalchemy import ColumnElement, Select, and_, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import permissions
+from syna import limits, permissions
 from syna.auth.principal import PrincipalDep
 from syna.automations import service as automations
 from syna.db import SessionDep
@@ -48,9 +48,11 @@ from syna.memory.schemas import (
     ReviewBatch,
     ReviewBatchOutcome,
     ReviewBatchResult,
+    ReviewCount,
     ReviewEntry,
     ReviewPage,
     ReviewRequest,
+    ScopeFilters,
     VerifiedUpdate,
     rule_ids_of,
 )
@@ -392,17 +394,14 @@ async def list_memory_trash(
 # --- Review -----------------------------------------------------------------
 
 
-@router.get("/memory/review")
-async def list_memory_review(
-    filters: Annotated[PageFilters, Query()], principal: PrincipalDep, session: SessionDep
-) -> ReviewPage:
-    """The review inbox of the projects the caller can edit, newest first.
-
-    It holds the facts waiting for approval, with an excerpt of their evidence,
-    and the items somebody reported as wrong or outdated.
-    """
+def _review_inbox(
+    principal: permissions.Principal,
+    workspace_id: uuid.UUID | None,
+    project_id: uuid.UUID | None,
+) -> tuple[Select[tuple[MemoryItem]], ColumnElement]:
+    """The entries of the review inbox the caller manages, and when each was last raised."""
     scope = permissions.access_scope_cte(
-        principal, workspace_id=filters.workspace_id, project_id=filters.project_id
+        principal, workspace_id=workspace_id, project_id=project_id
     )
     reported_at = (
         select(func.max(MemoryReport.created_at))
@@ -417,13 +416,21 @@ async def list_memory_review(
             or_(MemoryItem.review_status == ReviewStatus.PENDING, reported_at.is_not(None)),
         )
     )
-    items, next_cursor = await _page(
-        session,
-        stmt,
-        func.coalesce(reported_at, MemoryItem.created_at),
-        filters.cursor,
-        filters.limit,
-    )
+    return stmt, func.coalesce(reported_at, MemoryItem.created_at)
+
+
+@router.get("/memory/review")
+async def list_memory_review(
+    filters: Annotated[PageFilters, Query()], principal: PrincipalDep, session: SessionDep
+) -> ReviewPage:
+    """The review inbox of the projects the caller can edit, newest first.
+
+    It holds the facts waiting for approval, with an excerpt of their evidence,
+    and the items somebody reported as wrong or outdated. With `project_id`,
+    only that project's: a project the caller cannot edit gives an empty inbox.
+    """
+    stmt, raised_at = _review_inbox(principal, filters.workspace_id, filters.project_id)
+    items, next_cursor = await _page(session, stmt, raised_at, filters.cursor, filters.limit)
     item_ids = [item.id for item in items]
     shown = await _items_out(session, principal, items)
     evidence = await access.evidence_of(session, principal, item_ids)
@@ -446,6 +453,21 @@ async def list_memory_review(
         ],
         next_cursor=next_cursor,
     )
+
+
+@router.get("/memory/review/count")
+async def count_memory_review(
+    filters: Annotated[ScopeFilters, Query()], principal: PrincipalDep, session: SessionDep
+) -> ReviewCount:
+    """How many entries wait in the caller's review inbox, as the inbox lists them.
+
+    Only what the caller manages is counted, so the number says nothing about
+    what they cannot see. It stops at the cap.
+    """
+    stmt, _ = _review_inbox(principal, filters.workspace_id, filters.project_id)
+    capped = stmt.with_only_columns(MemoryItem.id).limit(limits.REVIEW_COUNT_MAX).subquery()
+    count = await session.scalar(select(func.count()).select_from(capped))
+    return ReviewCount(count=count or 0)
 
 
 @router.post("/memory/items/{item_id}/review")

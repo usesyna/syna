@@ -30,7 +30,8 @@ import { HealthFrame } from '@/features/health/HealthFrame'
 import { invalidatePages, pageKeys, usePage } from '@/features/pages/api'
 import { pagePaths } from '@/features/pages/paths'
 import { canEdit } from '@/features/pages/roles'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { formatRelative } from '@/lib/format'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -43,12 +44,15 @@ export function UnansweredPage() {
   const workspace = useCurrentWorkspace()
   const projects = useProjects(workspace.id)
   const [status, setStatus] = useState<UnansweredStatus>('open')
-  const [projectId, setProjectId] = useState('')
-  usePageTitle({ label: t('title'), href: paths.ask(workspace.slug) }, t('health.title'))
+  const scope = useProjectScope()
+  const [chosen, setChosen] = useState('')
+  // In a project's tab the questions are its own.
+  const projectId = scope?.id ?? chosen
+  useScopedTitle(t('health.title'))
 
   const isAdmin = isAdminRole(workspace.role)
   const editable = (projects.data ?? []).filter((project) => canEdit(project.role))
-  const allowed = isAdmin || editable.length > 0
+  const allowed = isAdmin || (scope ? canEdit(scope.role) : editable.length > 0)
   const list = useUnanswered(
     workspace.id,
     { status, projectId: projectId || undefined },
@@ -65,7 +69,11 @@ export function UnansweredPage() {
           description={t('health.forbiddenBody')}
           actions={
             <Button asChild variant="primary">
-              <Link to={paths.ask(workspace.slug)}>{t('health.backToAsk')}</Link>
+              <Link
+                to={scope ? paths.project(workspace.slug, scope.slug) : paths.ask(workspace.slug)}
+              >
+                {scope ? t('health.backToProject') : t('health.backToAsk')}
+              </Link>
             </Button>
           }
         />
@@ -73,11 +81,11 @@ export function UnansweredPage() {
     )
   }
 
-  const filterProjects = isAdmin ? (projects.data ?? []) : editable
+  const filterProjects = scope ? [] : isAdmin ? (projects.data ?? []) : editable
 
   return (
     <HealthFrame title={t('health.title')} lead={t('health.lead')}>
-      <p className="-mt-4 mb-6 flex items-start gap-2 text-sm text-fg-subtle">
+      <p className="-mt-2 mb-6 flex items-start gap-2 text-sm text-fg-subtle">
         <ShieldCheck aria-hidden className={`${iconSm} mt-0.5 shrink-0`} />
         {t('health.anonymous')}
       </p>
@@ -95,8 +103,8 @@ export function UnansweredPage() {
         {filterProjects.length > 1 ? (
           <Select
             aria-label={t('health.project')}
-            value={projectId}
-            onChange={(event) => setProjectId(event.target.value)}
+            value={chosen}
+            onChange={(event) => setChosen(event.target.value)}
             className="w-auto min-w-44"
           >
             <option value="">{isAdmin ? t('health.allProjects') : t('health.myProjects')}</option>
@@ -134,7 +142,13 @@ export function UnansweredPage() {
           titleAs="h2"
           className="mt-8"
           title={status === 'open' ? t('health.emptyTitle') : t('health.emptyOther')}
-          description={status === 'open' ? t('health.emptyBody') : t('health.emptyOtherBody')}
+          description={
+            status !== 'open'
+              ? t('health.emptyOtherBody')
+              : scope
+                ? t('health.emptyBodyProject', { name: scope.name })
+                : t('health.emptyBody')
+          }
         />
       )}
     </HealthFrame>

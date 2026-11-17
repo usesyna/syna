@@ -9,7 +9,8 @@
   "forbidden": {
     "title": "Per editor e amministratori",
     "body": "La salute della conoscenza è visibile agli editor e agli amministratori di uno spazio di lavoro, che si occupano di mantenerne affidabili le pagine.",
-    "back": "Torna alla home"
+    "back": "Torna alla home",
+    "backProject": "Torna al progetto"
   },
   "untitled": "Senza titolo",
   "pages": {
@@ -41,7 +42,9 @@
     "showing": "{{shown}} di {{total}}",
     "emptyTitle": "Tutto aggiornato",
     "emptyBody_one": "Nessuna pagina è rimasta un giorno senza modifiche né revisioni.",
-    "emptyBody_other": "Nessuna pagina è rimasta {{count}} giorni senza modifiche né revisioni. Compariranno qui quando succederà."
+    "emptyBody_other": "Nessuna pagina è rimasta {{count}} giorni senza modifiche né revisioni. Compariranno qui quando succederà.",
+    "emptyBodyProject_one": "Nessuna pagina di {{name}} è rimasta un giorno senza modifiche né revisioni.",
+    "emptyBodyProject_other": "Nessuna pagina di {{name}} è rimasta {{count}} giorni senza modifiche né revisioni. Compariranno qui quando succederà."
   },
   "line": {
     "reviewed": "Rivista {{time}}",

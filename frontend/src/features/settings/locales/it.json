@@ -4,10 +4,10 @@
     "label": "Impostazioni dello spazio di lavoro",
     "general": "Generali",
     "people": "Persone",
-    "projects": "Progetti",
     "access": "Accessi",
     "levels": "Livelli",
     "models": "Modelli e consumi",
+    "agents": "Collega un agente",
     "data": "Dati",
     "sharing": "Condivisione",
     "activity": "Attività",
@@ -32,18 +32,8 @@
     "securityLead": "Le regole con cui le persone accedono a questo spazio di lavoro."
   },
   "projects": {
-    "title": "Progetti",
-    "lead": "Chi può vedere ogni progetto, il livello da cui parte il nuovo contenuto e cosa succede ai fatti estratti da Syna. Apri un progetto per modificarlo o per gestirne i membri.",
-    "create": "Nuovo progetto",
-    "name": "Progetto",
-    "visibility": "Chi può vederlo",
-    "level": "Il nuovo contenuto parte da",
-    "review": "Fatti estratti",
-    "default": "Predefinito",
     "everyone": "Tutto lo spazio di lavoro",
-    "private": "Solo i suoi membri",
-    "auto": "Usati subito",
-    "queue": "Rivisti prima"
+    "private": "Solo i suoi membri"
   },
   "project": {
     "lead": "Decidi chi può aprire questo progetto e da che livello parte il suo contenuto. Proprietari e amministratori dello spazio di lavoro possono sempre aprirlo.",
@@ -107,7 +97,9 @@
     "everyoneAdded": "Tutti i membri dello spazio di lavoro sono già elencati qui.",
     "addSubmit": "Aggiungi al progetto",
     "added": "{{name}} aggiunto a {{project}}",
-    "cancel": "Annulla"
+    "cancel": "Annulla",
+    "forbiddenTitle": "Solo chi gestisce questo progetto può modificarlo",
+    "forbiddenBody": "Le impostazioni di un progetto decidono chi può aprirlo e da che livello parte il suo contenuto. Se serve cambiare qualcosa, chiedi a uno dei suoi amministratori o a un amministratore dello spazio di lavoro."
   },
   "access": {
     "title": "Accessi",

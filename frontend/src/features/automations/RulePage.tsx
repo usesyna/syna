@@ -32,6 +32,7 @@ import type { Rule, Run } from './api'
 import { useDeleteRule, useRule, useRuns, useRunNow } from './api'
 import { DeleteDialog, RestoreDialog } from './AutomationsPage'
 import { RuleMarkers, SentenceView, StateLabel, StateNote } from './parts'
+import { paths } from '@/lib/paths'
 import { automationPaths } from './paths'
 import { describeRule, ruleName } from './sentence'
 import { formatRun } from './schedule'
@@ -118,7 +119,17 @@ function RuleDetail({ rule, name }: { rule: Rule; name: string }) {
             {t('title')}
           </Link>
           <span aria-hidden> / </span>
-          <span>{project ? project.name : t('scope.workspace')}</span>
+          {project ? (
+            // Back to the project's own Automations tab.
+            <Link
+              to={paths.projectTab(workspace.slug, project.slug, 'automations')}
+              className="hover:text-fg hover:underline"
+            >
+              {project.name}
+            </Link>
+          ) : (
+            <span>{t('scope.workspace')}</span>
+          )}
         </>
       }
       title={

@@ -23,7 +23,6 @@
     "created": "Progetto “{{name}}” creato"
   },
   "home": {
-    "eyebrow": "Progetto",
     "default": "Ogni spazio di lavoro parte con questo progetto. Usalo per tutto ciò che non appartiene a un progetto più specifico.",
     "everyone": "Tutti nello spazio di lavoro",
     "private": "Privato",
@@ -36,8 +35,31 @@
     "emptyBody": "Qui troverai le pagine e i database di questo progetto, insieme alle fonti che lo alimentano.",
     "source": "Collega una fonte",
     "ask": "Chiedi a Syna",
-    "notFound": "Questo progetto non esiste, oppure non hai accesso.",
-    "settings": "Impostazioni del progetto",
     "askAbout": "Chiedi su questo progetto"
+  },
+  "tabs": {
+    "projectLabel": "Sezioni di {{name}}",
+    "allLabel": "Sezioni di tutti i progetti",
+    "overview": "Panoramica",
+    "review": "Da revisionare",
+    "memories": "Ricordi",
+    "automations": "Automazioni",
+    "health": "Salute",
+    "graph": "Grafo",
+    "settings": "Impostazioni",
+    "reviewWaiting_one": "{{count}} in attesa",
+    "reviewWaiting_other": "{{count}} in attesa"
+  },
+  "all": {
+    "title": "Tutti i progetti",
+    "count_one": "{{formatted}} progetto che puoi aprire",
+    "count_other": "{{formatted}} progetti che puoi aprire",
+    "create": "Nuovo progetto",
+    "default": "Predefinito",
+    "toReview_one": "{{count}} da revisionare",
+    "toReview_other": "{{count}} da revisionare",
+    "emptyTitle": "Ancora nessun progetto da aprire",
+    "emptyBody": "Un progetto raccoglie le pagine e le fonti di un argomento, un team o un cliente. Crea il primo per cominciare.",
+    "emptyBodyMember": "Non sei ancora stato aggiunto a nessun progetto. Può aggiungerti un proprietario o un amministratore dello spazio di lavoro."
   }
 }

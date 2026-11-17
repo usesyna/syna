@@ -15,7 +15,9 @@ import { UploadDialog } from '@/features/files/UploadDialog'
 import type { Arrival } from '@/features/files/UploadDialog'
 import { DockedPanel } from '@/features/shell/DockedPanel'
 import { useShell } from '@/features/shell/ShellContext'
-import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { canEditIn } from '@/features/pages/roles'
+import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
+import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
 import { paths } from '@/lib/paths'
@@ -40,9 +42,15 @@ export function MemoriesPage() {
   const me = useMe().data
   const invalidate = useInvalidateMemory()
   const [params, setParams] = useSearchParams()
-  const filters = readFilters(params)
+  const scope = useProjectScope()
+  // In a project's tab the list is fixed to it: the other filters are the person's own.
+  const ownFilters: MemoryFilters = scope
+    ? { ...readFilters(params), project: undefined }
+    : readFilters(params)
+  const filters: MemoryFilters = scope ? { ...ownFilters, project: scope.slug } : ownFilters
   const selectedId = params.get('item')
-  const writable = useWritableProjects(workspace)
+  const allWritable = useWritableProjects(workspace)
+  const writable = scope ? (canEditIn(scope) ? [scope] : []) : allWritable
   // The list scrolls with the sheet, under the top bar; the detail opens in the docked panel.
   const scroller = useShell().scrollElement
   const [writing, setWriting] = useState(false)
@@ -52,7 +60,7 @@ export function MemoriesPage() {
   const [showKeys, setShowKeys] = useState(false)
   const [undo, setUndo] = useState<UndoMessage | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
-  usePageTitle(t('title'))
+  useScopedTitle(t('title'))
 
   const list = useMemoryItems(workspace, filters, me?.user.id)
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = list
@@ -96,7 +104,9 @@ export function MemoriesPage() {
   })
 
   const setFilters = (next: MemoryFilters) =>
-    setParams(writeFilters(params, next), { replace: true })
+    setParams(writeFilters(params, scope ? { ...next, project: undefined } : next), {
+      replace: true,
+    })
 
   const panelHref = (itemId: string) => {
     const next = new URLSearchParams(params)
@@ -229,20 +239,20 @@ export function MemoriesPage() {
         {/* The text filter sits beside the title while both fit, so the chips keep one row. */}
         <header className="flex flex-wrap items-start gap-x-8 gap-y-4 px-4 pt-4 sm:px-8 sm:pt-6">
           <div className="min-w-0 flex-[1_1_22rem]">
-            <h1 className="font-display text-3xl leading-tight font-bold tracking-display">
-              {t('title')}
-            </h1>
-            <p className="mt-1.5 max-w-[62ch] text-fg-muted max-sm:hidden">{t('leadShort')}</p>
+            <h2 className="sr-only">{t('title')}</h2>
+            <p className="max-w-[62ch] text-fg-muted max-sm:hidden sm:mt-1.5">
+              {scope ? t('leadProject', { name: scope.name }) : t('leadShort')}
+            </p>
           </div>
           <FilterSearch
-            filters={filters}
+            filters={ownFilters}
             onChange={setFilters}
             searchRef={searchRef}
             className="w-full sm:mt-1.5 sm:w-60"
           />
         </header>
         <div className="px-4 pt-4 pb-4 sm:px-8 sm:pt-5">
-          <FilterBar filters={filters} onChange={setFilters} />
+          <FilterBar filters={ownFilters} onChange={setFilters} fixedProject={Boolean(scope)} />
         </div>
 
         {list.isPending ? (
@@ -269,7 +279,7 @@ export function MemoriesPage() {
               hrefFor={hrefFor}
               scrollElement={scroller}
               onEndReached={loadMore}
-              count={t(hasFilters(filters) ? 'list.matches' : 'list.count', {
+              count={t(hasFilters(ownFilters) ? 'list.matches' : 'list.count', {
                 count: list.items.length,
                 shown: hasNextPage
                   ? `${formatNumber(list.items.length, i18n.language)}+`
@@ -290,7 +300,7 @@ export function MemoriesPage() {
               )}
             </footer>
           </div>
-        ) : hasFilters(filters) ? (
+        ) : hasFilters(ownFilters) ? (
           <NoMatches onClear={() => setFilters({})} searching={Boolean(filters.q)} />
         ) : (
           <FirstRun
@@ -342,13 +352,14 @@ function FirstRun({
   const { t } = useTranslation('memories')
   const { t: tFiles } = useTranslation('files')
   const workspace = useCurrentWorkspace()
+  const scope = useProjectScope()
   return (
     <div className="border-t border-border px-4 py-12 sm:px-8">
       <div className="grid max-w-(--measure) gap-8">
         <EmptyState
-          titleAs="h2"
-          title={t('empty.title')}
-          description={t('empty.body')}
+          titleAs="h3"
+          title={scope ? t('empty.projectTitle') : t('empty.title')}
+          description={scope ? t('empty.projectBody', { name: scope.name }) : t('empty.body')}
           actions={
             <>
               {canWrite ? (

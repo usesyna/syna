@@ -175,10 +175,28 @@ async def readable_rule_names(
     return names
 
 
+def applies_to(rule: AutomationRule, project_id: uuid.UUID) -> bool:
+    """Whether a rule acts in a project: its own, or a workspace-wide one not limited elsewhere."""
+    if rule.project_id is not None:
+        return rule.project_id == project_id
+    limited = (rule.conditions or {}).get("project_ids") or []
+    return not limited or str(project_id) in {str(item) for item in limited}
+
+
 async def list_rules(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    *,
+    project_id: uuid.UUID | None = None,
 ) -> list[RuleAccess]:
+    """The rules the caller can see; with ``project_id``, those that act in that project.
+
+    A project the caller cannot reach is not found, like one that does not exist.
+    """
     reach = await _Reach.of(session, principal, workspace_id)
+    if project_id is not None and project_id not in reach.projects:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "project.not_found", "Project not found")
     rules = await session.scalars(
         select(AutomationRule)
         .where(AutomationRule.workspace_id == workspace_id)
@@ -187,7 +205,8 @@ async def list_rules(
     return [
         RuleAccess(rule, reach.edits(rule))
         for rule in rules
-        if await reach.sees(session, principal, rule)
+        if (project_id is None or applies_to(rule, project_id))
+        and await reach.sees(session, principal, rule)
     ]
 
 
@@ -780,9 +799,13 @@ async def list_runs(
 
 
 async def overview(
-    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    *,
+    project_id: uuid.UUID | None = None,
 ) -> AutomationOverview:
-    visible = await list_rules(session, principal, workspace_id)
+    visible = await list_rules(session, principal, workspace_id, project_id=project_id)
     ready = await model_configured(session, workspace_id)
     since = datetime.now(UTC) - timedelta(days=1)
     await permissions.require_workspace_access(session, principal, workspace_id)

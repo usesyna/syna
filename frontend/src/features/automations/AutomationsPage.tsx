@@ -22,8 +22,10 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { useShortcuts } from '@/features/memories/keys'
 import { pagePaths } from '@/features/pages/paths'
-import { SourcesFrame, When, gutter, useNow } from '@/features/sources/parts'
-import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { When, gutter, useNow } from '@/features/sources/parts'
+import { canEditIn } from '@/features/pages/roles'
+import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
+import { TopBarSlot, useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatCost, formatNumber } from '@/lib/format'
 import { paths } from '@/lib/paths'
@@ -49,14 +51,17 @@ export function AutomationsPage() {
   const { t } = useTranslation('automations')
   const workspace = useCurrentWorkspace()
   const navigate = useNavigate()
-  const rules = useRules(workspace.id)
+  const scope = useProjectScope()
+  const rules = useRules(workspace.id, scope?.id)
   const projects = useProjects(workspace.id).data ?? []
   const admin = isAdminRole(workspace.role)
-  const overview = useOverview(workspace.id)
-  const canCreate = ruleScopes(workspace, projects).length > 0
+  const overview = useOverview(workspace.id, true, scope?.id)
+  // In a project, its editors write its rules; a new rule starts scoped to it.
+  const canCreate = scope ? canEditIn(scope) : ruleScopes(workspace, projects).length > 0
+  const createPath = automationPaths.create(workspace.slug, scope?.id)
   const ctx = useSentenceContext(workspace, rules.data ?? [])
-  usePageTitle(t('title'))
-  useShortcuts({ c: () => void navigate(automationPaths.create(workspace.slug)) }, canCreate)
+  useScopedTitle(t('title'))
+  useShortcuts({ c: () => void navigate(createPath) }, canCreate)
 
   const list = rules.data ?? []
   const stats = new Map((overview.data?.rules ?? []).map((rule) => [rule.id, rule]))
@@ -65,12 +70,18 @@ export function AutomationsPage() {
   const custom = list.filter((rule) => !rule.is_default && rule.action.type !== 'living_block')
 
   return (
-    <SourcesFrame title={t('title')} lead={t('lead')}>
+    <div className="pb-16">
+      <header className={cn(gutter, 'pt-6')}>
+        <h2 className="sr-only">{t('title')}</h2>
+        <p className="max-w-[62ch] text-fg-muted">
+          {scope ? t('leadProject', { name: scope.name }) : t('lead')}
+        </p>
+      </header>
       {canCreate ? (
         <TopBarSlot slot="actions">
           <Tooltip content={t('home.create')} shortcut="c">
             <Button asChild variant="primary" size="sm">
-              <Link to={automationPaths.create(workspace.slug)}>
+              <Link to={createPath}>
                 <Plus aria-hidden />
                 {t('home.create')}
               </Link>
@@ -78,40 +89,51 @@ export function AutomationsPage() {
           </Tooltip>
         </TopBarSlot>
       ) : null}
-      {rules.isPending ? (
-        <RowsLoading />
-      ) : rules.isError ? (
-        <div className={gutter}>
-          <LoadError error={rules.error} onRetry={rules.refetch} className="p-0 sm:p-0" />
-        </div>
-      ) : (
-        <div className="grid gap-10">
-          {admin && overview.data ? <OverviewStrip overview={overview.data} /> : null}
-          {!canCreate ? (
-            <p className={cn(gutter, 'text-sm text-fg-subtle')}>{t('home.readOnly')}</p>
-          ) : null}
-          <RuleGroup
-            id="rules-default"
-            title={t('groups.default')}
-            help={t('groups.defaultHelp')}
-            rules={defaults}
-            stats={stats}
-            ctx={ctx}
-          />
-          <CustomRules rules={custom} projects={projects} stats={stats} ctx={ctx} />
-          {blocks.length ? (
+      <div className="mt-6">
+        {rules.isPending ? (
+          <RowsLoading />
+        ) : rules.isError ? (
+          <div className={gutter}>
+            <LoadError error={rules.error} onRetry={rules.refetch} className="p-0 sm:p-0" />
+          </div>
+        ) : (
+          <div className="grid gap-10">
+            {admin && overview.data ? <OverviewStrip overview={overview.data} /> : null}
+            {!canCreate ? (
+              <p className={cn(gutter, 'text-sm text-fg-subtle')}>
+                {scope ? t('home.readOnlyProject') : t('home.readOnly')}
+              </p>
+            ) : null}
             <RuleGroup
-              id="rules-blocks"
-              title={t('groups.blocks')}
-              help={t('groups.blocksHelp')}
-              rules={blocks}
+              id="rules-default"
+              title={t('groups.default')}
+              help={scope ? t('groups.defaultHelpProject') : t('groups.defaultHelp')}
+              rules={defaults}
               stats={stats}
               ctx={ctx}
             />
-          ) : null}
-        </div>
-      )}
-    </SourcesFrame>
+            <CustomRules
+              rules={custom}
+              projects={projects}
+              stats={stats}
+              ctx={ctx}
+              scope={scope}
+              canCreate={canCreate}
+            />
+            {blocks.length ? (
+              <RuleGroup
+                id="rules-blocks"
+                title={t('groups.blocks')}
+                help={t('groups.blocksHelp')}
+                rules={blocks}
+                stats={stats}
+                ctx={ctx}
+              />
+            ) : null}
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -247,15 +269,20 @@ function CustomRules({
   projects,
   stats,
   ctx,
+  scope,
+  canCreate,
 }: {
   rules: Rule[]
   projects: Project[]
   stats: Map<string, OverviewRule>
   ctx: SentenceContext
+  /** A project's tab: its own rules, then the workspace-wide ones that also run in it. */
+  scope: Project | null
+  canCreate: boolean
 }) {
   const { t } = useTranslation('automations')
   const workspace = useCurrentWorkspace()
-  const canCreate = ruleScopes(workspace, projects).length > 0
+  const placeLabel = useScopedPlaceLabel(scope, projects)
   if (!rules.length) {
     return (
       <section aria-labelledby="rules-custom">
@@ -264,12 +291,18 @@ function CustomRules({
           <div className="rounded-lg border border-dashed border-border-strong px-5 py-6">
             <EmptyState
               icon={Workflow}
-              title={t('empty.title')}
-              description={canCreate ? t('empty.body') : t('empty.bodyReadOnly')}
+              title={scope ? t('empty.projectTitle') : t('empty.title')}
+              description={
+                canCreate
+                  ? scope
+                    ? t('empty.projectBody', { name: scope.name })
+                    : t('empty.body')
+                  : t('empty.bodyReadOnly')
+              }
               actions={
                 canCreate ? (
                   <Button asChild variant="secondary">
-                    <Link to={automationPaths.create(workspace.slug)}>
+                    <Link to={automationPaths.create(workspace.slug, scope?.id)}>
                       <Plus aria-hidden />
                       {t('home.create')}
                     </Link>
@@ -282,10 +315,11 @@ function CustomRules({
       </section>
     )
   }
-  const scopes = [null, ...projects.map((project) => project.id)]
-    .map((scope) => ({ scope, rules: rules.filter((rule) => rule.project_id === scope) }))
+  const order = scope ? [scope.id, null] : [null, ...projects.map((project) => project.id)]
+  const scopes = order
+    .map((place) => ({ scope: place, rules: rules.filter((rule) => rule.project_id === place) }))
     .filter((entry) => entry.rules.length > 0)
-  if (scopes.length === 1 && scopes[0]!.scope === null) {
+  if (!scope && scopes.length === 1 && scopes[0]!.scope === null) {
     return (
       <RuleGroup
         id="rules-custom"
@@ -299,10 +333,10 @@ function CustomRules({
   return (
     <section aria-labelledby="rules-custom" className="grid gap-6">
       <GroupHead id="rules-custom" title={t('groups.custom')} />
-      {scopes.map(({ scope, rules: scoped }) => (
-        <section key={scope ?? 'workspace'} aria-label={projectLabel(scope, projects, t)}>
+      {scopes.map(({ scope: place, rules: scoped }) => (
+        <section key={place ?? 'workspace'} aria-label={placeLabel(place)}>
           <h3 className={cn(gutter, 'mb-1 text-xs font-semibold text-fg-subtle')}>
-            {projectLabel(scope, projects, t)}
+            {placeLabel(place)}
           </h3>
           <ul className="border-t border-border-strong">
             {scoped.map((rule) => (
@@ -313,6 +347,17 @@ function CustomRules({
       ))}
     </section>
   )
+}
+
+/** A group of rules in a project's tab says whether they are its own or the workspace's. */
+function useScopedPlaceLabel(scope: Project | null, projects: Project[]) {
+  const { t } = useTranslation('automations')
+  return (place: string | null) =>
+    scope
+      ? place === null
+        ? t('scope.alsoHere')
+        : t('scope.thisProject')
+      : projectLabel(place, projects, t)
 }
 
 function projectLabel(
@@ -344,9 +389,10 @@ function RuleRow({
 
   /** Turns the rule on or off at once; the server confirms behind the scenes. */
   const setEnabled = (enabled: boolean, undoable = true) => {
-    const key = automationKeys.rules(workspace.id)
-    const previous = queryClient.getQueryData<Rule[]>(key)
-    queryClient.setQueryData<Rule[]>(key, (rules) =>
+    // The workspace list and a project's list share the rule: both change at once.
+    const lists = { queryKey: automationKeys.rules(workspace.id) }
+    const previous = queryClient.getQueriesData<Rule[]>(lists)
+    queryClient.setQueriesData<Rule[]>(lists, (rules) =>
       rules?.map((item) =>
         item.id === rule.id
           ? {
@@ -368,7 +414,7 @@ function RuleRow({
           })
         },
         onError: (error) => {
-          queryClient.setQueryData(key, previous)
+          for (const [key, data] of previous) queryClient.setQueryData(key, data)
           notify({ tone: 'error', title: t('toggle.failed'), description: errorMessage(error) })
         },
       },

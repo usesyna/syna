@@ -1,6 +1,7 @@
 {
   "title": "Automations",
   "lead": "Rules that keep the memory tidy on their own: they summarise, extract facts, label and write digests, using only what their owner can read.",
+  "leadProject": "Rules that keep the memory of {{name}} tidy on their own: its own rules, and the workspace-wide ones that also run here. Each uses only what its owner can read.",
   "nav": "Automations",
   "sentence": {
     "event": "When <t>{{trigger}}</t>, <a>{{action}}</a>.",
@@ -163,14 +164,16 @@
   },
   "home": {
     "create": "New rule",
-    "readOnly": "You can see what runs in this workspace. Editors change the rules of their projects; admins change the workspace-wide ones."
+    "readOnly": "You can see what runs in this workspace. Editors change the rules of their projects; admins change the workspace-wide ones.",
+    "readOnlyProject": "You can see what runs in this project. Its editors change its rules; admins change the workspace-wide ones."
   },
   "groups": {
     "default": "Default rules",
     "defaultHelp": "Shipped with Syna. Edit, turn off or restore them; they can't be deleted.",
     "custom": "Your rules",
     "blocks": "Living blocks",
-    "blocksHelp": "Blocks of pages that keep answering a question."
+    "blocksHelp": "Blocks of pages that keep answering a question.",
+    "defaultHelpProject": "Shipped with Syna for the whole workspace, so they run here too. Edit, turn off or restore them; they can't be deleted."
   },
   "overview": {
     "label": "Last 24 hours",
@@ -184,12 +187,16 @@
   "empty": {
     "title": "No rules of your own yet",
     "body": "Write one as a sentence: when something happens, what to do with it. Test it on a real item before it runs.",
-    "bodyReadOnly": "Editors and admins write rules here. The default rules above already keep the memory tidy."
+    "bodyReadOnly": "Editors and admins write rules here. The default rules above already keep the memory tidy.",
+    "projectTitle": "No rules for this project yet",
+    "projectBody": "Write one as a sentence: when something happens in {{name}}, what to do with it. Test it on a real item before it runs."
   },
   "scope": {
     "workspace": "Whole workspace",
     "workspaceLong": "The whole workspace",
-    "projectNamed": "Only {{name}}"
+    "projectNamed": "Only {{name}}",
+    "thisProject": "Rules of this project",
+    "alsoHere": "Workspace-wide rules that also run here"
   },
   "meta": {
     "lastRun": "Last run",

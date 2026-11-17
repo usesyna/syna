@@ -1,6 +1,7 @@
 {
   "title": "Automazioni",
   "lead": "Regole che tengono in ordine la memoria da sole: riassumono, estraggono fatti, etichettano e scrivono riepiloghi, usando solo ciò che il loro proprietario può leggere.",
+  "leadProject": "Regole che tengono in ordine da sole la memoria di {{name}}: le sue e quelle di tutto lo spazio di lavoro che girano anche qui. Ognuna usa solo ciò che il suo proprietario può leggere.",
   "nav": "Automazioni",
   "sentence": {
     "event": "Quando <t>{{trigger}}</t>, <a>{{action}}</a>.",
@@ -163,14 +164,16 @@
   },
   "home": {
     "create": "Nuova regola",
-    "readOnly": "Puoi vedere cosa gira in questo workspace. Gli editor cambiano le regole dei loro progetti, gli admin quelle di tutto il workspace."
+    "readOnly": "Puoi vedere cosa gira in questo workspace. Gli editor cambiano le regole dei loro progetti, gli admin quelle di tutto il workspace.",
+    "readOnlyProject": "Puoi vedere cosa gira in questo progetto. Le sue regole le cambiano i suoi editor; quelle di tutto lo spazio di lavoro, gli amministratori."
   },
   "groups": {
     "default": "Regole predefinite",
     "defaultHelp": "Arrivano con Syna. Puoi modificarle, spegnerle o ripristinarle, non eliminarle.",
     "custom": "Le tue regole",
     "blocks": "Blocchi vivi",
-    "blocksHelp": "Blocchi di pagina che continuano a rispondere a una domanda."
+    "blocksHelp": "Blocchi di pagina che continuano a rispondere a una domanda.",
+    "defaultHelpProject": "Arrivano con Syna per tutto lo spazio di lavoro, quindi girano anche qui. Puoi modificarle, spegnerle o ripristinarle, ma non eliminarle."
   },
   "overview": {
     "label": "Ultime 24 ore",
@@ -184,12 +187,16 @@
   "empty": {
     "title": "Ancora nessuna regola tua",
     "body": "Scrivila come una frase: quando succede qualcosa, cosa farne. Provala su un elemento vero prima che parta.",
-    "bodyReadOnly": "Qui scrivono le regole gli editor e gli admin. Le regole predefinite qui sopra tengono già in ordine la memoria."
+    "bodyReadOnly": "Qui scrivono le regole gli editor e gli admin. Le regole predefinite qui sopra tengono già in ordine la memoria.",
+    "projectTitle": "Ancora nessuna regola per questo progetto",
+    "projectBody": "Scrivila come una frase: quando succede qualcosa in {{name}}, cosa farne. Provala su un elemento vero prima che parta."
   },
   "scope": {
     "workspace": "Tutto il workspace",
     "workspaceLong": "Tutto il workspace",
-    "projectNamed": "Solo {{name}}"
+    "projectNamed": "Solo {{name}}",
+    "thisProject": "Regole di questo progetto",
+    "alsoHere": "Regole di tutto lo spazio di lavoro che girano anche qui"
   },
   "meta": {
     "lastRun": "Ultima esecuzione",

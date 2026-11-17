@@ -41,12 +41,21 @@ import {
 import { ShortcutsDialog } from '@/features/memories/ShortcutsDialog'
 import { UndoToast } from '@/features/memories/UndoToast'
 import type { UndoMessage } from '@/features/memories/UndoToast'
-import { useCurrentWorkspace, useIsPersonal, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { canEditIn } from '@/features/pages/roles'
+import { useProjectScope, useScopedTitle } from '@/features/projects/scope'
+import { useCurrentWorkspace, useIsPersonal } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { formatRelative } from '@/lib/format'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
-import { approveAll, isPendingFact, isSafeToBulkApprove, sendDecision, useReviewQueue } from './api'
+import {
+  approveAll,
+  isPendingFact,
+  isSafeToBulkApprove,
+  reviewKeys,
+  sendDecision,
+  useReviewQueue,
+} from './api'
 import type { Decision, ReviewEntry } from './api'
 import { highlight, keywords } from './highlight'
 
@@ -63,12 +72,15 @@ interface Pending {
 export function ReviewPage() {
   const { t } = useTranslation('review')
   const workspace = useCurrentWorkspace()
+  const scope = useProjectScope()
   const writable = useWritableProjects(workspace)
   const projectsLoaded = useProjects(workspace.id).isSuccess
-  const queue = useReviewQueue(workspace)
+  // In a project only its editors review; across the workspace, the editors of any project.
+  const reviews = scope ? canEditIn(scope) : writable.length > 0
+  const queue = useReviewQueue(workspace, scope?.id)
   const queryClient = useQueryClient()
   const notify = useToast()
-  usePageTitle(t('title'))
+  useScopedTitle(t('title'))
 
   const [decided, setDecided] = useState<Set<string>>(new Set())
   const [currentId, setCurrentId] = useState<string | null>(null)
@@ -89,7 +101,12 @@ export function ReviewPage() {
     (item: Pending) => {
       window.clearTimeout(item.timer)
       sendDecision(item.entry, item.decision, item.edit)
-        .then(() => queryClient.invalidateQueries({ queryKey: ['memory', 'items'] }))
+        .then(() =>
+          Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['memory', 'items'] }),
+            queryClient.invalidateQueries({ queryKey: reviewKeys.counts }),
+          ]),
+        )
         .catch((error: unknown) => {
           // The decision did not stick: bring the entry back.
           setDecided((set) => {
@@ -231,13 +248,13 @@ export function ReviewPage() {
   ]
 
   return (
-    <div className="mx-auto w-full max-w-280 px-5 pt-8 pb-24 sm:px-8 sm:pt-10">
+    <div className="w-full max-w-280 px-4 pt-6 pb-24 sm:px-8">
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1 basis-80">
-          <h1 className="font-display text-3xl leading-tight font-bold tracking-display">
-            {t('title')}
-          </h1>
-          <p className="mt-1.5 max-w-(--measure) text-fg-muted">{t('leadShort')}</p>
+          <h2 className="sr-only">{t('title')}</h2>
+          <p className="max-w-(--measure) text-fg-muted">
+            {scope ? t('leadProject', { name: scope.name }) : t('leadShort')}
+          </p>
         </div>
         {current ? (
           <div className="flex items-center gap-2">
@@ -293,15 +310,23 @@ export function ReviewPage() {
               {t('loadMore')}
             </Button>
           </div>
-        ) : projectsLoaded && writable.length === 0 ? (
+        ) : projectsLoaded && !reviews ? (
           <EmptyState
             icon={ShieldOff}
-            titleAs="h2"
+            titleAs="h3"
             title={t('noAccess.title')}
-            description={t('noAccess.body')}
+            description={scope ? t('noAccess.bodyProject') : t('noAccess.body')}
             actions={
               <Button asChild variant="primary">
-                <Link to={paths.memories(workspace.slug)}>{t('browse')}</Link>
+                <Link
+                  to={
+                    scope
+                      ? paths.projectTab(workspace.slug, scope.slug, 'memories')
+                      : paths.memories(workspace.slug)
+                  }
+                >
+                  {t('browse')}
+                </Link>
               </Button>
             }
             className="py-6"
@@ -375,14 +400,23 @@ function UpNext({ entries, onPick }: { entries: ReviewEntry[]; onPick: (id: stri
 function CaughtUp({ reviewed }: { reviewed: number }) {
   const { t } = useTranslation('review')
   const workspace = useCurrentWorkspace()
+  const scope = useProjectScope()
   return (
     <EmptyState
-      titleAs="h2"
+      titleAs="h3"
       title={reviewed ? t('caughtUp.afterTitle', { count: reviewed }) : t('caughtUp.title')}
-      description={t('caughtUp.body')}
+      description={scope ? t('caughtUp.bodyProject', { name: scope.name }) : t('caughtUp.body')}
       actions={
         <Button asChild variant="secondary">
-          <Link to={paths.memories(workspace.slug)}>{t('browse')}</Link>
+          <Link
+            to={
+              scope
+                ? paths.projectTab(workspace.slug, scope.slug, 'memories')
+                : paths.memories(workspace.slug)
+            }
+          >
+            {t('browse')}
+          </Link>
         </Button>
       }
       className="py-10"

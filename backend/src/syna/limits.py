@@ -57,6 +57,9 @@ AUTOMATION_PREVIEWS_PER_CALLER_PER_HOUR = 60
 # Rows a live event about new rows of a database names (``database_rows.created``); a
 # larger batch is announced as ``database_rows.changed``, to load the view again.
 DATABASE_ROWS_EVENT_MAX = 500
+# Entries of a review inbox counted for its badge (``GET /memory/review/count``); past
+# it the count stops, so counting stays cheap and a badge shows "999+".
+REVIEW_COUNT_MAX = 1000
 
 
 class BodyTooLarge(HTTPException):

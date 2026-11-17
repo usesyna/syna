@@ -92,9 +92,9 @@ export function TrashPage() {
           <ArrowLeft aria-hidden />
           {t('detail.back')}
         </Link>
-        <h1 className="font-display text-3xl leading-tight font-bold tracking-display">
+        <h2 className="font-display text-2xl leading-tight font-bold tracking-display">
           {t('trash.title')}
-        </h1>
+        </h2>
         <p className="mt-1.5 max-w-(--measure) text-fg-muted">
           {days ? t('trash.leadDays', { count: days }) : t('trash.lead')}
         </p>
