@@ -284,10 +284,15 @@ async def create_living_block(
     principal: PrincipalDep,
     session: SessionDep,
 ) -> AutomationRuleOut:
-    """Add a block at the end of the page that a rule keeps answering, and fill it now."""
+    """Add a block to the page that a rule keeps answering, and fill it now.
+
+    It goes after `after_block_id`, at the start (`at_start`) or, by default, at the end.
+    """
     rule = await service.create_living_block(session, principal, page_id, payload)
     await session.commit()
-    await living.insert_block(page_id, rule.id)
+    await living.insert_block(
+        page_id, rule.id, after=payload.after_block_id, at_start=payload.at_start
+    )
     await service.first_run(session, rule)
     await session.commit()
     return await _out(session, principal, rule.id)

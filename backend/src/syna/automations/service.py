@@ -782,6 +782,10 @@ async def create_living_block(
     page = found.page
     if page.kind is not PageKind.DOC:
         raise _invalid("living_block_page", "Living blocks live in doc pages")
+    if payload.after_block_id is not None and not await living.has_place(
+        page.id, payload.after_block_id
+    ):
+        raise _invalid("block_not_found", "The block to place this one after is not in the page")
     action = RuleLivingBlockAction(
         page_id=page.id, instruction=payload.instruction, project_ids=payload.project_ids
     )

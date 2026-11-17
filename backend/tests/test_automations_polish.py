@@ -25,7 +25,7 @@ from .automation_support import (
 )
 from .conftest import Api, World
 from .search_support import note
-from .test_pages import create
+from .test_pages import create, write
 
 LONG = "The quarterly launch plan. " * 80
 
@@ -452,3 +452,102 @@ async def test_members_read_the_time_zone_their_schedules_follow(world: World) -
         )
     # The admin settings stay for admins.
     assert (await world.editor.client.get(f"/workspaces/{world.acme}/settings")).status_code == 403
+
+
+# --- Placing a living block ------------------------------------------------------
+
+
+def layout(snapshot: dict) -> list[str]:
+    """The top-level blocks of a page: their text, or `living` for a living block."""
+    [group] = snapshot["content"]
+    found = []
+    for container in group["content"]:
+        first = container["content"][0]
+        if first["type"] == "livingBlock":
+            found.append("living")
+        else:
+            found.append("".join(part["text"] for part in first.get("content", [])))
+    return found
+
+
+def block_ids(snapshot: dict) -> list[str]:
+    [group] = snapshot["content"]
+    return [container["attrs"]["id"] for container in group["content"]]
+
+
+async def stored(actor, page: dict) -> dict:
+    response = await actor.client.get(f"/pages/{page['id']}/content")
+    assert response.status_code == 200, response.text
+    return response.json()["content"]
+
+
+async def place(actor, page: dict, **position) -> object:
+    return await actor.client.post(
+        f"/pages/{page['id']}/living-blocks",
+        json={"instruction": "vendor risk", "trigger": {"type": "manual"}, **position},
+    )
+
+
+async def test_a_living_block_goes_where_the_editor_puts_it(world: World, model: FakeModel) -> None:
+    page = await create(world.editor, world.general, "Risks")
+    await write(world.editor, page, "One\nTwo\nThree")
+    one, two, three = block_ids(await stored(world.editor, page))
+
+    after = await place(world.editor, page, after_block_id=two)
+    assert after.status_code == 201, after.text
+    assert layout(await stored(world.editor, page)) == ["One", "Two", "living", "Three"]
+    start = await place(world.editor, page, at_start=True)
+    assert start.status_code == 201, start.text
+    assert layout(await stored(world.editor, page)) == ["living", "One", "Two", "living", "Three"]
+    # Without a place it still goes to the end.
+    end = await place(world.editor, page)
+    assert end.status_code == 201, end.text
+    assert layout(await stored(world.editor, page))[-1] == "living"
+    assert layout(await stored(world.editor, page))[:-1] == [
+        "living",
+        "One",
+        "Two",
+        "living",
+        "Three",
+    ]
+    # After another living block is fine: the block itself is a block of the page.
+    first_living = block_ids(await stored(world.editor, page))[0]
+    again = await place(world.editor, page, after_block_id=first_living)
+    assert again.status_code == 201, again.text
+    assert layout(await stored(world.editor, page))[:3] == ["living", "living", "One"]
+    assert one != three
+
+
+async def test_a_place_that_is_not_in_the_page_creates_nothing(
+    world: World, model: FakeModel
+) -> None:
+    page = await create(world.editor, world.general, "Risks")
+    await write(world.editor, page, "One\nTwo")
+    other = await create(world.editor, world.general, "Other")
+    await write(world.editor, other, "Elsewhere")
+    [elsewhere] = block_ids(await stored(world.editor, other))
+    [one, _] = block_ids(await stored(world.editor, page))
+    before = len(await rules(world.editor, world.acme))
+
+    for position in (
+        {"after_block_id": str(uuid.uuid4())},
+        {"after_block_id": elsewhere},
+        {"after_block_id": one, "at_start": True},
+        {"after_block_id": ""},
+    ):
+        refused = await place(world.editor, page, **position)
+        assert refused.status_code == 422, (position, refused.text)
+    assert len(await rules(world.editor, world.acme)) == before
+    assert layout(await stored(world.editor, page)) == ["One", "Two"]
+
+    # What a rule generated is replaced at every refresh: nothing goes inside it.
+    placed = await place(world.editor, page, after_block_id=one)
+    assert placed.status_code == 201, placed.text
+    snapshot = await stored(world.editor, page)
+    [group] = snapshot["content"]
+    living_container = group["content"][1]
+    generated = living_container["content"][1]["content"][0]["attrs"]["id"]
+    inside = await place(world.editor, page, after_block_id=generated)
+    assert inside.status_code == 422, inside.text
+    # Only editors of the page place blocks in it.
+    assert (await place(world.viewer, page, at_start=True)).status_code == 404

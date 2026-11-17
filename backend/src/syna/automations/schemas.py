@@ -524,6 +524,21 @@ class AutomationLivingBlockCreate(BaseModel):
         default_factory=lambda: RuleScheduleTrigger(every="daily", time="07:00"),
         description="A schedule, `memory_item` (when sources change) or `manual`.",
     )
+    after_block_id: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = Field(
+        default=None,
+        description=(
+            "The id of the block of the page after which the new block goes; it must be a "
+            "block of the page outside living blocks. Without it, and without `at_start`, "
+            "the block goes at the end."
+        ),
+    )
+    at_start: bool = Field(default=False, description="Put the block first on the page.")
+
+    @model_validator(mode="after")
+    def _one_place(self) -> "AutomationLivingBlockCreate":
+        if self.at_start and self.after_block_id is not None:
+            raise ValueError("Give a block to place the new one after, or the start, not both")
+        return self
 
 
 class AutomationBlockSource(BaseModel):

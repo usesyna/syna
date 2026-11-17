@@ -98,6 +98,28 @@ def _find(
     return None
 
 
+def _find_container(
+    node: XmlElement | XmlFragment, block_id: str
+) -> tuple[XmlElement | XmlFragment, int] | None:
+    """The parent and position of the block of a page with this id, outside living blocks.
+
+    What a rule generated is replaced at every refresh, so nothing is placed in it.
+    """
+    for index, child in _children(node):
+        if child.tag != CONTAINER:
+            found = _find_container(child, block_id)
+            if found is not None:
+                return found
+            continue
+        if child.attributes.get("id") == block_id:
+            return node, index
+        if _owner_block(child) is None:
+            found = _find_container(child, block_id)
+            if found is not None:
+                return found
+    return None
+
+
 def find_block(doc: Doc, rule_id: uuid.UUID) -> XmlElement | None:
     found = _find(doc.get(document.FRAGMENT, type=XmlFragment), str(rule_id))
     return found[3] if found else None
@@ -126,7 +148,11 @@ def human_hash(snapshot: Json | None) -> str:
 # --- Document changes (call inside the room's lock) -------------------------
 
 
-def _insert(doc: Doc, rule_id: uuid.UUID) -> None:
+def _insert(doc: Doc, rule_id: uuid.UUID, after: str | None, at_start: bool) -> None:
+    """Add the pending block: after the block with id ``after``, at the start, or at the end.
+
+    A place that is no longer in the document (someone removed it meanwhile) is the end.
+    """
     fragment = doc.get(document.FRAGMENT, type=XmlFragment)
     group = next((child for _, child in _children(fragment) if child.tag == GROUP), None)
     with doc.transaction():
@@ -141,7 +167,18 @@ def _insert(doc: Doc, rule_id: uuid.UUID) -> None:
                 {"type": GROUP, "content": message_blocks("This block is being prepared.")},
             ],
         }
-        document.append_nodes(group, [node])
+        place = _find_container(fragment, after) if after is not None else None
+        if place is not None:
+            parent, index = place
+            element = parent.children.insert(index + 1, XmlElement(node["type"]))
+        elif at_start:
+            element = group.children.insert(0, XmlElement(node["type"]))
+        else:
+            document.append_nodes(group, [node])
+            return
+        for key, value in node["attrs"].items():
+            element.attributes[key] = value
+        document.append_nodes(element, node["content"])
 
 
 def _replace(
@@ -208,13 +245,33 @@ async def _write(page_id: uuid.UUID, change: Any) -> Any:
     return outcome
 
 
-async def insert_block(page_id: uuid.UUID, rule_id: uuid.UUID) -> bool:
-    """Add the (pending) block of a rule at the end of a page, unless it is already there."""
+async def has_place(page_id: uuid.UUID, block_id: str) -> bool:
+    """Whether the page has a block with this id that a living block can be placed after."""
+
+    def change(doc: Doc) -> str:
+        found = _find_container(doc.get(document.FRAGMENT, type=XmlFragment), block_id)
+        # Nothing is changed or stored either way.
+        return "unchanged" if found is not None else "missing"
+
+    return await _write(page_id, change) == "unchanged"
+
+
+async def insert_block(
+    page_id: uuid.UUID,
+    rule_id: uuid.UUID,
+    *,
+    after: str | None = None,
+    at_start: bool = False,
+) -> bool:
+    """Add the (pending) block of a rule to a page, unless it is already there.
+
+    After the block with id ``after``, at the start, or at the end of the page.
+    """
 
     def change(doc: Doc) -> bool:
         if find_block(doc, rule_id) is not None:
             return False
-        _insert(doc, rule_id)
+        _insert(doc, rule_id, after, at_start)
         return True
 
     return await _write(page_id, change) is True
