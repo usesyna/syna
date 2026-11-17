@@ -328,19 +328,25 @@ async def test_no_tool_reaches_a_privilege_path(
             "delete_view": {"database_id": database_id, "view_id": view_id},
             "import_csv": {"database_id": database_id, "csv": "Name\nPump C\n", "dry_run": False},
             "list_whiteboards": {"project_id": world.general},
-            "get_whiteboard": {"id": board_id},
+            "get_whiteboard": {"whiteboard_id": board_id},
             "create_whiteboard": {"project_id": world.general, "title": "Seals"},
-            "rename_whiteboard": {"id": board_id, "title": "Seals"},
-            "move_whiteboard": {"id": board_id, "project_id": world.secret},
-            "trash_whiteboard": {"id": board_id},
-            "restore_whiteboard": {"id": board_id},
+            "rename_whiteboard": {"whiteboard_id": board_id, "title": "Seals"},
+            "move_whiteboard": {"whiteboard_id": board_id, "project_id": world.secret},
+            "trash_whiteboard": {"whiteboard_id": board_id},
+            "restore_whiteboard": {"whiteboard_id": board_id},
             "add_whiteboard_elements": {
-                "id": board_id,
+                "whiteboard_id": board_id,
                 "elements": [{"kind": "rectangle", "ref": "r", "x": 0, "y": 0}],
             },
-            "update_whiteboard_elements": {"id": board_id, "changes": [{"id": "x", "x": 1}]},
-            "delete_whiteboard_elements": {"id": board_id, "element_ids": ["x"]},
-            "add_whiteboard_diagram": {"id": board_id, "nodes": [{"id": "a", "label": "A"}]},
+            "update_whiteboard_elements": {
+                "whiteboard_id": board_id,
+                "changes": [{"id": "x", "x": 1}],
+            },
+            "delete_whiteboard_elements": {"whiteboard_id": board_id, "element_ids": ["x"]},
+            "add_whiteboard_diagram": {
+                "whiteboard_id": board_id,
+                "nodes": [{"id": "a", "label": "A"}],
+            },
         }
         assert listed == set(calls) | {"create_page"}
         for name, arguments in calls.items():

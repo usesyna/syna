@@ -165,7 +165,9 @@ class ListWhiteboards(Arguments):
         default=False,
         description="List the boards in the trash instead (editor role), to restore one.",
     )
-    offset: int = Field(default=0, ge=0, le=100_000)
+    offset: int = Field(
+        default=0, ge=0, le=100_000, description="next_offset of the previous call."
+    )
     limit: int = Field(default=100, ge=1, le=MAX_LISTED)
 
 
@@ -242,9 +244,9 @@ async def list_whiteboards(call: Call, args: ListWhiteboards) -> Outcome:
 
 
 class GetWhiteboard(Arguments):
-    id: Id
+    whiteboard_id: Id
     offset: int = Field(
-        default=0, ge=0, le=1_000_000, description="Skip this many elements (next_offset)."
+        default=0, ge=0, le=1_000_000, description="next_offset of the previous call."
     )
     limit: int = Field(default=200, ge=1, le=MAX_READ_ELEMENTS)
 
@@ -262,7 +264,7 @@ class GetWhiteboard(Arguments):
     ),
 )
 async def get_whiteboard(call: Call, args: GetWhiteboard) -> Outcome:
-    found = await service.get_whiteboard(call.session, call.principal, args.id)
+    found = await service.get_whiteboard(call.session, call.principal, args.whiteboard_id)
     await rooms.flush(found.whiteboard.id)
     row = (
         await call.session.execute(
@@ -319,7 +321,7 @@ async def get_whiteboard(call: Call, args: GetWhiteboard) -> Outcome:
 class CreateWhiteboard(Arguments):
     project_id: Id
     title: Title
-    parent_page_id: Id | None = Field(
+    parent_id: Id | None = Field(
         default=None,
         description="Put it under this page of the project (not a database). Omit for the top "
         "level of the project.",
@@ -339,7 +341,9 @@ class CreateWhiteboard(Arguments):
     writes=True,
     description=(
         "Create an empty whiteboard in a project where you can write, at its top level or under "
-        "one of its pages. Draw on it with add_whiteboard_elements or add_whiteboard_diagram."
+        "one of its pages. Draw on it with add_whiteboard_elements or add_whiteboard_diagram. "
+        "Listings in Syna show it without a preview until a person next edits it: the server "
+        "draws none."
     ),
 )
 async def create_whiteboard(call: Call, args: CreateWhiteboard) -> Outcome:
@@ -351,7 +355,7 @@ async def create_whiteboard(call: Call, args: CreateWhiteboard) -> Outcome:
         access,
         title=args.title,
         level_rank=args.level_rank,
-        parent_page_id=args.parent_page_id,
+        parent_page_id=args.parent_id,
         principal=call.principal,
     )
     await _audit_write(
@@ -365,7 +369,7 @@ async def create_whiteboard(call: Call, args: CreateWhiteboard) -> Outcome:
 
 
 class RenameWhiteboard(Arguments):
-    id: Id
+    whiteboard_id: Id
     title: Title
 
 
@@ -378,23 +382,23 @@ class RenameWhiteboard(Arguments):
 )
 async def rename_whiteboard(call: Call, args: RenameWhiteboard) -> Outcome:
     found = await service.get_whiteboard(
-        call.session, call.principal, args.id, Role.EDITOR, in_trash=False
+        call.session, call.principal, args.whiteboard_id, Role.EDITOR, in_trash=False
     )
     await service.rename_whiteboard(call.session, found, args.title)
     await _audit_write(
         call,
         workspace_id=found.whiteboard.workspace_id,
         target_type="whiteboard",
-        target_id=args.id,
+        target_id=args.whiteboard_id,
     )
-    board = await _fresh(call, args.id)
+    board = await _fresh(call, args.whiteboard_id)
     names = await _names(call, board)
     return Outcome({"whiteboard": _summary(board, names)}, f"Renamed: {_line(board, names)}")
 
 
 class MoveWhiteboard(Arguments):
-    id: Id
-    parent_page_id: Id | None = Field(
+    whiteboard_id: Id
+    parent_id: Id | None = Field(
         default=None,
         description="The page to put it under, in the target project. Omit for the top level.",
     )
@@ -422,7 +426,7 @@ class MoveWhiteboard(Arguments):
 )
 async def move_whiteboard(call: Call, args: MoveWhiteboard) -> Outcome:
     found = await service.get_whiteboard(
-        call.session, call.principal, args.id, Role.EDITOR, in_trash=False
+        call.session, call.principal, args.whiteboard_id, Role.EDITOR, in_trash=False
     )
     origin = (found.whiteboard.project_id, found.whiteboard.parent_page_id)
     moved, _ = await service.move_whiteboard(
@@ -430,26 +434,26 @@ async def move_whiteboard(call: Call, args: MoveWhiteboard) -> Outcome:
         call.principal,
         found,
         args.project_id,
-        parent_page_id=args.parent_page_id,
+        parent_page_id=args.parent_id,
         before_id=args.before_id,
     )
     if moved:
-        _recheck_after_commit(call, args.id)
+        _recheck_after_commit(call, args.whiteboard_id)
     await _audit_write(
         call,
         workspace_id=found.whiteboard.workspace_id,
         target_type="whiteboard",
-        target_id=args.id,
+        target_id=args.whiteboard_id,
         from_project_id=origin[0],
         from_parent_page_id=origin[1],
     )
-    board = await _fresh(call, args.id)
+    board = await _fresh(call, args.whiteboard_id)
     names = await _names(call, board)
     return Outcome({"whiteboard": _summary(board, names)}, f"Moved: {_line(board, names)}")
 
 
 class WhiteboardRef(Arguments):
-    id: Id
+    whiteboard_id: Id
 
 
 @tool(
@@ -464,15 +468,15 @@ class WhiteboardRef(Arguments):
 )
 async def trash_whiteboard(call: Call, args: WhiteboardRef) -> Outcome:
     found = await service.get_whiteboard(
-        call.session, call.principal, args.id, Role.EDITOR, in_trash=False
+        call.session, call.principal, args.whiteboard_id, Role.EDITOR, in_trash=False
     )
     await service.trash_whiteboard(call.session, found)
-    _recheck_after_commit(call, args.id)
+    _recheck_after_commit(call, args.whiteboard_id)
     await _audit_write(
         call,
         workspace_id=found.whiteboard.workspace_id,
         target_type="whiteboard",
-        target_id=args.id,
+        target_id=args.whiteboard_id,
     )
     names = await _names(call, found.whiteboard)
     return Outcome(
@@ -493,16 +497,16 @@ async def trash_whiteboard(call: Call, args: WhiteboardRef) -> Outcome:
 )
 async def restore_whiteboard(call: Call, args: WhiteboardRef) -> Outcome:
     found = await service.get_whiteboard(
-        call.session, call.principal, args.id, Role.EDITOR, in_trash=True
+        call.session, call.principal, args.whiteboard_id, Role.EDITOR, in_trash=True
     )
     await service.restore_whiteboard(call.session, found)
     await _audit_write(
         call,
         workspace_id=found.whiteboard.workspace_id,
         target_type="whiteboard",
-        target_id=args.id,
+        target_id=args.whiteboard_id,
     )
-    board = await _fresh(call, args.id)
+    board = await _fresh(call, args.whiteboard_id)
     names = await _names(call, board)
     return Outcome({"whiteboard": _summary(board, names)}, f"Restored: {_line(board, names)}")
 
@@ -624,7 +628,7 @@ class NewElement(Arguments):
 
 
 class AddElements(Arguments):
-    id: Id
+    whiteboard_id: Id
     elements: list[NewElement] = Field(
         min_length=1, max_length=MAX_NEW_ELEMENTS, description=ELEMENT_KIND_HELP
     )
@@ -637,7 +641,7 @@ class AddElements(Arguments):
     writes=True,
     description=(
         "Draw elements on a whiteboard you can edit, on top of what is there, in one change "
-        "that people looking at the board see at once. "
+        "that people looking at the board see at once. It needs no base_version. "
         + ELEMENT_KIND_HELP
         + " "
         + COLOURS_HELP
@@ -690,7 +694,7 @@ async def add_whiteboard_elements(call: Call, args: AddElements) -> Outcome:
             for element in args.elements
         ]
 
-    drawn = await _draw(call, args.id, change)
+    drawn = await _draw(call, args.whiteboard_id, change)
     lines = [
         f"- {item['id']} {item['kind']}" + (f" (ref {item['ref']})" if "ref" in item else "")
         for item in drawn["value"]
@@ -698,7 +702,7 @@ async def add_whiteboard_elements(call: Call, args: AddElements) -> Outcome:
     return Outcome(
         {"whiteboard": drawn["whiteboard"], "created": drawn["value"]},
         _lines(
-            f"Added to the whiteboard {content.whiteboard_uri(args.id)} "
+            f"Added to the whiteboard {content.whiteboard_uri(args.whiteboard_id)} "
             f"(now version {drawn['whiteboard']['version']}):",
             lines,
             "Nothing was added.",
@@ -752,7 +756,7 @@ class ElementChange(Arguments):
 
 
 class UpdateElements(Arguments):
-    id: Id
+    whiteboard_id: Id
     changes: list[ElementChange] = Field(min_length=1, max_length=MAX_CHANGES)
 
 
@@ -796,9 +800,10 @@ def _change(board: Board, element: Json, change: ElementChange) -> None:
     description=(
         "Change elements of a whiteboard you can edit: move or resize them, change their text "
         "or colours, point an arrow or a line elsewhere; labels and attached arrows follow. "
-        "Only the fields you give change, on the elements as they are now. If one of them was "
-        "deleted meanwhile nothing is changed (whiteboard.element_not_found): read the board "
-        "again. " + COLOURS_HELP
+        "Only the fields you give change, on the elements as they are now. It needs no "
+        "base_version and fails as a whole with whiteboard.element_not_found when someone "
+        "deleted one of them since: read the board again with get_whiteboard and retry. "
+        + COLOURS_HELP
     ),
 )
 async def update_whiteboard_elements(call: Call, args: UpdateElements) -> Outcome:
@@ -815,16 +820,16 @@ async def update_whiteboard_elements(call: Call, args: UpdateElements) -> Outcom
             _change(board, element, item)
         return list(dict.fromkeys(item.id for item in args.changes))
 
-    drawn = await _draw(call, args.id, change)
+    drawn = await _draw(call, args.whiteboard_id, change)
     return Outcome(
         {"whiteboard": drawn["whiteboard"], "changed": drawn["value"]},
         f"Changed {len(drawn['value'])} element(s) of the whiteboard "
-        f"{content.whiteboard_uri(args.id)} (now version {drawn['whiteboard']['version']}).",
+        f"{content.whiteboard_uri(args.whiteboard_id)} (now version {drawn['whiteboard']['version']}).",
     )
 
 
 class DeleteElements(Arguments):
-    id: Id
+    whiteboard_id: Id
     element_ids: list[ElementId] = Field(min_length=1, max_length=MAX_DELETIONS)
 
 
@@ -836,7 +841,8 @@ class DeleteElements(Arguments):
     description=(
         "Delete elements of a whiteboard you can edit, with their labels. Arrows attached to a "
         "deleted element stay where they are; what a deleted frame held stays on the board. "
-        "If one of them is already gone nothing is deleted (whiteboard.element_not_found)."
+        "It needs no base_version and fails as a whole with whiteboard.element_not_found when "
+        "someone deleted one of them since: read the board again with get_whiteboard and retry."
     ),
 )
 async def delete_whiteboard_elements(call: Call, args: DeleteElements) -> Outcome:
@@ -846,11 +852,11 @@ async def delete_whiteboard_elements(call: Call, args: DeleteElements) -> Outcom
                 board.remove(element)
         return list(dict.fromkeys(args.element_ids))
 
-    drawn = await _draw(call, args.id, change)
+    drawn = await _draw(call, args.whiteboard_id, change)
     return Outcome(
         {"whiteboard": drawn["whiteboard"], "deleted": drawn["value"]},
         f"Deleted {len(drawn['value'])} element(s) of the whiteboard "
-        f"{content.whiteboard_uri(args.id)} (now version {drawn['whiteboard']['version']}).",
+        f"{content.whiteboard_uri(args.whiteboard_id)} (now version {drawn['whiteboard']['version']}).",
     )
 
 
@@ -873,7 +879,7 @@ class DiagramEdge(Arguments):
 
 
 class AddDiagram(Arguments):
-    id: Id
+    whiteboard_id: Id
     nodes: list[DiagramNode] = Field(min_length=1, max_length=MAX_DIAGRAM_NODES)
     edges: list[DiagramEdge] = Field(default_factory=list, max_length=MAX_DIAGRAM_EDGES)
     direction: Literal["down", "right"] = Field(
@@ -962,14 +968,14 @@ async def add_whiteboard_diagram(call: Call, args: AddDiagram) -> Outcome:
             edges.append({"id": arrow["id"], "from": edge.from_, "to": edge.to})
         return {"nodes": made, "edges": edges}
 
-    drawn = await _draw(call, args.id, change)
+    drawn = await _draw(call, args.whiteboard_id, change)
     value = drawn["value"]
     lines = [f"- node {key}: {element_id}" for key, element_id in value["nodes"].items()]
     lines += [f"- edge {edge['from']} -> {edge['to']}: {edge['id']}" for edge in value["edges"]]
     return Outcome(
         {"whiteboard": drawn["whiteboard"], **value},
         _lines(
-            f"Drew the diagram on the whiteboard {content.whiteboard_uri(args.id)} "
+            f"Drew the diagram on the whiteboard {content.whiteboard_uri(args.whiteboard_id)} "
             f"(now version {drawn['whiteboard']['version']}):",
             lines,
             "Nothing was drawn.",

@@ -238,7 +238,7 @@ async def test_a_board_reads_as_a_compact_list_of_elements(
     nested = await create(world.editor, world.general, "Sketch", parent_page_id=handbook["id"])
     async with connect(await token(api, world.editor)) as client:
         listed = await ok(client, "list_whiteboards", project_id=world.general)
-        read = await ok(client, "get_whiteboard", id=board["id"])
+        read = await ok(client, "get_whiteboard", whiteboard_id=board["id"])
 
     boards = {item["title"]: item for item in listed.data["whiteboards"]}
     assert set(boards) == {"Plan", "Sketch"}
@@ -288,9 +288,9 @@ async def test_a_large_board_is_read_in_windows(api: Api, world: World) -> None:
     many = [element(f"r{index:03}", "rectangle", x=index * 10) for index in range(120)]
     assert (await put_scene(world.editor, board, many)).status_code == 200
     async with connect(await token(api, world.editor)) as client:
-        first = await ok(client, "get_whiteboard", id=board["id"], limit=100)
-        rest = await ok(client, "get_whiteboard", id=board["id"], offset=100, limit=100)
-        too_many = await call(client, "get_whiteboard", id=board["id"], limit=501)
+        first = await ok(client, "get_whiteboard", whiteboard_id=board["id"], limit=100)
+        rest = await ok(client, "get_whiteboard", whiteboard_id=board["id"], offset=100, limit=100)
+        too_many = await call(client, "get_whiteboard", whiteboard_id=board["id"], limit=501)
 
     assert (len(first.data["elements"]), first.data["next_offset"]) == (100, 100)
     assert "offset=100" in first.text
@@ -308,7 +308,7 @@ async def test_what_is_out_of_reach_reads_like_nothing(api: Api, world: World) -
 
     async with connect(await token(api, world.editor)) as client:
         errors = [
-            (await call(client, "get_whiteboard", id=board["id"])).error
+            (await call(client, "get_whiteboard", whiteboard_id=board["id"])).error
             for board in (restricted, secret, {"id": str(uuid.uuid4())})
         ]
         listed = await ok(client, "list_whiteboards", project_id=world.general)
@@ -329,12 +329,12 @@ async def test_what_is_out_of_reach_reads_like_nothing(api: Api, world: World) -
     limited = await token(api, world.owner, project_ids=[world.secret])
     async with connect(capped) as client:
         listed = await ok(client, "list_whiteboards", project_id=world.general)
-        above_cap = await call(client, "get_whiteboard", id=internal["id"])
+        above_cap = await call(client, "get_whiteboard", whiteboard_id=internal["id"])
     assert {item["title"] for item in listed.data["whiteboards"]} == {"Lunch"}
     assert above_cap.error == errors[-1]
     async with connect(limited) as client:
-        outside = await call(client, "get_whiteboard", id=public["id"])
-        inside = await ok(client, "get_whiteboard", id=secret["id"])
+        outside = await call(client, "get_whiteboard", whiteboard_id=public["id"])
+        inside = await ok(client, "get_whiteboard", whiteboard_id=secret["id"])
         refused = await call(client, "list_whiteboards", project_id=world.general)
     assert outside.error == errors[-1]
     assert inside.data["whiteboard"]["title"] == "Payroll"
@@ -370,14 +370,18 @@ async def test_boards_are_created_renamed_moved_trashed_and_restored(
     async with connect(await token(api, world.editor)) as client:
         created = await ok(client, "create_whiteboard", project_id=world.general, title="Flow")
         board_id = created.data["whiteboard"]["id"]
-        renamed = await ok(client, "rename_whiteboard", id=board_id, title="Release flow")
-        moved = await ok(client, "move_whiteboard", id=board_id, parent_page_id=handbook["id"])
+        renamed = await ok(
+            client, "rename_whiteboard", whiteboard_id=board_id, title="Release flow"
+        )
+        moved = await ok(
+            client, "move_whiteboard", whiteboard_id=board_id, parent_id=handbook["id"]
+        )
         listed = await ok(client, "list_pages", parent_id=handbook["id"])
-        back = await ok(client, "move_whiteboard", id=board_id)
-        trashed = await ok(client, "trash_whiteboard", id=board_id)
+        back = await ok(client, "move_whiteboard", whiteboard_id=board_id)
+        trashed = await ok(client, "trash_whiteboard", whiteboard_id=board_id)
         hidden = await ok(client, "list_whiteboards", project_id=world.general)
-        restored = await ok(client, "restore_whiteboard", id=board_id)
-        not_in_trash = await call(client, "restore_whiteboard", id=board_id)
+        restored = await ok(client, "restore_whiteboard", whiteboard_id=board_id)
+        not_in_trash = await call(client, "restore_whiteboard", whiteboard_id=board_id)
 
     assert created.data["whiteboard"]["level"] == {"rank": 10, "name": "Internal"}
     assert created.data["whiteboard"]["parent_page_id"] is None
@@ -417,14 +421,14 @@ async def test_a_nested_board_follows_its_page(api: Api, world: World) -> None:
             "create_whiteboard",
             project_id=world.general,
             title="Sketch",
-            parent_page_id=handbook["id"],
+            parent_id=handbook["id"],
         )
         below = await call(
             client,
             "create_whiteboard",
             project_id=world.general,
             title="Low",
-            parent_page_id=handbook["id"],
+            parent_id=handbook["id"],
             level_rank=0,
         )
     by_api = await world.editor.client.post(
@@ -439,9 +443,9 @@ async def test_a_nested_board_follows_its_page(api: Api, world: World) -> None:
     assert raised.status_code == 200, raised.text
     board_id = nested.data["whiteboard"]["id"]
     async with connect(await token(api, world.owner)) as client:
-        read = await ok(client, "get_whiteboard", id=board_id)
+        read = await ok(client, "get_whiteboard", whiteboard_id=board_id)
     async with connect(await token(api, world.editor)) as client:
-        gone = await call(client, "get_whiteboard", id=board_id)
+        gone = await call(client, "get_whiteboard", whiteboard_id=board_id)
     assert read.data["whiteboard"]["level"]["rank"] == 20
     assert read.data["whiteboard"]["path"] == [{"id": handbook["id"], "title": "Handbook"}]
     assert gone.error["code"] == "whiteboard.not_found"
@@ -456,7 +460,9 @@ async def test_a_move_that_widens_the_audience_is_left_to_a_person(api: Api, wor
         json={"project_id": world.general, "confirm_widening": True},
     )
     async with connect(created["token"]) as client:
-        refused = await call(client, "move_whiteboard", id=board["id"], project_id=world.general)
+        refused = await call(
+            client, "move_whiteboard", whiteboard_id=board["id"], project_id=world.general
+        )
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
     assert by_api.status_code == 409
     assert confirmed.json()["code"] == "auth.session_required"
@@ -496,17 +502,23 @@ async def test_a_viewer_is_refused_like_the_api_refuses_them(
     response = await rest.request(method, path, json=body)
     arguments = {
         "create_whiteboard": {"project_id": world.general, "title": "x"},
-        "rename_whiteboard": {"id": board["id"], "title": "x"},
-        "move_whiteboard": {"id": board["id"]},
-        "trash_whiteboard": {"id": board["id"]},
-        "restore_whiteboard": {"id": trashed["id"]},
+        "rename_whiteboard": {"whiteboard_id": board["id"], "title": "x"},
+        "move_whiteboard": {"whiteboard_id": board["id"]},
+        "trash_whiteboard": {"whiteboard_id": board["id"]},
+        "restore_whiteboard": {"whiteboard_id": trashed["id"]},
         "add_whiteboard_elements": {
-            "id": board["id"],
+            "whiteboard_id": board["id"],
             "elements": [{"kind": "rectangle", "x": 0, "y": 0}],
         },
-        "update_whiteboard_elements": {"id": board["id"], "changes": [{"id": "r1", "x": 5}]},
-        "delete_whiteboard_elements": {"id": board["id"], "element_ids": ["r1"]},
-        "add_whiteboard_diagram": {"id": board["id"], "nodes": [{"id": "a", "label": "A"}]},
+        "update_whiteboard_elements": {
+            "whiteboard_id": board["id"],
+            "changes": [{"id": "r1", "x": 5}],
+        },
+        "delete_whiteboard_elements": {"whiteboard_id": board["id"], "element_ids": ["r1"]},
+        "add_whiteboard_diagram": {
+            "whiteboard_id": board["id"],
+            "nodes": [{"id": "a", "label": "A"}],
+        },
     }[name]
     async with connect(created["token"]) as client:
         refused = await call(client, name, **arguments)
@@ -526,7 +538,7 @@ async def test_drawn_elements_read_back_and_make_a_valid_scene(
         added = await ok(
             client,
             "add_whiteboard_elements",
-            id=board["id"],
+            whiteboard_id=board["id"],
             elements=[
                 {"kind": "rectangle", "ref": "api", "x": 0, "y": 0, "text": "API",
                  "stroke": "blue", "fill": "blue"},
@@ -543,7 +555,7 @@ async def test_drawn_elements_read_back_and_make_a_valid_scene(
             ],
         )  # fmt: skip
         created = {item["ref"]: item["id"] for item in added.data["created"] if "ref" in item}
-        read = await ok(client, "get_whiteboard", id=board["id"])
+        read = await ok(client, "get_whiteboard", whiteboard_id=board["id"])
 
     assert [item["kind"] for item in added.data["created"]] == [
         "rectangle", "ellipse", "diamond", "sticky", "text", "arrow", "line", "arrow", "frame",
@@ -591,7 +603,7 @@ async def test_changes_follow_through_and_fail_cleanly(
         added = await ok(
             client,
             "add_whiteboard_elements",
-            id=board["id"],
+            whiteboard_id=board["id"],
             elements=[
                 {"kind": "rectangle", "ref": "a", "x": 0, "y": 0, "text": "A"},
                 {"kind": "rectangle", "ref": "b", "x": 400, "y": 0, "text": "B"},
@@ -604,34 +616,34 @@ async def test_changes_follow_through_and_fail_cleanly(
         changed = await ok(
             client,
             "update_whiteboard_elements",
-            id=board["id"],
+            whiteboard_id=board["id"],
             changes=[
                 {"id": ids["b"], "x": 400, "y": 300, "fill": "green", "text": "B moved"},
                 {"id": ids["a"], "width": 300, "stroke": "red"},
                 {"id": ids["ab"], "to": ids["c"], "text": "goes to C"},
             ],
         )
-        read = await ok(client, "get_whiteboard", id=board["id"])
+        read = await ok(client, "get_whiteboard", whiteboard_id=board["id"])
         version = read.data["whiteboard"]["version"]
         missing = await call(
             client,
             "update_whiteboard_elements",
-            id=board["id"],
+            whiteboard_id=board["id"],
             changes=[{"id": ids["a"], "x": 50}, {"id": "gone", "x": 50}],
         )
         not_for_arrows = await call(
             client,
             "update_whiteboard_elements",
-            id=board["id"],
+            whiteboard_id=board["id"],
             changes=[{"id": ids["ab"], "x": 1}],
         )
         deleted = await ok(
-            client, "delete_whiteboard_elements", id=board["id"], element_ids=[ids["c"]]
+            client, "delete_whiteboard_elements", whiteboard_id=board["id"], element_ids=[ids["c"]]
         )
         again = await call(
-            client, "delete_whiteboard_elements", id=board["id"], element_ids=[ids["c"]]
+            client, "delete_whiteboard_elements", whiteboard_id=board["id"], element_ids=[ids["c"]]
         )
-        after = await ok(client, "get_whiteboard", id=board["id"])
+        after = await ok(client, "get_whiteboard", whiteboard_id=board["id"])
 
     assert changed.data["changed"] == [ids["b"], ids["a"], ids["ab"]]
     elements = {entry["id"]: entry for entry in read.data["elements"]}
@@ -676,23 +688,25 @@ async def test_unknown_elements_survive_untouched(api: Api, world: World, db: As
         await ok(
             client,
             "add_whiteboard_elements",
-            id=board["id"],
+            whiteboard_id=board["id"],
             elements=[{"kind": "arrow", "from": "r1", "to": "t2", "text": "see notes"}],
         )
         await ok(
             client,
             "update_whiteboard_elements",
-            id=board["id"],
+            whiteboard_id=board["id"],
             changes=[{"id": "r1", "x": 20, "text": "Begin"}, {"id": "f1", "text": "Roadmap"}],
         )
-        await ok(client, "delete_whiteboard_elements", id=board["id"], element_ids=["e1"])
+        await ok(
+            client, "delete_whiteboard_elements", whiteboard_id=board["id"], element_ids=["e1"]
+        )
         refusals = [
-            await call(client, "update_whiteboard_elements", id=board["id"],
+            await call(client, "update_whiteboard_elements", whiteboard_id=board["id"],
                        changes=[{"id": "i1", "x": 0}]),
-            await call(client, "delete_whiteboard_elements", id=board["id"], element_ids=["p1"]),
-            await call(client, "update_whiteboard_elements", id=board["id"],
+            await call(client, "delete_whiteboard_elements", whiteboard_id=board["id"], element_ids=["p1"]),
+            await call(client, "update_whiteboard_elements", whiteboard_id=board["id"],
                        changes=[{"id": "t1", "text": "x"}]),
-            await call(client, "add_whiteboard_elements", id=board["id"],
+            await call(client, "add_whiteboard_elements", whiteboard_id=board["id"],
                        elements=[{"kind": "arrow", "from": "i1", "to": "r1"}]),
         ]  # fmt: skip
     doc = await stored(db, board["id"])
@@ -723,15 +737,18 @@ async def test_a_frame_holding_what_an_agent_cannot_change_stays(
     assert (await put_scene(world.editor, board, scene)).status_code == 200
     async with connect(await token(api, world.editor)) as client:
         deleted = await call(
-            client, "delete_whiteboard_elements", id=board["id"], element_ids=["f1"]
+            client, "delete_whiteboard_elements", whiteboard_id=board["id"], element_ids=["f1"]
         )
         moved = await call(
-            client, "update_whiteboard_elements", id=board["id"], changes=[{"id": "f1", "x": 90}]
+            client,
+            "update_whiteboard_elements",
+            whiteboard_id=board["id"],
+            changes=[{"id": "f1", "x": 90}],
         )
         renamed = await ok(
             client,
             "update_whiteboard_elements",
-            id=board["id"],
+            whiteboard_id=board["id"],
             changes=[{"id": "f1", "text": "Mood"}],
         )
     assert deleted.error["code"] == moved.error["code"] == "whiteboard.element_not_supported"
@@ -747,10 +764,10 @@ async def test_a_frame_moves_with_what_it_holds(api: Api, world: World, db: Asyn
         await ok(
             client,
             "update_whiteboard_elements",
-            id=board["id"],
+            whiteboard_id=board["id"],
             changes=[{"id": "f1", "x": 50, "y": -50}],
         )
-        read = await ok(client, "get_whiteboard", id=board["id"])
+        read = await ok(client, "get_whiteboard", whiteboard_id=board["id"])
     elements = {entry["id"]: entry for entry in read.data["elements"]}
     assert (elements["f1"]["x"], elements["r1"]["x"], elements["e1"]["x"]) == (50, 100, 300)
     # The arrow leaves the moved rectangle and still reaches the ellipse, which stayed.
@@ -776,7 +793,7 @@ async def test_an_agent_and_a_person_draw_at_the_same_time(
         added = await ok(
             client,
             "add_whiteboard_elements",
-            id=board["id"],
+            whiteboard_id=board["id"],
             elements=[
                 {"kind": "sticky", "ref": "s", "x": 0, "y": 0, "text": "From the agent"},
                 {"kind": "arrow", "from": "mine", "to": "s"},
@@ -787,7 +804,7 @@ async def test_an_agent_and_a_person_draw_at_the_same_time(
         await ok(
             client,
             "update_whiteboard_elements",
-            id=board["id"],
+            whiteboard_id=board["id"],
             changes=[{"id": "mine", "fill": "red"}],
         )
     sticky = added.data["created"][0]["id"]
@@ -828,13 +845,13 @@ async def test_drawing_keeps_what_another_api_process_stored(
         added = await ok(
             client,
             "add_whiteboard_elements",
-            id=board["id"],
+            whiteboard_id=board["id"],
             elements=[{"kind": "arrow", "from": "r1", "to": "theirs"}],
         )
         missing = await call(
             client,
             "update_whiteboard_elements",
-            id=board["id"],
+            whiteboard_id=board["id"],
             changes=[{"id": "theirs", "fill": "red"}, {"id": "gone", "x": 1}],
         )
     assert missing.error["code"] == "whiteboard.element_not_found"
@@ -881,13 +898,13 @@ async def test_a_token_revoked_during_a_call_draws_and_changes_nothing(
         monkeypatch.setattr(service, lookup, found)
         assert late.error["code"] == "auth.token_revoked", tool
 
-    on_board = {"id": board["id"]}
+    on_board = {"whiteboard_id": board["id"]}
     calls = {
         "create_whiteboard": ("create_whiteboard", {"project_id": world.general, "title": "Late"}),
         "rename_whiteboard": ("get_whiteboard", {**on_board, "title": "Late"}),
-        "move_whiteboard": ("get_whiteboard", {**on_board, "parent_page_id": handbook["id"]}),
+        "move_whiteboard": ("get_whiteboard", {**on_board, "parent_id": handbook["id"]}),
         "trash_whiteboard": ("get_whiteboard", on_board),
-        "restore_whiteboard": ("get_whiteboard", {"id": old["id"]}),
+        "restore_whiteboard": ("get_whiteboard", {"whiteboard_id": old["id"]}),
         "add_whiteboard_elements": (
             "lock_for_content",
             {**on_board, "elements": [{"kind": "sticky", "x": 0, "y": 0, "text": "Late"}]},
@@ -933,7 +950,7 @@ async def test_the_memory_mirror_carries_the_agent_labels_at_the_board_level(
         await ok(
             client,
             "add_whiteboard_diagram",
-            id=board["id"],
+            whiteboard_id=board["id"],
             nodes=[{"id": "a", "label": "Pager fires"}, {"id": "b", "label": "Rollback"}],
             edges=[{"from": "a", "to": "b", "label": "within 5 minutes"}],
         )
@@ -974,18 +991,18 @@ async def test_a_diagram_of_twelve_nodes_lays_out_without_overlaps(
     edges = [{"from": f"n{a}", "to": f"n{b}"} for a, b in pairs]
     async with connect(await token(api, world.editor)) as client:
         drawn_down = await ok(
-            client, "add_whiteboard_diagram", id=board["id"], nodes=nodes, edges=edges
+            client, "add_whiteboard_diagram", whiteboard_id=board["id"], nodes=nodes, edges=edges
         )
         drawn_right = await ok(
             client,
             "add_whiteboard_diagram",
-            id=board["id"],
+            whiteboard_id=board["id"],
             nodes=nodes,
             edges=edges,
             direction="right",
             next_to="i1",
         )
-        read = await ok(client, "get_whiteboard", id=board["id"])
+        read = await ok(client, "get_whiteboard", whiteboard_id=board["id"])
     elements = {entry["id"]: entry for entry in read.data["elements"]}
     for drawn in (drawn_down, drawn_right):
         placed = [elements[element_id] for element_id in drawn.data["nodes"].values()]
@@ -1018,35 +1035,35 @@ async def test_everything_an_agent_draws_is_bounded(
     rectangle = {"kind": "rectangle", "x": 0, "y": 0}
     async with connect(await token(api, world.editor)) as client:
         refused = [
-            await call(client, "add_whiteboard_elements", id=board["id"],
+            await call(client, "add_whiteboard_elements", whiteboard_id=board["id"],
                        elements=[rectangle] * 101),
-            await call(client, "add_whiteboard_elements", id=board["id"],
+            await call(client, "add_whiteboard_elements", whiteboard_id=board["id"],
                        elements=[{**rectangle, "text": "x" * 2001}]),
-            await call(client, "add_whiteboard_elements", id=board["id"],
+            await call(client, "add_whiteboard_elements", whiteboard_id=board["id"],
                        elements=[{**rectangle, "x": 10**7}]),
-            await call(client, "add_whiteboard_elements", id=board["id"],
+            await call(client, "add_whiteboard_elements", whiteboard_id=board["id"],
                        elements=[{"kind": "text", "x": 0, "y": 0}]),
-            await call(client, "add_whiteboard_elements", id=board["id"],
+            await call(client, "add_whiteboard_elements", whiteboard_id=board["id"],
                        elements=[{"kind": "arrow", "from": "a"}]),
-            await call(client, "add_whiteboard_elements", id=board["id"],
+            await call(client, "add_whiteboard_elements", whiteboard_id=board["id"],
                        elements=[{**rectangle, "type": "image"}]),
-            await call(client, "add_whiteboard_elements", id=board["id"],
+            await call(client, "add_whiteboard_elements", whiteboard_id=board["id"],
                        elements=[{"kind": "embeddable", "x": 0, "y": 0}]),
-            await call(client, "add_whiteboard_elements", id=board["id"],
+            await call(client, "add_whiteboard_elements", whiteboard_id=board["id"],
                        elements=[{**rectangle, "fill": "#123456"}]),
-            await call(client, "add_whiteboard_elements", id=board["id"],
+            await call(client, "add_whiteboard_elements", whiteboard_id=board["id"],
                        elements=[{**rectangle, "ref": "a"}, {**rectangle, "ref": "a"}]),
-            await call(client, "delete_whiteboard_elements", id=board["id"],
+            await call(client, "delete_whiteboard_elements", whiteboard_id=board["id"],
                        element_ids=["x"] * 201),
-            await call(client, "add_whiteboard_diagram", id=board["id"],
+            await call(client, "add_whiteboard_diagram", whiteboard_id=board["id"],
                        nodes=[{"id": f"n{i}", "label": "x"} for i in range(61)]),
-            await call(client, "add_whiteboard_diagram", id=board["id"],
+            await call(client, "add_whiteboard_diagram", whiteboard_id=board["id"],
                        nodes=[{"id": "a", "label": "A"}], edges=[{"from": "a", "to": "b"}]),
         ]  # fmt: skip
         assert [result.error["code"] for result in refused] == ["request.invalid"] * len(refused)
         monkeypatch.setattr(get_settings(), "realtime_max_document_bytes", 6_000)
         results = [
-            await call(client, "add_whiteboard_elements", id=board["id"],
+            await call(client, "add_whiteboard_elements", whiteboard_id=board["id"],
                        elements=[{**rectangle, "text": "word " * 60}] * 3)
             for _ in range(6)
         ]  # fmt: skip
@@ -1069,9 +1086,9 @@ async def test_every_result_is_labelled_untrusted(api: Api, world: World) -> Non
     async with connect(await token(api, world.editor)) as client:
         results = [
             await ok(client, "list_whiteboards", project_id=world.general),
-            await ok(client, "get_whiteboard", id=board["id"]),
-            await ok(client, "rename_whiteboard", id=board["id"], title="Plan"),
-            await ok(client, "add_whiteboard_elements", id=board["id"],
+            await ok(client, "get_whiteboard", whiteboard_id=board["id"]),
+            await ok(client, "rename_whiteboard", whiteboard_id=board["id"], title="Plan"),
+            await ok(client, "add_whiteboard_elements", whiteboard_id=board["id"],
                      elements=[{"kind": "text", "x": 0, "y": 0, "text": "hello"}]),
         ]  # fmt: skip
     assert all(_untrusted(result) for result in results)
