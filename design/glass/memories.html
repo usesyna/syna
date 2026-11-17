@@ -82,7 +82,8 @@
   .mem thead, .mem .c-check, .mem .c-when { display: none; }
   .mem th:first-child, .mem td:first-child { padding-left: var(--space-4); }
   .mem th:last-child, .mem td:last-child { padding-right: var(--space-4); }
-  .mem td { height: 56px; }
+  .mem td { height: auto; padding-top: var(--space-2-5); padding-bottom: var(--space-2-5); }
+  .c-title .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
   /* The open memory rises as a glass sheet over the list */
   .detail-open .panel {
     display: flex; position: fixed; z-index: calc(var(--z-modal) + 1);
@@ -108,6 +109,7 @@
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
     <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
     <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></symbol>
+    <symbol id="i-updown" viewBox="0 0 24 24"><path d="m8 9.5 4-4 4 4"/><path d="m8 14.5 4 4 4-4"/></symbol>
     <symbol id="i-page" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="M13.5 3.5V8H18M8.5 12.5h7M8.5 16h5"/></symbol>
     <symbol id="i-db" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></symbol>
     <symbol id="i-wb" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="13" rx="2.5"/><path d="M8 21l2-4M16 21l-2-4"/><path d="M7.5 12.5c1.5-3 3-3 4 0s2.5 3 4.5-2"/></symbol>
