@@ -27,7 +27,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,6 +65,8 @@ DAILY_MODEL_CALLS = 1000
 PAUSE_AFTER_FAILURES = 5
 RATE_LIMIT_DELAY = timedelta(minutes=5)
 BATCH_LIMIT = 50
+# Items looked at in one batch, matching the conditions or not.
+BATCH_SCAN = 500
 BATCH_WINDOW = timedelta(days=7)
 # A run left ``running`` this long belongs to a worker that died: it can be taken over.
 STALE_RUN = timedelta(minutes=30)
@@ -238,20 +240,35 @@ async def page_mirror(session: AsyncSession, page_id: uuid.UUID) -> MemoryItem |
 
 
 async def _batch(ctx: RunContext) -> list[MemoryItem]:
-    """For a scheduled or manual run of an item rule: the items changed since its last run."""
-    last = await ctx.session.scalar(
-        select(func.max(AutomationRun.created_at)).where(
-            AutomationRun.rule_id == ctx.rule.id, AutomationRun.status == RunStatus.SUCCEEDED
+    """For a scheduled or manual run of an item rule: the items changed after its cursor.
+
+    Oldest first by ``(updated_at, id)``, so that the cursor moves only past
+    what was looked at (:func:`_act`), and the rest waits for the next batch.
+    """
+    rule = ctx.rule
+    if rule.batch_cursor_at is not None and rule.batch_cursor_id is not None:
+        at, after_id = rule.batch_cursor_at, rule.batch_cursor_id
+    else:
+        last = await ctx.session.scalar(
+            select(func.max(AutomationRun.created_at)).where(
+                AutomationRun.rule_id == rule.id, AutomationRun.status == RunStatus.SUCCEEDED
+            )
         )
-    )
-    since = last or datetime.now(UTC) - BATCH_WINDOW
+        at, after_id = last or datetime.now(UTC) - BATCH_WINDOW, uuid.UUID(int=0)
     stmt = (
-        readable_items(ctx.principal, workspace_id=ctx.workspace.id, project_id=ctx.rule.project_id)
-        .where(MemoryItem.updated_at >= since)
-        .order_by(MemoryItem.updated_at.desc())
-        .limit(BATCH_LIMIT)
+        readable_items(ctx.principal, workspace_id=ctx.workspace.id, project_id=rule.project_id)
+        .where(
+            or_(
+                MemoryItem.updated_at > at,
+                and_(MemoryItem.updated_at == at, MemoryItem.id > after_id),
+            )
+        )
+        .order_by(MemoryItem.updated_at, MemoryItem.id)
+        .limit(BATCH_SCAN)
     )
-    return list(await ctx.session.scalars(stmt))
+    items = list(await ctx.session.scalars(stmt))
+    ctx.more = len(items) == BATCH_SCAN
+    return items
 
 
 # --- Running --------------------------------------------------------------------
@@ -403,20 +420,30 @@ async def _act(ctx: RunContext, items: list[MemoryItem] | None, batch: bool) -> 
     if action not in ITEM_ACTIONS:
         await actions.PAGE_ACTIONS[action](ctx)
         return
+    matched = 0
     for item in items or []:
+        # A batch moves its checkpoint past each item once it is done with it.
+        position = (item.updated_at, item.id)
+        if batch:
+            if not matches(ctx.rule, ctx.definition.conditions, item):
+                ctx.checkpoint = position
+                continue
+            if matched >= BATCH_LIMIT:
+                ctx.more = True
+                return
+            matched += 1
         try:
             await get_readable(ctx.session, ctx.principal, item.id)
         except (ItemNotFound, ApiError):
             ctx.skip("no_access")
+            ctx.checkpoint = position
             continue
-        if batch:
-            if not matches(ctx.rule, ctx.definition.conditions, item):
-                continue
-            reason = actions.precondition(ctx.definition, item)
-            if reason is not None:
-                ctx.skip(reason)
-                continue
+        if batch and (reason := actions.precondition(ctx.definition, item)) is not None:
+            ctx.skip(reason)
+            ctx.checkpoint = position
+            continue
         await actions.ITEM_ACTIONS[action](ctx, item)
+        ctx.checkpoint = position
 
 
 async def run_rule(
@@ -503,6 +530,7 @@ async def run_rule(
         rule = await session.get(AutomationRule, rule_id, populate_existing=True)
         assert rule is not None
         ctx = await _context(session, rule, principal, workspace, ready=ready, dry_run=False)
+        batch, exhausted = False, False
         try:
             if action in MODEL_ACTIONS and ctx.budget_left <= 0:
                 raise BudgetExhausted()
@@ -510,10 +538,11 @@ async def run_rule(
                 batch = item is None
                 items = [item] if item is not None else await _batch(ctx)
             else:
-                batch, items = False, None
+                items = None
             await _act(ctx, items, batch)
         except BudgetExhausted:
             ctx.skip("budget")
+            exhausted = True
         except BlockRemoved:
             await session.rollback()
             await _failed(
@@ -547,6 +576,19 @@ async def run_rule(
         run = await session.get(AutomationRun, run_id, populate_existing=True)
         assert run is not None
         rule.consecutive_failures = 0
+        if batch and ctx.checkpoint is not None:
+            rule.batch_cursor_at, rule.batch_cursor_id = ctx.checkpoint
+        if batch and ctx.more and not exhausted:
+            # The rest of the items, in a batch of its own.
+            follow = f"continue:{uuid.uuid4()}"
+            await jobs.enqueue(
+                session,
+                RUN_TASK,
+                idempotency_key=job_key(rule, "schedule", key=follow),
+                rule_id=rule.id,
+                trigger=trigger,
+                key=follow,
+            )
         await _finish(session, run, ctx, status, None)
         await session.commit()
 

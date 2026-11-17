@@ -1141,3 +1141,41 @@ async def test_run_history_and_overview_show_only_what_the_caller_may_know(
     [theirs] = [entry for entry in partial["rules"] if entry["id"] == rule["id"]]
     assert (theirs["runs_24h"], theirs["failures_24h"], theirs["last_run_at"]) == (None, None, None)
     assert (partial["model_calls_24h"], partial["cost_usd_24h"]) == (None, None)
+
+
+async def test_scheduled_batches_skip_no_matching_item(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Conditions before the limit, oldest first, and the rest in a batch that follows."""
+    monkeypatch.setattr(engine, "BATCH_LIMIT", 2)
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Zebra summaries",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        conditions={"text_contains": "zebra"},
+        action={"type": "summarise", "min_chars": 100},
+    )
+    wanted = []
+    for index in range(3):
+        wanted.append(await note(db, world.editor, world.general, f"Z{index}", f"{LONG} zebra"))
+        await db.commit()
+    # Newer, and not matching: they must not take the places of the matching ones.
+    for index in range(3):
+        await note(db, world.editor, world.general, f"Other {index}", LONG)
+        await db.commit()
+
+    await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+
+    runs = await runs_of(rule["id"])
+    assert sum(run.written_count for run in runs) == 3
+    assert len(runs) >= 2
+    for item in wanted:
+        assert (await item_of(item.id)).summary is not None
+    # Nothing is left behind or done twice by the next run.
+    await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    assert sum(run.written_count for run in await runs_of(rule["id"])) == 3

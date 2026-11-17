@@ -100,6 +100,9 @@ class RunContext:
     cost: Decimal | None = None
     # What a dry run would have written.
     preview: dict[str, Any] = field(default_factory=dict)
+    # A batch: the last item looked at, and whether items remain after it.
+    checkpoint: tuple[datetime, uuid.UUID] | None = None
+    more: bool = False
 
     @property
     def action(self) -> Any:

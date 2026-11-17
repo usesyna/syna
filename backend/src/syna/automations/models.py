@@ -71,6 +71,9 @@ class AutomationRule(UpdatedAtMixin, Base):
     consecutive_failures: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     # Scheduled rules: when the next run is due.
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Where the batches of an item rule stopped: the last item looked at, by (updated_at, id).
+    batch_cursor_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    batch_cursor_id: Mapped[uuid.UUID | None] = mapped_column()
 
 
 class RunStatus(enum.StrEnum):
