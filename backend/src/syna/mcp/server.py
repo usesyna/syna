@@ -258,13 +258,17 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
             # A room committed the change with its audit entry: it happened, whatever
             # failed after. The answer says so by id and version, nothing else.
             result = _result(call.committed[-1])
+        await session.commit()
         if principal.token_id is not None:
+            # After the commit, in a transaction of its own: calls with one token hold
+            # its row together until they commit, and a call that wrote the row while
+            # holding it would wait for the others while they wait for it.
             await session.execute(
                 update(PersonalAccessToken)
                 .where(PersonalAccessToken.id == principal.token_id)
                 .values(mcp_calls=PersonalAccessToken.mcp_calls + 1)
             )
-        await session.commit()
+            await session.commit()
     return result
 
 
