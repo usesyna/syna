@@ -1,0 +1,121 @@
+{
+  "nav": "Captures",
+  "countLabel_one": "{{count}} capture waiting",
+  "countLabel_other": "{{count}} captures waiting",
+  "title": "Captures",
+  "lead": "Things you kept while doing something else. File them into a project when you have a moment. Only you can see this inbox.",
+  "new": "New capture",
+  "palette": {
+    "group": "Capture",
+    "new": "Capture a link or a note",
+    "inbox": "Open your captures"
+  },
+  "dialog": {
+    "title": "Capture",
+    "lead": "Keep it now, file it later. Any one of these is enough."
+  },
+  "form": {
+    "url": "Link",
+    "urlHelp": "Syna reads the page for you in the background.",
+    "title": "Title",
+    "titlePlaceholder": "What is it?",
+    "text": "Text",
+    "textHelp": "Pasted or selected text.",
+    "note": "Note",
+    "notePlaceholder": "Why you are keeping it",
+    "shortcut": "to save",
+    "save": "Save to inbox"
+  },
+  "saved": {
+    "title": "Saved to your captures",
+    "fileNow": "File it now"
+  },
+  "empty": {
+    "title": "Nothing waiting",
+    "body": "When you find something worth keeping, capture it here instead of leaving your work. Use the shortcut anywhere in Syna, or the bookmarklet from any web page.",
+    "bookmarklet": "Get the bookmarklet"
+  },
+  "reading": "Reading the page…",
+  "readFailed": "The page couldn't be read.",
+  "retry": "Try again",
+  "via": {
+    "bookmarklet": "From the bookmarklet",
+    "share": "Shared"
+  },
+  "edit": {
+    "action": "Edit",
+    "title": "Edit capture",
+    "save": "Save changes"
+  },
+  "delete": "Delete",
+  "deleted": "Capture deleted",
+  "deleteFailed": "The capture couldn't be deleted",
+  "undo": "Undo",
+  "undoFailed": "The capture couldn't be brought back",
+  "file": {
+    "action": "File",
+    "title": "File this capture",
+    "workspace": "Workspace",
+    "project": "Project",
+    "noProject": "You can't add anything to this workspace. Pick another one, or ask an admin to make you an editor of a project.",
+    "as": "File as",
+    "note": "Memory note",
+    "page": "Page",
+    "noteHelp": "Joins what Syna remembers about the project, with the link as its source.",
+    "pageHelp": "A page of the project that you can keep writing in.",
+    "projectDefault": "(project default)",
+    "who": "People in {{project}} who can read this level will be able to read it.",
+    "whoPrivate": "Only members of {{project}} who can read this level will be able to read it.",
+    "whoPersonal": "Only you will be able to read it.",
+    "submit": "File"
+  },
+  "filed": {
+    "title": "Filed in {{project}}",
+    "open": "Open"
+  },
+  "settings": {
+    "crumb": "Account",
+    "title": "Capture"
+  },
+  "bookmarklet": {
+    "title": "Bookmarklet",
+    "lead": "Capture any web page in two clicks.",
+    "how": "Drag the button below to your bookmarks bar. On any page, click it to send the page, or the text you selected, to your captures.",
+    "name": "Capture to Syna"
+  },
+  "tokens": {
+    "title": "Capture tokens",
+    "lead": "For a phone shortcut or a script that adds to your captures.",
+    "emptyTitle": "No capture tokens",
+    "emptyBody": "A capture token can only add to your inbox. It can't read your pages or your memory, so it is safe to put in a shortcut.",
+    "create": "New capture token",
+    "createTitle": "New capture token",
+    "name": "Name",
+    "nameHelp": "Where it will be used, so you know which one to revoke.",
+    "namePlaceholder": "iPhone shortcut",
+    "createSubmit": "Create token",
+    "cancel": "Cancel",
+    "createdTitle": "Your capture token",
+    "createdLead": "Copy it now. For your safety it is shown only once.",
+    "tokenLabel": "Capture token",
+    "usage": "Send it as a Bearer token in the Authorization header of a POST to /api/v1/capture, with a JSON body such as {\"url\": \"https://…\"}.",
+    "done": "Done",
+    "created": "Created {{date}}",
+    "lastUsed": "last used {{date}}",
+    "neverUsed": "never used",
+    "revoke": "Revoke",
+    "revokeLabel": "Revoke {{name}}",
+    "revokeTitle": "Revoke “{{name}}”?",
+    "revokeBody": "Anything still using this token will stop being able to add captures. This can't be undone.",
+    "revokeConfirm": "Revoke token",
+    "revoked": "“{{name}}” revoked"
+  },
+  "popup": {
+    "app": "Syna",
+    "title": "Capture",
+    "savedTitle": "Saved",
+    "savedBody": "It's in your captures, ready to be filed.",
+    "close": "Close this window",
+    "openInbox": "Open your captures"
+  }
+}

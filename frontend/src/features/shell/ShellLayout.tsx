@@ -28,6 +28,7 @@ import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
 import { Kbd, modKeyLabel } from '@/components/ui/Kbd'
 import { useAskShortcut } from '@/features/ask/shortcut'
+import { useCaptureShell } from '@/features/capture/useCaptureShell'
 import { ConversationsRuntime } from '@/features/conversations/ConversationsRuntime'
 import { withConversations } from '@/features/conversations/PaletteConversations'
 import { ConversationsSection } from '@/features/conversations/sidebar/ConversationsSection'
@@ -132,6 +133,7 @@ export function ShellLayout() {
   const importCommands = useImportCommands(workspace, pathname)
   useAskShortcut(workspace?.slug)
   const automationShell = useAutomationShell(workspace, pathname)
+  const captureShell = useCaptureShell()
   // A personal preference: the column the sidebar takes can be given back to the page.
   const phone = useMediaQuery(PHONE)
   const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed(me.user.id)
@@ -173,6 +175,7 @@ export function ShellLayout() {
       href: paths.memories(ws),
     },
     { id: 'review', label: t('nav.review'), icon: <Inbox aria-hidden />, href: paths.review(ws) },
+    captureShell.navItem,
     ...(isPersonal
       ? []
       : [
@@ -272,6 +275,7 @@ export function ShellLayout() {
     ...pageCommands,
     ...whiteboardCommands,
     ...importCommands,
+    ...captureShell.commands,
     ...nav.map((item) => ({
       id: `nav-${item.id}`,
       label: item.label,
@@ -409,6 +413,7 @@ export function ShellLayout() {
         open={creatingProject}
         onOpenChange={setCreatingProject}
       />
+      {captureShell.dialog}
       {isPersonal ? null : <ConversationsRuntime workspace={workspace} />}
     </ShellPageContext.Provider>
   )
