@@ -5,7 +5,17 @@ description: Read the append-only record of who changed what in a workspace, fil
 
 The audit log is the record of changes that matter: who joined, who got which role or clearance, which project became visible to whom, which connection was retargeted, which page was published. It is append-only. The database refuses updates and deletes of its rows, and the rows hold no references that would delete them with a user, a token or a workspace, so an event outlives all three.
 
-Owners and admins read the log of their workspace in **Settings**, **Activity**: everything that changed who can see what, and who did it. Nothing there can be edited or deleted. Events about a conversation (a private channel, a direct conversation, a webhook of a channel) are shown only to an admin who can read that conversation at that moment: an admin who is not part of a private conversation does not see its events. The route below is under `/api/v1`.
+Owners and admins read the log of their workspace in **Settings**, **Activity**: everything that changed who can see what, and who did it, as sentences, newest first. Filter it by **What happened**, **Who did it** and a date range (**From**, **To**), and move through it with **Older** and **Newer**. A refused attempt is marked **Refused**, and an action made with an access token says so. Nothing there can be edited or deleted. The route below is under `/api/v1`.
+
+## What each admin sees
+
+Being an admin does not open every entry. An entry is listed to an admin only if they could read what it is about, now:
+
+- An entry about a conversation (a private channel, a direct conversation, a webhook of a channel) is listed only to an admin who can read that conversation at that moment: an admin who is not part of a private conversation does not see its events.
+- An entry about a page, a database, a row, a whiteboard, an attachment or a memory item, or one that names any of them in its details (the rows of a bulk change, the sub-pages and boards a move took along or a level change raised, the page of a revision, what a comment was on), is listed only to an admin who can read every one of them now. A memory item counts as the memory reads it: its project, level and audience, and a fact still under review only for editors of its project.
+- An entry about something deleted since is listed only to an admin who reads every level of every project.
+
+So two admins with different clearances can see different logs. The pages of the log stay consistent while you read: an entry hidden from you meanwhile never breaks **Older**. If the app was upgraded while the screen was open, the list simply starts again from the newest entry.
 
 ## Read the log
 
@@ -20,7 +30,7 @@ Owners and admins read the log of their workspace in **Settings**, **Activity**:
 | `limit` | 1 to 200. The default is 50. |
 | `cursor` | The `next_cursor` of the previous page, to get the older events. |
 
-The answer has `items` and `next_cursor`. When `next_cursor` is null you reached the oldest event. For example, to see who changed roles in November:
+The answer has `items` and `next_cursor`. When `next_cursor` is null you reached the oldest event. The cursor is opaque: pass it back as it is. It stays valid when an entry is hidden from you between two pages; a cursor the server can no longer read (after an upgrade) is refused with `audit.invalid_cursor`, and you start again without one. For example, to see who changed roles in November:
 
 ```
 GET /api/v1/workspaces/{workspace_id}/audit?action=member.change_role&since=2026-11-01T00:00:00Z&until=2026-12-01T00:00:00Z&limit=100
