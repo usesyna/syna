@@ -272,6 +272,11 @@ export function AskPage() {
             <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-overlay" />
             <DialogPrimitive.Content
               aria-describedby={undefined}
+              onOpenAutoFocus={(event) => {
+                // Straight to the search, without a tooltip popping on the first button.
+                event.preventDefault()
+                document.querySelector<HTMLElement>('[role="dialog"] input[type="search"]')?.focus()
+              }}
               className="fixed inset-y-0 left-0 z-40 flex w-80 max-w-[calc(100vw-3rem)] flex-col bg-panel shadow-dialog outline-none transition-[opacity,translate] duration-(--duration-base) ease-out starting:-translate-x-3 starting:opacity-0 motion-reduce:transition-none"
             >
               <DialogPrimitive.Title className="sr-only">{t('list.title')}</DialogPrimitive.Title>
