@@ -12,7 +12,7 @@ from syna import cli
 from syna.auth.models import PersonalAccessToken, User, UserKind
 from syna.databases.models import Database
 from syna.memory.models import MemoryItem
-from syna.messaging.integration_models import Bot
+from syna.messaging.integration_models import AssistantRequest, Bot
 from syna.messaging.models import Conversation, ConversationKind, Message, ScheduledMessage
 from syna.pages.models import Page, PageKind
 from syna.sample import contributions, databases, demo, service, topup
@@ -20,7 +20,9 @@ from syna.sample.models import SampleState, SampleWorkspace
 from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Workspace, WorkspaceMember
 
+from .automation_support import due_now, install_model
 from .conftest import PASSWORD, Api
+from .search_support import run_jobs
 
 
 @pytest.fixture
@@ -320,3 +322,67 @@ async def test_the_command_tops_up_the_only_sample_and_asks_when_there_are_sever
     assert "Larchwood" in await cli.sample_top_up(db, second.id)
     args = cli._parser().parse_args(["sample", "top-up", "--workspace", str(second.id)])
     assert (args.group, args.command, args.workspace) == ("sample", "top-up", second.id)
+
+
+async def to_the_end() -> None:
+    """Run what was queued, the delayed jobs too: a job that fails fails the test."""
+    await run_jobs()
+    await due_now()
+    await run_jobs()
+
+
+async def asked_the_assistant(db: AsyncSession, workspace_id: uuid.UUID) -> bool:
+    mentions = await db.scalars(
+        select(Message.mentions).where(
+            Message.conversation_id.in_(
+                select(Conversation.id).where(Conversation.workspace_id == workspace_id)
+            )
+        )
+    )
+    mentioned = [m for each in mentions for m in each if m.get("type") == "syna"]
+    return bool(mentioned) or await count(db, AssistantRequest) > 0
+
+
+async def test_writing_a_sample_asks_no_model_and_its_jobs_all_finish(
+    api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a model configured, as on the instance of someone who uses the product: writing
+    the content sends nothing to it and wakes no assistant, and what the content queued
+    (mirrors, indexing, unread counts, rule runs) runs to the end without a job failing."""
+    model = install_model(monkeypatch)
+    owner = await api.setup()
+    workspace = await service.create_sample_workspace(
+        db, await db.get_one(User, owner.id), language="en"
+    )
+
+    assert model.bodies == []
+    assert not await asked_the_assistant(db, workspace.id)
+
+    await to_the_end()
+
+    assert not await asked_the_assistant(db, workspace.id)
+
+
+async def test_a_top_up_spends_nothing_of_the_model_budget(
+    api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, old_sample: None
+) -> None:
+    """On a sample whose rules have a model: neither the top-up nor the jobs it queues send
+    anything to it, and none of those jobs fails."""
+    model = install_model(monkeypatch)
+    owner = await api.setup()
+    workspace = await service.create_sample_workspace(
+        db, await db.get_one(User, owner.id), language="en", members={}
+    )
+    await to_the_end()
+    spent = len(model.bodies)  # By the rules of the sample, on what it was created with.
+
+    result = await topup.top_up(db, workspace.id)
+
+    assert lines(result, "added")
+    assert len(model.bodies) == spent
+    assert not await asked_the_assistant(db, workspace.id)
+
+    await to_the_end()
+
+    assert len(model.bodies) == spent
+    assert not await asked_the_assistant(db, workspace.id)
