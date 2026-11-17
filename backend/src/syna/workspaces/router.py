@@ -1,16 +1,24 @@
 """Workspaces with their settings, members, confidentiality levels and access overview."""
 
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.auth import two_step
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
-from syna.permissions import UNLIMITED_CLEARANCE, WorkspaceAccess, require_workspace_role
+from syna.permissions import (
+    UNLIMITED_CLEARANCE,
+    Principal,
+    WorkspaceAccess,
+    require_workspace_role,
+)
 from syna.workspaces import invites, projects, service, settings
 from syna.workspaces.models import Role, WorkspaceKind
 from syna.workspaces.schemas import (
@@ -137,17 +145,52 @@ async def update_member(
 
     Making someone an admin or owner, or raising their clearance, needs a browser session.
     """
-    member = await service.update_member(
+    return await _retried(
         session,
+        principal,
         access,
-        user_id,
-        role=payload.role,
-        clearance_rank=payload.clearance_rank,
-        status=payload.status,
-        principal=principal,
+        Role.ADMIN,
+        lambda access: service.update_member(
+            session,
+            access,
+            user_id,
+            role=payload.role,
+            clearance_rank=payload.clearance_rank,
+            status=payload.status,
+            principal=principal,
+        ),
     )
-    await session.commit()
-    return member
+
+
+# A removal or a suspension takes the member's row first, as whatever acts for them in a
+# conversation does: the two wait for each other instead of crossing. Should the database
+# still end the change in a deadlock, nothing of it was done: it is done again, the
+# caller's access read again first, rather than leaving the person their access.
+CHANGE_ATTEMPTS = 3
+DEADLOCK = "40P01"
+
+
+async def _retried[T](
+    session: AsyncSession,
+    principal: Principal,
+    access: WorkspaceAccess,
+    minimum: Role,
+    change: Callable[[WorkspaceAccess], Awaitable[T]],
+) -> T:
+    attempt = 1
+    while True:
+        try:
+            result = await change(access)
+            await session.commit()
+            return result
+        except DBAPIError as error:
+            await session.rollback()
+            if getattr(error.orig, "sqlstate", None) != DEADLOCK or attempt == CHANGE_ATTEMPTS:
+                raise
+        attempt += 1
+        access = await permissions.require_workspace_access(
+            session, principal, access.workspace_id, minimum
+        )
 
 
 @workspaces_router.delete(
@@ -166,8 +209,13 @@ async def remove_member(
             "permission.token_limited",
             "A token limited to projects cannot leave the workspace",
         )
-    await service.remove_member(session, access, user_id)
-    await session.commit()
+    await _retried(
+        session,
+        principal,
+        access,
+        Role.VIEWER,
+        lambda access: service.remove_member(session, access, user_id),
+    )
 
 
 @workspaces_router.get("/{workspace_id}/access")
