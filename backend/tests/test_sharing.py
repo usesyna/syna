@@ -425,6 +425,68 @@ async def test_every_inline_shape_is_made_safe(world: World, anonymous: AsyncCli
     assert "commentAnchor" not in dumped
 
 
+async def test_public_content_keeps_only_known_shapes_and_safe_addresses(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Handbook", level_rank=10)
+    shown = await upload(world.owner, world.general, 0)
+
+    def link(href: str, **extra: str) -> dict:
+        return {"type": "link", "attrs": {"href": href, **extra}}
+
+    unsafe = [
+        "javascript:alert(1)",
+        " JaVaScRiPt:alert(1)",
+        "java\tscript:alert(1)",
+        "data:text/html;base64,PHNjcmlwdD4=",
+        "vbscript:msgbox(1)",
+        "//evil.example.com/x",
+        "/api/v1/auth/me",
+        "https:/no-host",
+    ]
+    await store(
+        root["id"],
+        paragraph(
+            t("safe", link("https://example.com/a", target="_blank", onclick="steal()")),
+            t(" mail", link("mailto:team@example.com")),
+            *(t(f" bad{i}", link(href)) for i, href in enumerate(unsafe)),
+            t(" colored", {"type": "textColor", "attrs": {"stringValue": "red"}}),
+            t(" odd", {"type": "blink"}, {"type": "italic"}),
+            {"type": "script", "content": [t("alert(1)")]},
+        ),
+        image("HTTPS://example.com/a.png"),
+        image(attachment_url(shown)),
+        *(image(href) for href in unsafe),
+        {
+            "type": "blockContainer",
+            "attrs": {"id": str(uuid.uuid4())},
+            "content": [{"type": "iframe", "attrs": {"src": "https://evil.example.com"}}],
+        },
+    )
+    token = (await publish(world.owner, root["id"]))["link"]["token"]
+    served = (await read(anonymous, token)).json()
+    blocks = served["content"]["content"][0]["content"]
+
+    assert blocks[0]["content"][0]["content"] == [
+        t("safe", link("https://example.com/a")),
+        t(" mail", link("mailto:team@example.com")),
+        *(t(f" bad{i}") for i in range(len(unsafe))),
+        t(" colored", {"type": "textColor", "attrs": {"stringValue": "red"}}),
+        t(" odd", {"type": "italic"}),
+    ]
+    assert [block["content"][0]["attrs"]["url"] for block in blocks[1 : 3 + len(unsafe)]] == [
+        "HTTPS://example.com/a.png",
+        f"/api/v1/public/shares/{token}/attachments/{shown}",
+        *([""] * len(unsafe)),
+    ]
+    # A block of a type the editor does not know keeps its container, nothing else.
+    assert blocks[-1] == {"type": "blockContainer", "attrs": {"id": blocks[-1]["attrs"]["id"]}}
+    dumped = json.dumps(served).lower()
+    for gone in ("javascript", "vbscript", "data:", "evil", 'script"', "onclick", "_blank"):
+        assert gone not in dumped, gone
+
+
 # --- Safety rails ---------------------------------------------------------------
 
 

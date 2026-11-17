@@ -13,9 +13,15 @@ what is served.
 * The content (:func:`sanitize`), from the stored JSON snapshot: memory
   citations become placeholders without an id; mentions of pages outside the
   link become placeholders; a mention of a person becomes the person's name
-  only when that name is already written in the page, otherwise a placeholder;
-  comment anchors are removed; attachments keep a link (through the token)
-  only when they qualify, otherwise their address is emptied.
+  as plain text only when that name is already written in the page, otherwise
+  a placeholder, and never carries the person's id; comment anchors are
+  removed; attachments keep a link (through the token) only when they qualify,
+  otherwise their address is emptied. Only the node types and marks of the
+  editor (:data:`NODE_TYPES`, :data:`MARK_TYPES`) go through: anything else is
+  dropped with its content, an unknown mark is dropped from its text. A link or
+  a media address goes through only with an ``http``, ``https`` or ``mailto``
+  scheme (a link mark keeps nothing but its ``href``); any other address is
+  emptied and a link without a safe address keeps only its text.
 * The attachments: those referenced by the pages above, in the trash of
   nobody, in the same project and not above the level of the shared page; for
   a link, only those that were confirmed. Any other file keeps its block with
@@ -27,6 +33,7 @@ import uuid
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,6 +53,45 @@ PERSON_PLACEHOLDER = "personPlaceholder"
 PLACEHOLDERS = (CITATION_PLACEHOLDER, MENTION_PLACEHOLDER, PERSON_PLACEHOLDER)
 
 _ATTACHMENT_URL = re.compile(r"/api/v1/attachments/([0-9a-fA-F-]{36})/content")
+
+# What the public reader may receive: the nodes and marks of the editor.
+NODE_TYPES = frozenset(
+    {
+        "doc",
+        "blockGroup",
+        "blockContainer",
+        "paragraph",
+        "heading",
+        "quote",
+        "bulletListItem",
+        "numberedListItem",
+        "checkListItem",
+        "toggleListItem",
+        "codeBlock",
+        "divider",
+        "pageBreak",
+        "table",
+        "tableRow",
+        "tableHeader",
+        "tableCell",
+        "tableParagraph",
+        "image",
+        "video",
+        "audio",
+        "file",
+        "text",
+        "hardBreak",
+        document.PAGE_MENTION,
+    }
+)
+MARK_TYPES = frozenset(
+    {"bold", "italic", "underline", "strike", "code", "link", "textColor", "backgroundColor"}
+)
+# Attributes read as addresses, and the schemes they may use.
+_URL_ATTRIBUTES = frozenset({"url", "href", "src"})
+_SAFE_SCHEMES = frozenset({"http", "https", "mailto"})
+# Browsers ignore these in a scheme: "java\tscript:" is "javascript:".
+_IGNORED_IN_URLS = re.compile(r"[\x00-\x20\x7f]")
 
 type Json = dict[str, Any]
 
@@ -154,7 +200,53 @@ def _attr(value: Any, context: _Context) -> Any:
     return ""
 
 
-def _node(node: Json, context: _Context) -> Json:
+def _url(value: Any, context: _Context) -> str:
+    """An address the public may follow, or "" (see the module docstring)."""
+    if not isinstance(value, str):
+        return ""
+    rewritten = _attr(value, context)
+    if rewritten != value:
+        return rewritten
+    try:
+        parts = urlsplit(_IGNORED_IN_URLS.sub("", value))
+    except ValueError:
+        return ""
+    if parts.scheme.lower() not in _SAFE_SCHEMES:
+        return ""
+    if parts.scheme.lower() != "mailto" and not parts.netloc:
+        return ""
+    return value.strip()
+
+
+def _plain(value: Any) -> bool:
+    scalar = (str, int, float, bool, type(None))
+    return isinstance(value, scalar) or (
+        isinstance(value, list) and all(isinstance(item, scalar) for item in value)
+    )
+
+
+def _attrs(attrs: Json, context: _Context) -> Json:
+    return {
+        key: _url(value, context) if key in _URL_ATTRIBUTES else _attr(value, context)
+        for key, value in attrs.items()
+        if _plain(value)
+    }
+
+
+def _mark(mark: Any, context: _Context) -> Json | None:
+    if not isinstance(mark, dict) or mark.get("type") not in MARK_TYPES:
+        return None
+    attrs = mark.get("attrs") if isinstance(mark.get("attrs"), dict) else {}
+    if mark["type"] == "link":
+        href = _url(attrs.get("href"), context)
+        return {"type": "link", "attrs": {"href": href}} if href else None
+    result: Json = {"type": mark["type"]}
+    if attrs:
+        result["attrs"] = _attrs(attrs, context)
+    return result
+
+
+def _node(node: Json, context: _Context) -> Json | None:
     node_type = node.get("type")
     attrs = node.get("attrs") if isinstance(node.get("attrs"), dict) else {}
     if node_type == document.MEMORY_CITATION:
@@ -169,21 +261,22 @@ def _node(node: Json, context: _Context) -> Json:
         if name and name.casefold() in context.text:
             return {"type": "text", "text": name}
         return {"type": PERSON_PLACEHOLDER}
-    result: Json = {
-        key: value for key, value in node.items() if key not in ("attrs", "marks", "content")
-    }
+    if node_type not in NODE_TYPES:
+        return None
+    result: Json = {"type": node_type}
+    if node_type == "text":
+        result["text"] = node.get("text") if isinstance(node.get("text"), str) else ""
     if attrs:
-        result["attrs"] = {key: _attr(value, context) for key, value in attrs.items()}
-    marks = [
-        mark
-        for mark in node.get("marks") or []
-        if isinstance(mark, dict) and not document.is_comment_anchor(mark.get("type"))
-    ]
+        result["attrs"] = _attrs(attrs, context)
+    marks = [kept for mark in node.get("marks") or [] if (kept := _mark(mark, context))]
     if marks:
         result["marks"] = marks
     content = node.get("content")
     if isinstance(content, list):
-        result["content"] = [_node(child, context) for child in content if isinstance(child, dict)]
+        children = [_node(child, context) for child in content if isinstance(child, dict)]
+        kept = [child for child in children if child is not None]
+        if kept:
+            result["content"] = kept
     return result
 
 

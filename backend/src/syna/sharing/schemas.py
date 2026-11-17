@@ -175,9 +175,13 @@ class PublicPage(BaseModel):
     title: str
     kind: PageKind
     content: dict[str, Any] | None = Field(
-        description="ProseMirror JSON. Memory citations read `citationPlaceholder`, pages "
-        "outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text; "
-        "files point at /public/shares/{token}/attachments/{id}."
+        description="ProseMirror JSON, limited to the node types and marks of the editor. "
+        "Memory citations read `citationPlaceholder`, pages outside the link "
+        "`mentionPlaceholder`, people `personPlaceholder` or plain text (never an id); files "
+        "point at /public/shares/{token}/attachments/{id}. A file the link does not serve "
+        "(not confirmed, above the level, elsewhere) keeps its block with an empty `url`: "
+        "show a neutral placeholder. Links and media addresses are http, https or mailto; "
+        "a link mark carries only `href`."
     )
     workspace_name: str | None
     pages: list[PublicPageNode] = Field(
