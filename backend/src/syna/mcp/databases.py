@@ -528,6 +528,11 @@ async def query_database(call: Call, args: QueryDatabase) -> Outcome:
     )
     workspace_id = found.page.workspace_id
     names = await Names.load(call.session, [workspace_id])
+    for row in result.rows:
+        # The rows of a query are not loaded as objects: they are followed as they were read.
+        call.authorization.follow(
+            Page, row["id"], project_id=row["project_id"], level_rank=row["level_rank"]
+        )
     found_rows = [
         _row(row, schema, result.users, names, workspace_id, clip=True) for row in result.rows
     ]

@@ -148,6 +148,11 @@ class Authorization:
 
     # --- The content the call depends on ---------------------------------------
 
+    def follow(self, cls: type, identity: Any, **access: Any) -> None:
+        """Follow a content row the call returns without loading it (a search hit, a row
+        of a query), with the access columns it was read with."""
+        self.loaded.setdefault((cls, (identity,)), access)
+
     def rebase(self) -> None:
         """Forget the content loaded so far: for a tool that reads again what it returns and
         leaves out what changed (``ask``), after expiring the session."""

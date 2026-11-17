@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.auth.models import PersonalAccessToken
 from syna.db import SessionLocal
 from syna.mcp import tools
+from syna.memory.models import MemoryItem
 from syna.messaging.models import Conversation
 from syna.pages import document
 from syna.pages.models import Page
@@ -26,8 +27,10 @@ from syna.pages.realtime import RoomManager, rooms
 from syna.workspaces.models import WorkspaceMember
 
 from .conftest import Api, World, wait_until_blocked
+from .database_support import create_database, create_row
 from .mcp_support import call, connect, ok
 from .messaging import create_channel, history
+from .search_support import run_jobs
 from .test_mcp_conversations import revoke
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
 
@@ -394,3 +397,41 @@ async def test_a_call_that_loses_a_deadlock_with_a_member_removal_asks_to_retry(
 
     assert late.error["code"] == "server.busy"
     assert (await history(world.editor, channel))["items"] == []
+
+
+@pytest.mark.parametrize(
+    ("name", "refusal"),
+    [("search", "memory_item.not_found"), ("query_database", "database.not_found")],
+)
+async def test_hits_and_rows_returned_without_loading_them_are_followed_too(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, name: str, refusal: str
+) -> None:
+    """A search hit and a row of a query are read as plain values, not as objects the
+    session loads: they are followed with what was read, so one raised above the reader
+    before the answer leaves stops the answer like anything else the call read."""
+    await _page(api, world)
+    database = await create_database(world.owner, world.general, f"{SECRET} base", level_rank=10)
+    await create_row(world.owner, database, f"{SECRET} row")
+    await run_jobs()
+    arguments = {"query": SECRET} if name == "search" else {"database_id": database["id"]}
+    _, created = await api.token(world.editor)
+    spec = tools.TOOLS[name]
+
+    async def then_raised(call, args):
+        outcome = await spec.handler(call, args)
+        assert SECRET in outcome.text
+        async with SessionLocal() as other:
+            # Everything but the database itself: its rows, and the items a search finds.
+            await other.execute(
+                update(Page).where(Page.id != uuid.UUID(database["id"])).values(level_rank=30)
+            )
+            await other.execute(update(MemoryItem).values(level_rank=30))
+            await other.commit()
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, name, dataclasses.replace(spec, handler=then_raised))
+    async with connect(created["token"]) as client:
+        late = await call(client, name, **arguments)
+
+    assert late.error["code"] == refusal
+    assert SECRET not in late.dump()

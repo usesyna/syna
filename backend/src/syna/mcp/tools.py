@@ -527,6 +527,10 @@ async def search(call: Call, args: Search) -> Outcome:
     names = await Names.load(call.session, {hit.workspace_id for hit in results.hits})
     hits, lines = [], []
     for number, hit in enumerate(results.hits, start=1):
+        # A hit is not loaded as an object: it is followed with what the search read.
+        call.authorization.follow(
+            MemoryItem, hit.item_id, project_id=hit.project_id, level_rank=hit.level_rank
+        )
         level = names.level(hit.workspace_id, hit.level_rank)
         snippet = _snippet(hit.snippet)
         hits.append(
