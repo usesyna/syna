@@ -99,6 +99,12 @@ export function AutomationsPage() {
         ) : (
           <div className="grid gap-10">
             {admin && overview.data ? <OverviewStrip overview={overview.data} /> : null}
+            {!admin && overview.data && !overview.data.model_configured ? (
+              // The rules' amber states, said once for the whole page.
+              <p className={cn(gutter, 'text-sm text-fg-muted')}>
+                {t('overview.noModel')} {t('fix.askAdminModel')}
+              </p>
+            ) : null}
             {!canCreate ? (
               <p className={cn(gutter, 'text-sm text-fg-subtle')}>
                 {scope ? t('home.readOnlyProject') : t('home.readOnly')}
