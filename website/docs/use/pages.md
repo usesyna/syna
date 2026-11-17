@@ -96,6 +96,8 @@ Syna keeps revisions of doc pages and rows:
 
 Restoring never loses work: the current content is kept as a revision first. If the revision was made while the page was more confidential, the page goes back to that level before the content comes back, so old content never reaches more people than could read it then. The list of revisions leaves out, without a trace, those kept while the page was above your clearance.
 
+A page has a size limit (16 MiB of stored document unless the operator changed `SYNA_REALTIME_MAX_DOCUMENT_BYTES`), and a restore that would take the page past it is refused with "This version is too large to restore". Nothing changes on the page; copy what you need from the version's preview instead.
+
 ## Delete and restore
 
 Deleting a page moves it to the trash of its project with everything under it. It stays there for 30 days (the operator can change this with `SYNA_TRASH_RETENTION_DAYS`), then it is deleted for good.
