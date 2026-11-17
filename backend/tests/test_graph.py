@@ -24,10 +24,10 @@ from syna.messaging import tasks as messaging_tasks
 from .conftest import Actor, Api, World
 from .database_support import create_database, create_row
 from .messaging import create_channel, post
+from .test_database_view_block import view_block
 from .test_page_memory import create, mirror_of, note, settle
 from .test_two_step_domains import require_two_step
 from .test_whiteboards import create as create_board
-from .test_database_view_block import view_block
 from .test_whiteboards import mirror_of as board_mirror
 from .test_whiteboards_embedding import embed, store
 

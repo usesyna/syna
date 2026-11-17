@@ -696,7 +696,8 @@ async def test_a_model_never_receives_what_a_page_embeds(
     assert sent.count("contract renewal due") >= 2  # the living block and the digest
     for hidden in ("who leaves", "salary of Ada", "Reorg-board", "Payroll-db"):
         assert hidden not in sent
-    assert board["id"] not in sent and payroll["id"] not in sent
+    assert board["id"] not in sent
+    assert payroll["id"] not in sent
 
 
 async def test_only_who_reads_every_source_detaches_a_block(

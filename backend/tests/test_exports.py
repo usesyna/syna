@@ -446,9 +446,11 @@ async def test_nested_whiteboards_stay_with_their_page_and_embeds_are_links(
 
     whole = await download(owner, await build(await request(owner, world.acme)))
     text = page_file(whole, "general/Handbook.md")
-    assert "[Reorg](Handbook/Reorg.json)" in text and "[Payroll](Payroll.md)" in text
+    assert "[Reorg](Handbook/Reorg.json)" in text
+    assert "[Payroll](Payroll.md)" in text
     assert "(not included in this export)" not in text
-    assert "Who leaves" not in text and "Salary of Ada" not in text
+    assert "Who leaves" not in text
+    assert "Salary of Ada" not in text
 
 
 async def test_a_workspace_that_requires_two_step_verification(
