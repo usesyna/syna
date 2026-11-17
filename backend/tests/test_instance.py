@@ -48,6 +48,7 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
         ],
         "version": None,
         "services": None,
+        "can_create_workspace": None,
     }
 
     await api.setup()
@@ -145,6 +146,7 @@ async def test_startup_does_not_print_a_configured_token(
 async def test_workspace_creation_can_be_reserved_to_instance_admins(world: World) -> None:
     admin, member = world.owner.client, world.editor.client
     assert (await admin.get("/instance/settings")).json() == {"workspace_creation": "everyone"}
+    assert (await member.get("/instance")).json()["can_create_workspace"] is True
     assert (await member.post("/workspaces", json={"name": "Side project"})).status_code == 201
 
     changed = await admin.patch(
@@ -153,7 +155,10 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
     assert changed.status_code == 200
     assert changed.json() == {"workspace_creation": "instance_admins"}
 
-    assert (await member.post("/workspaces", json={"name": "Another"})).status_code == 403
+    assert (await member.get("/instance")).json()["can_create_workspace"] is False
+    assert (await admin.get("/instance")).json()["can_create_workspace"] is True
+    refused = await member.post("/workspaces", json={"name": "Another"})
+    assert (refused.status_code, refused.json()["code"]) == (403, "workspace.creation_restricted")
     assert (await admin.post("/workspaces", json={"name": "Official"})).status_code == 201
     invalid = await admin.patch("/instance/settings", json={"workspace_creation": "nobody"})
     assert invalid.status_code == 422
