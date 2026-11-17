@@ -470,7 +470,11 @@ class Room:
         """The stored ``state`` and ``version``, the row locked until the transaction ends."""
         return (
             await session.execute(
-                select(Page.state, Page.version).where(Page.id == self.page_id).with_for_update()
+                select(Page.state, Page.version)
+                .where(Page.id == self.page_id)
+                # Not a key update: a revision inserted meanwhile (another transaction of the
+                # same call) needs a key share lock on the page, and must not wait for the room.
+                .with_for_update(key_share=True)
             )
         ).one_or_none()
 

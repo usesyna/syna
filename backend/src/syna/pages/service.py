@@ -1252,7 +1252,8 @@ async def store_content(
                 Page.updated_by_id,
             )
             .where(Page.id == page_id)
-            .with_for_update()
+            # Not a key update, as the room's own lock: revisions inserted elsewhere go on.
+            .with_for_update(key_share=True)
         )
     ).one_or_none()
     if page is None:
