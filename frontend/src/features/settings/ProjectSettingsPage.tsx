@@ -278,7 +278,21 @@ function SettingsForm({ project }: { project: Project }) {
         onConfirm={() => save.mutate()}
       >
         {visibility === 'workspace' ? (
-          <WideningAudience change={widening} />
+          <>
+            <WideningAudience change={widening} />
+            {/* Admins see the members behind the counts in the access overview too. */}
+            {widening?.gained_total && affected.length > 0 ? (
+              <p className="text-fg">
+                {affected
+                  .slice(0, 8)
+                  .map((member) => member.name)
+                  .join(', ')}
+                {affected.length > 8
+                  ? ` ${t('project.andMore', { count: affected.length - 8 })}`
+                  : ''}
+              </p>
+            ) : null}
+          </>
         ) : (
           <>
             <p>
