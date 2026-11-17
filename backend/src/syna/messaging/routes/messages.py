@@ -235,7 +235,7 @@ async def unfollow_thread(found: MessageDep, session: SessionDep) -> None:
 
 @router.get("/workspaces/{workspace_id}/saved-messages")
 async def list_saved_messages(
-    access: Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))],
+    access: Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.GUEST))],
     principal: PrincipalDep,
     session: SessionDep,
     limit: PageSize = 50,

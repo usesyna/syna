@@ -630,7 +630,15 @@ async def test_access_overview_is_for_owners_and_admins(world: World) -> None:
 
 # Public links are off by default in a company workspace.
 DEFAULT_SHARING = {"public_links": "off", "public_links_show_workspace": False}
-DEFAULT_MESSAGING = {"index_direct_messages": True}
+DEFAULT_MESSAGING = {
+    "link_previews": True,
+    "integration_link_previews": False,
+    "index_direct_messages": True,
+    "guests": "admins",
+    "notification_text": "summary",
+    "notification_text_limit": "full",
+    "custom_emoji": "everyone",
+}
 
 
 async def test_workspace_settings_start_without_an_external_processing_ceiling(
@@ -722,6 +730,7 @@ async def test_pending_invites_are_listed_and_revoked(
         "role": "viewer",
         "clearance_rank": 0,
         "projects": [],
+        "conversation_ids": [],
         "invited_by_name": "Admin",
         "created_at": pending["created_at"],
         "expires_at": pending["expires_at"],

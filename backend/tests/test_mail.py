@@ -1,0 +1,352 @@
+"""E-mail: the SMTP transport, the template, invitations and notification e-mails.
+
+Nothing reaches the network: an in-process SMTP server for the transport, a
+recording transport everywhere else.
+"""
+
+import asyncio
+import json
+import uuid
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from email import message_from_bytes, policy
+from email.message import EmailMessage
+
+import pytest
+from sqlalchemy import select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import cli, crypto, mail
+from syna.config import get_settings
+from syna.notifications import email as notification_email
+from syna.notifications.models import Notification
+from syna.realtime.models import RealtimeConnection
+
+from .conftest import Actor, Api, World
+from .messaging import add_member, create_channel, join, mention, post
+
+
+class Outbox:
+    def __init__(self) -> None:
+        self.messages: list[EmailMessage] = []
+
+    async def deliver(self, message: EmailMessage) -> None:
+        self.messages.append(message)
+
+    def text(self, index: int = -1) -> str:
+        return self.messages[index].get_body(("plain",)).get_content()
+
+    def html(self, index: int = -1) -> str:
+        return self.messages[index].get_body(("html",)).get_content()
+
+
+@pytest.fixture
+def smtp(monkeypatch: pytest.MonkeyPatch) -> Iterator[Outbox]:
+    """E-mail on, delivered to a recording transport."""
+    monkeypatch.setattr(get_settings(), "smtp_host", "smtp.corp-mail.org")
+    outbox = Outbox()
+    previous = mail.set_transport(outbox)
+    yield outbox
+    mail.set_transport(previous)
+
+
+@pytest.fixture
+async def rita(api: Api, world: World) -> Actor:
+    """An editor of Acme whose address can receive e-mail."""
+    return await api.join(world.owner, world.acme, "rita@corp-mail.org", clearance_rank=10)
+
+
+async def send_due(db: AsyncSession, user: Actor, source_id: str) -> int:
+    """Run the e-mail step as if the delay had passed."""
+    await db.execute(
+        update(Notification)
+        .where(Notification.user_id == user.id)
+        .values(created_at=Notification.created_at - timedelta(minutes=11))
+    )
+    await db.commit()
+    sent = await notification_email._send(db, user.id, "conversation", uuid.UUID(source_id))
+    await db.commit()
+    return sent
+
+
+# --- The transport and the template ---------------------------------------------
+
+
+class FakeSmtpServer:
+    """Just enough SMTP for ``smtplib``: EHLO, MAIL, RCPT, DATA, QUIT."""
+
+    def __init__(self) -> None:
+        self.received: list[bytes] = []
+
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writer.write(b"220 fake ESMTP\r\n")
+        while line := await reader.readline():
+            command = line.decode().strip().upper()
+            if command.startswith(("EHLO", "HELO")):
+                writer.write(b"250-fake\r\n250 8BITMIME\r\n")
+            elif command.startswith(("MAIL", "RCPT", "RSET", "NOOP")):
+                writer.write(b"250 ok\r\n")
+            elif command == "DATA":
+                writer.write(b"354 go ahead\r\n")
+                await writer.drain()
+                data = b""
+                while (chunk := await reader.readline()) != b".\r\n":
+                    data += chunk
+                self.received.append(data)
+                writer.write(b"250 queued\r\n")
+            elif command == "QUIT":
+                writer.write(b"221 bye\r\n")
+                await writer.drain()
+                break
+            else:
+                writer.write(b"502 no\r\n")
+            await writer.drain()
+        writer.close()
+
+
+async def test_the_smtp_transport_talks_to_a_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    server = FakeSmtpServer()
+    listening = await asyncio.start_server(server.handle, "127.0.0.1", 0)
+    port = listening.sockets[0].getsockname()[1]
+    settings = get_settings()
+    for name, value in (("smtp_host", "127.0.0.1"), ("smtp_port", port), ("smtp_tls", "none")):
+        monkeypatch.setattr(settings, name, value)
+    async with listening:
+        sent = await mail.send(
+            mail.compose("ops@corp-mail.org", "Hello", title="Hi", paragraphs=["It works"])
+        )
+    assert sent is True
+    message = message_from_bytes(server.received[0], policy=policy.default)
+    assert message["Subject"] == "Hello"
+    assert message["To"] == "ops@corp-mail.org"
+    assert "It works" in message.get_body(("plain",)).get_content()
+
+
+def test_the_template_escapes_and_loads_nothing_remote() -> None:
+    email = mail.compose(
+        "a@corp-mail.org",
+        "Line\nbreak",
+        title="<b>Title</b>",
+        paragraphs=['<img src="https://tracker.test/x.png">'],
+        action=("Open", "https://syna.corp-mail.org/x"),
+    )
+    assert "<img" not in email.html
+    assert "&lt;img" in email.html
+    assert "<b>Title</b>" not in email.html
+    assert email.html.count("href=") == 1
+    assert 'src="' not in email.html
+    assert email.text.startswith("<b>Title</b>")
+
+
+def test_reserved_domains_never_receive_e_mail() -> None:
+    for address in (
+        "a@example.com",
+        "a@mail.example.org",
+        "a@corp.example",
+        "a@host.test",
+        "a@x.invalid",
+        "not an address",
+    ):
+        assert not mail.deliverable(address), address
+    assert mail.deliverable("a@corp-mail.org")
+
+
+async def test_e_mail_off_sends_nothing_and_is_never_an_error() -> None:
+    assert not mail.configured()
+    assert await mail.send(mail.compose("a@corp-mail.org", "x", title="x", paragraphs=[])) is False
+
+
+# --- Invitations ----------------------------------------------------------------------
+
+
+async def invitation_jobs(db: AsyncSession) -> list[dict]:
+    rows = await db.execute(
+        text("SELECT args FROM procrastinate_jobs WHERE task_name = 'mail.send' ORDER BY id")
+    )
+    return [json.loads(crypto.decrypt(row[0]["envelope"])) for row in rows]
+
+
+async def test_invitations_are_e_mailed_when_smtp_is_configured(
+    db: AsyncSession, world: World, smtp: Outbox
+) -> None:
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={"email": "new@corp-mail.org", "role": "viewer", "clearance_rank": 0},
+    )
+    assert response.status_code == 201
+    created = response.json()
+    assert created["emailed"] is True
+    [job] = await invitation_jobs(db)
+    assert job["to"] == "new@corp-mail.org"
+    assert created["link"] in job["text"]
+    assert "Acme" in job["subject"]
+    # The envelope is stored encrypted: the token is not readable in the queue.
+    raw = await db.scalar(text("SELECT args::text FROM procrastinate_jobs"))
+    assert created["token"] not in raw
+    reserved = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={"email": "new@example.com", "role": "viewer", "clearance_rank": 0},
+    )
+    assert reserved.json()["emailed"] is False
+
+
+async def test_without_smtp_an_invitation_keeps_its_copyable_link(
+    db: AsyncSession, world: World
+) -> None:
+    response = await world.owner.client.post(
+        f"/workspaces/{world.acme}/invites",
+        json={"email": "new@corp-mail.org", "role": "viewer", "clearance_rank": 0},
+    )
+    assert (response.json()["emailed"], "/invite/" in response.json()["link"]) == (False, True)
+    assert await invitation_jobs(db) == []
+
+
+# --- Notification e-mails -----------------------------------------------------------------
+
+
+async def test_an_unread_mention_is_e_mailed_once_without_its_text(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(rita, channel)
+    await post(world.editor, channel, f"{mention(rita)} the secret launch date is May 4")
+    jobs = await db.scalar(
+        text("SELECT count(*) FROM procrastinate_jobs WHERE task_name = :t"),
+        {"t": notification_email.EMAIL_TASK},
+    )
+    assert jobs == 1
+    # Not before the delay.
+    assert (
+        await notification_email._send(db, rita.id, "conversation", uuid.UUID(channel["id"])) == 0
+    )
+    await db.commit()
+    assert smtp.messages == []
+    assert await send_due(db, rita, channel["id"]) == 1
+    [message] = smtp.messages
+    assert message["Subject"] == "Editor mentioned you in #launch"
+    assert "May 4" not in smtp.text() + smtp.html() + message["Subject"]
+    assert f"/c/{channel['id']}?message=" in smtp.text()
+    assert message["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
+    # Never twice.
+    assert await send_due(db, rita, channel["id"]) == 0
+    assert len(smtp.messages) == 1
+
+
+async def test_text_follows_the_person_within_the_ceiling_of_the_workspace(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox
+) -> None:
+    await rita.client.patch("/notifications/settings", json={"message_text": "full"})
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(rita, channel)
+    await post(world.editor, channel, f"{mention(rita)} first: May 4")
+    await send_due(db, rita, channel["id"])
+    assert "May 4" in smtp.text()
+    settings = f"/workspaces/{world.acme}/settings"
+    await world.owner.client.patch(settings, json={"notification_text_limit": "summary"})
+    await post(world.editor, channel, f"{mention(rita)} second: June 1")
+    await send_due(db, rita, channel["id"])
+    assert "June 1" not in smtp.text() + smtp.html()
+
+
+async def test_several_notifications_of_one_place_make_one_e_mail(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(rita, channel)
+    for number in range(3):
+        await post(world.editor, channel, f"{mention(rita)} {number}")
+    assert await send_due(db, rita, channel["id"]) == 3
+    assert smtp.messages[0]["Subject"] == "3 new notifications in #launch"
+
+
+async def test_nothing_is_sent_after_the_person_lost_access(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Acquisition-Zeta", is_private=True)
+    assert (await add_member(world.editor, channel, rita)).status_code == 200
+    await post(world.editor, channel, f"{mention(rita)} the target is Zeta")
+    removed = await world.editor.client.delete(f"/conversations/{channel['id']}/members/{rita.id}")
+    assert removed.status_code == 204
+    assert await send_due(db, rita, channel["id"]) == 0
+    assert smtp.messages == []
+    # Nothing is left waiting either.
+    pending = await db.scalar(
+        select(Notification.id).where(
+            Notification.user_id == rita.id, Notification.emailed_at.is_(None)
+        )
+    )
+    assert pending is None
+
+
+async def test_people_active_in_the_app_or_in_quiet_hours_get_no_e_mail(
+    db: AsyncSession, world: World, rita: Actor, smtp: Outbox
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(rita, channel)
+    await rita.client.patch(
+        "/notifications/settings",
+        json={"paused_until": (datetime.now(UTC) + timedelta(hours=2)).isoformat()},
+    )
+    await post(world.editor, channel, f"{mention(rita)} hold on")
+    assert await send_due(db, rita, channel["id"]) == 0
+    await rita.client.patch("/notifications/settings", json={"paused_until": None})
+    db.add(RealtimeConnection(id=uuid.uuid4(), hub_id=uuid.uuid4(), user_id=rita.id, active=True))
+    await db.commit()
+    assert await send_due(db, rita, channel["id"]) == 0
+    assert smtp.messages == []
+
+
+async def test_e_mails_off_or_smtp_off_record_nothing_to_do(
+    db: AsyncSession, world: World, rita: Actor
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(rita, channel)
+    await post(world.editor, channel, f"{mention(rita)} hi")
+    emailed = await db.scalar(
+        select(Notification.emailed_at).where(Notification.user_id == rita.id)
+    )
+    assert emailed is not None
+
+
+# --- Unsubscribing and testing -----------------------------------------------------------------
+
+
+async def test_the_unsubscribe_link_works_for_its_person_only(
+    anonymous, world: World, rita: Actor
+) -> None:
+    token = notification_email.unsubscribe_token(rita.id)
+    signature = token.split(".")[1]
+    forged = notification_email.unsubscribe_token(world.editor.id).split(".")[0] + "." + signature
+    url = "/notifications/email/unsubscribe"
+    assert (await anonymous.post(url, params={"token": forged})).status_code == 404
+    assert (await anonymous.post(url, params={"token": "garbage"})).status_code == 404
+    assert (await world.editor.client.get("/notifications/settings")).json()["email_enabled"]
+    done = await anonymous.post(url, params={"token": token})
+    assert done.status_code == 204
+    assert not (await rita.client.get("/notifications/settings")).json()["email_enabled"]
+
+
+async def test_admins_send_a_test_e_mail(api: Api, world: World, smtp: Outbox) -> None:
+    url = "/notifications/email/test"
+    assert (await world.admin.client.post(url, json={"to": "ops@corp-mail.org"})).status_code == 403
+    sent = await world.owner.client.post(url, json={"to": "ops@corp-mail.org"})
+    assert sent.status_code == 200, sent.text
+    assert smtp.messages[0]["To"] == "ops@corp-mail.org"
+    [event] = await api.audit(world.owner, action="email.test")
+    assert event["metadata"] == {"to": "ops@corp-mail.org"}
+
+
+async def test_the_test_e_mail_says_when_smtp_is_off(world: World) -> None:
+    response = await world.owner.client.post(
+        "/notifications/email/test", json={"to": "ops@corp-mail.org"}
+    )
+    assert response.status_code == 409
+    assert response.json()["code"] == "email.not_configured"
+
+
+async def test_the_mail_test_command(smtp: Outbox) -> None:
+    message = await cli.mail_test("ops@corp-mail.org")
+    assert "ops@corp-mail.org" in message
+    assert len(smtp.messages) == 1
+    with pytest.raises(cli.CommandError):
+        await cli.mail_test("ops@example.com")

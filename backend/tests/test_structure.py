@@ -30,6 +30,7 @@ def test_every_domain_is_discovered() -> None:
         "mcp",
         "memory",
         "messaging",
+        "notifications",
         "pages",
         "realtime",
         "sample",
@@ -40,7 +41,7 @@ def test_every_domain_is_discovered() -> None:
         "whiteboards",
         "workspaces",
     ]
-    assert len(domains.routers()) == 23
+    assert len(domains.routers()) == 24
     assert {
         "audit_events",
         "users",

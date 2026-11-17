@@ -1,6 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -65,16 +65,38 @@ class Settings(BaseSettings):
     oidc_allowed_hosts: Annotated[list[str], NoDecode] = []
     # The same for the sources of connections (an internal Jira, a GitHub Enterprise Server).
     connector_allowed_hosts: Annotated[list[str], NoDecode] = []
+    # The same for the addresses bots receive their events at (a bot on this machine or the LAN).
+    bot_allowed_hosts: Annotated[list[str], NoDecode] = []
     # Lets workspaces publish pages with public links; false forbids them on the instance.
     public_links_enabled: bool = True
     # Requests one access token may send to the MCP server per minute.
     mcp_rate_limit_per_minute: int = Field(default=120, gt=0)
+    # Outgoing e-mail. Without a host, e-mail is off and nothing is ever sent.
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, gt=0, lt=65536)
+    smtp_user: str | None = None
+    smtp_password: SecretStr | None = None
+    # starttls (usually port 587), tls (implicit, usually 465) or none (a relay on the LAN).
+    smtp_tls: Literal["starttls", "tls", "none"] = "starttls"
+    # The From address; defaults to Syna <no-reply@<host of SYNA_PUBLIC_BASE_URL>>.
+    smtp_sender: str | None = None
+    smtp_timeout_seconds: float = Field(default=20, gt=0)
+    # Push notifications (Web Push): the application server key pair, from `syna push keys`,
+    # and a contact for the push services (mailto: or https:). Without the keys push is off.
+    vapid_public_key: str | None = None
+    vapid_private_key: SecretStr | None = None
+    vapid_subject: str | None = None
+    # Push services allowed besides those of the major browsers: host names, or suffixes
+    # starting with a dot. Names listed here may also be on a private network.
+    push_service_hosts: Annotated[list[str], NoDecode] = []
 
     @field_validator(
         "cors_origins",
         "llm_allowed_hosts",
         "oidc_allowed_hosts",
         "connector_allowed_hosts",
+        "push_service_hosts",
+        "bot_allowed_hosts",
         mode="before",
     )
     @classmethod

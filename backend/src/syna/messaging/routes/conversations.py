@@ -31,6 +31,8 @@ from syna.permissions import (
 router = APIRouter()
 
 AsWorkspaceMember = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))]
+# Guests too: what they reach is decided by ``syna.messaging.access``.
+AsWorkspaceGuest = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.GUEST))]
 AsProjectEditor = Annotated[ProjectAccess, Depends(require_project_role(Role.EDITOR))]
 
 
@@ -50,7 +52,7 @@ async def create_channel(
 
 @router.get("/workspaces/{workspace_id}/conversations")
 async def list_conversations(
-    access: AsWorkspaceMember,
+    access: AsWorkspaceGuest,
     principal: PrincipalDep,
     session: SessionDep,
     include_archived: bool = False,
@@ -87,7 +89,7 @@ async def browse_channels(
 @router.post("/workspaces/{workspace_id}/direct-conversations", responses=responses(403, 404, 422))
 async def open_direct_conversation(
     payload: DirectOpen,
-    access: AsWorkspaceMember,
+    access: AsWorkspaceGuest,
     principal: PrincipalDep,
     session: SessionDep,
     response: Response,
@@ -112,7 +114,8 @@ async def update_conversation(
     session: SessionDep,
 ) -> ConversationOut:
     """Change the settings of a channel (managers). Lowering the level or making it public
-    needs `confirm_widening`."""
+    needs `confirm_widening`; those and putting it back into the memory need a browser
+    session."""
     await conversations.update(session, principal, access, payload)
     await session.commit()
     return await conversations.describe(session, access)
@@ -174,10 +177,19 @@ async def list_conversation_members(
     "/conversations/{conversation_id}/members/{user_id}", responses=responses(403, 409, 422)
 )
 async def set_conversation_member(
-    user_id: uuid.UUID, payload: MemberAdd, access: ConversationDep, session: SessionDep
+    user_id: uuid.UUID,
+    payload: MemberAdd,
+    access: ConversationDep,
+    principal: PrincipalDep,
+    session: SessionDep,
 ) -> ConversationMemberOut:
-    """Add a person to a channel, or change whether they manage it."""
-    member = await conversations.set_member(session, access, user_id, is_manager=payload.is_manager)
+    """Add a person to a channel, or change whether they manage it.
+
+    Adding someone to a private channel and making someone a manager need a browser session.
+    """
+    member = await conversations.set_member(
+        session, principal, access, user_id, is_manager=payload.is_manager
+    )
     await session.commit()
     return conversations.member_out(member)
 
@@ -199,6 +211,12 @@ async def update_conversation_preferences(
     payload: PreferencesUpdate, access: ConversationDep, session: SessionDep
 ) -> ConversationOut:
     """What the caller is notified of in this conversation, and whether it is muted."""
-    await conversations.set_preferences(session, access, notify=payload.notify, muted=payload.muted)
+    await conversations.set_preferences(
+        session,
+        access,
+        notify=payload.notify,
+        muted=payload.muted,
+        muted_until=payload.muted_until,
+    )
     await session.commit()
     return await conversations.describe(session, access)

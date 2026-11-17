@@ -20,5 +20,7 @@ see ``syna.comments.service``), and ``comment.delete`` (audited).
 
 CAPABILITIES = ("comments",)
 
-# The subscribers that delete the threads of purged targets are registered on import.
+# The subscribers that delete the threads of purged targets are registered on import,
+# with the sources and kinds of comments in the notification centre.
+from syna.comments import notifications as _notifications  # noqa: E402, F401
 from syna.comments import service as _service  # noqa: E402, F401

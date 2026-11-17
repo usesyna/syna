@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions
+from syna import events, mail, permissions
 from syna.auth.models import User
 from syna.auth.principal import Principal, PrincipalDep
 from syna.config import get_settings
@@ -54,6 +54,30 @@ def invite_link(token: str) -> str:
     return f"{get_settings().public_base_url.rstrip('/')}/invite/{token}"
 
 
+def invitation_email(
+    invite: Invite, workspace: Workspace, inviter_name: str | None, link: str
+) -> mail.Email:
+    """The invitation by e-mail, when SMTP is configured: the same link as the copyable one."""
+    who = inviter_name or "Someone"
+    if invite.role is Role.GUEST:
+        subject = f"{who} invited you to conversations in {workspace.name} on Syna"
+        what = f"{who} invited you to take part in some conversations of {workspace.name}."
+    else:
+        subject = f"{who} invited you to {workspace.name} on Syna"
+        what = f"{who} invited you to join the workspace {workspace.name}."
+    return mail.compose(
+        invite.email,
+        subject,
+        title=f"Join {workspace.name}",
+        paragraphs=[what, "Accept with the button below, or open the link in your browser."],
+        action=("Accept the invitation", link),
+        footer=(
+            f"The link works until {invite.expires_at:%d %B %Y}. "
+            "If you did not expect this e-mail, you can ignore it."
+        ),
+    )
+
+
 def _already_member() -> ApiError:
     return ApiError(
         status.HTTP_409_CONFLICT,
@@ -69,6 +93,7 @@ def _invite_out(invite: Invite, invited_by_name: str | None) -> InviteOut:
         role=invite.role,
         clearance_rank=invite.clearance_rank,
         projects=[InviteProject.model_validate(entry) for entry in invite.project_memberships],
+        conversation_ids=[uuid.UUID(value) for value in invite.conversation_ids],
         invited_by_name=invited_by_name,
         created_at=invite.created_at,
         expires_at=invite.expires_at,
@@ -83,12 +108,20 @@ async def create_invites(
     role: Role,
     clearance_rank: int,
     projects: list[InviteProject],
+    conversation_ids: list[uuid.UUID] | None = None,
 ) -> InviteBulkResult:
     """Invite each email with the same role, clearance and projects.
 
     Emails that already belong to a member are skipped. A new invite replaces
-    the pending ones of the same email.
+    the pending ones of the same email. Guests are invited to conversations
+    (``conversation_ids``, checked by ``syna.messaging.guests``), never to projects.
     """
+    if (role is Role.GUEST) != (conversation_ids is not None) or (role is Role.GUEST and projects):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "invite.guest_role",
+            "Guests are invited to conversations, not to projects: use the guest invitation",
+        )
     # Invites of a workspace are created one transaction at a time, so a replaced
     # pending invite is always seen and deleted by the next one.
     workspace = await session.scalar(
@@ -150,6 +183,7 @@ async def create_invites(
             role=role,
             clearance_rank=clearance_rank,
             project_memberships=[entry.model_dump(mode="json") for entry in projects],
+            conversation_ids=[str(value) for value in conversation_ids or ()],
             token_hash=hash_token(token),
             invited_by_id=actor.user_id,
             expires_at=expires_at,
@@ -167,13 +201,20 @@ async def create_invites(
                 "role": role,
                 "clearance_rank": clearance_rank,
                 "project_ids": sorted(str(project_id) for project_id in project_ids),
+                # Guests: how many channels they join, never which.
+                **({"channels": len(conversation_ids)} if conversation_ids is not None else {}),
             },
+        )
+        link = invite_link(token)
+        emailed = await mail.enqueue(
+            session, invitation_email(invite, workspace, inviter_name, link)
         )
         result.invites.append(
             InviteCreated(
                 **_invite_out(invite, inviter_name).model_dump(),
                 token=token,
-                link=invite_link(token),
+                link=link,
+                emailed=emailed,
             )
         )
     return result
@@ -246,8 +287,11 @@ async def regenerate_invite(
         if invite.invited_by_id
         else None
     )
+    link = invite_link(token)
+    workspace = await session.get_one(Workspace, invite.workspace_id)
+    emailed = await mail.enqueue(session, invitation_email(invite, workspace, inviter_name, link))
     return InviteCreated(
-        **_invite_out(invite, inviter_name).model_dump(), token=token, link=invite_link(token)
+        **_invite_out(invite, inviter_name).model_dump(), token=token, link=link, emailed=emailed
     )
 
 

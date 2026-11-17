@@ -1,0 +1,217 @@
+"""Scheduled messages: private to their author until sent, sent as them, or failed with a reason."""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.config import get_settings
+from syna.limits import MAX_SCHEDULED_MESSAGES_PER_PERSON
+from syna.messaging import scheduled
+from syna.messaging.models import ScheduledMessage, ScheduledState
+
+from .conftest import Actor, Api, World
+from .messaging import add_member, create_channel, history, join, mention, open_direct
+
+
+@pytest.fixture(autouse=True)
+def storage_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+
+
+def later(minutes: int = 30) -> str:
+    return (datetime.now(UTC) + timedelta(minutes=minutes)).isoformat()
+
+
+async def schedule(actor: Actor, conversation: dict, body: str = "later", **fields) -> dict:
+    response = await actor.client.post(
+        f"/conversations/{conversation['id']}/scheduled-messages",
+        json={"body": body, "send_at": later(), **fields},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def run_due(db: AsyncSession, scheduled_id: str) -> None:
+    await db.execute(
+        update(ScheduledMessage)
+        .where(ScheduledMessage.id == uuid.UUID(scheduled_id))
+        .values(send_at=datetime.now(UTC) - timedelta(seconds=5))
+    )
+    await db.commit()
+    await scheduled.send_due(uuid.UUID(scheduled_id))
+
+
+async def test_a_scheduled_message_is_private_until_sent_then_posted_as_its_author(
+    db: AsyncSession, world: World
+) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    await join(world.admin, channel)
+    item = await schedule(world.editor, channel, f"{mention(world.admin)} good morning")
+    assert item["state"] == "pending"
+    # Nobody else sees it: not in the history, not in their lists, not by id.
+    assert (await history(world.admin, channel))["items"] == []
+    assert (await world.admin.client.get(f"/scheduled-messages/{item['id']}")).status_code == 404
+    listed = await world.admin.client.get(f"/conversations/{channel['id']}/scheduled-messages")
+    assert listed.json() == []
+    search = await world.admin.client.get(
+        f"/workspaces/{world.acme}/messages/search", params={"q": "morning"}
+    )
+    assert search.json()["items"] == []
+    mine = await world.editor.client.get(f"/workspaces/{world.acme}/scheduled-messages")
+    assert [row["id"] for row in mine.json()] == [item["id"]]
+
+    await run_due(db, item["id"])
+    sent = (await world.editor.client.get(f"/scheduled-messages/{item['id']}")).json()
+    assert sent["state"] == "sent"
+    # The text is the message's from now on: editing or deleting it leaves no copy here.
+    assert sent["body"] == ""
+    stored = await db.scalar(
+        select(ScheduledMessage.body).where(ScheduledMessage.id == uuid.UUID(item["id"]))
+    )
+    await db.commit()
+    assert stored == ""
+    [message] = (await history(world.admin, channel))["items"]
+    assert (message["id"], message["author_id"]) == (sent["message_id"], str(world.editor.id))
+    # The mention is notified when the message is posted, not before.
+    kinds = [n["kind"] for n in (await world.admin.client.get("/notifications")).json()["items"]]
+    assert kinds == ["mention"]
+
+
+async def test_edit_reschedule_send_now_and_cancel(world: World) -> None:
+    channel = await create_channel(world.editor, world.general, "launch")
+    item = await schedule(world.editor, channel)
+    url = f"/scheduled-messages/{item['id']}"
+    edited = await world.editor.client.patch(url, json={"body": "edited", "send_at": later(90)})
+    assert (edited.json()["body"], edited.status_code) == ("edited", 200)
+    past = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
+    assert (await world.editor.client.patch(url, json={"send_at": past})).status_code == 422
+    now = await world.editor.client.post(f"{url}/send")
+    assert now.json()["state"] == "sent"
+    assert (await world.editor.client.delete(url)).status_code == 409
+    other = await schedule(world.editor, channel)
+    assert (
+        await world.editor.client.delete(f"/scheduled-messages/{other['id']}")
+    ).status_code == 204
+    assert (await world.editor.client.get(f"/scheduled-messages/{other['id']}")).status_code == 404
+
+
+async def test_files_wait_with_the_scheduled_message(db: AsyncSession, world: World) -> None:
+    channel = await create_channel(world.editor, world.general, "files")
+    upload = await world.editor.client.post(
+        f"/conversations/{channel['id']}/attachments", files={"file": ("a.txt", b"hello")}
+    )
+    file_id = upload.json()["id"]
+    item = await schedule(world.editor, channel, "", attachment_ids=[file_id])
+    from syna.messaging import tasks
+
+    await db.execute(
+        update(scheduled.MessageAttachment)
+        .where(scheduled.MessageAttachment.attachment_id == uuid.UUID(file_id))
+        .values(created_at=datetime.now(UTC) - timedelta(days=2))
+    )
+    await db.commit()
+    await tasks.purge_unposted_uploads.func()
+    await run_due(db, item["id"])
+    [message] = (await history(world.editor, channel))["items"]
+    assert [file["id"] for file in message["attachments"]] == [file_id]
+
+
+async def test_an_author_who_lost_access_gets_a_failure_and_nothing_is_posted(
+    db: AsyncSession, world: World
+) -> None:
+    channel = await create_channel(world.admin, world.general, "board", is_private=True)
+    assert (await add_member(world.admin, channel, world.editor)).status_code == 200
+    item = await schedule(world.editor, channel, "the numbers are bad")
+    removed = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{world.editor.id}")
+    assert removed.status_code == 204
+    await run_due(db, item["id"])
+    assert (await history(world.admin, channel))["items"] == []
+    row = await db.scalar(
+        select(ScheduledMessage).where(ScheduledMessage.id == uuid.UUID(item["id"]))
+    )
+    assert (row.state, row.failure) == ("failed", "no_access")
+    # The author is told, without the name of the channel.
+    [notification] = (await world.editor.client.get("/notifications")).json()["items"]
+    assert notification["kind"] == "scheduled_message_failed"
+    assert notification["place"] is None
+    assert "board" not in str(notification)
+    assert notification["path"].endswith("/c/scheduled")
+
+
+async def test_tokens_reach_scheduled_messages_as_they_reach_their_conversations(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    direct = await open_direct(world.editor, world.acme, world.viewer)
+    waiting = await schedule(world.editor, direct, "a private word")
+    channel = await create_channel(world.editor, world.general, "old", level_rank=10)
+    item = await schedule(world.editor, channel)
+    await world.editor.client.post(f"/conversations/{channel['id']}/archive")
+    await run_due(db, item["id"])
+
+    async def seen(client) -> tuple[list[str], list[str], int]:
+        notified = (await client.get("/notifications")).json()["items"]
+        listed = (await client.get(f"/workspaces/{world.acme}/scheduled-messages")).json()
+        counted = (await client.get("/notifications/counts")).json()["total"]
+        return [n["kind"] for n in notified], sorted(row["id"] for row in listed), counted
+
+    assert await seen(world.editor.client) == (
+        ["scheduled_message_failed"],
+        sorted([waiting["id"], item["id"]]),
+        1,
+    )
+    full, _ = await api.token(world.editor, include_conversations=True)
+    assert (await seen(full))[0] == ["scheduled_message_failed"]
+    # Without the option, no conversation notification, and no direct conversation.
+    plain, _ = await api.token(world.editor)
+    assert await seen(plain) == ([], [item["id"]], 0)
+    [failure] = (await world.editor.client.get("/notifications")).json()["items"]
+    touched = await plain.patch(f"/notifications/{failure['id']}", json={"read": True})
+    assert touched.status_code == 404
+    assert (await plain.get(f"/scheduled-messages/{waiting['id']}")).status_code == 404
+    # Capped below the channel's level: neither the channel nor the direct conversation.
+    capped, _ = await api.token(world.editor, include_conversations=True, max_level_rank=0)
+    assert await seen(capped) == ([], [], 0)
+    assert (await capped.get(f"/scheduled-messages/{item['id']}")).status_code == 404
+
+
+async def test_an_archived_conversation_fails_and_rescheduling_retries(
+    db: AsyncSession, world: World
+) -> None:
+    channel = await create_channel(world.editor, world.general, "old")
+    item = await schedule(world.editor, channel)
+    await world.editor.client.post(f"/conversations/{channel['id']}/archive")
+    await run_due(db, item["id"])
+    failed = (await world.editor.client.get(f"/scheduled-messages/{item['id']}")).json()
+    assert (failed["state"], failed["failure"]) == ("failed", "archived")
+    await world.editor.client.post(f"/conversations/{channel['id']}/unarchive")
+    again = await world.editor.client.patch(
+        f"/scheduled-messages/{item['id']}", json={"send_at": later()}
+    )
+    assert again.json()["state"] == "pending"
+
+
+async def test_there_is_a_limit_per_person(db: AsyncSession, world: World) -> None:
+    channel = await create_channel(world.editor, world.general, "many")
+    for _ in range(MAX_SCHEDULED_MESSAGES_PER_PERSON):
+        db.add(
+            ScheduledMessage(
+                workspace_id=uuid.UUID(world.acme),
+                conversation_id=uuid.UUID(channel["id"]),
+                author_id=world.editor.id,
+                body="x",
+                attachment_ids=[],
+                send_at=datetime.now(UTC) + timedelta(days=1),
+                state=ScheduledState.PENDING,
+            )
+        )
+    await db.commit()
+    response = await world.editor.client.post(
+        f"/conversations/{channel['id']}/scheduled-messages",
+        json={"body": "one more", "send_at": later()},
+    )
+    assert response.status_code == 409
+    assert response.json()["code"] == "scheduled_message.too_many"

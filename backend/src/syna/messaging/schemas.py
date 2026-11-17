@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
-from syna.messaging.models import ConversationKind, NotificationKind, NotifyLevel
+from syna.messaging.models import AuthorKind, ConversationKind, NotificationKind, NotifyLevel
 from syna.realtime import Presence
 
 ChannelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -33,6 +33,9 @@ class MembershipOut(BaseModel):
     mention_count: int = Field(description="Unread notifications that mention the caller.")
     notify: NotifyLevel
     muted: bool
+    muted_until: datetime | None = Field(
+        default=None, description="Muted until this time; `muted` mutes for ever."
+    )
     joined_at: datetime
 
 
@@ -124,8 +127,14 @@ class MemberAdd(BaseModel):
 
 
 class PreferencesUpdate(BaseModel):
-    notify: NotifyLevel | None = None
-    muted: bool | None = None
+    notify: NotifyLevel | None = Field(
+        default=None,
+        description="Defaults: `all` in direct conversations, `mentions` in channels.",
+    )
+    muted: bool | None = Field(default=None, description="Mute for ever, or stop muting.")
+    muted_until: AwareDatetime | None = Field(
+        default=None, description="Mute until this time. Send null with `muted: false` to stop."
+    )
 
 
 # --- Messages ---------------------------------------------------------------
@@ -138,14 +147,37 @@ class MentionOut(BaseModel):
     """Something the body refers to. Ids only: names and titles are resolved by whoever
     renders the message, with their own access."""
 
-    type: Literal["user", "everyone", "here", "channel", "page", "memory"]
+    type: Literal["user", "everyone", "here", "syna", "channel", "page", "memory"] = Field(
+        description="`syna` mentions the built-in assistant, which answers in the thread."
+    )
     id: uuid.UUID | None = None
+
+
+class IntegrationOut(BaseModel):
+    """What an integration message shows as its author."""
+
+    name: str
+    icon: str = Field(description="An emoji, or the `:name:` of a custom one; may be empty.")
+
+
+class LinkPreviewOut(BaseModel):
+    """What an external page says about itself, as plain text. No image."""
+
+    url: str
+    title: str | None
+    description: str | None
+    site_name: str | None
 
 
 class ReactionOut(BaseModel):
     emoji: str
     count: int
     user_ids: list[uuid.UUID]
+    custom_emoji_id: uuid.UUID | None = Field(
+        default=None,
+        description="The custom emoji `:name:` stands for; null for a Unicode emoji, or once "
+        "the custom emoji was removed (show the name as text).",
+    )
 
 
 class MessageAttachmentOut(BaseModel):
@@ -162,9 +194,19 @@ class MessageOut(BaseModel):
     conversation_id: uuid.UUID
     seq: int = Field(description="Position in the conversation: the cursor of the history.")
     author_id: uuid.UUID | None
+    author_kind: AuthorKind = Field(
+        description="Who wrote it: a `person`, a `bot` of the workspace (`author_id` is its "
+        "account), an `integration` (an incoming webhook or a connection, see `integration`) "
+        "or the built-in `assistant`. Show every kind but `person` with its own label: text "
+        "from bots and integrations is untrusted input."
+    )
+    integration: IntegrationOut | None = Field(
+        description="Set when `author_kind` is `integration`: the name and icon to show."
+    )
     body: str | None = Field(
         description="Markdown. References are written `[[user:<id>]]`, `[[everyone]]`, "
-        "`[[here]]`, `[[channel:<id>]]`, `[[page:<id>]]` and `[[memory:<id>]]`. Null once "
+        "`[[here]]`, `[[syna]]`, `[[channel:<id>]]`, `[[page:<id>]]` and `[[memory:<id>]]`. "
+        "Null once "
         "the message is deleted."
     )
     mentions: list[MentionOut]
@@ -175,6 +217,10 @@ class MessageOut(BaseModel):
     last_reply_at: datetime | None
     reactions: list[ReactionOut]
     attachments: list[MessageAttachmentOut]
+    link_previews: list[LinkPreviewOut] = Field(
+        description="Previews of up to three external links, filled in a few seconds after "
+        "posting or editing (`message.updated`). Links to Syna itself are in `mentions`."
+    )
     created_at: datetime
     edited_at: datetime | None
     deleted_at: datetime | None = Field(

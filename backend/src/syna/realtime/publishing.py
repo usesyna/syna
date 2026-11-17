@@ -4,10 +4,17 @@ A durable event is a row of ``realtime_events`` written in the transaction of
 the change, plus a ``NOTIFY`` that wakes every API process once the transaction
 commits. An ephemeral event (typing, presence) travels in the ``NOTIFY`` payload
 alone: it is not stored and cannot be replayed.
+
+A domain that forwards durable events elsewhere (the signed requests sent to
+bots) registers a hook with :func:`on_publish`: it is called with every durable
+event, in the transaction of the change, once the event is stored. It
+registers one with :func:`on_forget` too, to drop what it still holds of a
+subject whose content was replaced or deleted, as the stored events are.
 """
 
 import json
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -27,16 +34,42 @@ _PUBLISH_LOCK = 0x73796E615F7274
 # PostgreSQL refuses a notification payload of 8000 bytes or more.
 _MAX_NOTIFY_BYTES = 7900
 
+# (session, type, payload as JSON values, recipients, subject). The global sequence of
+# the event stays inside the process: clients only ever see opaque cursors.
+PublishHook = Callable[[AsyncSession, str, Any, Recipients, str | None], Awaitable[None]]
+_publish_hooks: list[PublishHook] = []
+
+
+def on_publish(hook: PublishHook) -> PublishHook:
+    """Call ``hook`` with every durable event, in the transaction that publishes it.
+
+    It runs while the publishing lock is held: it may insert rows and enqueue
+    jobs, never wait for a row lock.
+    """
+    _publish_hooks.append(hook)
+    return hook
+
+
+ForgetHook = Callable[[AsyncSession, str], Awaitable[None]]
+_forget_hooks: list[ForgetHook] = []
+
+
+def on_forget(hook: ForgetHook) -> ForgetHook:
+    """Call ``hook`` with every subject :func:`forget` removes, in its transaction."""
+    _forget_hooks.append(hook)
+    return hook
+
 
 def frame(
     type: str,
     data: Any,
     *,
-    seq: int | None = None,
+    seq: str | None = None,
     at: datetime | None = None,
     workspace_id: uuid.UUID | None = None,
 ) -> str:
-    """The envelope sent to clients, as JSON text."""
+    """The envelope sent to clients, as JSON text. ``seq`` is the opaque cursor of the
+    stream after this frame (``hub.cursor_of``)."""
     return json.dumps(
         {
             "type": type,
@@ -79,18 +112,21 @@ async def publish(
     deadlock with a transaction that holds the row and is about to publish.
     """
     await session.execute(select(func.pg_advisory_xact_lock(_PUBLISH_LOCK)))
+    payload = to_jsonable_python(data)
     seq = await session.scalar(
         insert(RealtimeEvent)
         .values(
             workspace_id=recipients.workspace_id,
             type=type,
             recipients=recipients.to_json(),
-            payload=to_jsonable_python(data),
+            payload=payload,
             subject=subject,
         )
         .returning(RealtimeEvent.seq)
     )
     await notify(session, {"k": "event", "seq": seq})
+    for hook in _publish_hooks:
+        await hook(session, type, payload, recipients, subject)
     return seq
 
 
@@ -98,6 +134,8 @@ async def forget(session: AsyncSession, subject: str) -> None:
     """Remove the stored events of a subject: its content was deleted or replaced and
     must not be replayed to a client that resumes. Publish what happened to it afterwards."""
     await session.execute(delete(RealtimeEvent).where(RealtimeEvent.subject == subject))
+    for hook in _forget_hooks:
+        await hook(session, subject)
 
 
 async def publish_ephemeral(

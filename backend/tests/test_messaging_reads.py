@@ -5,6 +5,7 @@ import uuid
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.main import app
 from syna.realtime.models import RealtimeConnection
 
 from .conftest import Actor, Api, World
@@ -318,3 +319,25 @@ async def test_notifications_are_paged_and_marked_one_by_one_or_together(
     stranger = await world.admin.client.post("/messaging/notifications/read", json={})
     assert stranger.json() == {"updated": 0}
     assert (await notifications(peer))["unread_count"] == 1
+
+
+async def test_the_first_list_is_a_deprecated_view_of_the_notification_centre(
+    api: Api, world: World, peer: Actor
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch")
+    await join(peer, channel)
+    await post(world.editor, channel, f"{mention(peer)} first")
+    await post(world.editor, channel, f"{mention(peer)} second")
+    plain, _ = await api.token(peer)
+    for client, expected in [(peer.client, 2), (plain, 0)]:
+        old = (await client.get("/messaging/notifications")).json()
+        new = (await client.get("/notifications")).json()
+        conversation = [
+            item["id"] for item in new["items"] if item["source"]["type"] == "conversation"
+        ]
+        assert [item["id"] for item in old["items"]] == conversation
+        assert old["unread_count"] == len(conversation) == expected
+    schema = app.openapi()["paths"]
+    assert schema["/api/v1/messaging/notifications"]["get"]["deprecated"] is True
+    assert schema["/api/v1/messaging/notifications/read"]["post"]["deprecated"] is True
+    assert schema["/api/v1/messaging/notifications/{notification_id}"]["patch"]["deprecated"]

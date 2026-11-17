@@ -13,6 +13,8 @@
                    [--json PATH] [--force]
                                          demo accounts and the sample company, to try Syna
     syna demo remove [--force]           deactivate the demo accounts, remove their workspace
+    syna mail test <address>             send a test e-mail with the SMTP settings
+    syna push keys                       print a new key pair for push notifications
 
 Commands talk to the database of ``SYNA_DATABASE_URL`` and record what they do
 in the audit log with ``"via": "cli"``.
@@ -220,6 +222,21 @@ async def demo_remove(session: AsyncSession, *, force: bool = False) -> str:
     return "\n".join(await demo.remove(session))
 
 
+async def mail_test(address: str) -> str:
+    """Send a test e-mail now; raise with the reason when it cannot be sent."""
+    from syna import mail
+
+    if not mail.configured():
+        raise CommandError("E-mail is off: set SYNA_SMTP_HOST and the other SMTP settings")
+    if not mail.deliverable(address):
+        raise CommandError(f"{address} is a reserved address and never receives e-mail")
+    try:
+        await mail.send(mail.test_message(address))
+    except mail.MailError as error:
+        raise CommandError(f"The e-mail could not be sent: {error}") from None
+    return f"A test e-mail was sent to {address}."
+
+
 def _read_password() -> str:
     if not sys.stdin.isatty():
         return sys.stdin.readline().rstrip("\n")
@@ -297,6 +314,15 @@ def _parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="run even on an instance configured for production"
     )
 
+    mail_parser = groups.add_parser("mail", help="outgoing e-mail")
+    mail_commands = mail_parser.add_subparsers(dest="command", required=True)
+    mail_test_parser = mail_commands.add_parser("test", help="send a test e-mail")
+    mail_test_parser.add_argument("address")
+
+    push_parser = groups.add_parser("push", help="push notifications")
+    push_commands = push_parser.add_subparsers(dest="command", required=True)
+    push_commands.add_parser("keys", help="print a new application server key pair")
+
     worker_parser = groups.add_parser("worker", help="run background jobs until stopped")
     worker_parser.add_argument(
         "--concurrency", type=int, default=4, help="jobs run at the same time (default 4)"
@@ -355,8 +381,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"error: {error}", file=sys.stderr)
             return 1
         return 0
+    if args.group == "push":
+        from syna.notifications import webpush
+
+        public, private = webpush.generate_keys()
+        print("# Push notifications: add these lines to the environment file.")
+        print(f"SYNA_VAPID_PUBLIC_KEY={public}")
+        print(f"SYNA_VAPID_PRIVATE_KEY={private}")
+        print("SYNA_VAPID_SUBJECT=mailto:<an address of the operator>")
+        return 0
     try:
         load_extensions()
+        if args.group == "mail":
+            print(asyncio.run(mail_test(args.address)))
+            return 0
         print(asyncio.run(_run(_command(args))))
     except CommandError as error:
         print(f"error: {error}", file=sys.stderr)
