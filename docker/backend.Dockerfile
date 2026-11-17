@@ -3,7 +3,7 @@
 
 FROM ghcr.io/astral-sh/uv:0.12.1 AS uv
 
-FROM python:3.12-slim AS build
+FROM python:3.12-slim-trixie AS build
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -28,7 +28,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --all-packages \
     && python -m compileall -q backend/src packages connectors
 
-FROM python:3.12-slim
+# Debian trixie, pinned: its postgresql-client-17 matches the server (pgvector/pgvector:pg17).
+FROM python:3.12-slim-trixie
+# pg_dump and pg_restore for `syna backup`, of the server's major version.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-17 \
+    && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 syna \
     && useradd --system --uid 10001 --gid syna --home-dir /app --no-create-home syna \
     && mkdir -p /var/lib/syna/storage \
