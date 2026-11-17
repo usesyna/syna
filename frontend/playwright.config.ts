@@ -1,0 +1,45 @@
+import { defineConfig } from '@playwright/test'
+
+// An isolated stack: its own database (syna_e2e), API and web server, on ports
+// that never collide with the development ones (8010 and 5180).
+const API_PORT = 8020
+const WEB_PORT = 5190
+const WEB_URL = `http://localhost:${WEB_PORT}`
+
+export default defineConfig({
+  testDir: './e2e',
+  // The tests build on each other (setup first) and share one database.
+  workers: 1,
+  fullyParallel: false,
+  forbidOnly: Boolean(process.env.CI),
+  retries: 0,
+  timeout: 30_000,
+  expect: { timeout: 10_000 },
+  reporter: [['list']],
+  use: {
+    baseURL: WEB_URL,
+    // The installed Google Chrome: no browser download.
+    channel: 'chrome',
+    locale: 'en-US',
+    colorScheme: 'light',
+    trace: 'retain-on-failure',
+  },
+  webServer: [
+    {
+      command: 'uv run --directory ../backend python ../frontend/e2e/stack.py',
+      url: `http://localhost:${API_PORT}/api/v1/health`,
+      env: { SYNA_E2E_API_PORT: String(API_PORT), SYNA_E2E_WEB_URL: WEB_URL },
+      reuseExistingServer: false,
+      timeout: 120_000,
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+    {
+      command: `pnpm exec vite --port ${WEB_PORT} --strictPort`,
+      url: WEB_URL,
+      env: { SYNA_API_URL: `http://localhost:${API_PORT}` },
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+  ],
+})
