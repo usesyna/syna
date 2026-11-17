@@ -431,3 +431,24 @@ async def test_run_history_pages_hold_only_what_the_caller_may_know(
     # The owner sees every run.
     everything = (await world.owner.client.get(url, params={"limit": 50})).json()["items"]
     assert [run["id"] for run in everything] == list(reversed(ids))
+
+
+# --- The time zone of schedules ---------------------------------------------------
+
+
+async def test_members_read_the_time_zone_their_schedules_follow(world: World) -> None:
+    assert (await world.editor.client.get(f"/workspaces/{world.acme}")).json()["time_zone"] == "UTC"
+    changed = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"time_zone": "Europe/Rome"}
+    )
+    assert changed.status_code == 200, changed.text
+
+    for actor in (world.editor, world.viewer):
+        one = await actor.client.get(f"/workspaces/{world.acme}")
+        assert one.json()["time_zone"] == "Europe/Rome"
+        listed = await actor.client.get("/workspaces")
+        assert {entry["id"]: entry["time_zone"] for entry in listed.json()}[world.acme] == (
+            "Europe/Rome"
+        )
+    # The admin settings stay for admins.
+    assert (await world.editor.client.get(f"/workspaces/{world.acme}/settings")).status_code == 403
