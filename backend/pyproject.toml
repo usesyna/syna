@@ -9,6 +9,7 @@ dependencies = [
     "argon2-cffi",
     "cryptography",
     "fastapi",
+    "markdown-it-py",
     "openai",
     # Its schema is applied by an Alembic revision: a new minor needs a new revision.
     "procrastinate>=3.11,<3.12",
@@ -16,7 +17,10 @@ dependencies = [
     "pycrdt",
     "pydantic[email]",
     "pydantic-settings",
+    "pypdf",
+    "python-docx",
     "python-multipart",
+    "pyyaml",
     "sqlalchemy[asyncio]",
     "uvicorn[standard]",
 ]

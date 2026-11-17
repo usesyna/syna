@@ -4,7 +4,7 @@ import hashlib
 import re
 import unicodedata
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from datetime import timedelta
 from typing import Protocol
 
@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events, permissions
+from syna import events, jobs, permissions
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.permissions import Principal, ProjectAccess, Role
@@ -64,8 +64,8 @@ def safe_content_type(value: str | None) -> str:
     return value if _CONTENT_TYPE.fullmatch(value) and len(value) <= 127 else DEFAULT_CONTENT_TYPE
 
 
-def too_large_error() -> ApiError:
-    limit = get_settings().upload_max_mb
+def too_large_error(limit_bytes: int | None = None) -> ApiError:
+    limit = get_settings().upload_max_mb if limit_bytes is None else limit_bytes // 2**20
     return ApiError(
         status.HTTP_413_CONTENT_TOO_LARGE,
         "attachment.too_large",
@@ -82,13 +82,15 @@ async def create_attachment(
     file_name: str | None,
     content_type: str | None,
     level_rank: int | None,
+    limit_bytes: int | None = None,
 ) -> Attachment:
+    """Store an upload. ``limit_bytes`` replaces the upload limit for larger files (imports)."""
     project = await session.get_one(Project, access.project_id)
     level = project.default_level_rank if level_rank is None else level_rank
     permissions.ensure_can_assign_level(access, level)
     await workspaces.ensure_level_exists(session, access.workspace_id, level)
 
-    limit = upload_limit_bytes()
+    limit = upload_limit_bytes() if limit_bytes is None else limit_bytes
     digest = hashlib.sha256()
     size = 0
 
@@ -97,7 +99,7 @@ async def create_attachment(
         while chunk := await upload.read(CHUNK_SIZE):
             size += len(chunk)
             if size > limit:
-                raise too_large_error()
+                raise too_large_error(limit)
             digest.update(chunk)
             yield chunk
 
@@ -203,6 +205,37 @@ async def purge_trashed(session: AsyncSession, *, limit: int = 500) -> list[str]
         delete(Attachment).where(Attachment.id.in_(expired)).returning(Attachment.storage_key)
     )
     return list(keys)
+
+
+async def purge_attachments(
+    session: AsyncSession, attachment_ids: Collection[uuid.UUID]
+) -> list[str]:
+    """Delete attachments at once, for the domain that owns them (a purged memory file).
+
+    Enqueues the deletion of their blobs, which runs once the deletion is committed.
+    Returns their storage keys.
+    """
+    if not attachment_ids:
+        return []
+    rows = (
+        await session.execute(
+            delete(Attachment)
+            .where(Attachment.id.in_(attachment_ids))
+            .returning(Attachment.id, Attachment.workspace_id, Attachment.storage_key)
+        )
+    ).all()
+    for row in rows:
+        await events.emit(
+            session,
+            "attachment.purge",
+            workspace_id=row.workspace_id,
+            target_type="attachment",
+            target_id=row.id,
+        )
+    keys = [row.storage_key for row in rows]
+    if keys:
+        await jobs.enqueue(session, "storage.delete_blobs", keys=keys)
+    return keys
 
 
 async def usage(session: AsyncSession) -> StorageUsage:

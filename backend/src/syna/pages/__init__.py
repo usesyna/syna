@@ -18,6 +18,9 @@ What other domains may use:
   reader may see them).
 * ``syna.pages.mirror``: every page has a mirror item in the memory, kept in
   step by the events below; ``backfill`` mirrors pages that have none.
+* ``syna.pages.markdown``: ``markdown_to_page_content`` (Markdown, optionally
+  with Obsidian wikilinks, to the ProseMirror JSON that
+  ``document.replace_content`` writes) and ``page_content_to_markdown``.
 
 Events (``syna.events``): ``page.create``, ``page.rename``, ``page.move``,
 ``page.change_level``, ``page.trash``, ``page.restore``, ``page.purge``,

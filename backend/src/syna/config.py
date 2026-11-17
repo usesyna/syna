@@ -33,6 +33,16 @@ class Settings(BaseSettings):
     # Blob store of the local storage backend (attachments and files).
     storage_dir: Path = ROOT_DIR / "data" / "storage"
     upload_max_mb: int = Field(default=25, gt=0)
+    # Text extraction of uploaded files: larger files and documents are stored
+    # without text, and the text kept per file is cut at the character limit.
+    extract_max_mb: int = Field(default=20, gt=0)
+    extract_max_pages: int = Field(default=1000, gt=0)
+    extract_max_chars: int = Field(default=1_000_000, gt=0)
+    # Notion and Obsidian imports: size of the archive, number of files and
+    # total size once unpacked.
+    import_max_mb: int = Field(default=500, gt=0)
+    import_max_files: int = Field(default=10_000, gt=0)
+    import_max_unpacked_mb: int = Field(default=2000, gt=0)
 
     @field_validator("cors_origins", mode="before")
     @classmethod

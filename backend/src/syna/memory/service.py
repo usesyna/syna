@@ -49,6 +49,7 @@ __all__ = [
     "UpsertOutcome",
     "UpsertResult",
     "create_fact",
+    "create_file_item",
     "create_note",
     "delete_source_item",
     "ingest",
@@ -65,6 +66,7 @@ __all__ = [
     "restore_item",
     "review_fact",
     "set_audience",
+    "set_extracted_text",
     "set_summary",
     "set_verified",
     "sweep_connection",
@@ -77,6 +79,7 @@ INGEST_SOURCE_TYPE = "ingest"
 MANUAL_SOURCE_TYPE = "manual"
 AUTOMATION_SOURCE_TYPE = "automation"
 PAGE_SOURCE_TYPE = "page"
+UPLOAD_SOURCE_TYPE = "upload"
 
 # What an editor may change on an item that is not imported by a connection.
 EDITABLE_FIELDS = frozenset({"title", "body", "url", "labels"})
@@ -742,6 +745,68 @@ async def create_note(
     await session.flush()
     await _emit(session, "create", note, item_type=note.item_type)
     return note
+
+
+async def create_file_item(
+    session: AsyncSession,
+    principal: Principal,
+    *,
+    project_id: uuid.UUID,
+    title: str,
+    level_rank: int | None = None,
+    metadata: Mapping[str, Any] | None = None,
+    client_name: str | None = None,
+) -> MemoryItem:
+    """An uploaded file: a source item of type ``file`` (editor role).
+
+    Its body is empty until :func:`set_extracted_text` stores the text of the file.
+    """
+    access = await permissions.require_project_access(session, principal, project_id, Role.EDITOR)
+    project = await _project(session, project_id)
+    item = MemoryItem(
+        kind=MemoryKind.SOURCE,
+        workspace_id=project.workspace_id,
+        project_id=project.id,
+        level_rank=await _level_for_new_item(session, project, level_rank, access),
+        source_type=UPLOAD_SOURCE_TYPE,
+        item_type="file",
+        title=title,
+        body="",
+        body_format="text",
+        labels=[],
+        meta=dict(metadata or {}),
+        author_name=await _user_name(session, principal.user_id),
+        author_user_id=principal.user_id,
+        created_by_user_id=principal.user_id,
+        created_by_token_id=principal.token_id,
+        client_name=client_name,
+    )
+    item.content_hash = _item_hash(item)
+    session.add(item)
+    await session.flush()
+    await _emit(session, "create", item, item_type=item.item_type)
+    return item
+
+
+async def set_extracted_text(
+    session: AsyncSession, item_id: uuid.UUID, body: str, *, body_format: str = "text"
+) -> MemoryItem:
+    """Store the text extracted from the file of an item, for the extraction job.
+
+    The text is untrusted content like any import. A change flags the facts
+    derived from the item and emits ``memory_item.update``.
+    """
+    item = await session.get(MemoryItem, item_id, with_for_update=True)
+    if item is None:
+        raise ItemNotFound()
+    if (item.body, item.body_format) == (body, body_format):
+        return item
+    item.body, item.body_format = body, body_format
+    item.content_hash = _item_hash(item)
+    await session.flush()
+    await _refresh_evidence_changed(session, [item.id])
+    await _emit(session, "update", item, changed=["content"])
+    return item
 
 
 def _apply_edit(item: MemoryItem, changes: Mapping[str, Any]) -> list[str]:

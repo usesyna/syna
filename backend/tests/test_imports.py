@@ -1,0 +1,528 @@
+"""Notion and Obsidian imports: dry run, run, links, attachments, undo, safety and permissions."""
+
+import io
+import os
+import uuid
+import zipfile
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.config import get_settings
+from syna.imports import tasks
+from syna.imports.models import Import, ImportState
+from syna.storage.models import Attachment
+
+from .conftest import Actor, World
+from .documents import PNG, make_pdf, make_zip
+
+WIKI = "0123456789abcdef0123456789abcdef"
+ONBOARDING = "11111111111111111111111111111111"
+TASKS = "22222222222222222222222222222222"
+SHIP = "33333333333333333333333333333333"
+
+
+def notion_export() -> bytes:
+    home = f"Team Wiki {WIKI}"
+    return make_zip(
+        {
+            f"{home}.md": (
+                "# Team Wiki\n\n"
+                "Welcome to the **wiki**.\n\n"
+                f"- [Onboarding]({home.replace(' ', '%20')}/Onboarding%20{ONBOARDING}.md)\n"
+                f"- [Tasks]({home.replace(' ', '%20')}/Tasks%20{TASKS}.csv)\n\n"
+                f"![Org chart]({home.replace(' ', '%20')}/org.png)\n\n"
+                "| Who | Role |\n|---|---|\n| Ada | Lead |\n\n"
+                "> Be kind\n\n"
+                "```sql\nselect 1;\n```\n\n"
+                "See also [the old page](Gone%2044444444444444444444444444444444.md).\n"
+            ),
+            f"{home}/Onboarding {ONBOARDING}.md": (
+                "# Onboarding\n\n"
+                "- [ ] Get a laptop\n"
+                f"- [x] Read the [wiki](../Team%20Wiki%20{WIKI}.md)\n\n"
+                f"Mentioned: [Team Wiki](https://www.notion.so/acme/Team-Wiki-{WIKI})\n"
+            ),
+            f"{home}/org.png": PNG,
+            f"{home}/Tasks {TASKS}.csv": "Name,Status\nShip,Done\n",
+            f"{home}/Tasks {TASKS}_all.csv": "Name,Status\nShip,Done\nPlan,Todo\n",
+            f"{home}/Tasks {TASKS}/Ship {SHIP}.md": "# Ship\n\nStatus: Done\n",
+            f"{home}/handbook.pdf": make_pdf(["Handbook"]),
+        }
+    )
+
+
+def obsidian_vault() -> bytes:
+    return make_zip(
+        {
+            "Vault/.obsidian/app.json": "{}",
+            "Vault/.obsidian/workspace.json": "{}",
+            "Vault/Home.md": (
+                "---\n"
+                "title: Welcome home\n"
+                "aliases: [Start]\n"
+                "tags: [intro, team]\n"
+                "owner: Ada\n"
+                "---\n\n"
+                "See [[Projects/Apollo]], [[Apollo|the moon project]] and [[Nowhere]].\n\n"
+                "![[diagram.png]]\n\n"
+                "![[Apollo]]\n\n"
+                "![[spec.pdf]]\n"
+            ),
+            "Vault/Projects/Apollo.md": (
+                "Back to [[Start]] and [[Home#Intro|home]].\n\n![](../attachments/diagram.png)\n"
+            ),
+            "Vault/attachments/diagram.png": PNG,
+            "Vault/attachments/spec.pdf": make_pdf(["Spec"]),
+            "Vault/attachments/loose.txt": "not linked anywhere",
+            "Vault/Broken.md": "---\nkey: [unclosed\n---\nBody survives.\n",
+        }
+    )
+
+
+@pytest.fixture(autouse=True)
+def storage_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "blobs"
+    monkeypatch.setattr(get_settings(), "storage_dir", root)
+    return root
+
+
+async def analyze(
+    actor: Actor, project_id: str, archive: bytes, name: str = "export.zip", **form: Any
+):
+    return await actor.client.post(
+        f"/projects/{project_id}/imports",
+        files={"file": (name, archive, "application/zip")},
+        data={key: str(value) for key, value in form.items()},
+    )
+
+
+async def run_import(actor: Actor, project_id: str, archive: bytes, **form: Any) -> dict:
+    """Analyze, confirm and run an import as the worker would; returns its final state."""
+    analysis = await analyze(actor, project_id, archive, **form)
+    assert analysis.status_code == 201, analysis.text
+    import_id = analysis.json()["id"]
+    confirmed = await actor.client.post(f"/imports/{import_id}/confirm")
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["state"] == "queued"
+    await tasks.run.func(import_id=import_id)
+    done = await actor.client.get(f"/imports/{import_id}")
+    assert done.status_code == 200, done.text
+    return {**done.json(), "dry_run": analysis.json()}
+
+
+async def content(actor: Actor, page_id: str) -> dict:
+    response = await actor.client.get(f"/pages/{page_id}/content")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def children(actor: Actor, page_id: str) -> dict[str, str]:
+    response = await actor.client.get(f"/pages/{page_id}/children")
+    return {page["title"]: page["id"] for page in response.json()}
+
+
+def blocks(page_content: dict) -> list[dict]:
+    return [
+        container["content"][0] for container in page_content["content"]["content"][0]["content"]
+    ]
+
+
+def links(page_content: dict) -> dict[str, str]:
+    found = {}
+
+    def walk(node: dict) -> None:
+        for mark in node.get("marks", []):
+            if mark["type"] == "link":
+                found[node["text"]] = mark["attrs"]["href"]
+        for child in node.get("content", []):
+            walk(child)
+
+    walk(page_content["content"])
+    return found
+
+
+def counts(summary: dict) -> dict:
+    keys = ("pages", "databases", "attachments", "attachment_bytes", "skipped", "degraded")
+    return {key: summary[key] for key in keys}
+
+
+# --- Notion -----------------------------------------------------------------
+
+
+async def test_a_notion_export_becomes_a_page_tree_with_links_images_and_tables(
+    world: World,
+) -> None:
+    result = await run_import(world.editor, world.general, notion_export())
+
+    analysis = result["dry_run"]
+    assert analysis["format"] == "notion"
+    assert analysis["state"] == "analyzed"
+    assert analysis["target"] == {"parent_page_id": None, "level_rank": 10, "audience": 3}
+    assert analysis["analysis"]["pages"] == 5
+    assert analysis["analysis"]["databases"] == 1
+    assert analysis["analysis"]["attachments"] == 2
+    assert analysis["duplicates"] == []
+    assert result["state"] == "done", result["error"]
+    assert result["progress"] is None
+    # The dry run announced exactly what the run did.
+    assert counts(result["report"]) == counts(analysis["analysis"])
+    assert result["report"]["degraded"] == [
+        {
+            "path": f"Team Wiki {WIKI}.md",
+            "reason": "Link to “Gone 44444444444444444444444444444444.md” kept as text: "
+            "not in the export",
+        }
+    ]
+
+    root_id = result["root_page_id"]
+    roots = await world.editor.client.get(f"/projects/{world.general}/pages")
+    assert [(page["title"], page["id"]) for page in roots.json()] == [("Notion import", root_id)]
+    wiki_id = (await children(world.editor, root_id))["Team Wiki"]
+    wiki_children = await children(world.editor, wiki_id)
+    assert set(wiki_children) == {"Onboarding", "Tasks"}
+    assert set(await children(world.editor, wiki_children["Tasks"])) == {"Ship"}
+
+    wiki = await content(world.editor, wiki_id)
+    kinds = [block["type"] for block in blocks(wiki)]
+    assert kinds[:2] == ["paragraph", "bulletListItem"]  # the title line is not repeated
+    assert {"table", "quote", "codeBlock", "image"} <= set(kinds)
+    wiki_links = links(wiki)
+    assert wiki_links["Onboarding"] == f"/pages/{wiki_children['Onboarding']}"
+    assert wiki_links["Tasks"] == f"/pages/{wiki_children['Tasks']}"
+    assert "the old page" not in wiki_links
+    assert wiki_links["handbook.pdf"].startswith("/api/v1/attachments/")
+    image = next(block for block in blocks(wiki) if block["type"] == "image")
+    assert image["attrs"]["name"] == "org.png"
+    download = await world.editor.client.get(image["attrs"]["url"].removeprefix("/api/v1"))
+    assert download.status_code == 200
+    assert download.content == PNG
+    assert download.headers["content-type"] == "image/png"
+
+    onboarding = await content(world.editor, wiki_children["Onboarding"])
+    checks = [block for block in blocks(onboarding) if block["type"] == "checkListItem"]
+    assert [block["attrs"]["checked"] for block in checks] == [False, True]
+    assert links(onboarding) == {"wiki": f"/pages/{wiki_id}", "Team Wiki": f"/pages/{wiki_id}"}
+
+    tasks_page = await content(world.editor, wiki_children["Tasks"])
+    [table] = [block for block in blocks(tasks_page) if block["type"] == "table"]
+    assert len(table["content"]) == 3  # the _all export, header included
+
+    created = {page["title"] for page in result["report"]["created"]}
+    assert created == {"Notion import", "Team Wiki", "Onboarding", "Tasks", "Ship"}
+
+
+async def test_imported_images_follow_the_level_of_their_page(world: World) -> None:
+    result = await run_import(world.admin, world.general, notion_export())
+    wiki_id = (await children(world.admin, result["root_page_id"]))["Team Wiki"]
+    image = next(
+        block for block in blocks(await content(world.admin, wiki_id)) if block["type"] == "image"
+    )
+    url = image["attrs"]["url"].removeprefix("/api/v1")
+    assert (await world.editor.client.get(url)).status_code == 200
+
+    raised = await world.admin.client.put(f"/pages/{wiki_id}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+
+    assert (await world.editor.client.get(url)).status_code == 404
+    assert (await world.admin.client.get(url)).status_code == 200
+
+
+# --- Obsidian ---------------------------------------------------------------
+
+
+async def test_an_obsidian_vault_keeps_wikilinks_embeds_and_front_matter(world: World) -> None:
+    result = await run_import(world.editor, world.general, obsidian_vault(), name="vault.zip")
+
+    assert result["format"] == "obsidian"
+    assert result["state"] == "done", result["error"]
+    report = result["report"]
+    assert counts(report) == counts(result["dry_run"]["analysis"])
+    assert {"path": ".obsidian", "reason": "Obsidian settings are not imported (2 files)"} in (
+        report["skipped"]
+    )
+    reasons = {(issue["path"], issue["reason"]) for issue in report["degraded"]}
+    assert ("Home.md", "Link to “Nowhere” kept as text: not in the export") in reasons
+    assert ("Home.md", "Embedded note “Apollo” is shown as a link") in reasons
+    assert ("Broken.md", "The front matter could not be read and was left out") in reasons
+
+    root_id = result["root_page_id"]
+    top = await children(world.editor, root_id)
+    assert set(top) == {"Welcome home", "Projects", "attachments", "Broken"}
+    apollo_id = (await children(world.editor, top["Projects"]))["Apollo"]
+    home_id = top["Welcome home"]
+
+    home = await content(world.editor, home_id)
+    home_blocks = blocks(home)
+    properties = home_blocks[0]
+    assert properties["type"] == "table"
+    rows = [
+        [cell["content"][0]["content"][0]["text"] for cell in row["content"]]
+        for row in properties["content"]
+    ]
+    assert rows == [
+        ["Property", "Value"],
+        ["Tags", "intro, team"],
+        ["Aliases", "Start"],
+        ["owner", "Ada"],
+    ]
+    home_links = links(home)
+    assert home_links["Projects/Apollo"] == f"/pages/{apollo_id}"
+    assert home_links["the moon project"] == f"/pages/{apollo_id}"
+    assert home_links["Apollo"] == f"/pages/{apollo_id}"
+    assert home_links["spec.pdf"].startswith("/api/v1/attachments/")
+    assert "Nowhere" not in home_links
+    assert [block["attrs"]["name"] for block in home_blocks if block["type"] == "image"] == [
+        "diagram.png"
+    ]
+
+    apollo = await content(world.editor, apollo_id)
+    assert links(apollo) == {"Start": f"/pages/{home_id}", "home": f"/pages/{home_id}"}
+    [image] = [block for block in blocks(apollo) if block["type"] == "image"]
+    home_image = next(block for block in home_blocks if block["type"] == "image")
+    assert image["attrs"]["url"] == home_image["attrs"]["url"]  # stored once
+
+    # A file nobody links to is listed on the page of its folder.
+    folder = await content(world.editor, top["attachments"])
+    assert list(links(folder)) == ["loose.txt"]
+    broken = await content(world.editor, top["Broken"])
+    assert broken["text"] == "Body survives."
+
+
+# --- Undo, duplicates, failures ---------------------------------------------
+
+
+async def test_an_import_is_undone_as_a_whole_and_a_second_upload_is_flagged(
+    world: World,
+) -> None:
+    first = await run_import(world.editor, world.general, notion_export())
+
+    again = await analyze(world.editor, world.general, notion_export())
+    assert again.status_code == 201
+    [duplicate] = again.json()["duplicates"]
+    assert duplicate["import_id"] == first["id"]
+    assert duplicate["state"] == "done"
+    assert first["undo_until"] is not None
+
+    image_url = next(
+        block["attrs"]["url"]
+        for block in blocks(
+            await content(
+                world.editor, (await children(world.editor, first["root_page_id"]))["Team Wiki"]
+            )
+        )
+        if block["type"] == "image"
+    ).removeprefix("/api/v1")
+    undone = await world.editor.client.post(f"/imports/{first['id']}/undo")
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["state"] == "undone"
+    assert undone.json()["undo_until"] is None
+
+    root = await world.editor.client.get(f"/pages/{first['root_page_id']}")
+    assert root.json()["trashed_at"] is not None
+    assert (await world.editor.client.get(f"/projects/{world.general}/pages")).json() == []
+    assert (await world.editor.client.get(image_url)).status_code == 404
+    assert (await world.editor.client.post(f"/imports/{first['id']}/undo")).status_code == 409
+
+    # Undone imports are no longer duplicates.
+    third = await analyze(world.editor, world.general, notion_export())
+    assert third.json()["duplicates"] == []
+
+    restored = await world.editor.client.post(f"/pages/{first['root_page_id']}/restore")
+    assert restored.status_code == 200
+    assert (await world.editor.client.get(image_url)).status_code == 200
+
+
+async def test_a_failed_run_leaves_nothing_and_can_be_started_again(
+    world: World, db: AsyncSession, storage_dir: Path
+) -> None:
+    analysis = await analyze(world.editor, world.general, notion_export())
+    import_id = analysis.json()["id"]
+    archive_key = await db.scalar(select(Attachment.storage_key))
+    blob = storage_dir / archive_key
+    saved = blob.read_bytes()
+    blob.unlink()
+    assert (await world.editor.client.post(f"/imports/{import_id}/confirm")).status_code == 200
+    await tasks.run.func(import_id=import_id)
+
+    failed = (await world.editor.client.get(f"/imports/{import_id}")).json()
+    assert failed["state"] == "failed"
+    assert failed["error"] == "The uploaded archive is gone: upload it again"
+    assert (await world.editor.client.get(f"/projects/{world.general}/pages")).json() == []
+
+    blob.write_bytes(saved)
+    assert (await world.editor.client.post(f"/imports/{import_id}/confirm")).status_code == 200
+    await tasks.run.func(import_id=import_id)
+    done = (await world.editor.client.get(f"/imports/{import_id}")).json()
+    assert done["state"] == "done"
+    # The archive is removed once imported.
+    assert (
+        await db.scalar(select(Attachment.id).where(Attachment.storage_key == archive_key)) is None
+    )
+    jobs = await db.scalar(
+        text("SELECT count(*) FROM procrastinate_jobs WHERE task_name = 'storage.delete_blobs'")
+    )
+    assert jobs == 1
+    # A run that is not queued does nothing.
+    await tasks.run.func(import_id=import_id)
+    assert (await world.editor.client.get(f"/imports/{import_id}")).json()["state"] == "done"
+
+
+async def test_the_target_can_change_before_confirming_and_cancel_drops_the_archive(
+    world: World, db: AsyncSession
+) -> None:
+    parent = await world.admin.client.post(
+        f"/projects/{world.general}/pages", json={"title": "Imports", "kind": "doc"}
+    )
+    parent_id = parent.json()["id"]
+    analysis = await analyze(world.admin, world.general, notion_export())
+    import_id = analysis.json()["id"]
+
+    moved = await world.admin.client.patch(
+        f"/imports/{import_id}", json={"parent_page_id": parent_id, "level_rank": 20}
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["target"] == {"parent_page_id": parent_id, "level_rank": 20, "audience": 2}
+    archive_level = await db.scalar(select(Attachment.level_rank))
+    assert archive_level == 20
+
+    cancelled = await world.admin.client.post(f"/imports/{import_id}/cancel")
+    assert cancelled.json()["state"] == "cancelled"
+    assert await db.scalar(select(Attachment.id)) is None
+    assert (await world.admin.client.post(f"/imports/{import_id}/confirm")).status_code == 409
+
+
+# --- Permissions ------------------------------------------------------------
+
+
+async def test_who_can_import_and_see_an_import(world: World) -> None:
+    archive = notion_export()
+    assert (await analyze(world.viewer, world.general, archive)).status_code == 403
+    assert (await analyze(world.outsider, world.general, archive)).status_code == 404
+    above = await analyze(world.editor, world.general, archive, level_rank=20)
+    assert above.status_code == 403
+
+    own = await analyze(world.editor, world.general, archive)
+    import_id = own.json()["id"]
+    for other in (world.admin, world.viewer, world.outsider):
+        assert (await other.client.get(f"/imports/{import_id}")).status_code == 404
+    listed = await world.editor.client.get(f"/projects/{world.general}/imports")
+    assert [row["id"] for row in listed.json()] == [import_id]
+
+
+# --- Safety -----------------------------------------------------------------
+
+
+async def test_unsafe_entries_are_skipped_and_reported(world: World) -> None:
+    archive = make_zip(
+        {
+            "Note.md": "Kept.",
+            "../../etc/evil.md": "outside",
+            "/absolute.md": "outside",
+            "inner.zip": make_zip({"x.md": "nested"}),
+        },
+        symlinks={"link.md": "/etc/passwd"},
+    )
+    result = await run_import(world.editor, world.general, archive, format="obsidian")
+
+    skipped = {issue["path"]: issue["reason"] for issue in result["report"]["skipped"]}
+    assert skipped == {
+        "../../etc/evil.md": "Unsafe path: it points outside the archive",
+        "/absolute.md": "Unsafe path: it points outside the archive",
+        "link.md": "Symbolic links are not imported",
+        "inner.zip": "An archive inside the archive: import it on its own",
+    }
+    assert set(await children(world.editor, result["root_page_id"])) == {"Note"}
+
+
+async def test_an_export_in_parts_is_opened_one_level_down(world: World) -> None:
+    archive = make_zip(
+        {
+            "Export-Part-1.zip": make_zip({f"A {WIKI}.md": "# A\n\nFirst"}),
+            "Export-Part-2.zip": make_zip({f"B {ONBOARDING}.md": "# B\n\nSecond"}),
+        }
+    )
+    result = await run_import(world.editor, world.general, archive)
+
+    assert result["format"] == "notion"
+    assert set(await children(world.editor, result["root_page_id"])) == {"A", "B"}
+
+
+def _bomb() -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("Note.md", b"\0" * (8 * 2**20))
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("archive", "message"),
+    [
+        (b"not a zip at all", "This file is not a ZIP archive"),
+        (_bomb(), "compressed suspiciously"),
+        (make_zip({f"n{i}.md": "x" for i in range(6)}), "more than 5 files"),
+    ],
+)
+async def test_dangerous_archives_are_refused(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, archive: bytes, message: str
+) -> None:
+    monkeypatch.setattr(get_settings(), "import_max_files", 5)
+    response = await analyze(world.editor, world.general, archive)
+
+    assert response.status_code == 422
+    assert message in response.json()["detail"]
+    assert await db.scalar(select(Import.id)) is None
+    assert await db.scalar(select(Attachment.id)) is None
+
+
+async def test_an_archive_over_the_size_limit_is_refused(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "import_max_mb", 1)
+    archive = make_zip({"big.png": PNG + os.urandom(1_100_000)})
+
+    response = await analyze(world.editor, world.general, archive)
+
+    assert response.status_code == 413, response.text
+
+
+async def test_unpacked_size_limit(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "import_max_unpacked_mb", 1)
+    archive = make_zip({"a.md": uuid.uuid4().hex * 70_000})
+
+    response = await analyze(world.editor, world.general, archive)
+
+    assert response.status_code == 422
+    assert "unpacks to more than 1 MB" in response.json()["detail"]
+
+
+async def test_state_is_recorded(world: World, db: AsyncSession) -> None:
+    result = await run_import(world.editor, world.general, notion_export())
+    row = await db.get(Import, uuid.UUID(result["id"]))
+
+    assert row.state is ImportState.DONE
+    assert row.archive_id is None
+
+
+async def test_the_sweeper_requeues_stalled_runs_and_cancels_forgotten_analyses(
+    world: World, db: AsyncSession
+) -> None:
+    forgotten = (await analyze(world.editor, world.general, notion_export())).json()["id"]
+    stalled = (await analyze(world.editor, world.general, obsidian_vault())).json()["id"]
+    assert (await world.editor.client.post(f"/imports/{stalled}/confirm")).status_code == 200
+    await db.execute(text("DELETE FROM procrastinate_jobs"))
+    await db.execute(update(Import).values(state_changed_at=datetime.now(UTC) - timedelta(days=8)))
+    await db.commit()
+
+    await tasks.sweep.func()
+
+    rows = {row.id: row for row in await db.scalars(select(Import))}
+    assert rows[uuid.UUID(forgotten)].state is ImportState.CANCELLED
+    assert rows[uuid.UUID(forgotten)].archive_id is None
+    assert rows[uuid.UUID(stalled)].state is ImportState.QUEUED
+    names = (await db.scalars(text("SELECT task_name FROM procrastinate_jobs"))).all()
+    assert sorted(names) == ["imports.run", "storage.delete_blobs"]
