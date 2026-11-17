@@ -14,8 +14,8 @@ class AuditEvent(Base):
     """One recorded event. ``created_at`` is when it happened.
 
     Rows are immutable history: the table has no foreign keys, so an event
-    outlives the user, token or workspace it refers to, and a trigger rejects
-    updates and deletes.
+    outlives the user, token or workspace it refers to, and triggers reject
+    updates, deletes and truncation.
     """
 
     __tablename__ = "audit_events"

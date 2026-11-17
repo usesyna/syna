@@ -86,7 +86,12 @@ async def _clean_state() -> AsyncIterator[None]:
     login_throttle.clear()
     tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
     async with engine.begin() as conn:
+        # The audit log rejects TRUNCATE; only the test cleanup lifts that, in its transaction.
+        await conn.execute(
+            text("ALTER TABLE audit_events DISABLE TRIGGER audit_events_no_truncate")
+        )
         await conn.execute(text(f"TRUNCATE {tables} CASCADE"))
+        await conn.execute(text("ALTER TABLE audit_events ENABLE TRIGGER audit_events_no_truncate"))
 
 
 @pytest.fixture

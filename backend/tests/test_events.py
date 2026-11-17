@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -96,7 +96,11 @@ async def test_audit_events_cannot_be_changed_or_deleted(db: AsyncSession) -> No
     await events.emit(db, "thing.create")
     await db.commit()
 
-    for statement in (update(AuditEvent).values(action="tampered"), delete(AuditEvent)):
+    for statement in (
+        update(AuditEvent).values(action="tampered"),
+        delete(AuditEvent),
+        text("TRUNCATE audit_events"),
+    ):
         with pytest.raises(DBAPIError, match="append-only"):
             await db.execute(statement)
         await db.rollback()
