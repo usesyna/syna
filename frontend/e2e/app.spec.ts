@@ -196,6 +196,8 @@ test('create an access token, use it, and revoke it', async ({ request }) => {
 test('an expired session sends to sign in, and back to the same page', async () => {
   await page.goto('/w/acme-corp')
   await expect(page.getByRole('heading', { name: 'Welcome, Ada' })).toBeVisible()
+  // Let the home finish loading, so that the first request without a session is the click.
+  await page.waitForLoadState('networkidle')
   await context.clearCookies()
 
   await page.getByRole('link', { name: 'People', exact: true }).click()

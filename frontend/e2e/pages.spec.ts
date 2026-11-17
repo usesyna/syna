@@ -251,6 +251,64 @@ test('the level changes after a preview of who gains and who loses access', asyn
   await expect(page.getByRole('button', { name: /Confidentiality level: Internal/ })).toBeVisible()
 })
 
+test('a reader who loses access is told so at once', async ({ browser }) => {
+  const reader = await openPage(browser, linus)
+  await expect(editor(reader.page)).toContainText('Ada adds the checklist.')
+
+  await page.goto(pageUrl)
+  await page.getByRole('button', { name: /Confidentiality level: Internal/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Confidentiality level' })
+  await dialog.getByRole('radio', { name: /Restricted/ }).check()
+  await expect(dialog.getByText(linus.name)).toBeVisible()
+  await dialog.getByRole('button', { name: 'Change level' }).click()
+
+  await expect(reader.page.getByText('You no longer have access to this page')).toBeVisible()
+  await reader.context.close()
+
+  await page.getByRole('button', { name: /Confidentiality level: Restricted/ }).click()
+  await dialog.getByRole('radio', { name: /Internal/ }).check()
+  await dialog.getByRole('checkbox', { name: /I understand/ }).check()
+  await dialog.getByRole('button', { name: 'Change level' }).click()
+  await expect(page.getByRole('button', { name: /Confidentiality level: Internal/ })).toBeVisible()
+})
+
+test('blocks: the slash menu, the block menu and an uploaded image', async () => {
+  await page.goto(pageUrl)
+  await caretAtEnd(editor(page).locator('.bn-inline-content').last())
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('/call')
+  await expect(page.getByRole('option', { name: /Callout/ })).toBeVisible()
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Ship on Friday.')
+  await expect(editor(page).locator('[data-content-type=callout]')).toContainText('Ship on Friday.')
+
+  // Duplicate it from the block menu.
+  await editor(page).locator('[data-content-type=callout]').hover()
+  await page.getByRole('button', { name: 'Open block menu' }).click()
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click()
+  await expect(editor(page).locator('[data-content-type=callout]')).toHaveCount(2)
+
+  // An image goes to the project's attachments and shows in the page.
+  await caretAtEnd(editor(page).locator('.bn-inline-content').last())
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('/image')
+  await page.keyboard.press('Enter')
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: /Upload image/i }).click()
+  await (
+    await chooser
+  ).setFiles({
+    name: 'dot.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    ),
+  })
+  await expect(editor(page).locator('img[src*="/api/v1/attachments/"]')).toBeVisible()
+  await waitSaved(page)
+})
+
 test('save a version, change the page, and restore the version', async () => {
   await page.goto(pageUrl)
   await page.getByRole('button', { name: 'Versions' }).click()
