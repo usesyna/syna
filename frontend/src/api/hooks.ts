@@ -32,19 +32,22 @@ export function hasCapability(instance: InstanceInfo | undefined, capability: st
 }
 
 /** The signed-in user and their workspaces; `null` when nobody is signed in. */
+/** The current user, or null when signed out. Shared so that every observer of the key can fetch it. */
+export const meQuery = {
+  queryKey: queryKeys.me,
+  queryFn: async (): Promise<Me | null> => {
+    try {
+      return await unwrap(api.GET('/api/v1/auth/me'))
+    } catch (error) {
+      if (isApiError(error, 401)) return null
+      throw error
+    }
+  },
+  staleTime: 30_000,
+}
+
 export function useMe() {
-  return useQuery({
-    queryKey: queryKeys.me,
-    queryFn: async (): Promise<Me | null> => {
-      try {
-        return await unwrap(api.GET('/api/v1/auth/me'))
-      } catch (error) {
-        if (isApiError(error, 401)) return null
-        throw error
-      }
-    },
-    staleTime: 30_000,
-  })
+  return useQuery(meQuery)
 }
 
 /** Workspaces of the signed-in user, oldest first. The personal one comes first in practice. */
