@@ -30,11 +30,15 @@ class MirrorState(enum.StrEnum):
 
 
 class Whiteboard(Base):
-    """A whiteboard of a project.
+    """A whiteboard of a project, at its top level or under a page of the project.
 
-    Whiteboards sit at the level of the project, not in the page tree: the tree
-    (and the rule that a page is at least as confidential as its parent) belongs
-    to the pages domain.
+    A whiteboard under a page is a leaf of the page tree: nothing goes under it.
+    Like a sub-page it lives in the project of its page (also guaranteed by the
+    foreign key, which carries it along when the page moves to another project)
+    and is at least as confidential as its page; the tree belongs to the pages
+    domain, which keeps both rules (``syna.pages.service``). When the page is
+    purged the foreign key detaches the whiteboard, which the page purge then
+    deletes with its images and mirror.
     """
 
     __tablename__ = "whiteboards"
@@ -50,13 +54,25 @@ class Whiteboard(Base):
             ["confidentiality_levels.workspace_id", "confidentiality_levels.rank"],
             name="fk_whiteboards_level",
         ),
+        ForeignKeyConstraint(
+            ["project_id", "parent_page_id"],
+            ["pages.project_id", "pages.id"],
+            name="fk_whiteboards_parent_page",
+            ondelete="SET NULL (parent_page_id)",
+            onupdate="CASCADE",
+        ),
         Index(None, "project_id", "created_at"),
+        Index(None, "parent_page_id", "position", postgresql_where=text("parent_page_id IS NOT NULL")),
         Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),
         Index(None, "mirror_requested_at", postgresql_where=text("mirror_state = 'pending'")),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column()
     project_id: Mapped[uuid.UUID] = mapped_column()
+    # The page the whiteboard is nested under; None at the top level of the project.
+    parent_page_id: Mapped[uuid.UUID | None] = mapped_column()
+    # Order among the children of the page, pages and whiteboards together; ties by id.
+    position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     title: Mapped[str] = mapped_column(String(255), server_default="")
     level_rank: Mapped[int] = mapped_column(Integer)
 
