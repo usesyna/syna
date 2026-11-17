@@ -281,6 +281,10 @@ INTERNAL_TOOLS = {
     "pin_message",
     "save_message",
     "mark_conversation_read",
+    "schedule_message",
+    "list_scheduled_messages",
+    "update_scheduled_message",
+    "cancel_scheduled_message",
 }
 
 

@@ -25,7 +25,7 @@ a call gets nothing and writes nothing.
 import uuid
 from typing import Annotated
 
-from pydantic import Field, StringConstraints
+from pydantic import AwareDatetime, Field, StringConstraints
 from sqlalchemy import func, select
 
 from syna import permissions
@@ -41,7 +41,7 @@ from syna.mcp.tools import (
     still_authorized,
     tool,
 )
-from syna.messaging import citations, messages, reads
+from syna.messaging import citations, messages, reads, scheduled
 from syna.messaging.access import (
     ConversationAccess,
     access_from_row,
@@ -56,8 +56,10 @@ from syna.messaging.models import (
     ConversationMember,
     Message,
 )
+from syna.messaging.scheduled import ScheduledCreate, ScheduledOut, ScheduledUpdate
 from syna.messaging.schemas import Emoji, MessageOut, ReferenceOut
 from syna.messaging.search import search_messages as search_conversations
+from syna.permissions import Role
 
 type Json = dict
 
@@ -651,4 +653,170 @@ async def mark_conversation_read(call: Call, args: MarkConversationRead) -> Outc
             "mention_count": state.mention_count,
         },
         f"Marked as read: {state.unread_count} unread, {state.mention_count} unread mentions.",
+    )
+
+
+# --- Scheduled messages -------------------------------------------------------
+
+SendAt = Annotated[
+    AwareDatetime,
+    Field(description="When to post it: ISO 8601 with a time zone, in the future, within a year."),
+]
+
+
+def _scheduled(row: ScheduledOut) -> Json:
+    return {
+        "id": row.id,
+        "conversation_id": row.conversation_id,
+        "thread_root_id": row.thread_root_id,
+        # Empty once sent: the text is then the message's.
+        "text": row.body,
+        "send_at": row.send_at,
+        "state": row.state,
+        "failure": row.failure,
+        "message_id": row.message_id,
+        "untrusted": True,
+    }
+
+
+def _scheduled_line(entry: Json) -> str:
+    state = entry["state"] + (f" ({entry['failure']})" if entry["failure"] else "")
+    text = " ".join((entry["text"] or "").split()) or "(sent: see the message)"
+    return (
+        f"- {entry['send_at']:%Y-%m-%d %H:%M %Z} [{state}] {text} "
+        f"conversation={entry['conversation_id']} id={entry['id']}"
+    )
+
+
+class ScheduleMessage(Arguments):
+    conversation_id: Id
+    text: MessageText = Field(
+        description="The message, in Markdown, references as in post_message."
+    )
+    send_at: SendAt
+    thread_root_id: Id | None = Field(
+        default=None, description="Reply in the thread of this message when it is sent."
+    )
+
+
+@tool(
+    "schedule_message",
+    ScheduleMessage,
+    target="conversation",
+    writes=True,
+    conversations=True,
+    description=(
+        "Write a message now to be posted later as yourself, at send_at. Until then only you "
+        "see it (list_scheduled_messages). It is posted only if this token still works and "
+        "still reaches the conversation at that time; otherwise it fails with no_access and "
+        "nothing is posted."
+    ),
+)
+async def schedule_message(call: Call, args: ScheduleMessage) -> Outcome:
+    access = await _locked_access(call, args.conversation_id)
+    row = await scheduled.create(
+        call.session,
+        call.principal,
+        access,
+        ScheduledCreate(body=args.text, thread_root_id=args.thread_root_id, send_at=args.send_at),
+    )
+    await _audit(call, access.conversation, scheduled_message_id=row.id)
+    entry = _scheduled(scheduled.out(row))
+    return Outcome({"scheduled_message": entry}, f"Scheduled: {_scheduled_line(entry)}")
+
+
+class ListScheduledMessages(Arguments):
+    workspace_id: Id | None = Field(default=None, description="Only this workspace.")
+    conversation_id: Id | None = Field(default=None, description="Only this conversation.")
+    limit: int = Field(default=50, ge=1, le=100)
+
+
+@tool(
+    "list_scheduled_messages",
+    ListScheduledMessages,
+    target="conversation",
+    conversations=True,
+    description=(
+        "List your scheduled messages in the conversations you can read: waiting and failed "
+        "ones first by time (with why they failed), then the ones sent."
+    ),
+)
+async def list_scheduled_messages(call: Call, args: ListScheduledMessages) -> Outcome:
+    if args.conversation_id is not None:
+        await require_access(call.session, call.principal, args.conversation_id)
+    if args.workspace_id is not None:
+        await permissions.require_workspace_access(
+            call.session, call.principal, args.workspace_id, Role.GUEST
+        )
+    rows = await scheduled.list_mine(
+        call.session,
+        call.principal,
+        workspace_id=args.workspace_id,
+        conversation_id=args.conversation_id,
+    )
+    await still_authorized(call)
+    found = [_scheduled(row) for row in rows[: args.limit]]
+    return Outcome(
+        {"scheduled_messages": found, "has_more": len(rows) > args.limit},
+        "\n".join(["Your scheduled messages:", *map(_scheduled_line, found)])
+        if found
+        else "You have no scheduled message here.",
+    )
+
+
+class UpdateScheduledMessage(Arguments):
+    scheduled_id: Id
+    text: MessageText | None = Field(default=None, description="A new text.")
+    send_at: SendAt | None = None
+
+
+async def _locked_scheduled(call: Call, scheduled_id: uuid.UUID):
+    """The person's scheduled message, locked before its conversation, as the send does."""
+    row = await scheduled.get_mine(call.session, call.principal, scheduled_id, lock=True)
+    return row, await _locked_access(call, row.conversation_id)
+
+
+@tool(
+    "update_scheduled_message",
+    UpdateScheduledMessage,
+    target="scheduled_message",
+    writes=True,
+    conversations=True,
+    description=(
+        "Change the text or the time of one of your scheduled messages that is not sent yet. "
+        "A failed one given a new time waits again. From now on it is sent for this token."
+    ),
+)
+async def update_scheduled_message(call: Call, args: UpdateScheduledMessage) -> Outcome:
+    if args.text is None and args.send_at is None:
+        raise ToolError("request.invalid", "Give a new text, a new send_at or both")
+    row, access = await _locked_scheduled(call, args.scheduled_id)
+    await scheduled.update(
+        call.session, call.principal, row, ScheduledUpdate(body=args.text, send_at=args.send_at)
+    )
+    await _audit(call, access.conversation, scheduled_message_id=row.id)
+    entry = _scheduled(scheduled.out(row))
+    return Outcome({"scheduled_message": entry}, f"Changed: {_scheduled_line(entry)}")
+
+
+class CancelScheduledMessage(Arguments):
+    scheduled_id: Id
+
+
+@tool(
+    "cancel_scheduled_message",
+    CancelScheduledMessage,
+    target="scheduled_message",
+    writes=True,
+    conversations=True,
+    description="Cancel one of your scheduled messages that is not sent yet: it is deleted.",
+)
+async def cancel_scheduled_message(call: Call, args: CancelScheduledMessage) -> Outcome:
+    row, access = await _locked_scheduled(call, args.scheduled_id)
+    scheduled_id = row.id
+    await scheduled.cancel(call.session, row)
+    await _audit(call, access.conversation, scheduled_message_id=scheduled_id)
+    return Outcome(
+        {"scheduled_id": scheduled_id, "cancelled": True},
+        f"Cancelled the scheduled message {scheduled_id}.",
     )
