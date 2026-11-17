@@ -43,6 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna import permissions, realtime
 from syna.audit import router as audit
 from syna.audit.models import AuditEvent
+from syna.auth.models import User
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import ApiError, declares
@@ -185,6 +186,23 @@ def access_from_row(principal: Principal, row: Row) -> ConversationAccess:
     return ConversationAccess(
         conversation, principal.user_id, member, Role(role) if role else None, clearance
     )
+
+
+async def lock_person(session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID) -> None:
+    """The first lock of whatever acts for a person in a conversation of a workspace (a
+    scheduled send, an agent's write): their membership of the workspace and their account,
+    share-locked until the transaction ends, before the conversation and the token.
+
+    Removing or suspending the person, or taking them out of a project, locks their
+    membership first, and deactivating them their account: the two sides wait for each
+    other in one order and never cross. Access is resolved after this lock.
+    """
+    await session.execute(
+        select(WorkspaceMember.id)
+        .where(WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == user_id)
+        .with_for_update(read=True)
+    )
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update(read=True))
 
 
 async def get_access(

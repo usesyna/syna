@@ -35,6 +35,7 @@ from syna.messaging import messages
 from syna.messaging.access import (
     ConversationAccess,
     get_access,
+    lock_person,
     may_wake_assistant,
     readable_conversations,
 )
@@ -336,8 +337,10 @@ async def send(session: AsyncSession, row: ScheduledMessage) -> ScheduledMessage
     """Post it now as its author, or record why it cannot be posted. The row is locked."""
     if row.state is not ScheduledState.PENDING:
         return row
-    # The conversation first, as posting locks it: a member removed or a token revoked
-    # while the send waited for it is seen below.
+    # The author's membership and account, then the conversation, as posting locks it, then
+    # the token: a member removed or suspended, an account deactivated or a token revoked
+    # while the send waited for them is seen below, when sender and access are resolved.
+    await lock_person(session, row.author_id, row.workspace_id)
     await session.execute(
         select(Conversation.id)
         .where(Conversation.id == row.conversation_id)
@@ -412,10 +415,9 @@ async def send_due(scheduled_id: uuid.UUID) -> None:
         except DBAPIError as error:
             if getattr(error.orig, "sqlstate", None) != DEADLOCK:
                 raise
-            # The send takes the conversation, then the token; removing a member revokes
-            # their tokens, then takes the private channels. When the two cross, the
-            # database ends the send, which waited first: nothing is posted, the message
-            # stays pending and the sweep sends it again.
+            # Whatever the database ends in a deadlock (the send and a removal take the
+            # person's membership first, so they do not cross): nothing is posted, the
+            # message stays pending and the sweep sends it again.
             await session.rollback()
             logger.info("Scheduled message %s lost a deadlock: it is sent again", scheduled_id)
 
