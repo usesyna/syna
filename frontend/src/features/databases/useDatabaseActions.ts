@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api, unwrap } from '@/api/client'
+import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { invalidatePages } from '@/features/pages/api'
@@ -26,6 +26,8 @@ export function useDatabaseActions(database: Database) {
   const queryClient = useQueryClient()
   const notify = useToast()
   const id = database.id
+  // Rows already reported as out of reach, so that queued changes say it once.
+  const gone = useRef(new Set<string>())
 
   return useMemo(() => {
     const detailKey = databaseKeys.detail(id)
@@ -362,6 +364,16 @@ export function useDatabaseActions(database: Database) {
       display?: { values?: Record<string, unknown>; title?: string; icon?: string | null },
     ) {
       return writeRow(queryClient, id, row.id, write, display).catch((error: unknown) => {
+        if (isApiError(error, 404)) {
+          if (!gone.current.has(row.id)) {
+            gone.current.add(row.id)
+            notify({
+              title: t('rows.gone', { title: row.title || t('untitled') }),
+              description: t('rows.goneHelp'),
+            })
+          }
+          return null
+        }
         notify({ tone: 'error', title: t('errors.saveCell'), description: errorMessage(error) })
         return null
       })
@@ -420,8 +432,12 @@ export function useDatabaseActions(database: Database) {
           action: { label: t('undo'), onClick: () => void restoreRows(rows) },
         })
       } catch (error) {
-        notify({ tone: 'error', title: t('errors.trashRows'), description: errorMessage(error) })
         void invalidateRows(queryClient, id)
+        if (isApiError(error, 404)) {
+          notify({ title: t('rows.someGone'), description: t('rows.someGoneHelp') })
+          return
+        }
+        notify({ tone: 'error', title: t('errors.trashRows'), description: errorMessage(error) })
       }
     }
 
@@ -446,8 +462,12 @@ export function useDatabaseActions(database: Database) {
         void invalidateRows(queryClient, id)
         notify({ title: t('rows.updated', { count: rows.length }) })
       } catch (error) {
-        notify({ tone: 'error', title: t('errors.saveCell'), description: errorMessage(error) })
         void invalidateRows(queryClient, id)
+        if (isApiError(error, 404)) {
+          notify({ title: t('rows.someGone'), description: t('rows.someGoneHelp') })
+          return
+        }
+        notify({ tone: 'error', title: t('errors.saveCell'), description: errorMessage(error) })
       }
     }
 
@@ -462,6 +482,11 @@ export function useDatabaseActions(database: Database) {
         void invalidateRows(queryClient, id)
         return copy
       } catch (error) {
+        void invalidateRows(queryClient, id)
+        if (isApiError(error, 409) || isApiError(error, 404)) {
+          notify({ title: t('rows.duplicateChanged'), description: t('rows.duplicateChangedHelp') })
+          return null
+        }
         notify({ tone: 'error', title: t('errors.createRow'), description: errorMessage(error) })
         return null
       }
@@ -476,8 +501,16 @@ export function useDatabaseActions(database: Database) {
           }),
         )
       } catch (error) {
-        notify({ tone: 'error', title: t('errors.moveRow'), description: errorMessage(error) })
         void invalidateRows(queryClient, id)
+        if (isApiError(error, 404)) {
+          removeRows(queryClient, id, [row.id])
+          notify({
+            title: t('rows.gone', { title: row.title || t('untitled') }),
+            description: t('rows.goneHelp'),
+          })
+          return
+        }
+        notify({ tone: 'error', title: t('errors.moveRow'), description: errorMessage(error) })
       }
     }
 

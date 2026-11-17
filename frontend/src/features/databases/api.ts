@@ -364,6 +364,12 @@ export function writeRow(
       }
     } catch (error) {
       settle()
+      if (isApiError(error, 404)) {
+        // The row went out of reach while the change waited: nothing was written.
+        removeRows(queryClient, databaseId, [rowId])
+        queryClient.removeQueries({ queryKey: databaseKeys.row(rowId) })
+        throw error
+      }
       // Put the server's state back.
       void fetchRow(rowId).then(
         (fresh) => {
