@@ -11,6 +11,7 @@ import { ShellContext } from './ShellContext'
 import type { PanelMode, ShellContextValue } from './ShellContext'
 import { SidebarEdge } from './SidebarEdge'
 import { useSidebarPeek } from './useSidebarPeek'
+import { ModalLayer } from '@/components/ui/layer'
 
 // Below the phone width the sidebar is a glass sheet; docked panels sit beside
 // the sheet from 80rem and float over it as a sheet below that.
@@ -190,7 +191,7 @@ export function AppShell({
                 <DialogPrimitive.Title className="sr-only">
                   {t('shell.sidebar')}
                 </DialogPrimitive.Title>
-                {sidebar}
+                <ModalLayer>{sidebar}</ModalLayer>
               </DialogPrimitive.Content>
             </DialogPrimitive.Portal>
           </DialogPrimitive.Root>

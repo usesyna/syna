@@ -3,6 +3,7 @@ import { DropdownMenu as MenuPrimitive } from 'radix-ui'
 import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { Kbd } from './Kbd'
+import { useInModalLayer } from './layer'
 
 export const DropdownMenu = MenuPrimitive.Root
 export const DropdownMenuTrigger = MenuPrimitive.Trigger
@@ -11,7 +12,7 @@ export const DropdownMenuRadioGroup = MenuPrimitive.RadioGroup
 
 /** A floating menu: float glass, radius 12, growing from the corner it hangs from. */
 export const menuSurfaceClasses = cn(
-  'glass z-(--z-menu) min-w-56 rounded-lg p-1 text-sm text-fg outline-none',
+  'glass z-(--z-float) min-w-56 rounded-lg p-1 text-sm text-fg outline-none',
   'origin-(--radix-dropdown-menu-content-transform-origin) data-[state=open]:anim-pop data-[state=closed]:anim-exit',
 )
 
@@ -25,12 +26,14 @@ export function DropdownMenuContent({
   container,
   ...props
 }: DropdownMenuContentProps) {
+  // Opened from a dialog or the phone drawer, the menu goes above that layer.
+  const inModal = useInModalLayer()
   return (
     <MenuPrimitive.Portal container={container}>
       <MenuPrimitive.Content
         sideOffset={sideOffset}
         collisionPadding={8}
-        className={cn(menuSurfaceClasses, className)}
+        className={cn(menuSurfaceClasses, inModal && 'z-(--z-menu)', className)}
         {...props}
       />
     </MenuPrimitive.Portal>

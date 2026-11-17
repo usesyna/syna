@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { veilClasses } from '@/components/ui/Dialog'
 import { cn } from '@/lib/cn'
 import { useShell } from './ShellContext'
+import { ModalLayer } from '@/components/ui/layer'
 
 export { veilClasses }
 
@@ -71,7 +72,7 @@ export function DockedPanel({ label, open, onOpenChange, children, className }: 
           className={cn(panelMode === 'sheet' ? phoneSheetClasses : overlaySheetClasses, className)}
         >
           <DialogPrimitive.Title className="sr-only">{label}</DialogPrimitive.Title>
-          {children}
+          <ModalLayer>{children}</ModalLayer>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
