@@ -167,7 +167,7 @@ export function Viewport({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       className={cn(
-        'relative min-h-0 flex-1 cursor-grab touch-none overflow-hidden outline-none active:cursor-grabbing',
+        'group/canvas relative min-h-0 flex-1 cursor-grab touch-none overflow-hidden outline-none active:cursor-grabbing',
         'focus-visible:shadow-[inset_0_0_0_2px_var(--color-focus)]',
         className,
       )}

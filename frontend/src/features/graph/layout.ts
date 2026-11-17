@@ -20,6 +20,8 @@ interface Body extends SimulationNodeDatum {
   id: string
   radius: number
   depth: number
+  /** The ring this body is held near, for a neighbourhood. */
+  ring?: number
 }
 
 type Link = SimulationLinkDatum<Body>
@@ -49,9 +51,28 @@ export function layoutNeighbourhood(
     (a, b) => (a.group ?? '').localeCompare(b.group ?? '') || a.id.localeCompare(b.id),
   )
   const first = ordered.filter((node) => depth.get(node.id) === 1)
-  const ringOne = Math.max(130, (first.length * 46) / (2 * Math.PI))
+  // Neighbours fill rings around the centre, a ring at a time, so that a hub with a hundred of them
+  // stays a compact disc instead of one huge circle.
+  const ringOf = new Map<string, number>()
   const angleOf = new Map<string, number>()
-  first.forEach((node, index) => angleOf.set(node.id, (index / first.length) * 2 * Math.PI))
+  let placed = 0
+  let ringIndex = 0
+  let ringOne = 130
+  while (placed < first.length) {
+    const radius = 130 + ringIndex * 62
+    const capacity = Math.max(6, Math.floor((2 * Math.PI * radius) / 44))
+    const members = first.slice(placed, placed + capacity)
+    members.forEach((node, index) => {
+      ringOf.set(node.id, radius)
+      angleOf.set(
+        node.id,
+        (index / members.length) * 2 * Math.PI + ((ringIndex % 2) * Math.PI) / members.length,
+      )
+    })
+    ringOne = radius
+    placed += members.length
+    ringIndex += 1
+  }
 
   const parentOf = new Map<string, string>()
   for (const edge of edges) {
@@ -75,11 +96,12 @@ export function layoutNeighbourhood(
       if (parent) siblings.set(parent, count + 1)
       angle = (angleOf.get(parent ?? '') ?? 0) + (count % 2 ? 1 : -1) * 0.12 * Math.ceil(count / 2)
     }
-    const ring = level === 0 ? 0 : level === 1 ? ringOne : ringTwo
+    const ring = level === 0 ? 0 : level === 1 ? (ringOf.get(node.id) ?? ringOne) : ringTwo
     return {
       id: node.id,
       radius: node.radius,
       depth: level,
+      ring,
       x: Math.cos(angle) * ring,
       y: Math.sin(angle) * ring,
       ...(level === 0 ? { fx: 0, fy: 0 } : {}),

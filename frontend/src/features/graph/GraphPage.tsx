@@ -458,7 +458,10 @@ export function GraphPage() {
                   {t('overview.bridges')}
                 </p>
               )}
-              <p className="pointer-events-none absolute bottom-3 left-1/2 hidden max-w-md -translate-x-1/2 text-center text-xs text-fg-subtle xl:block">
+              <p
+                aria-hidden
+                className="pointer-events-none absolute right-16 bottom-4 hidden max-w-sm text-right text-xs text-fg-subtle opacity-0 transition-opacity duration-(--duration-fast) group-focus-visible/canvas:opacity-100 sm:block"
+              >
                 {t('hint')}
               </p>
               {hovered && screen ? (

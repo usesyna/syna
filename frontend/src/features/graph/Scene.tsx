@@ -122,7 +122,9 @@ export function Scene({
               strokeWidth={style.width}
               strokeDasharray={style.dash || undefined}
               strokeLinecap={style.cap}
-              strokeOpacity={focus === null ? 0.5 : touches ? 0.95 : 0.12}
+              strokeOpacity={
+                focus === null ? (edges.length > 60 ? 0.3 : 0.5) : touches ? 0.95 : 0.1
+              }
               markerEnd={`url(#${arrow})`}
             />
           )
