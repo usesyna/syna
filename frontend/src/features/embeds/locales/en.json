@@ -66,5 +66,33 @@
   },
   "list": {
     "title": "Shown in this page"
+  },
+  "cards": {
+    "add": "Page…",
+    "pickerTitle": "Put a page on the board",
+    "pickerLead": "Pick a page, a database or a whiteboard you can open. Everyone sees it on the board as they may see it.",
+    "recent": "Recent pages",
+    "pages": "Pages",
+    "databases": "Databases",
+    "whiteboards": "Whiteboards",
+    "nothing": "There is nothing you can open yet.",
+    "kind": {
+      "page": "Page",
+      "database": "Database",
+      "whiteboard": "Whiteboard"
+    },
+    "untitled": {
+      "page": "Untitled",
+      "database": "Untitled database",
+      "whiteboard": "Untitled whiteboard"
+    },
+    "loading": "Loading the card",
+    "open": "Open",
+    "restoreFailed": "It couldn't be restored",
+    "peekLoading": "Loading the page",
+    "close": "Close",
+    "openAsPage": "Open as page",
+    "goneTitle": "This can't be shown",
+    "gone": "It was removed, or you no longer have access to it."
   }
 }

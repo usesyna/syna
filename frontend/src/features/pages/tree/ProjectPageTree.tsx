@@ -80,6 +80,11 @@ export function stopDragging() {
   dragging = null
 }
 
+/** The page, database or whiteboard being dragged from a tree, for a board to drop as a card. */
+export function draggedRow(): { id: string; kind?: DropRow['kind'] } | null {
+  return dragging
+}
+
 /** What moves: a page, or a whiteboard (always a leaf). */
 interface Moving {
   id: string

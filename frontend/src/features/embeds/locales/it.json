@@ -66,5 +66,33 @@
   },
   "list": {
     "title": "Mostrati in questa pagina"
+  },
+  "cards": {
+    "add": "Pagina…",
+    "pickerTitle": "Metti una pagina sulla lavagna",
+    "pickerLead": "Scegli una pagina, un database o una lavagna che puoi aprire. Ognuno la vede sulla lavagna come può vederla.",
+    "recent": "Pagine recenti",
+    "pages": "Pagine",
+    "databases": "Database",
+    "whiteboards": "Lavagne",
+    "nothing": "Non c'è ancora niente che tu possa aprire.",
+    "kind": {
+      "page": "Pagina",
+      "database": "Database",
+      "whiteboard": "Lavagna"
+    },
+    "untitled": {
+      "page": "Senza titolo",
+      "database": "Database senza titolo",
+      "whiteboard": "Lavagna senza titolo"
+    },
+    "loading": "Caricamento della scheda",
+    "open": "Apri",
+    "restoreFailed": "Il ripristino non è riuscito",
+    "peekLoading": "Caricamento della pagina",
+    "close": "Chiudi",
+    "openAsPage": "Apri come pagina",
+    "goneTitle": "Non si può mostrare",
+    "gone": "È stata rimossa, oppure non hai più accesso."
   }
 }
