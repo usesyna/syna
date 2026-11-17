@@ -860,7 +860,7 @@ async def _qualifying(
     files: set[uuid.UUID] = set()
     if link.confirmed_attachment_ids:
         stored = await content.snapshots(session, served.page_ids)
-        shown = {i for snapshot, _ in stored.values() for i in content.attachment_ids(snapshot)}
+        shown = {i for snapshot in stored.values() for i in content.attachment_ids(snapshot)}
         files = await content.qualifying_attachments(
             session,
             shown & set(link.confirmed_attachment_ids),
