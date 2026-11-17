@@ -878,6 +878,10 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "python-multipart" },
     { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "syna-connector-github" },
+    { name = "syna-connector-jira" },
+    { name = "syna-connector-sdk" },
+    { name = "syna-connector-webhook" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -905,6 +909,10 @@ requires-dist = [
     { name = "pydantic-settings" },
     { name = "python-multipart" },
     { name = "sqlalchemy", extras = ["asyncio"] },
+    { name = "syna-connector-github", editable = "connectors/github" },
+    { name = "syna-connector-jira", editable = "connectors/jira" },
+    { name = "syna-connector-sdk", editable = "packages/connector-sdk" },
+    { name = "syna-connector-webhook", editable = "connectors/webhook" },
     { name = "uvicorn", extras = ["standard"] },
 ]
 
