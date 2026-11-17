@@ -72,7 +72,7 @@ describe('unsaved view changes', () => {
     const filter = { property: 'c', operator: 'is_empty' }
     const spec = querySpec({ ...DEFAULT_CONFIG, filter }, props, '', 'view-1')
     expect(spec.view_id).toBe('view-1')
-    expect(spec.filter).toEqual({ and: [filter] })
+    expect(spec.filter).toEqual(filter)
     expect(querySpec(DEFAULT_CONFIG, props, '').view_id).toBeUndefined()
   })
 })
