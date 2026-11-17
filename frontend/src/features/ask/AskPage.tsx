@@ -249,7 +249,10 @@ export function AskPage() {
   const startNew = () => {
     if (panelMode !== 'docked') setListChoice(false)
     setDraft('')
-    void navigate(`${paths.ask(workspace.slug)}?${scopeParams(new URLSearchParams(), scope)}`)
+    // Outside a transition: the composer that takes the keyboard is the new one.
+    void navigate(`${paths.ask(workspace.slug)}?${scopeParams(new URLSearchParams(), scope)}`, {
+      flushSync: true,
+    })
     focusComposer()
   }
 
