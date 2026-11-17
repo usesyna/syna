@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react'
 import { useId, useLayoutEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -19,6 +20,7 @@ import { LevelTag } from '@/components/LevelTag'
 import { Button, IconButton } from '@/components/ui/Button'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { useShell } from '@/features/shell/ShellContext'
 import { cn } from '@/lib/cn'
 import { formatBytes } from '@/lib/format'
 import { paths } from '@/lib/paths'
@@ -64,7 +66,7 @@ export function ActivityDock() {
   const [seen, setSeen] = useState(0)
   const [dock, setDock] = useState<HTMLElement | null>(null)
   const panelId = useId()
-  useRoomBelow(dock)
+  useRoomBelow(dock, useShell().scrollElement)
 
   // New files unfold the dock: the person just asked for them.
   if (entries.length > seen) setFolded(false)
@@ -116,7 +118,8 @@ export function ActivityDock() {
     else groups.push([entry])
   }
 
-  return (
+  // Portalled to the body like every floating layer, so nothing in the shell clips it.
+  return createPortal(
     <section
       ref={setDock}
       aria-label={t('dock.label')}
@@ -192,7 +195,8 @@ export function ActivityDock() {
           <ImportActivityRows items={imports.items} />
         </div>
       )}
-    </section>
+    </section>,
+    document.body,
   )
 }
 
@@ -200,21 +204,20 @@ export function ActivityDock() {
  * Keeps the last rows of the page clear of the dock: the page that scrolls
  * under it ends with as much room as the dock takes, for as long as it shows.
  */
-function useRoomBelow(dock: HTMLElement | null) {
+function useRoomBelow(dock: HTMLElement | null, main: HTMLElement | null) {
   useLayoutEffect(() => {
-    const main = dock?.ownerDocument.querySelector<HTMLElement>('main')
     if (!dock || !main) return
     const update = () => {
-      main.style.paddingBottom = `calc(${dock.offsetHeight}px + 2 * var(--space-4))`
+      main.style.setProperty('padding-bottom', `calc(${dock.offsetHeight}px + 2 * var(--space-4))`)
     }
     update()
     const observer = new ResizeObserver(update)
     observer.observe(dock)
     return () => {
       observer.disconnect()
-      main.style.paddingBottom = ''
+      main.style.removeProperty('padding-bottom')
     }
-  }, [dock])
+  }, [dock, main])
 }
 
 function UploadGroup({

@@ -346,6 +346,8 @@ export function ShellLayout() {
         }
       >
         <CloseDrawerOnNavigate pathname={pathname} />
+        {/* Inside the shell, so it can keep the end of the page clear; it renders in a portal. */}
+        <ActivityDock />
         {unknownWorkspace ? <NotFoundPage workspace /> : <Outlet />}
       </AppShell>
       <CreateWorkspaceDialog open={creatingWorkspace} onOpenChange={setCreatingWorkspace} />
@@ -355,7 +357,6 @@ export function ShellLayout() {
         open={creatingProject}
         onOpenChange={setCreatingProject}
       />
-      <ActivityDock />
     </ShellPageContext.Provider>
   )
 }
