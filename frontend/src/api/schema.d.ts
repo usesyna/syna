@@ -4,6 +4,44 @@
  */
 
 export interface paths {
+  '/api/v1/attachments/{attachment_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Attachment */
+    get: operations['get_attachment']
+    put?: never
+    post?: never
+    /**
+     * Trash Attachment
+     * @description Move to the trash; purged after 30 days.
+     */
+    delete: operations['trash_attachment']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/attachments/{attachment_id}/content': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Download Attachment */
+    get: operations['download_attachment']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/auth/invites/{token}': {
     parameters: {
       query?: never
@@ -237,6 +275,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/instance/models/{slot}/test': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Run Instance Model Test
+     * @description Send a tiny request with the instance default of the slot.
+     */
+    post: operations['run_instance_model_test']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/instance/settings': {
     parameters: {
       query?: never
@@ -256,6 +314,63 @@ export interface paths {
      * @description Change the settings present in the body; the others keep their value.
      */
     patch: operations['update_instance_settings']
+    trace?: never
+  }
+  '/api/v1/instance/status': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Instance Status */
+    get: operations['get_instance_status']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/instance/status/jobs/{job_id}/retry': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Retry Failed Job
+     * @description Put a failed job back in the queue.
+     */
+    post: operations['retry_failed_job']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/instance/usage': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Instance Usage
+     * @description Model usage per workspace; instance-level calls have no workspace.
+     */
+    get: operations['get_instance_usage']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
     trace?: never
   }
   '/api/v1/instance/users': {
@@ -314,6 +429,30 @@ export interface paths {
     head?: never
     /** Update Project */
     patch: operations['update_project']
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/attachments': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Attachments
+     * @description The attachments of a project the caller can see, newest first.
+     */
+    get: operations['list_attachments']
+    put?: never
+    /**
+     * Upload Attachment
+     * @description Upload a file into a project, at a level within the caller's clearance.
+     */
+    post: operations['upload_attachment']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
     trace?: never
   }
   '/api/v1/projects/{project_id}/members': {
@@ -577,6 +716,70 @@ export interface paths {
     patch: operations['update_member']
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/models': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Workspace Models
+     * @description Effective model of each slot, without any key.
+     */
+    get: operations['get_workspace_models']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/models/{slot}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Update Workspace Model
+     * @description Use another provider, model or key for a slot in this workspace.
+     */
+    put: operations['update_workspace_model']
+    post?: never
+    /**
+     * Reset Workspace Model
+     * @description Go back to the instance default for a slot; the workspace key is deleted.
+     */
+    delete: operations['reset_workspace_model']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/models/{slot}/test': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Run Workspace Model Test
+     * @description Send a tiny request with the effective configuration of the slot.
+     */
+    post: operations['run_workspace_model_test']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/projects': {
     parameters: {
       query?: never
@@ -617,6 +820,26 @@ export interface paths {
      * @description Change the settings present in the body; the others keep their value.
      */
     patch: operations['update_workspace_settings']
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/usage': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Workspace Usage
+     * @description Model usage of the workspace by feature, member and day (UTC).
+     */
+    get: operations['get_workspace_usage']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
     trace?: never
   }
 }
@@ -683,6 +906,41 @@ export interface components {
       /** Slug */
       slug: string
       visibility: components['schemas']['ProjectVisibility']
+    }
+    /** AttachmentOut */
+    AttachmentOut: {
+      /** Content Type */
+      content_type: string
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Created By Id */
+      created_by_id: string | null
+      /** File Name */
+      file_name: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Sha256 */
+      sha256: string
+      /** Size Bytes */
+      size_bytes: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
     }
     /** AuditActor */
     AuditActor: {
@@ -768,11 +1026,69 @@ export interface components {
        */
       setup_required: boolean
     }
+    /** Body_upload_attachment */
+    Body_upload_attachment: {
+      /** File */
+      file: string
+      /**
+       * Level Rank
+       * @description Defaults to the project's default level.
+       */
+      level_rank?: number | null
+    }
+    /** DayUsage */
+    DayUsage: {
+      /** Calls */
+      calls: number
+      /** Cost Usd */
+      cost_usd: number | null
+      /**
+       * Day
+       * Format: date
+       */
+      day: string
+      /** Input Tokens */
+      input_tokens: number
+      /** Output Tokens */
+      output_tokens: number
+      /** Unpriced Calls */
+      unpriced_calls: number
+    }
     /**
      * FactReviewMode
      * @enum {string}
      */
     FactReviewMode: 'auto' | 'queue'
+    /** FailedJob */
+    FailedJob: {
+      /** Attempts */
+      attempts: number
+      /** Error */
+      error: string | null
+      /** Failed At */
+      failed_at: string | null
+      /** Id */
+      id: number
+      /** Queue */
+      queue: string
+      /** Task Name */
+      task_name: string
+    }
+    /** FeatureUsage */
+    FeatureUsage: {
+      /** Calls */
+      calls: number
+      /** Cost Usd */
+      cost_usd: number | null
+      /** Feature */
+      feature: string
+      /** Input Tokens */
+      input_tokens: number
+      /** Output Tokens */
+      output_tokens: number
+      /** Unpriced Calls */
+      unpriced_calls: number
+    }
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -821,6 +1137,36 @@ export interface components {
        */
       workspace_creation: 'everyone' | 'instance_admins'
     }
+    /** InstanceStatus */
+    InstanceStatus: {
+      /**
+       * Failed Jobs
+       * @description The 50 most recent.
+       */
+      failed_jobs: components['schemas']['FailedJob'][]
+      migrations: components['schemas']['MigrationStatus']
+      /** Queue */
+      queue: components['schemas']['QueueDepth'][]
+      /**
+       * Sections
+       * @description Sections added by other parts of Syna.
+       */
+      sections: {
+        [key: string]: unknown
+      }
+      storage: components['schemas']['StorageUsage']
+      worker: components['schemas']['WorkerStatus']
+    }
+    /** InstanceUsageReport */
+    InstanceUsageReport: {
+      /**
+       * Since
+       * Format: date-time
+       */
+      since: string
+      /** Workspaces */
+      workspaces: components['schemas']['InstanceWorkspaceUsage'][]
+    }
     /** InstanceUser */
     InstanceUser: {
       /**
@@ -848,6 +1194,23 @@ export interface components {
       is_active?: boolean | null
       /** Is Instance Admin */
       is_instance_admin?: boolean | null
+    }
+    /** InstanceWorkspaceUsage */
+    InstanceWorkspaceUsage: {
+      /** Calls */
+      calls: number
+      /** Cost Usd */
+      cost_usd: number | null
+      /** Input Tokens */
+      input_tokens: number
+      /** Output Tokens */
+      output_tokens: number
+      /** Unpriced Calls */
+      unpriced_calls: number
+      /** Workspace Id */
+      workspace_id: string | null
+      /** Workspace Name */
+      workspace_name: string | null
     }
     /**
      * InviteAccept
@@ -1095,11 +1458,114 @@ export interface components {
       role?: components['schemas']['Role'] | null
       status?: components['schemas']['MembershipStatus'] | null
     }
+    /** MemberUsage */
+    MemberUsage: {
+      /** Calls */
+      calls: number
+      /** Cost Usd */
+      cost_usd: number | null
+      /** Input Tokens */
+      input_tokens: number
+      /** Name */
+      name: string | null
+      /** Output Tokens */
+      output_tokens: number
+      /** Unpriced Calls */
+      unpriced_calls: number
+      /** User Id */
+      user_id: string | null
+    }
     /**
      * MembershipStatus
      * @enum {string}
      */
     MembershipStatus: 'active' | 'suspended'
+    /** MigrationStatus */
+    MigrationStatus: {
+      /**
+       * Current
+       * @description Revisions applied to the database.
+       */
+      current: string[]
+      /**
+       * Expected
+       * @description Head revisions of this version of Syna.
+       */
+      expected: string[] | null
+      /** Up To Date */
+      up_to_date: boolean | null
+    }
+    /**
+     * ModelOverride
+     * @description A model slot configured for this workspace instead of the instance default.
+     *
+     *     Its API key is not part of the settings: ``syna.llm`` stores it encrypted.
+     */
+    ModelOverride: {
+      /** Base Url */
+      base_url?: string | null
+      /** Model */
+      model: string
+      /**
+       * Provider
+       * @enum {string}
+       */
+      provider: 'anthropic' | 'openai_compatible'
+    }
+    /** ModelSlotOut */
+    ModelSlotOut: {
+      /** Base Url */
+      base_url: string | null
+      /** Configured */
+      configured: boolean
+      /**
+       * Has Workspace Key
+       * @description An encrypted key is stored for this workspace.
+       */
+      has_workspace_key: boolean
+      /** Model */
+      model: string | null
+      /** Provider */
+      provider: ('anthropic' | 'openai_compatible') | null
+      /**
+       * Slot
+       * @enum {string}
+       */
+      slot: 'chat' | 'fast' | 'embedding'
+      /** Source */
+      source: ('workspace' | 'instance') | null
+    }
+    /** ModelSlotUpdate */
+    ModelSlotUpdate: {
+      /**
+       * Api Key
+       * @description Write-only. Omitted: keep the stored key when the endpoint is unchanged.
+       */
+      api_key?: string | null
+      /**
+       * Base Url
+       * @description Required to be https. Null: the provider's public endpoint.
+       */
+      base_url?: string | null
+      /** Model */
+      model: string
+      /**
+       * Provider
+       * @enum {string}
+       */
+      provider: 'anthropic' | 'openai_compatible'
+    }
+    /** ModelTestResult */
+    ModelTestResult: {
+      /** Error */
+      error?: string | null
+      /** Latency Ms */
+      latency_ms?: number | null
+      /** Model */
+      model?: string | null
+      /** Ok */
+      ok: boolean
+    }
     /** ProjectCreate */
     ProjectCreate: {
       /**
@@ -1187,6 +1653,19 @@ export interface components {
      * @enum {string}
      */
     ProjectVisibility: 'workspace' | 'private'
+    /** QueueDepth */
+    QueueDepth: {
+      /** Failed */
+      failed: number
+      /** Queue */
+      queue: string
+      /** Running */
+      running: number
+      /** Task Name */
+      task_name: string
+      /** Waiting */
+      waiting: number
+    }
     /**
      * Role
      * @enum {string}
@@ -1208,6 +1687,19 @@ export interface components {
        * @description From SYNA_SETUP_TOKEN, the API log at startup or `syna admin setup-token`.
        */
       setup_token: string
+    }
+    /** StorageUsage */
+    StorageUsage: {
+      /** Attachments */
+      attachments: number
+      /** Bytes */
+      bytes: number
+      /** Disk Free Bytes */
+      disk_free_bytes: number | null
+      /** Disk Total Bytes */
+      disk_total_bytes: number | null
+      /** Trashed Bytes */
+      trashed_bytes: number
     }
     /** TokenCreate */
     TokenCreate: {
@@ -1310,6 +1802,19 @@ export interface components {
        */
       workspace_id: string | null
     }
+    /** UsageTotals */
+    UsageTotals: {
+      /** Calls */
+      calls: number
+      /** Cost Usd */
+      cost_usd: number | null
+      /** Input Tokens */
+      input_tokens: number
+      /** Output Tokens */
+      output_tokens: number
+      /** Unpriced Calls */
+      unpriced_calls: number
+    }
     /** UserOut */
     UserOut: {
       /** Email */
@@ -1336,6 +1841,26 @@ export interface components {
       msg: string
       /** Error Type */
       type: string
+    }
+    /** WorkerHeartbeat */
+    WorkerHeartbeat: {
+      /** Id */
+      id: number
+      /**
+       * Last Heartbeat
+       * Format: date-time
+       */
+      last_heartbeat: string
+    }
+    /** WorkerStatus */
+    WorkerStatus: {
+      /**
+       * Running
+       * @description At least one worker sent a heartbeat recently.
+       */
+      running: boolean
+      /** Workers */
+      workers: components['schemas']['WorkerHeartbeat'][]
     }
     /** WorkspaceCreate */
     WorkspaceCreate: {
@@ -1379,6 +1904,13 @@ export interface components {
        * @description Highest confidentiality level that may be sent to an external model provider. Null: no ceiling.
        */
       external_processing_max_rank?: number | null
+      /**
+       * Models
+       * @description Model slots configured for this workspace. Read-only here: they are changed through /workspaces/{workspace_id}/models, which also manages their keys.
+       */
+      models?: {
+        [key: string]: components['schemas']['ModelOverride']
+      }
     }
     /** WorkspaceUpdate */
     WorkspaceUpdate: {
@@ -1386,6 +1918,21 @@ export interface components {
       name?: string | null
       /** Slug */
       slug?: string | null
+    }
+    /** WorkspaceUsageReport */
+    WorkspaceUsageReport: {
+      /** By Day */
+      by_day: components['schemas']['DayUsage'][]
+      /** By Feature */
+      by_feature: components['schemas']['FeatureUsage'][]
+      /** By Member */
+      by_member: components['schemas']['MemberUsage'][]
+      /**
+       * Since
+       * Format: date-time
+       */
+      since: string
+      total: components['schemas']['UsageTotals']
     }
   }
   responses: never
@@ -1396,6 +1943,97 @@ export interface components {
 }
 export type $defs = Record<string, never>
 export interface operations {
+  get_attachment: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        attachment_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AttachmentOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  trash_attachment: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        attachment_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  download_attachment: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        attachment_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/octet-stream': unknown
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
   inspect_invite: {
     parameters: {
       query?: never
@@ -1748,6 +2386,37 @@ export interface operations {
       }
     }
   }
+  run_instance_model_test: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        slot: 'chat' | 'fast' | 'embedding'
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ModelTestResult']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
   get_instance_settings: {
     parameters: {
       query?: never
@@ -1788,6 +2457,87 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['InstanceSettings']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  get_instance_status: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['InstanceStatus']
+        }
+      }
+    }
+  }
+  retry_failed_job: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        job_id: number
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  get_instance_usage: {
+    parameters: {
+      query?: {
+        /** @description Period ending now, in days. */
+        days?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['InstanceUsageReport']
         }
       }
       /** @description Validation Error */
@@ -1921,6 +2671,72 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['ProjectOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_attachments: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AttachmentOut'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  upload_attachment: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['Body_upload_attachment']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AttachmentOut']
         }
       }
       /** @description Validation Error */
@@ -2588,6 +3404,137 @@ export interface operations {
       }
     }
   }
+  get_workspace_models: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ModelSlotOut'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  update_workspace_model: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        slot: 'chat' | 'fast' | 'embedding'
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ModelSlotUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ModelSlotOut'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  reset_workspace_model: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        slot: 'chat' | 'fast' | 'embedding'
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ModelSlotOut'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  run_workspace_model_test: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        slot: 'chat' | 'fast' | 'embedding'
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ModelTestResult']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
   list_projects: {
     parameters: {
       query?: never
@@ -2707,6 +3654,40 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['WorkspaceSettings']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  get_workspace_usage: {
+    parameters: {
+      query?: {
+        /** @description Period ending now, in days. */
+        days?: number
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WorkspaceUsageReport']
         }
       }
       /** @description Validation Error */
