@@ -166,14 +166,12 @@ async def test_posting_writes_as_the_person_and_is_audited(
     assert list(hidden_messages) == ["zephyr acquisition talks"]
 
 
-async def test_a_token_schedules_nothing_through_the_agent_server(
+async def test_a_token_that_loses_the_option_loses_the_tools_at_the_next_call(
     api: Api, world: World, spaces: dict[str, dict], db: AsyncSession
 ) -> None:
     public = spaces["public"]["id"]
     opted = await token(api, world.editor, include_conversations=True)
     async with connect(opted) as client:
-        names = {tool.name for tool in (await client.list_tools()).tools}
-        assert not any("schedul" in name for name in names)
         refused = await call(
             client,
             "post_message",
@@ -181,9 +179,9 @@ async def test_a_token_schedules_nothing_through_the_agent_server(
             text="for later",
             send_at="2030-01-01T09:00:00Z",
         )
+        # Scheduling is its own tool (schedule_message), re-checked when it is sent.
         assert refused.error["code"] == "request.invalid"
         await ok(client, "post_message", conversation_id=public, text="for now")
-    # Posted at once or not at all: nothing waits for a token that may lose the option.
     assert await db.scalar(select(func.count()).select_from(ScheduledMessage)) == 0
     await db.execute(update(PersonalAccessToken).values(include_conversations=False))
     await db.commit()
