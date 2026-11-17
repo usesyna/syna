@@ -1346,8 +1346,10 @@ class UpdatePage(Arguments):
     description=(
         "Change a page you can edit, from Markdown. 'replace' needs the base_version you read "
         "with get_page and fails with page.version_conflict when someone changed the page "
-        "since: read it again and retry. 'append' adds to the end. People editing the page "
-        "at the same time receive the change; its history records that an agent wrote it."
+        "since: read it again and retry. 'append' adds to the end. Markdown has no columns: "
+        "'replace' turns a page laid out in columns into one column, 'append' keeps them. "
+        "People editing the page at the same time receive the change; its history records "
+        "that an agent wrote it."
     ),
 )
 async def update_page(call: Call, args: UpdatePage) -> Outcome:

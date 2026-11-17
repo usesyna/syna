@@ -11,11 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.automations import living
 from syna.comments.targets import anchors
+from syna.mcp import content as mcp_content
 from syna.pages import document
+from syna.pages.markdown import page_content_to_markdown
 from syna.sharing import content as sharing
 
 from .automation_support import FakeModel, install_model, only_defaults, run_due
-from .conftest import World
+from .conftest import Api, World
 from .database_support import create_database
 from .test_database_view_block import view_block
 from .test_page_memory import mirror_of
@@ -170,6 +172,65 @@ def test_references_and_comment_anchors_inside_columns_are_found() -> None:
         sharing.embedded_whiteboards(snapshot),
         sharing.embedded_databases(snapshot),
     ) == (2, 1)
+
+
+# --- Markdown (exports and the agent server) ------------------------------------
+
+
+def test_markdown_writes_one_column_after_the_other_in_reading_order() -> None:
+    _, snapshot = document.derive(
+        loaded(
+            paragraph("Above"),
+            columns(
+                [
+                    text_block("numberedListItem", "First"),
+                    text_block("numberedListItem", "Second"),
+                ],
+                [text_block("numberedListItem", "Again first"), paragraph("Right")],
+                [text_block("heading", "Third", level=2)],
+            ),
+            paragraph("Below"),
+        )
+    )
+
+    assert page_content_to_markdown(snapshot) == (
+        "Above\n\n1. First\n2. Second\n\n1. Again first\n\nRight\n\n## Third\n\nBelow\n"
+    )
+
+
+def test_agents_read_embedded_blocks_inside_columns_as_links() -> None:
+    board_id, database = str(uuid.uuid4()), str(uuid.uuid4())
+    _, snapshot = document.derive(
+        loaded(columns([paragraph("Left"), embed(board_id)], [view_block(database)]))
+    )
+    markdown = mcp_content.to_markdown(
+        snapshot, {}, {uuid.UUID(database): "Customers"}, {uuid.UUID(board_id): None}
+    )
+
+    assert markdown == (
+        f"Left\n\n[restricted](syna://whiteboard/{board_id})\n\n"
+        f"[Customers](syna://database/{database})\n"
+    )
+
+
+def test_appending_goes_after_the_columns_and_replacing_replaces_them() -> None:
+    doc = loaded(paragraph("Above"), columns([paragraph("Left")], [paragraph("Right")]))
+    document.append_content(doc, mcp_content.from_markdown("Appended"))
+
+    _, snapshot = document.derive(doc)
+    [group] = snapshot["content"]
+    assert [node["type"] for node in group["content"]] == [
+        "blockContainer",
+        "columnList",
+        "blockContainer",
+    ]
+    assert column_texts(snapshot) == [["Left"], ["Right"]]
+    assert document.plain_text(doc) == "Above\nLeft\nRight\nAppended"
+
+    document.replace_content(doc, mcp_content.from_markdown("Only this"))
+    _, snapshot = document.derive(doc)
+    assert find(snapshot, "columnList") == []
+    assert document.plain_text(doc) == "Only this"
 
 
 # --- Living blocks ----------------------------------------------------------------
@@ -357,3 +418,63 @@ async def test_a_living_block_placed_in_a_column_lives_and_is_blanked_there(
     [block] = find(content["content"], "livingBlock")
     assert block["attrs"]["state"] == "pending"
     assert len(find(content["content"], "column")) == 2
+
+
+# --- Exports and the agent server ----------------------------------------------------------
+
+
+async def test_an_export_writes_the_columns_in_reading_order(world: World, tmp_path, monkeypatch):
+    from syna.config import get_settings
+
+    from .test_exports import build, download, page_file, request
+
+    monkeypatch.setattr(get_settings(), "storage_dir", tmp_path / "blobs")
+    handbook = await page(world.owner, world.general, "Handbook", level_rank=0)
+    sketch = await board(world.owner, world.general, "Sketch", level_rank=0)
+    await store(
+        handbook["id"],
+        paragraph("Above"),
+        columns([paragraph("Left"), embed(sketch["id"])], [paragraph("Right")]),
+        paragraph("Below"),
+    )
+
+    archive = await download(world.owner, await build(await request(world.owner, world.acme)))
+
+    text = page_file(archive, "general/Handbook.md")
+    assert text.index("Above") < text.index("Left") < text.index("Sketch")
+    assert text.index("Sketch") < text.index("Right") < text.index("Below")
+
+
+async def test_agents_read_and_write_pages_laid_out_in_columns(world: World, api: Api) -> None:
+    from .mcp_support import connect, ok
+
+    host = await page(world.owner, world.general, "Host", level_rank=0)
+    sketch = await board(world.owner, world.general, "Sketch", level_rank=0)
+    await store(
+        host["id"],
+        paragraph("Above"),
+        columns([paragraph("Left"), embed(sketch["id"])], [paragraph("Right")]),
+    )
+    _, created = await api.token(world.editor)
+
+    async with connect(created["token"]) as client:
+        read = await ok(client, "get_page", id=host["id"])
+        assert read.data["markdown"] == (
+            f"Above\n\nLeft\n\n[Sketch](syna://whiteboard/{sketch['id']})\n\nRight"
+        )
+        appended = await ok(client, "update_page", id=host["id"], markdown="Added", mode="append")
+        content = (await world.owner.client.get(f"/pages/{host['id']}/content")).json()
+        assert content["text"] == "Above\nLeft\nRight\nAdded"
+        assert column_texts(content["content"]) == [["Left", ""], ["Right"]]
+        assert document.embedded_whiteboards(content["content"]) == [uuid.UUID(sketch["id"])]
+
+        await ok(
+            client,
+            "update_page",
+            id=host["id"],
+            markdown="Replaced",
+            base_version=appended.data["page"]["version"],
+        )
+    content = (await world.owner.client.get(f"/pages/{host['id']}/content")).json()
+    assert content["text"] == "Replaced"
+    assert find(content["content"], "columnList") == []
