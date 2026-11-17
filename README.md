@@ -214,8 +214,29 @@ packages/connector-sdk/  connector interface
 connectors/              connector plugins (github, jira, webhook, ...)
 frontend/                web UI
 design/                  reference mockups and tokens
-docker-compose.yml       local and production services
+docker-compose.yml       development database
+docker-compose.prod.yml  production stack (images in docker/)
 ```
+
+## Install
+
+Requirements: a Linux or macOS server with Docker (Compose v2), `git` and `make`. For HTTPS, a domain whose DNS points to the server, with ports 80 and 443 open.
+
+```bash
+git clone <repository-url> syna && cd syna
+cp .env.production.example .env.production
+# edit .env.production: set SYNA_SECRET_KEY (openssl rand -hex 32), POSTGRES_PASSWORD
+# (openssl rand -hex 24) and SYNA_DOMAIN, or leave the domain empty for plain HTTP
+make up
+```
+
+`make up` builds the images, applies the database migrations and starts the database, API, worker and web server. Open `https://<your domain>` (or `http://localhost`), and create the first account with the setup token printed by `make setup-token`. The model provider keys can be added to `.env.production` later; run `make up` again after any change.
+
+- `make logs` follows the logs, `make down` stops everything (data is kept).
+- `make upgrade` fetches the latest version, rebuilds, migrates and restarts.
+- Back up three things: the database (`docker compose -f docker-compose.prod.yml --env-file .env.production exec -T db pg_dump -U syna syna > syna.sql`), the Docker volume `syna-prod_storage` (files and attachments) and `SYNA_SECRET_KEY`. Without the key, the stored credentials cannot be read.
+
+The API runs as a single process (see Realtime): do not scale the `api` service.
 
 ## Development
 
