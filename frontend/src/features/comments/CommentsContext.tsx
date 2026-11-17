@@ -32,9 +32,9 @@ export type AnyEditor = BlockNoteEditor<any, any, any>
 
 /** Wide enough for the threads to sit beside the text. */
 export const RAIL_QUERY = '(min-width: 84rem)'
-/** The page column on screens wide enough for the threads: room on the right for them. */
+/** The page column while threads sit beside the text: room on the right for them. */
 export const RAIL_ARTICLE_CLASS =
-  'min-[84rem]:max-w-[calc(var(--measure)+var(--space-12)*2+var(--space-6)+18rem)] min-[84rem]:pr-[calc(var(--space-12)+var(--space-6)+18rem)]'
+  'min-[84rem]:max-w-[calc(var(--measure)+var(--space-16)*2+var(--space-6)+18rem)] min-[84rem]:pr-[calc(var(--space-16)+var(--space-6)+18rem)]'
 // Long enough to change one's mind, short enough not to linger.
 const UNDO_MS = 6_000
 // A thread nobody here knows yet appeared in the text: ask the server, at most this often.

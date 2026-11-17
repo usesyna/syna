@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/ui/Avatar'
 import { cn } from '@/lib/cn'
 import { ANCHOR_ATTRIBUTE } from './anchor'
-import { useComments } from './CommentsContext'
+import { RAIL_ARTICLE_CLASS, useComments } from './CommentsContext'
 import { Composer } from './Composer'
 import { stackCards } from './layout'
 import { ThreadView } from './Thread'
@@ -13,6 +13,47 @@ const GAP = 8
 const DRAFT = 'draft'
 // The floating comment box on narrow screens.
 const FLOATING_WIDTH = 352
+
+type Comments = NonNullable<ReturnType<typeof useComments>>
+
+/** The open threads whose passage is in the text: the ones the rail shows. */
+function railThreads(comments: Comments) {
+  return comments.threads.filter(
+    (thread) =>
+      thread.status === 'open' &&
+      thread.anchored &&
+      comments.order.has(thread.id) &&
+      !comments.isOrphaned(thread),
+  )
+}
+
+/**
+ * The page column. Centred like any page; while threads sit beside the text it
+ * makes room for them on the right, gliding over rather than jumping.
+ */
+export function CommentsColumn({
+  className,
+  children,
+}: {
+  className: string
+  children: ReactNode
+}) {
+  const comments = useComments()
+  const railShown = Boolean(
+    comments?.railMode && (comments.draft || railThreads(comments).length > 0),
+  )
+  return (
+    <article
+      className={cn(
+        'relative transition-[max-width,padding] duration-(--duration-base) ease-out motion-reduce:transition-none',
+        className,
+        railShown && RAIL_ARTICLE_CLASS,
+      )}
+    >
+      {children}
+    </article>
+  )
+}
 
 /**
  * The threads beside the text they are about, on wide screens: each card as
@@ -32,13 +73,7 @@ export function CommentRail() {
   const editor = comments?.editor ?? null
   const railMode = comments?.railMode ?? false
   const draft = comments?.draft ?? null
-  const threads = (comments?.threads ?? []).filter(
-    (thread) =>
-      thread.status === 'open' &&
-      thread.anchored &&
-      comments?.order.has(thread.id) &&
-      !comments.isOrphaned(thread),
-  )
+  const threads = comments ? railThreads(comments) : []
   const ids = threads.map((thread) => thread.id).join(',')
   const textVersion = comments?.textVersion
 
@@ -141,7 +176,7 @@ export function CommentRail() {
       ref={railRef}
       role="region"
       aria-label={t('rail.label')}
-      className="absolute inset-y-0 right-12 w-72"
+      className="absolute inset-y-0 right-16 w-72"
     >
       {threads.map((thread) => (
         <RailCard

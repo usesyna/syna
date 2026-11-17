@@ -20,15 +20,14 @@ import {
 import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { CommentRail } from '@/features/comments/CommentRail'
+import { CommentRail, CommentsColumn } from '@/features/comments/CommentRail'
 import { CommentsButton } from '@/features/comments/CommentsButton'
-import { CommentsProvider, RAIL_ARTICLE_CLASS } from '@/features/comments/CommentsContext'
+import { CommentsProvider } from '@/features/comments/CommentsContext'
 import { CommentsPanel } from '@/features/comments/CommentsPanel'
 import { useMembers } from '@/features/people/api'
 import { ShareControl } from '@/features/sharing/ShareControl'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
-import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { usePage, useRestorePage, useUpdatePage } from '../api'
@@ -289,12 +288,7 @@ function PageView({
         ) : null}
       </TopBarSlot>
 
-      <article
-        className={cn(
-          'relative mx-auto max-w-[calc(var(--measure)+var(--space-16)*2)] px-5 pt-6 pb-40 text-lg leading-relaxed sm:px-16 sm:pt-12',
-          RAIL_ARTICLE_CLASS,
-        )}
-      >
+      <CommentsColumn className="mx-auto max-w-[calc(var(--measure)+var(--space-16)*2)] px-5 pt-6 pb-40 text-lg leading-relaxed sm:px-16 sm:pt-12">
         <div className="group/header relative">
           {page.icon ? (
             canEdit && !closed ? (
@@ -409,7 +403,7 @@ function PageView({
         </PageReferencesProvider>
         <PageBacklinks workspace={workspace} pageId={page.id} />
         <CommentRail />
-      </article>
+      </CommentsColumn>
 
       <VersionsPanel
         pageId={page.id}
