@@ -16,6 +16,7 @@ from .database_support import add_property, create_database, create_row, option_
 from .mcp_support import call, connect, ok
 from .search_support import run_jobs
 from .test_database_memory import sync_marked
+from .test_mcp_conversations import revoke
 
 
 @pytest.fixture(autouse=True)
@@ -1049,3 +1050,54 @@ async def test_database_tools_stay_within_the_token(
     assert asset["value"] == []
     assert "Gold bars" not in supplier.dump() + listed.dump()
     assert suppliers["gold"]["id"] not in supplier.dump() + listed.dump()
+
+
+async def test_a_token_revoked_during_a_call_writes_nothing(
+    api: Api, world: World, tasks: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every write ends with the token read again before its commit: one revoked while
+    the call waited leaves no row, no value, no body and no audit event."""
+    from syna.mcp import databases as tools
+    from syna.pages import service as pages_service
+
+    database_id, spec = tasks["database"]["id"], tasks["spec"]["id"]
+
+    async def revoked_meanwhile(owner: object, lookup: str, tool: str, arguments: dict) -> None:
+        _, created = await api.token(world.editor)
+        found = getattr(owner, lookup)
+
+        async def then_revoked(*args, **kwargs):
+            result = await found(*args, **kwargs)
+            await revoke(created["id"])
+            return result
+
+        monkeypatch.setattr(owner, lookup, then_revoked)
+        async with connect(created["token"]) as client:
+            # The client knows the tools before the token goes.
+            await client.list_tools()
+            late = await call(client, tool, **arguments)
+        monkeypatch.setattr(owner, lookup, found)
+        assert late.error["code"] == "auth.token_revoked", tool
+
+    on_database = {"database_id": database_id}
+    await revoked_meanwhile(
+        tools, "get_database", "create_rows", {**on_database, "rows": [{"title": "Late"}]}
+    )
+    await revoked_meanwhile(
+        tools, "get_row_access", "update_row", {"row_id": spec, "base_version": 0, "title": "Late"}
+    )
+    await revoked_meanwhile(tools, "get_database", "create_view", {**on_database, "name": "Late"})
+    await revoked_meanwhile(
+        pages_service,
+        "lock_for_content",
+        "update_page",
+        {"id": spec, "markdown": "Late", "mode": "append"},
+    )
+
+    async with connect(await token(api, world.editor)) as client:
+        rows_now = await ok(client, "query_database", database_id=database_id)
+        database = await ok(client, "get_database", database_id=database_id)
+        body = await ok(client, "get_page", id=spec)
+    assert "Late" not in rows_now.dump() + database.dump() + body.dump()
+    for tool in ("create_rows", "update_row", "create_view", "update_page"):
+        assert await mcp_writes(api, world, tool) == []
