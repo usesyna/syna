@@ -579,3 +579,85 @@ async def test_token_limits_narrow_the_conversations_it_reaches(
     assert await reached(project_ids=[world.general]) == [200, 200, 404, 404]
     assert await reached(max_level_rank=0) == [404, 200, 404, 404]
     assert await reached(project_ids=[world.secret], max_level_rank=10) == [404, 404, 200, 404]
+
+
+async def test_a_token_cannot_grant_access_or_weaken_a_protection(
+    api: Api, world: World, peer: Actor
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch", level_rank=10)
+    private = await create_channel(world.editor, world.general, "Reorg", is_private=True)
+    excluded = await create_channel(
+        world.editor, world.general, "Offsite", exclude_from_memory=True
+    )
+    await join(peer, channel)
+    token, _ = await api.token(world.editor, include_conversations=True)
+
+    async def refused(response) -> None:
+        assert (response.status_code, response.json()["code"]) == (403, "auth.session_required")
+
+    def settings(conversation: dict, **payload: object):
+        return token.patch(f"/conversations/{conversation['id']}", json=payload)
+
+    # Lowering a level, going public, putting it back into the memory.
+    await refused(await settings(channel, level_rank=0, confirm_widening=True))
+    await refused(await settings(private, is_private=False, confirm_widening=True))
+    await refused(await settings(excluded, exclude_from_memory=False))
+    # Adding someone to a private channel, making someone a manager.
+    await refused(await token.put(f"/conversations/{private['id']}/members/{peer.id}", json={}))
+    await refused(
+        await token.put(
+            f"/conversations/{channel['id']}/members/{peer.id}", json={"is_manager": True}
+        )
+    )
+    # Switching the memory of direct conversations back on, for the workspace.
+    owner_token, _ = await api.token(world.owner)
+    url = f"/workspaces/{world.acme}/settings"
+    assert (await world.owner.client.patch(url, json={"index_direct_messages": False})).is_success
+    await refused(await owner_token.patch(url, json={"index_direct_messages": True}))
+
+    # Nothing changed.
+    current = (await world.editor.client.get(f"/conversations/{channel['id']}")).json()
+    assert current["level_rank"] == 10
+    members = await world.editor.client.get(f"/conversations/{channel['id']}/members")
+    assert [m["is_manager"] for m in members.json() if m["user_id"] == str(peer.id)] == [False]
+    assert (await peer.client.get(f"/conversations/{private['id']}")).status_code == 404
+
+    # What narrows or only uses what the person may do stays open to the token.
+    low = await create_channel(world.editor, world.general, "Lobby", level_rank=0)
+    assert (await settings(low, level_rank=10, topic="Launch plans")).status_code == 200
+    assert (await settings(channel, exclude_from_memory=True)).status_code == 200
+    assert (await settings(channel, is_private=True)).status_code == 200
+    public = await create_channel(world.owner, world.general, "Hall")
+    assert (await token.post(f"/conversations/{public['id']}/join")).status_code == 200
+    message = await token.post(f"/conversations/{public['id']}/messages", json={"body": "hi"})
+    assert message.status_code == 201, message.text
+    reacted = await token.put(f"/messages/{message.json()['id']}/reactions/%F0%9F%91%8D")
+    assert reacted.status_code in (200, 204), reacted.text
+    added = await token.put(f"/conversations/{public['id']}/members/{peer.id}", json={})
+    assert added.status_code == 200, added.text
+    assert (await token.get(f"/conversations/{public['id']}/messages")).status_code == 200
+    # A browser session does all of it.
+    lowered = await world.editor.client.patch(
+        f"/conversations/{private['id']}", json={"is_private": False, "confirm_widening": True}
+    )
+    assert lowered.status_code == 200, lowered.text
+
+
+async def test_a_token_does_not_bring_a_returning_person_back_into_a_direct_conversation(
+    api: Api, world: World, peer: Actor
+) -> None:
+    direct = await open_direct(world.editor, world.acme, peer)
+    assert (
+        await world.owner.client.delete(f"/workspaces/{world.acme}/members/{peer.id}")
+    ).status_code == 204
+    await api.add(world.owner, world.acme, peer)
+    token, _ = await api.token(world.editor, include_conversations=True)
+    url = f"/workspaces/{world.acme}/direct-conversations"
+
+    again = await token.post(url, json={"user_ids": [str(peer.id)]})
+
+    assert (again.status_code, again.json()["code"]) == (403, "auth.session_required")
+    assert (await peer.client.get(f"/conversations/{direct['id']}")).status_code == 404
+    reopened = await world.editor.client.post(url, json={"user_ids": [str(peer.id)]})
+    assert (reopened.status_code, reopened.json()["id"]) == (200, direct["id"])
+    assert (await peer.client.get(f"/conversations/{direct['id']}")).status_code == 200

@@ -113,3 +113,12 @@ async def update_settings(
         metadata={"changes": changes},
     )
     return updated
+
+
+def indexes_more_messages(current: WorkspaceSettings, patch: WorkspaceSettings) -> bool:
+    """Whether ``patch`` switches the mirror of direct conversations into the memory on."""
+    return (
+        "index_direct_messages" in patch.model_fields_set
+        and patch.index_direct_messages
+        and not current.index_direct_messages
+    )

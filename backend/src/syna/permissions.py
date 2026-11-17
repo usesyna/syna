@@ -99,6 +99,9 @@ role or clearance is insufficient):
   :class:`WorkspaceAccess` / :class:`ProjectAccess` of the caller.
 * :func:`ensure_role`: the access object carries at least the given role.
 * :func:`ensure_can_assign_level`: nobody assigns a level above their clearance.
+* :func:`ensure_browser_session`: granting a privilege or weakening a protection
+  (an admin or owner role, a higher clearance, a wider setting) needs a browser
+  session, never a personal access token; the command line stays the recovery path.
 * :func:`ensure_can_grant`: only owners grant the owner role; nobody grants a
   clearance above their own (the owner role counts as unlimited clearance).
 * :func:`ensure_can_modify_member`: only owners modify or remove owners.
@@ -165,6 +168,7 @@ __all__ = [
     "audience_visible",
     "audiences_reached",
     "content_visible",
+    "ensure_browser_session",
     "ensure_can_assign_level",
     "ensure_can_create_workspace",
     "ensure_can_grant",
@@ -620,6 +624,16 @@ def ensure_can_assign_level(access: WorkspaceAccess | ProjectAccess, level_rank:
             "permission.level_above_clearance",
             "You cannot assign a confidentiality level above your own clearance",
             level_rank=level_rank,
+        )
+
+
+def ensure_browser_session(principal: Principal) -> None:
+    """Refuse a personal access token: what grants privileges or weakens protection."""
+    if principal.token_id is not None:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "auth.session_required",
+            "This endpoint requires a browser session",
         )
 
 
