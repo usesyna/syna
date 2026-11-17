@@ -17,6 +17,7 @@ from syna_connector_sdk.testing import MockSource
 
 from syna.audit.models import AuditEvent
 from syna.connections import engine, registry, service, tasks
+from syna.connections.errors import ConnectionFailure
 from syna.connections.models import (
     ConnectionRun,
     ConnectionScope,
@@ -24,6 +25,7 @@ from syna.connections.models import (
     RestrictionState,
     RunStatus,
 )
+from syna.errors import ApiError
 from syna.memory.models import MemoryItem, TrashReason
 
 from .conftest import World
@@ -579,7 +581,8 @@ async def test_github_happy_path(db: AsyncSession, world: World) -> None:
     )
 
 
-async def test_jira_happy_path(db: AsyncSession, world: World) -> None:
+async def _jira(db: AsyncSession, world: World) -> tuple[uuid.UUID, MockSource]:
+    """A Jira connection of Acme that imported DOCS-1, which Jira restricts."""
     site = "https://acme.atlassian.net"
     api = f"{site}/rest/api/3"
     source = MockSource()
@@ -622,14 +625,45 @@ async def test_jira_happy_path(db: AsyncSession, world: World) -> None:
         secrets={"email": "ada@acme.example", "api_token": "ATATT3xTEST1234567890"},
         transport=source.transport,
     )
-
     run = await sync(connection_id, transport=source.transport)
-
     assert run.status is RunStatus.SUCCEEDED, run.message
+    return connection_id, source
+
+
+async def test_jira_happy_path(db: AsyncSession, world: World) -> None:
+    connection_id, _ = await _jira(db, world)
+
     [stored] = (await items_of(db, connection_id)).values()
     assert (stored.title, stored.source_type) == ("DOCS-1: Write the guide", "jira")
     # Jira restricts it with a security level: kept at the top level.
     assert stored.level_rank == 30
+
+
+async def test_a_restricted_jira_issue_is_not_changed_for_who_cannot_read_it(
+    db: AsyncSession, world: World
+) -> None:
+    connection_id, source = await _jira(db, world)
+    transitions = "/rest/api/3/issue/DOCS-1/transitions"
+
+    async def transition(actor) -> None:
+        await service.run_action(
+            db,
+            actor.principal,
+            connection_id,
+            "transition_issue",
+            {"issue": "DOCS-1", "transition": "Done"},
+            transport=source.transport,
+        )
+
+    with pytest.raises(ApiError) as refused:
+        await transition(world.editor)
+    assert refused.value.code == "connection.action_target_not_found"
+    assert not any(request.url.path == transitions for request in source.requests)
+
+    # The owner reads it: the action reaches Jira.
+    with pytest.raises(ConnectionFailure):
+        await transition(world.owner)
+    assert any(request.url.path == transitions for request in source.requests)
 
 
 async def test_webhook_connector_happy_path(db: AsyncSession, world: World, anonymous) -> None:

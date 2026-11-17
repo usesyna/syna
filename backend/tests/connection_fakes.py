@@ -23,6 +23,7 @@ from syna_connector_sdk import (
     ItemUpsert,
     Manifest,
     Resource,
+    Target,
     UnsupportedOperationError,
     WebhookRejectedError,
     WebhookRequest,
@@ -63,6 +64,11 @@ class NoteInput(BaseModel):
 
 class NoteOutput(BaseModel):
     id: str
+
+
+class CommentInput(BaseModel):
+    item: str = Field(description="External id of the item to comment on.")
+    text: str = Field(min_length=1)
 
 
 def item(n: int | str, **fields) -> Item:
@@ -167,6 +173,14 @@ class FakeConnector(Connector[FakeConfig, FakeSecrets]):
             raise self.scenario.action_error
         self.scenario.actions_run.append(input.title)
         return NoteOutput(id=f"note-{len(self.scenario.actions_run)}")
+
+    @action(
+        description="Comment on an item of the source.",
+        target=lambda input: Target(external_id=input.item),
+    )
+    async def comment(self, ctx: Context, input: CommentInput) -> NoteOutput:
+        self.scenario.actions_run.append(f"comment on {input.item}")
+        return NoteOutput(id=f"comment-{len(self.scenario.actions_run)}")
 
 
 def install(monkeypatch, scenario: Scenario | None = None) -> Scenario:

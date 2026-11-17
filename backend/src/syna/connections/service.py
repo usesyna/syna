@@ -22,9 +22,9 @@ from typing import Any, Literal
 import httpx
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from syna_connector_sdk import Capability, Connector, Estimate, Resource
+from syna_connector_sdk import Capability, Connector, Estimate, Resource, Target
 
 from syna import events, jobs, permissions
 from syna.audiences.models import AudienceMember
@@ -49,8 +49,10 @@ from syna.connections.models import (
     RunStatus,
     RunTrigger,
 )
+from syna.errors import ApiError
 from syna.memory import access as memory_access
 from syna.memory import service as memory
+from syna.memory.errors import ItemNotFound
 from syna.memory.models import MemoryItem
 from syna.permissions import Principal, ProjectAccess, Role
 from syna.workspaces.models import ConfidentialityLevel, Project
@@ -836,12 +838,14 @@ async def run_action(
     """Run a write-back action and return its output as JSON.
 
     The single entry point for the interface, automations and MCP. The caller
-    must be an editor of the target project, and the owner for a personal
-    connection. Every attempt is audited (``connection.run_action``); a
-    failure raises ``ConnectionFailure`` carrying the problem, after the
-    failure event is emitted, so the caller commits before letting it through.
+    must see the connection (so read at its level; the owner for a personal
+    one) and edit its target project. An action that changes an existing
+    object also needs a caller who can read the item imported for it (see
+    :func:`_require_target`). Every attempt that reaches the connector is
+    audited (``connection.run_action``); a failure raises ``ConnectionFailure``
+    carrying the problem, after the failure event is emitted, so the caller
+    commits before letting it through.
     """
-    # A personal connection is visible to its owner only.
     connection = await get_connection(session, principal, connection_id)
     await permissions.require_project_access(session, principal, connection.project_id, Role.EDITOR)
     if connection.state not in (ConnectionState.ACTIVE, ConnectionState.ERROR):
@@ -858,6 +862,7 @@ async def run_action(
         payload = spec.input_model.model_validate(dict(data))
     except ValidationError as exc:
         raise _invalid(describe_validation(exc)) from None
+    await _require_target(session, principal, connection, spec.targets(payload))
     try:
         async with engine.connection_context(connection, transport=transport) as (connector, ctx):
             output = await connector.run_action(ctx, name, payload)
@@ -874,6 +879,60 @@ async def run_action(
         raise ConnectionFailure(problem) from None
     await _emit(session, "run_action", connection, action=name)
     return output.model_dump(mode="json")
+
+
+def _target_not_found() -> ApiError:
+    return ApiError(
+        status.HTTP_404_NOT_FOUND,
+        "connection.action_target_not_found",
+        "Not found in what this connection imported",
+    )
+
+
+def _matches(target: Target) -> ColumnElement[bool]:
+    conditions = []
+    if target.external_id is not None:
+        conditions.append(MemoryItem.external_id == target.external_id)
+    if target.title is not None:
+        conditions.append(func.lower(MemoryItem.title) == target.title.lower())
+    if target.type is not None:
+        conditions.append(MemoryItem.item_type == target.type)
+    for key, value in (target.metadata or {}).items():
+        if isinstance(value, str):
+            conditions.append(func.lower(MemoryItem.meta[key].astext) == value.lower())
+        else:
+            conditions.append(MemoryItem.meta.contains({key: value}))
+    return and_(*conditions)
+
+
+async def _require_target(
+    session: AsyncSession,
+    principal: Principal,
+    connection: Connection,
+    targets: Sequence[Target],
+) -> None:
+    """The object an action changes must be an item of this connection the caller reads.
+
+    Not imported and not readable are the same answer, given before the source
+    is asked anything, so an action never reveals what the caller cannot see.
+    """
+    if not targets:
+        return
+    found = list(
+        await session.scalars(
+            select(MemoryItem.id).where(
+                MemoryItem.connection_id == connection.id,
+                or_(*(_matches(target) for target in targets)),
+            )
+        )
+    )
+    if not found:
+        raise _target_not_found()
+    for item_id in found:
+        try:
+            await memory_access.get_readable(session, principal, item_id)
+        except ItemNotFound:
+            raise _target_not_found() from None
 
 
 # --- Items the source no longer restricts -----------------------------------

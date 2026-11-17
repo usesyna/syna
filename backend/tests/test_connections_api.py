@@ -666,7 +666,7 @@ async def test_actions_need_an_editor_and_are_audited(
     url = f"/connections/{shared['id']}/actions/create_note"
 
     listed = await world.editor.client.get(f"/connections/{shared['id']}/actions")
-    assert [a["name"] for a in listed.json()] == ["create_note"]
+    assert [a["name"] for a in listed.json()] == ["create_note", "comment"]
     assert (await world.viewer.client.post(url, json={"input": {"title": "x"}})).status_code == 404
     other_personal = await world.admin.client.post(
         f"/connections/{mine['id']}/actions/create_note", json={"input": {"title": "x"}}
@@ -699,6 +699,30 @@ async def test_actions_need_an_editor_and_are_audited(
     ]
     assert events[-1].details["error_code"] == "authentication_failed"
     assert scenario.actions_run == ["Follow up", "Mine"]
+
+
+async def test_an_action_on_an_item_needs_a_caller_who_can_read_it(
+    world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1), item(2, restricted=True)]]))
+    connection = await activate(world.admin, await create(world.admin, world.acme))
+    await engine.run_sync(uuid.UUID(connection["id"]), force=True)
+    url = f"/connections/{connection['id']}/actions/comment"
+
+    readable = await world.editor.client.post(url, json={"input": {"item": "1", "text": "Hi"}})
+    assert readable.status_code == 200
+    # Kept at the top level (restricted in the source), and never imported: told apart by nothing.
+    answers = [
+        await world.editor.client.post(url, json={"input": {"item": external_id, "text": "Hi"}})
+        for external_id in ("2", "3")
+    ]
+    assert {(a.status_code, a.json()["code"], a.json()["detail"]) for a in answers} == {
+        (404, "connection.action_target_not_found", "Not found in what this connection imported")
+    }
+    assert scenario.actions_run == ["comment on 1"]
+    allowed = await world.owner.client.post(url, json={"input": {"item": "2", "text": "Hi"}})
+    assert allowed.status_code == 200
+    assert scenario.actions_run == ["comment on 1", "comment on 2"]
 
 
 async def test_actions_wait_for_an_active_connection(world: World, scenario: Scenario) -> None:
