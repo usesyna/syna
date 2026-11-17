@@ -86,7 +86,8 @@
       "trashed": "La pagina è finita nel cestino, quindi il link si è fermato.",
       "moved": "La pagina è stata spostata in un altro progetto, quindi il link si è fermato. Condividila di nuovo se deve restare pubblica.",
       "setting_off": "I link pubblici sono stati disattivati per questo spazio di lavoro, quindi il link si è fermato.",
-      "other": "Il link si è fermato dopo una modifica alla pagina."
+      "other": "Il link si è fermato dopo una modifica alla pagina.",
+      "cannot_publish": "{{name}} ha confermato questo link e non può più pubblicare questa pagina, quindi il link non è raggiungibile. Chi può pubblicarla può prenderlo in carico."
     },
     "expired": "Il link è scaduto il {{date}}. Scegli una nuova data di fine per condividerla di nuovo.",
     "unavailable": "Il link esiste ma al momento non è raggiungibile: i link pubblici sono disattivati su questo server, oppure chi ha condiviso la pagina non può più pubblicarla."

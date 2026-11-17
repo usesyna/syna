@@ -86,7 +86,8 @@
       "trashed": "The page went to the trash, so the link stopped.",
       "moved": "The page moved to another project, so the link stopped. Share it again if it should stay public.",
       "setting_off": "Public links were turned off for this workspace, so the link stopped.",
-      "other": "The link stopped after a change to the page."
+      "other": "The link stopped after a change to the page.",
+      "cannot_publish": "{{name}} confirmed this link and can no longer publish this page, so it is not being served. Someone who can publish it can take it over."
     },
     "expired": "The link expired on {{date}}. Choose a new end date to share it again.",
     "unavailable": "The link exists but is not served right now: public links are off on this server, or the person who shared the page can no longer publish it."

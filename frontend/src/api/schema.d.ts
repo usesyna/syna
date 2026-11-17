@@ -1748,6 +1748,9 @@ export interface paths {
     /**
      * Create Identity Provider
      * @description Add an OpenID Connect provider. Register its ``redirect_uri`` at the provider.
+     *
+     *     A provider can sign people in: with two-step verification on, the admin must
+     *     have confirmed a second step recently (``POST /auth/two-step/confirm``).
      */
     post: operations['create_identity_provider']
     delete?: never
@@ -1776,6 +1779,8 @@ export interface paths {
     /**
      * Update Identity Provider
      * @description Change the fields present in the body. A new ``client_secret`` replaces the stored one.
+     *
+     *     Needs a recent second step, like creating a provider.
      */
     patch: operations['update_identity_provider']
     trace?: never
@@ -1931,7 +1936,13 @@ export interface paths {
      * Reset User Two Step
      * @description Turn off two-step verification of a locked-out person, who then sets it up again.
      *
-     *     Nothing is revealed: no secret, no recovery code. Recorded in the audit log.
+     *     The admin confirms with their own password, and their own code when they
+     *     have two-step verification on (403 ``auth.reconfirmation_required``,
+     *     ``auth.two_step_confirmation_required``). The person's sessions end. An
+     *     admin cannot reset their own (403 ``two_step.reset_own_account``): they turn
+     *     it off from their account with their password and a code, or, locked out,
+     *     with ``syna admin reset-two-step``. Nothing is revealed: no secret, no
+     *     recovery code. Recorded in the audit log.
      */
     post: operations['reset_user_two_step']
     delete?: never
@@ -2441,8 +2452,8 @@ export interface paths {
     head?: never
     /**
      * Update Public Link
-     * @description Change or resume the link. Including sub-pages, extending or removing the expiry and
-     *     resuming need ``confirm: true``.
+     * @description Change or confirm again the link. Including sub-pages, extending or removing the expiry
+     *     and resuming need ``confirm: true``; resuming also publishes what is pending.
      */
     patch: operations['update_public_link']
     trace?: never
@@ -2458,7 +2469,9 @@ export interface paths {
     put?: never
     /**
      * Preview Public Link
-     * @description Exactly what a link would make public now: show it before creating or resuming.
+     * @description Exactly what confirming a link would make public now: show it before creating,
+     *     resuming or turning sub-pages on, and send its ``page_ids`` and ``attachment_ids`` back
+     *     with the confirmation. With a link, also what it does not serve yet.
      */
     post: operations['preview_public_link']
     delete?: never
@@ -2615,7 +2628,16 @@ export interface paths {
     delete?: never
     options?: never
     head?: never
-    /** Update Project */
+    /**
+     * Update Project
+     * @description Change the fields present in the body.
+     *
+     *     Changing the visibility from ``private`` to ``workspace`` gives every member
+     *     of the workspace access: preview it with ``dry_run`` (who gains access, by
+     *     role and clearance), then send ``confirm_widening: true``. Without it the
+     *     answer is 409 ``project.widening_confirmation_required`` with the preview in
+     *     ``params.visibility_change``. Narrowing needs no confirmation.
+     */
     patch: operations['update_project']
     trace?: never
   }
@@ -3567,9 +3589,9 @@ export interface paths {
     }
     /**
      * List Workspace Public Links
-     * @description Every link of the workspace that is not revoked, with who created it and when.
+     * @description The links of the workspace that are not revoked, with who created it and when.
      *
-     *     Page titles are shown only for pages the caller can open.
+     *     Only links of pages the caller can open (project and level) are listed.
      */
     get: operations['list_workspace_public_links']
     put?: never
@@ -3592,7 +3614,7 @@ export interface paths {
     post?: never
     /**
      * Revoke Workspace Public Link
-     * @description Revoke any link of the workspace, also of a page above the admin's clearance.
+     * @description Revoke a link of the workspace listing: only of a page the caller can open.
      */
     delete: operations['revoke_workspace_public_link']
     options?: never
@@ -3679,6 +3701,10 @@ export interface paths {
     /**
      * Update Workspace Settings
      * @description Change the settings present in the body; the others keep their value.
+     *
+     *     Turning ``require_two_step`` off needs a browser session and, with two-step
+     *     verification on for the caller, a second step confirmed recently
+     *     (``POST /auth/two-step/confirm``).
      */
     patch: operations['update_workspace_settings']
     trace?: never
@@ -3787,6 +3813,22 @@ export interface components {
         [key: string]: unknown
       }
     }
+    /**
+     * AdminConfirmation
+     * @description The acting admin proves again who they are.
+     */
+    AdminConfirmation: {
+      /**
+       * Code
+       * @description With two-step verification on for the caller: a code from their authenticator app or a recovery code. Can be left out within ten minutes of `POST /auth/two-step/confirm`.
+       */
+      code?: string | null
+      /**
+       * Password
+       * @description The caller's own password. An account without one needs a sign-in in the last ten minutes instead.
+       */
+      password?: string | null
+    }
     /** AttachmentOut */
     AttachmentOut: {
       /** Content Type */
@@ -3833,6 +3875,17 @@ export interface components {
        * @description None for owners, whose clearance is unlimited.
        */
       level_rank: number | null
+    }
+    /** AudienceGain */
+    AudienceGain: {
+      /** Clearance Rank */
+      clearance_rank: number
+      /**
+       * Count
+       * @description Members with this role and clearance who gain access.
+       */
+      count: number
+      role: components['schemas']['Role']
     }
     /**
      * AudienceOut
@@ -7486,18 +7539,78 @@ export interface components {
     }
     /** ProjectUpdate */
     ProjectUpdate: {
+      /**
+       * Confirm Widening
+       * @description Required to change the visibility from `private` to `workspace`: it gives every member of the workspace access. Preview it first with `dry_run`.
+       */
+      confirm_widening?: boolean
       /** Default Level Rank */
       default_level_rank?: number | null
+      /**
+       * Dry Run
+       * @description Change nothing; return what the visibility change would do.
+       */
+      dry_run?: boolean
       fact_review_mode?: components['schemas']['FactReviewMode'] | null
       /** Name */
       name?: string | null
       visibility?: components['schemas']['ProjectVisibility'] | null
     }
     /**
+     * ProjectUpdated
+     * @description The project after the change, or as it is for a ``dry_run``.
+     */
+    ProjectUpdated: {
+      /**
+       * Applied
+       * @description False for a dry run: nothing changed.
+       */
+      applied: boolean
+      /** Default Level Rank */
+      default_level_rank: number
+      fact_review_mode: components['schemas']['FactReviewMode']
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Is Default */
+      is_default: boolean
+      /** Name */
+      name: string
+      /** @description Role of the caller in the project. */
+      role: components['schemas']['Role']
+      /** Slug */
+      slug: string
+      visibility: components['schemas']['ProjectVisibility']
+      /** @description Present when the body changes the visibility. */
+      visibility_change: components['schemas']['ProjectVisibilityChange'] | null
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
      * ProjectVisibility
      * @enum {string}
      */
     ProjectVisibility: 'workspace' | 'private'
+    /**
+     * ProjectVisibilityChange
+     * @description Who gains access to the project with a visibility change (nobody when narrowing).
+     */
+    ProjectVisibilityChange: {
+      from_visibility: components['schemas']['ProjectVisibility']
+      /**
+       * Gained Access
+       * @description Members who reach the project only after the change, counted by their role and clearance, without names. They read its content up to their clearance.
+       */
+      gained_access: components['schemas']['AudienceGain'][]
+      /** Gained Total */
+      gained_total: number
+      to_visibility: components['schemas']['ProjectVisibility']
+    }
     /**
      * PropertyType
      * @enum {string}
@@ -7542,6 +7655,11 @@ export interface components {
     /** PublicLinkCreate */
     PublicLinkCreate: {
       /**
+       * Attachment Ids
+       * @description The `attachment_ids` of the preview being confirmed; same rule.
+       */
+      attachment_ids?: string[] | null
+      /**
        * Confirm
        * @description Must be true: the caller saw the preview of what becomes public.
        */
@@ -7550,6 +7668,11 @@ export interface components {
       expires_at?: string | null
       /** Include Subpages */
       include_subpages?: boolean
+      /**
+       * Page Ids
+       * @description The `page_ids` of the preview being confirmed: pages not in it stay unpublished. Omitted: every page that qualifies at the time of the call.
+       */
+      page_ids?: string[] | null
     }
     /** PublicLinkInfo */
     PublicLinkInfo: {
@@ -7582,8 +7705,18 @@ export interface components {
        */
       level_rank: number
       /**
+       * Pending Attachments
+       * @description Files shown in the pages that are not public because nobody confirmed them yet; same rule as `pending_subpages`. Confirm both with a preview, then `PATCH` with `resume` and `confirm`.
+       */
+      pending_attachments: number | null
+      /**
+       * Pending Subpages
+       * @description Sub-pages that would qualify but are not public because nobody confirmed them yet (created, moved or restored under the shared page after the confirmation). Only for people who can manage the link, and only while it is active; else null.
+       */
+      pending_subpages: number | null
+      /**
        * Status
-       * @description `active`: anyone with the link reads the page now. `suspended`: stopped by a level raise, the trash, a move or the workspace setting; resuming needs a new confirmation. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance, or whoever confirmed the link can no longer publish the page).
+       * @description `active`: anyone with the link reads the page now. `suspended`: not served, see `suspended_reason`: stopped by a level raise, the trash, a move or the workspace setting, or (`cannot_publish`) whoever confirmed the link could not create it now (role, workspace rule, clearance, membership); someone who may publish resumes it with a new confirmation and becomes who confirmed it. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance).
        * @enum {string}
        */
       status: 'active' | 'suspended' | 'expired' | 'unavailable'
@@ -7613,9 +7746,14 @@ export interface components {
     }
     /**
      * PublicLinkPreview
-     * @description Exactly what would become public, as of now.
+     * @description Exactly what would become public, as of now, if the caller confirmed it.
      */
     PublicLinkPreview: {
+      /**
+       * Attachment Ids
+       * @description The files confirming makes downloadable; send them back the same way.
+       */
+      attachment_ids: string[]
       /**
        * Attachments
        * @description Files shown in those pages that would be downloadable.
@@ -7630,6 +7768,21 @@ export interface components {
       include_subpages: boolean
       /** Level Rank */
       level_rank: number
+      /**
+       * New Attachments
+       * @description When the page already has a link: files of this preview that it does not serve yet. Null without a link.
+       */
+      new_attachments: number | null
+      /**
+       * New Subpages
+       * @description When the page already has a link: sub-pages of this preview that it does not serve yet. Null without a link.
+       */
+      new_subpages: number | null
+      /**
+       * Page Ids
+       * @description The pages confirming publishes, the shared page first: send them back with the confirmation so that nothing else is published.
+       */
+      page_ids: string[]
       /**
        * Page Mentions
        * @description Mentions of pages outside the link, as placeholders.
@@ -7656,7 +7809,7 @@ export interface components {
       include_subpages?: boolean
       /**
        * Resume
-       * @description Preview resuming the existing link: withdrawn sub-pages are counted again.
+       * @description Ignored: the preview always shows what confirming now would publish.
        */
       resume?: boolean
     }
@@ -7691,8 +7844,16 @@ export interface components {
     /**
      * PublicLinkUpdate
      * @description Fields absent keep their value. A change that shows more needs ``confirm``.
+     *
+     *     Resuming and turning sub-pages on confirm again what is published: the pages
+     *     and files of the preview (``page_ids``, ``attachment_ids``), and nothing else.
      */
     PublicLinkUpdate: {
+      /**
+       * Attachment Ids
+       * @description The `attachment_ids` of the preview being confirmed; same rule.
+       */
+      attachment_ids?: string[] | null
       /** Confirm */
       confirm?: boolean
       /** Expires At */
@@ -7700,8 +7861,13 @@ export interface components {
       /** Include Subpages */
       include_subpages?: boolean | null
       /**
+       * Page Ids
+       * @description The `page_ids` of the preview being confirmed: pages not in it stay unpublished. Omitted: every page that qualifies at the time of the call.
+       */
+      page_ids?: string[] | null
+      /**
        * Resume
-       * @description Serve a suspended link again, for the page as it is now (new confirmation).
+       * @description Confirm the link again for the page as it is now: a suspended link serves again, pending sub-pages and files become public, and the caller becomes who confirmed it. Needs `confirm`.
        */
       resume?: boolean
     }
@@ -7712,7 +7878,7 @@ export interface components {
     PublicPage: {
       /**
        * Content
-       * @description ProseMirror JSON. Memory citations read `citationPlaceholder`, pages outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text; files point at /public/shares/{token}/attachments/{id}.
+       * @description ProseMirror JSON, limited to the node types and marks of the editor. Memory citations read `citationPlaceholder`, pages outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text (never an id); files point at /public/shares/{token}/attachments/{id}. A file the link does not serve (not confirmed, above the level, elsewhere) keeps its block with an empty `url`: show a neutral placeholder. Links and media addresses are http, https or mailto; a link mark carries only `href`.
        */
       content: {
         [key: string]: unknown
@@ -8284,7 +8450,7 @@ export interface components {
      * SuspendReason
      * @enum {string}
      */
-    SuspendReason: 'level_raised' | 'trashed' | 'moved' | 'setting_off'
+    SuspendReason: 'level_raised' | 'trashed' | 'moved' | 'setting_off' | 'cannot_publish'
     /** TokenCreate */
     TokenCreate: {
       /** Expires At */
@@ -8950,7 +9116,7 @@ export interface components {
       project_id: string
       /**
        * Status
-       * @description `active`: anyone with the link reads the page now. `suspended`: stopped by a level raise, the trash, a move or the workspace setting; resuming needs a new confirmation. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance, or whoever confirmed the link can no longer publish the page).
+       * @description `active`: anyone with the link reads the page now. `suspended`: not served, see `suspended_reason`: stopped by a level raise, the trash, a move or the workspace setting, or (`cannot_publish`) whoever confirmed the link could not create it now (role, workspace rule, clearance, membership); someone who may publish resumes it with a new confirmation and becomes who confirmed it. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance).
        * @enum {string}
        */
       status: 'active' | 'suspended' | 'expired' | 'unavailable'
@@ -14796,7 +14962,11 @@ export interface operations {
       }
       cookie?: never
     }
-    requestBody?: never
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AdminConfirmation']
+      }
+    }
     responses: {
       /** @description Successful Response */
       204: {
@@ -14834,6 +15004,15 @@ export interface operations {
       }
       /** @description The request is not valid. */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Too many attempts: retry after `params.retry_after` seconds. */
+      429: {
         headers: {
           [name: string]: unknown
         }
@@ -16842,7 +17021,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['ProjectOut']
+          'application/json': components['schemas']['ProjectUpdated']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -16865,6 +17044,15 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
