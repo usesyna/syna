@@ -111,8 +111,7 @@ export function ArrangeMenu({
             className="hover:not-disabled:bg-glass-hover active:not-disabled:bg-glass-active [@media(hover:none)]:text-fg-subtle/70"
           />
         </DropdownMenuTrigger>
-        {/* Above the phone drawer too, which is a modal layer. */}
-        <DropdownMenuContent align="start" className="z-(--z-modal) min-w-48">
+        <DropdownMenuContent align="start" className="min-w-48">
           <DropdownMenuItem
             icon={<ArrowUp aria-hidden />}
             disabled={!canStep(visible, id, 'up')}

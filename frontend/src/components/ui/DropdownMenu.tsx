@@ -11,7 +11,7 @@ export const DropdownMenuRadioGroup = MenuPrimitive.RadioGroup
 
 /** A floating menu: float glass, radius 12, growing from the corner it hangs from. */
 export const menuSurfaceClasses = cn(
-  'glass z-(--z-float) min-w-56 rounded-lg p-1 text-sm text-fg outline-none',
+  'glass z-(--z-menu) min-w-56 rounded-lg p-1 text-sm text-fg outline-none',
   'origin-(--radix-dropdown-menu-content-transform-origin) data-[state=open]:anim-pop data-[state=closed]:anim-exit',
 )
 
