@@ -29,6 +29,7 @@ WRITE_TOOLS = {
     "update_page",
 }
 READ_TOOLS = {
+    "ask",
     "list_workspaces",
     "list_projects",
     "search",

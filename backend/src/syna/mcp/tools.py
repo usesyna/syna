@@ -22,6 +22,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
+from syna.ask import router as ask_router
+from syna.ask import service as ask_service
 from syna.mcp import content
 from syna.memory import access as memory_access
 from syna.memory import service as memory
@@ -937,13 +939,124 @@ async def recent_changes(call: Call, args: RecentChanges) -> Outcome:
     )
 
 
-# --- Registration point: ask -------------------------------------------------
-# `ask` (a short answer with cited sources, from `syna.ask.service.answer`) goes here
-# once that service exists: an `Arguments` model with the question and the optional
-# workspace or project, and a handler registered with @tool(..., target="memory_item")
-# that calls the service with `call.session` and `call.principal` and returns an
-# Outcome marked untrusted when a cited source is. The server lists and calls every
-# registered tool: nothing else needs to change.
+# --- Asking -------------------------------------------------------------------
+
+
+class Ask(Arguments):
+    question: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=ask_service.MAX_QUESTION_LENGTH
+        ),
+    ] = Field(description="The question, in any language.")
+    workspace_id: Id | None = Field(default=None, description="Ask only this workspace.")
+    project_id: Id | None = Field(default=None, description="Ask only this project.")
+
+
+_ASK_HEADERS = {
+    "answered": "Answer",
+    "not_covered": "The knowledge this token can read does not cover this question.",
+    "no_model": "No chat model is configured: these are the most relevant passages.",
+    "provider_error": "The model could not answer this time.",
+}
+
+
+@tool(
+    "ask",
+    Ask,
+    target="project",
+    description=(
+        "Ask a question and get a short answer written only from the knowledge this token can "
+        "read, citing its sources by number like [1]; each source has its id, title, kind and "
+        "link. When that knowledge does not cover the question, the outcome is not_covered: "
+        "there is no answer from general knowledge. Nothing is kept: the question is not saved "
+        "as a conversation and is not logged."
+    ),
+)
+async def ask(call: Call, args: Ask) -> Outcome:
+    workspace_id, project_id = args.workspace_id, args.project_id
+    if project_id is not None:
+        access = await permissions.require_project_access(call.session, call.principal, project_id)
+        if workspace_id is not None and workspace_id != access.workspace_id:
+            raise ToolError("request.invalid", "That project is not in that workspace")
+    elif workspace_id is not None:
+        await permissions.require_workspace_access(call.session, call.principal, workspace_id)
+    wait = ask_router.throttle.attempt(call.principal.user_id)
+    if wait is not None:
+        raise ToolError(
+            "ask.rate_limited",
+            f"Too many questions in a short time: try again in {wait} seconds",
+            retry_after=wait,
+        )
+    result = await ask_service.answer(
+        call.session,
+        call.principal,
+        args.question,
+        workspace_ids=[workspace_id] if workspace_id else None,
+        project_ids=[project_id] if project_id else None,
+    )
+    # The answer was written from every item it depended on, cited or not.
+    depended = await _readable_items(
+        call.session,
+        call.principal,
+        {*result.item_ids, *(source.passage.item_id for source in result.sources)},
+    )
+    names = await Names.load(call.session, {s.passage.workspace_id for s in result.sources})
+    sources, lines = [], []
+    for source in result.sources:
+        passage = source.passage
+        link = (
+            content.page_link(passage.page_id)
+            if passage.page_id
+            else content.memory_link(passage.item_id)
+        )
+        sources.append(
+            {
+                "number": source.number,
+                "id": passage.item_id,
+                "uri": content.memory_uri(passage.item_id),
+                "title": passage.title,
+                "kind": passage.kind,
+                "item_type": passage.item_type,
+                "page_id": passage.page_id,
+                "level": names.level(passage.workspace_id, passage.level_rank),
+                "link": link,
+                "excerpt": passage.text,
+                "untrusted": content.is_untrusted(
+                    passage.kind, passage.source_type, passage.origin
+                ),
+            }
+        )
+        label = passage.kind.value if passage.kind is not MemoryKind.SOURCE else passage.item_type
+        line = f"[{source.number}] {passage.title or '(untitled)'} ({label}) {link}"
+        if result.outcome == "no_model":
+            line += f"\n    {' '.join(passage.text.split())}"
+        lines.append(line)
+    untrusted = any(source["untrusted"] for source in sources) or any(
+        _item_untrusted(item) for item in depended.values()
+    )
+    text = [_ASK_HEADERS[result.outcome] + (":" if result.outcome == "answered" else "")]
+    if result.answer and result.outcome == "answered":
+        text.append(result.answer)
+    if result.outcome == "provider_error":
+        text.append("Try again later." if result.retryable else "Asking again will not help.")
+    if result.ceiling_limited:
+        text.append("(Some content you can read is not sent to the model and was left out.)")
+    if lines:
+        text += ["", "Sources:", *lines]
+    return Outcome(
+        {
+            "outcome": result.outcome,
+            "answer": result.answer if result.outcome == "answered" else None,
+            "sources": sources,
+            "ceiling_limited": result.ceiling_limited,
+            "retryable": result.retryable,
+            "saved": False,
+            "untrusted_content": untrusted,
+        },
+        "\n".join(text),
+        untrusted,
+    )
 
 
 # --- Writing ----------------------------------------------------------------
