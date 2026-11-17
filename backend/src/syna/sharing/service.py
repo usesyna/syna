@@ -60,6 +60,7 @@ from syna.auth.models import User
 from syna.auth.principal import principal_of_user
 from syna.config import get_settings
 from syna.errors import ApiError, raise_on_unique
+from syna.pages import service as pages
 from syna.pages.models import Page
 from syna.pages.service import PageAccess
 from syna.permissions import Principal, Role
@@ -68,6 +69,7 @@ from syna.sharing import content
 from syna.sharing.content import Publication
 from syna.sharing.models import PublicLink, PublicLinkStatus, SuspendReason
 from syna.sharing.schemas import (
+    ConfirmedScope,
     LinkStatus,
     PublicLinkInfo,
     PublicLinkPerson,
@@ -75,7 +77,7 @@ from syna.sharing.schemas import (
     WorkspacePublicLink,
 )
 from syna.workspaces import settings as workspace_settings
-from syna.workspaces.models import Workspace
+from syna.workspaces.models import Project, Workspace
 
 TOKEN_BYTES = 32
 
@@ -494,6 +496,7 @@ async def preview(
             counts[name] += count
     return PublicLinkPreview(
         title=served.root.title,
+        project_id=page.project_id,
         level_rank=page.level_rank,
         include_subpages=include_subpages,
         subpages=len(served.pages) - 1,
@@ -519,21 +522,40 @@ async def preview(
     )
 
 
+async def lock_page(session: AsyncSession, found: PageAccess) -> PageAccess:
+    """Before confirming: wait for level, tree and trash changes in the page's project,
+    and hold them off until the transaction ends; then read the page again."""
+    await session.execute(
+        select(Project.id).where(Project.id == found.page.project_id).with_for_update(read=True)
+    )
+    return await pages.get_page(session, found.principal, found.page.id)
+
+
 def _confirmed_scope(
-    shown: PublicLinkPreview,
-    page_ids: list[uuid.UUID] | None,
-    attachment_ids: list[uuid.UUID] | None,
+    shown: PublicLinkPreview, scope: ConfirmedScope
 ) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
-    """What a confirmation publishes: the preview, narrowed to the ids the caller saw."""
-    pages = shown.page_ids
-    if page_ids is not None:
-        wanted = set(page_ids)
-        pages = [pages[0], *(page_id for page_id in pages[1:] if page_id in wanted)]
-    files = shown.attachment_ids
-    if attachment_ids is not None:
-        wanted = set(attachment_ids)
-        files = [file_id for file_id in files if file_id in wanted]
-    return pages, files
+    """What a confirmation publishes: the preview the caller saw, if it is still what
+    confirming publishes now (see :func:`lock_page`)."""
+    fields = (scope.page_ids, scope.attachment_ids, scope.level_rank, scope.project_id)
+    if any(value is None for value in fields):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "public_link.scope_required",
+            "Send back the page_ids, attachment_ids, level_rank and project_id of the preview",
+        )
+    if (
+        set(scope.page_ids or ()) != set(shown.page_ids)
+        or set(scope.attachment_ids or ()) != set(shown.attachment_ids)
+        or scope.level_rank != shown.level_rank
+        or scope.project_id != shown.project_id
+    ):
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "public_link.preview_stale",
+            "The page changed since the preview: check the new preview, then confirm it",
+            params={"preview": shown.model_dump(mode="json")},
+        )
+    return shown.page_ids, shown.attachment_ids
 
 
 def _ensure_confirmed(confirm: bool) -> None:
@@ -572,13 +594,13 @@ async def create_link(
     include_subpages: bool,
     expires_at: datetime | None,
     confirm: bool,
-    page_ids: list[uuid.UUID] | None = None,
-    attachment_ids: list[uuid.UUID] | None = None,
+    scope: ConfirmedScope,
 ) -> tuple[PublicLink, PublicLinkPreview]:
     """Publish the page after an explicit confirmation of the preview."""
+    found = await lock_page(session, found)
     shown = await preview(session, found, include_subpages=include_subpages)
     _ensure_confirmed(confirm)
-    confirmed_pages, confirmed_files = _confirmed_scope(shown, page_ids, attachment_ids)
+    confirmed_pages, confirmed_files = _confirmed_scope(shown, scope)
     _ensure_future(expires_at)
     if await live_link(session, found.page.id) is not None:
         raise _conflict("public_link.exists", "This page already has a public link")
@@ -628,13 +650,13 @@ async def update_link(
     *,
     resume: bool,
     confirm: bool,
-    page_ids: list[uuid.UUID] | None = None,
-    attachment_ids: list[uuid.UUID] | None = None,
+    scope: ConfirmedScope,
 ) -> None:
     """Change a link. Anything that shows more, resuming included, needs ``confirm``.
 
-    Resuming and turning sub-pages on confirm again what is published: the
-    pages and files of the preview, narrowed to ``page_ids`` and ``attachment_ids``.
+    Resuming and turning sub-pages on confirm again what is published: exactly the
+    preview the caller saw (``scope``). ``found`` must come from :func:`lock_page`,
+    taken before the link was locked.
     """
     await ensure_can_publish(session, found)
     reconfirm = resume or bool(changes.get("include_subpages") and not link.include_subpages)
@@ -646,7 +668,7 @@ async def update_link(
             widening = True
     if widening:
         _ensure_confirmed(confirm)
-    scope: dict[str, Any] = {}
+    counts: dict[str, Any] = {}
     if reconfirm:
         shown = await preview(
             session,
@@ -654,10 +676,10 @@ async def update_link(
             include_subpages=changes.get("include_subpages", link.include_subpages),
             link=link,
         )
-        pages, files = _confirmed_scope(shown, page_ids, attachment_ids)
+        pages, files = _confirmed_scope(shown, scope)
         link.confirmed_page_ids = pages
         link.confirmed_attachment_ids = files
-        scope = {"subpages": len(pages) - 1, "attachments": len(files)}
+        counts = {"subpages": len(pages) - 1, "attachments": len(files)}
     before = {"include_subpages": link.include_subpages, "expires_at": link.expires_at}
     for name, value in changes.items():
         setattr(link, name, value)
@@ -676,9 +698,9 @@ async def update_link(
         if before[name] != value
     }
     if resume:
-        await _emit(session, "resume", link, level_rank=link.level_rank, changes=changed, **scope)
+        await _emit(session, "resume", link, level_rank=link.level_rank, changes=changed, **counts)
     elif changed:
-        await _emit(session, "update", link, changes=changed, **scope)
+        await _emit(session, "update", link, changes=changed, **counts)
 
 
 async def revoke(session: AsyncSession, link: PublicLink) -> None:

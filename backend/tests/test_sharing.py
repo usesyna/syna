@@ -130,7 +130,25 @@ async def preview(actor: Actor, page_id: str, expect: int = 200, **body) -> dict
     return response.json()
 
 
+def scope_of(shown: dict) -> dict:
+    """What a confirmation sends back of the preview it confirms."""
+    return {
+        name: shown[name] for name in ("page_ids", "attachment_ids", "level_rank", "project_id")
+    }
+
+
+async def _current_scope(actor: Actor, page_id: str, include_subpages: bool) -> dict:
+    """The scope of a fresh preview, when the actor may see one."""
+    response = await actor.client.post(
+        f"/pages/{page_id}/public-link/preview", json={"include_subpages": include_subpages}
+    )
+    return scope_of(response.json()) if response.status_code == 200 else {}
+
+
 async def publish(actor: Actor, page_id: str, expect: int = 201, **body) -> dict:
+    """Preview, then confirm that preview (unless the body says what it confirms)."""
+    if "page_ids" not in body:
+        body = {**await _current_scope(actor, page_id, body.get("include_subpages", False)), **body}
     response = await actor.client.post(
         f"/pages/{page_id}/public-link", json={"confirm": True, **body}
     )
@@ -145,6 +163,13 @@ async def state(actor: Actor, page_id: str) -> dict:
 
 
 async def change(actor: Actor, page_id: str, expect: int = 200, **body) -> dict:
+    """Change a link; a confirmation again sends a fresh preview unless the body has one."""
+    if (body.get("resume") or body.get("include_subpages")) and "page_ids" not in body:
+        include = body.get("include_subpages")
+        if include is None:
+            current = await actor.client.get(f"/pages/{page_id}/public-link")
+            include = bool((current.json().get("link") or {}).get("include_subpages"))
+        body = {**await _current_scope(actor, page_id, include), **body}
     response = await actor.client.patch(f"/pages/{page_id}/public-link", json=body)
     assert response.status_code == expect, response.text
     return response.json()
@@ -248,7 +273,10 @@ async def test_personal_workspaces_allow_public_links_by_default(api: Api, world
 async def test_creating_needs_the_confirmation_of_the_preview(world: World) -> None:
     await allow(world)
     target = await page(world.editor, world.general, level_rank=0)
-    refused = await world.editor.client.post(f"/pages/{target['id']}/public-link", json={})
+    shown = await preview(world.editor, target["id"])
+    refused = await world.editor.client.post(
+        f"/pages/{target['id']}/public-link", json=scope_of(shown)
+    )
     assert (refused.status_code, refused.json()["code"]) == (
         409,
         "public_link.confirmation_required",
@@ -309,6 +337,7 @@ async def test_the_preview_says_exactly_what_the_public_reads(
     expected = await preview(world.editor, root["id"], include_subpages=True)
     assert expected == {
         "title": "Handbook",
+        "project_id": world.general,
         "level_rank": 10,
         "include_subpages": True,
         "subpages": 2,
@@ -649,21 +678,83 @@ async def test_pages_and_files_added_after_publishing_wait_for_a_new_confirmatio
     assert (await change(world.editor, root["id"], 409, resume=True))["code"] == (
         "public_link.confirmation_required"
     )
-    await page(owner, world.general, "After the preview", parent_id=root["id"], level_rank=0)
-    await change(
-        world.editor,
-        root["id"],
-        resume=True,
-        confirm=True,
-        page_ids=shown_preview["page_ids"],
-        attachment_ids=shown_preview["attachment_ids"],
+    # A page added after the preview: the preview is stale, the fresh one comes back.
+    after = await page(
+        owner, world.general, "After the preview", parent_id=root["id"], level_rank=0
     )
+    stale = await change(
+        world.editor, root["id"], 409, resume=True, confirm=True, **scope_of(shown_preview)
+    )
+    assert stale["code"] == "public_link.preview_stale"
+    fresh = stale["params"]["preview"]
+    assert set(fresh["page_ids"]) == {*shown_preview["page_ids"], after["id"]}
+    await change(world.editor, root["id"], resume=True, confirm=True, **scope_of(fresh))
     served = await read(anonymous, token)
-    assert titles(served) == ["Root", "Child", "Moved later", "Created later"]
+    assert titles(served) == ["Root", "Child", "Moved later", "Created later", "After the preview"]
     assert urls(served)[1] == f"/api/v1/public/shares/{token}/attachments/{pasted}"
     assert (await read(anonymous, token, f"/attachments/{pasted}")).status_code == 200
     link = (await state(world.editor, root["id"]))["link"]
-    assert (link["pending_subpages"], link["pending_attachments"]) == (1, 0)
+    assert (link["pending_subpages"], link["pending_attachments"]) == (0, 0)
+
+
+async def test_a_confirmation_publishes_only_the_preview_it_sends_back(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Root", level_rank=10)
+    child = await page(world.owner, world.general, "Child", parent_id=root["id"], level_rank=10)
+    url = f"/pages/{root['id']}/public-link"
+    shown = await preview(world.admin, root["id"], include_subpages=True)
+
+    async def refused(body: dict, expect: tuple[int, str], method: str = "post") -> dict:
+        response = await getattr(world.admin.client, method)(url, json=body)
+        assert (response.status_code, response.json()["code"]) == expect, response.text
+        return response.json()
+
+    # Either list, the level or the project left out: nothing is defaulted.
+    confirm = {"confirm": True, "include_subpages": True, **scope_of(shown)}
+    for missing in ("page_ids", "attachment_ids", "level_rank", "project_id"):
+        body = {name: value for name, value in confirm.items() if name != missing}
+        await refused(body, (422, "public_link.scope_required"))
+
+    # The level rises between the preview and the confirmation.
+    solo = await page(world.owner, world.general, "Solo", level_rank=10)
+    solo_preview = await preview(world.admin, solo["id"])
+    await level(world.owner, solo["id"], 20)
+    response = await world.admin.client.post(
+        f"/pages/{solo['id']}/public-link", json={"confirm": True, **scope_of(solo_preview)}
+    )
+    assert (response.status_code, response.json()["code"]) == (409, "public_link.preview_stale")
+    assert response.json()["params"]["preview"]["level_rank"] == 20
+    assert (await state(world.admin, solo["id"]))["link"] is None
+    # A sub-page is added in between.
+    added = await page(world.owner, world.general, "Added", parent_id=root["id"], level_rank=10)
+    stale = await refused(confirm, (409, "public_link.preview_stale"))
+    assert added["id"] in stale["params"]["preview"]["page_ids"]
+    # A narrower list is not the preview either.
+    narrower = {**confirm, "page_ids": [root["id"], child["id"]]}
+    await refused(narrower, (409, "public_link.preview_stale"))
+    token = (
+        await publish(
+            world.admin, root["id"], include_subpages=True, **scope_of(stale["params"]["preview"])
+        )
+    )["link"]["token"]
+    assert (await read(anonymous, token)).status_code == 200
+
+    # Resuming, and taking the link over, are bound to their preview the same way.
+    await level(world.owner, root["id"], 20)
+    await level(world.owner, root["id"], 10)
+    shown = await preview(world.editor, root["id"], include_subpages=True)
+    await page(world.owner, world.general, "Later", parent_id=root["id"], level_rank=10)
+    resume = {"resume": True, "confirm": True}
+    await refused(resume, (422, "public_link.scope_required"), "patch")
+    for actor in (world.admin, world.editor):
+        response = await actor.client.patch(url, json={**resume, **scope_of(shown)})
+        assert (response.status_code, response.json()["code"]) == (409, "public_link.preview_stale")
+    await assert_gone(anonymous, token)
+    taken = await change(world.editor, root["id"], resume=True, confirm=True)
+    assert taken["link"]["confirmed_by"]["id"] == str(world.editor.id)
+    assert (await read(anonymous, token)).status_code == 200
 
 
 @pytest.mark.parametrize("how", ["raise", "trash", "move", "setting"])
