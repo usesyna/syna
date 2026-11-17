@@ -1,5 +1,6 @@
 import type { RefObject } from 'react'
 import type { SyncStatus } from '@/features/pages/page/syncStatus'
+import type { CardTarget } from '../cards/links'
 import type { BoardPerson } from './binding'
 
 /** What the chrome around the canvas can ask of it once it has loaded. */
@@ -32,4 +33,6 @@ export interface WhiteboardCanvasProps {
   /** Download the board as an image, from the canvas menu. */
   onDownload: (kind: 'png' | 'svg') => void
   controlsRef: RefObject<BoardControls | null>
+  /** Opens the page or database of a card beside the board; without it, it opens as a page. */
+  onOpenCard?: (target: CardTarget) => void
 }

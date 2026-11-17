@@ -276,11 +276,15 @@ class PageReferences(BaseModel):
 
 
 class PageBacklink(BaseModel):
-    """A page that points at something, among the ones the caller can open."""
+    """A page that points at something, or a whiteboard that shows it as a card, among the
+    ones the caller can open."""
 
     id: uuid.UUID
     project_id: uuid.UUID
-    kind: PageKind
+    kind: PageKind = Field(
+        description="``whiteboard`` for a whiteboard that shows the target as a card (its "
+        "``icon`` is null); the kind of the page otherwise."
+    )
     title: str = Field(description="May be empty: the page is untitled.")
     icon: str | None
     level_rank: int

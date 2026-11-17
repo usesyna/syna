@@ -1,6 +1,11 @@
 import { exportToBlob, exportToSvg, getNonDeletedElements } from '@excalidraw/excalidraw'
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
+import type { CardKind } from '../cards/links'
+import { withNeutralCards } from '../cards/elements'
 import { PAPER } from './canvasColor'
+
+/** The name a picture gives a card in place of its title: anyone may see a picture. */
+export type KindName = (kind: CardKind) => string
 
 // The server keeps previews up to 512 KiB.
 const PREVIEW_MAX_BYTES = 500 * 1024
@@ -8,17 +13,20 @@ const PREVIEW_SIZES = [640, 400]
 const EMPTY_PREVIEW =
   '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3" viewBox="0 0 4 3"/>'
 
-function sceneOf(excalidraw: ExcalidrawImperativeAPI) {
+function sceneOf(excalidraw: ExcalidrawImperativeAPI, kindName: KindName) {
   return {
-    elements: getNonDeletedElements(excalidraw.getSceneElements()),
+    elements: withNeutralCards(getNonDeletedElements(excalidraw.getSceneElements()), kindName),
     files: excalidraw.getFiles(),
     background: PAPER,
   }
 }
 
 /** A small picture of the board for lists, always light, under the size the server accepts. */
-export async function previewOf(excalidraw: ExcalidrawImperativeAPI): Promise<Blob | null> {
-  const { elements, files, background } = sceneOf(excalidraw)
+export async function previewOf(
+  excalidraw: ExcalidrawImperativeAPI,
+  kindName: KindName,
+): Promise<Blob | null> {
+  const { elements, files, background } = sceneOf(excalidraw, kindName)
   if (elements.length === 0) return new Blob([EMPTY_PREVIEW], { type: 'image/svg+xml' })
   for (const size of PREVIEW_SIZES) {
     const blob = await exportToBlob({
@@ -42,8 +50,9 @@ export async function previewOf(excalidraw: ExcalidrawImperativeAPI): Promise<Bl
 export async function exportImage(
   excalidraw: ExcalidrawImperativeAPI,
   kind: 'png' | 'svg',
+  kindName: KindName,
 ): Promise<Blob | null> {
-  const { elements, files, background } = sceneOf(excalidraw)
+  const { elements, files, background } = sceneOf(excalidraw, kindName)
   if (elements.length === 0) return null
   const appState = {
     exportBackground: true,

@@ -16,6 +16,7 @@ export const whiteboardKeys = {
   list: (projectId: string) => ['whiteboards', 'list', projectId] as const,
   board: (whiteboardId: string) => ['whiteboards', 'board', whiteboardId] as const,
   trash: (projectId: string) => ['whiteboards', 'trash', projectId] as const,
+  cards: (whiteboardId: string) => ['whiteboards', 'cards', whiteboardId] as const,
 }
 
 /** Refreshes every list, board and trash of whiteboards. */

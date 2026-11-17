@@ -4349,7 +4349,8 @@ export interface paths {
     }
     /**
      * List Page Backlinks
-     * @description The pages that link to this one and that the caller can open.
+     * @description The pages that link to this one and the whiteboards that show it as a card, among the
+     *     ones the caller can open, most recently changed first.
      */
     get: operations['list_page_backlinks']
     put?: never
@@ -5356,10 +5357,37 @@ export interface paths {
     }
     /**
      * List Whiteboard Backlinks
-     * @description The pages that embed the whiteboard (or cite its memory mirror) and that the caller
-     *     can open, most recently changed first. Empty while the whiteboard is in the trash.
+     * @description The pages that embed the whiteboard (or cite its memory mirror) and the whiteboards
+     *     that show it as a card, among the ones the caller can open, most recently changed first.
+     *     Empty while the whiteboard is in the trash.
      */
     get: operations['list_whiteboard_backlinks']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/whiteboards/{whiteboard_id}/cards': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Whiteboard Cards
+     * @description What each card of the whiteboard stands for, as the caller may see it.
+     *
+     *     Each target once, from the scene as stored, including what connected editors
+     *     drew until now. A target the caller cannot open, of another workspace or that
+     *     does not exist answers ``restricted`` with nothing but the kind and id the card
+     *     holds; one in a trash the caller can read answers ``removed``. At most
+     *     ``limits.WHITEBOARD_CARDS_RESOLVED`` targets are resolved (``truncated``).
+     */
+    get: operations['list_whiteboard_cards']
     put?: never
     post?: never
     delete?: never
@@ -13168,7 +13196,8 @@ export interface components {
     }
     /**
      * PageBacklink
-     * @description A page that points at something, among the ones the caller can open.
+     * @description A page that points at something, or a whiteboard that shows it as a card, among the
+     *     ones the caller can open.
      */
     PageBacklink: {
       /** Icon */
@@ -13178,6 +13207,7 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /** @description ``whiteboard`` for a whiteboard that shows the target as a card (its ``icon`` is null); the kind of the page otherwise. */
       kind: components['schemas']['PageKind']
       /** Level Rank */
       level_rank: number
@@ -16388,6 +16418,70 @@ export interface components {
        * Format: uuid
        */
       user_id: string
+    }
+    /**
+     * WhiteboardCard
+     * @description What a card of the whiteboard stands for, as the caller may see it.
+     *
+     *     ``available``: the caller can open the target; ``removed``: it is in a trash
+     *     the caller can read (same fields, ``can_restore`` when the caller may take it
+     *     out); ``restricted``: anything else, the caller cannot open it, it is in
+     *     another workspace or it does not exist, with nothing but the kind and id the
+     *     card itself holds.
+     */
+    WhiteboardCard: {
+      /**
+       * Breadcrumbs
+       * @description The parent page and its ancestors the caller can open, from the root down.
+       */
+      breadcrumbs: components['schemas']['PageBreadcrumb'][]
+      /**
+       * Can Restore
+       * @default false
+       */
+      can_restore: boolean
+      /**
+       * Excerpt
+       * @description The first words of a page's text; null for other kinds.
+       */
+      excerpt: string | null
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Kind
+       * @description The real kind of a target the caller can read; for a restricted one, the kind written on the card.
+       * @enum {string}
+       */
+      kind: 'page' | 'database' | 'whiteboard'
+      /** Level Rank */
+      level_rank: number | null
+      /** Project Id */
+      project_id: string | null
+      /** Project Name */
+      project_name: string | null
+      state: components['schemas']['ReferenceState']
+      /** Title */
+      title: string | null
+      /** Updated At */
+      updated_at: string | null
+    }
+    /** WhiteboardCards */
+    WhiteboardCards: {
+      /**
+       * Cards
+       * @description Each target once, in the order of its first card from back to front.
+       */
+      cards: components['schemas']['WhiteboardCard'][]
+      /**
+       * Truncated
+       * @description The scene shows more targets than are resolved in one call; the ones beyond the limit are left out.
+       */
+      truncated: boolean
     }
     /** WhiteboardCreate */
     WhiteboardCreate: {
@@ -34927,6 +35021,46 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['PageBacklink'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_whiteboard_cards: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        whiteboard_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WhiteboardCards']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */

@@ -49,6 +49,8 @@ import type { Whiteboard } from '../api'
 import { MoveWhiteboardDialog } from '../MoveWhiteboardDialog'
 import { whiteboardPaths } from '../paths'
 import { useWhiteboardActions } from '../useWhiteboardActions'
+import { CardPeek } from '../cards/CardPeek'
+import type { CardTarget } from '../cards/links'
 import type { BoardPerson } from './binding'
 import { BoardTitle } from './BoardTitle'
 import { download } from './download'
@@ -139,6 +141,8 @@ function BoardView({
   const [people, setPeople] = useState<BoardPerson[]>([])
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const [moving, setMoving] = useState(false)
+  // A page or a database of a card, open beside the board.
+  const [peek, setPeek] = useState<CardTarget | null>(null)
 
   const isPersonal = workspace.kind === 'personal'
   const trashed = board.trashed_at !== null
@@ -395,6 +399,7 @@ function BoardView({
               onPreviewSaved={onPreviewSaved}
               onDownload={onDownload}
               controlsRef={controlsRef}
+              onOpenCard={setPeek}
             />
           </Suspense>
           <CanvasLoading label={t('board.opening')} hidden={status.kind !== 'loading'} />
@@ -409,6 +414,18 @@ function BoardView({
         </div>
       </ToolPage>
 
+      {peek ? (
+        <CardPeek
+          key={peek.id}
+          target={peek}
+          workspace={workspace}
+          onClose={() => {
+            setPeek(null)
+            // What was written beside the board shows on its card.
+            void queryClient.invalidateQueries({ queryKey: whiteboardKeys.cards(board.id) })
+          }}
+        />
+      ) : null}
       {moving ? (
         <MoveWhiteboardDialog
           workspace={workspace}

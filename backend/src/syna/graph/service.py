@@ -38,7 +38,7 @@ from syna.memory.content import excerpt
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind
 from syna.pages.models import Page, PageKind, PageReference, ReferenceTarget
 from syna.permissions import Principal
-from syna.whiteboards.models import Whiteboard
+from syna.whiteboards.models import Whiteboard, WhiteboardReference
 from syna.workspaces.models import Project, WorkspaceMember
 
 # Rows read by one edge query of a neighbourhood: a node with more is cut.
@@ -60,7 +60,8 @@ class NodeType(enum.StrEnum):
 class EdgeType(enum.StrEnum):
     # A page cites a memory item.
     CITES = "cites"
-    # A page links to another page (a mention, or a citation of its mirror).
+    # A page links to another page (a mention, or a citation of its mirror), embeds a
+    # whiteboard; a whiteboard shows a page, a database or a whiteboard as a card.
     LINKS = "links"
     # A fact was derived from an item or a page.
     EVIDENCE = "evidence"
@@ -419,6 +420,22 @@ async def _raw_edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> _
             .order_by(Page.position, Page.id),
             lambda row: Edge((page, row.id), (page, row.parent_id), EdgeType.PARENT),
         )
+        # The whiteboards that show these pages as cards.
+        await raw.add(
+            session,
+            select(
+                WhiteboardReference.whiteboard_id,
+                WhiteboardReference.target_type,
+                WhiteboardReference.target_id,
+            )
+            .where(
+                WhiteboardReference.target_type == ReferenceTarget.PAGE,
+                WhiteboardReference.target_id.in_(pages),
+                WhiteboardReference.whiteboard_id.in_(r.whiteboards()),
+            )
+            .order_by(WhiteboardReference.id),
+            lambda row: _card(row),
+        )
         # The whiteboards kept under these pages.
         await raw.add(
             session,
@@ -450,6 +467,37 @@ async def _raw_edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> _
             )
             .order_by(PageReference.id),
             lambda row: _reference(row),
+        )
+        # Their cards, and the whiteboards that show them as cards.
+        await raw.add(
+            session,
+            select(
+                WhiteboardReference.whiteboard_id,
+                WhiteboardReference.target_type,
+                WhiteboardReference.target_id,
+            )
+            .where(
+                (
+                    WhiteboardReference.whiteboard_id.in_(boards)
+                    & (
+                        and_(
+                            WhiteboardReference.target_type == ReferenceTarget.PAGE,
+                            WhiteboardReference.target_id.in_(r.pages()),
+                        )
+                        | and_(
+                            WhiteboardReference.target_type == ReferenceTarget.WHITEBOARD,
+                            WhiteboardReference.target_id.in_(r.whiteboards()),
+                        )
+                    )
+                )
+                | (
+                    (WhiteboardReference.target_type == ReferenceTarget.WHITEBOARD)
+                    & WhiteboardReference.target_id.in_(boards)
+                    & WhiteboardReference.whiteboard_id.in_(r.whiteboards())
+                )
+            )
+            .order_by(WhiteboardReference.id),
+            lambda row: _card(row),
         )
         await raw.add(
             session,
@@ -579,6 +627,11 @@ def _reference(row) -> Edge:
     if row.target_type is ReferenceTarget.WHITEBOARD:
         return Edge(source, (NodeType.WHITEBOARD, row.target_id), EdgeType.LINKS)
     return Edge(source, (NodeType.ITEM, row.target_id), EdgeType.CITES)
+
+
+def _card(row) -> Edge:
+    target = NodeType.WHITEBOARD if row.target_type is ReferenceTarget.WHITEBOARD else NodeType.PAGE
+    return Edge((NodeType.WHITEBOARD, row.whiteboard_id), (target, row.target_id), EdgeType.LINKS)
 
 
 async def _edges(session: AsyncSession, r: _Reader, frontier: set[Key]) -> tuple[list[Edge], bool]:
@@ -729,6 +782,7 @@ def _edge_sql(r: _Reader) -> CTE:
     boards = r.board_mirrors().subquery("board_mirrors")
     page, item, person = NodeType.PAGE, NodeType.ITEM, NodeType.PERSON
     board = NodeType.WHITEBOARD
+    links = EdgeType.LINKS
     people = list(r.people)
     selects = [
         _edge(page, PageReference.page_id, item, PageReference.target_id, EdgeType.CITES).where(
@@ -777,6 +831,21 @@ def _edge_sql(r: _Reader) -> CTE:
             PageReference.target_type == ReferenceTarget.WHITEBOARD,
             PageReference.page_id.in_(pages),
             PageReference.target_id.in_(r.whiteboards()),
+        ),
+        _edge(
+            board, WhiteboardReference.whiteboard_id, page, WhiteboardReference.target_id, links
+        ).where(
+            WhiteboardReference.target_type == ReferenceTarget.PAGE,
+            WhiteboardReference.whiteboard_id.in_(r.whiteboards()),
+            WhiteboardReference.target_id.in_(pages),
+        ),
+        _edge(
+            board, WhiteboardReference.whiteboard_id, board, WhiteboardReference.target_id, links
+        ).where(
+            WhiteboardReference.target_type == ReferenceTarget.WHITEBOARD,
+            WhiteboardReference.whiteboard_id.in_(r.whiteboards()),
+            WhiteboardReference.target_id.in_(r.whiteboards()),
+            WhiteboardReference.target_id != WhiteboardReference.whiteboard_id,
         ),
         _edge(board, Whiteboard.id, page, Whiteboard.parent_page_id, EdgeType.PARENT).where(
             Whiteboard.id.in_(r.whiteboards()), Whiteboard.parent_page_id.in_(pages)

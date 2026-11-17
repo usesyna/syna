@@ -101,13 +101,14 @@ export function EmbedNote({
 }
 
 /** The target exists, but this reader may not open it: nothing about it is shown. */
-export function Restricted() {
+export function Restricted({ className }: { className?: string }) {
   const { t } = useTranslation('embeds')
   return (
     <EmbedNote
       icon={<Lock aria-hidden />}
       title={t('restricted.title')}
       body={t('restricted.body')}
+      className={className}
     />
   )
 }
@@ -118,15 +119,18 @@ export function Removed({
   onRestore,
   restoring,
   onRemoveBlock,
+  className,
 }: {
   title: string
   onRestore?: () => void
   restoring?: boolean
   onRemoveBlock?: () => void
+  className?: string
 }) {
   const { t } = useTranslation('embeds')
   return (
     <EmbedNote
+      className={className}
       icon={<Trash2 aria-hidden />}
       title={title}
       body={onRestore ? t('removed.restoreHelp') : t('removed.body')}

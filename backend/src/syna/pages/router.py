@@ -37,6 +37,7 @@ from syna.pages.schemas import (
 )
 from syna.pages.service import PageAccess
 from syna.permissions import ProjectAccess, require_project_role
+from syna.whiteboards import cards
 from syna.workspaces.models import Role
 
 router = APIRouter(tags=["pages"])
@@ -415,9 +416,15 @@ async def get_page_references(
 async def list_page_backlinks(
     found: Readable, principal: PrincipalDep, session: SessionDep
 ) -> list[PageBacklink]:
-    """The pages that link to this one and that the caller can open."""
+    """The pages that link to this one and the whiteboards that show it as a card, among the
+    ones the caller can open, most recently changed first."""
     pages = await references.backlinks_of(session, principal, found.page)
-    return [_backlink(page) for page in pages]
+    boards = await cards.boards_showing(session, principal, found.page)
+    return sorted(
+        [*(_backlink(page) for page in pages), *(cards.backlink(board) for board in boards)],
+        key=lambda backlink: backlink.updated_at,
+        reverse=True,
+    )
 
 
 @router.get("/memory/items/{item_id}/backlinks")

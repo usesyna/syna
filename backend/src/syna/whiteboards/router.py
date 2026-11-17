@@ -21,10 +21,11 @@ from syna.pages.schemas import PageBacklink
 from syna.permissions import ProjectAccess, require_project_role
 from syna.storage import service as storage
 from syna.storage.router import INLINE_TYPES, _reject_oversized_body
-from syna.whiteboards import document, realtime, service
+from syna.whiteboards import cards, document, realtime, service
 from syna.whiteboards.models import Whiteboard
 from syna.whiteboards.realtime import rooms
 from syna.whiteboards.schemas import (
+    WhiteboardCards,
     WhiteboardCreate,
     WhiteboardFile,
     WhiteboardImage,
@@ -201,21 +202,46 @@ async def move_whiteboard(
 async def list_whiteboard_backlinks(
     found: Readable, principal: PrincipalDep, session: SessionDep
 ) -> list[PageBacklink]:
-    """The pages that embed the whiteboard (or cite its memory mirror) and that the caller
-    can open, most recently changed first. Empty while the whiteboard is in the trash."""
+    """The pages that embed the whiteboard (or cite its memory mirror) and the whiteboards
+    that show it as a card, among the ones the caller can open, most recently changed first.
+    Empty while the whiteboard is in the trash."""
     linking = await references.backlinks_of(session, principal, found.whiteboard)
-    return [
-        PageBacklink(
-            id=page.id,
-            project_id=page.project_id,
-            kind=page.kind,
-            title=page.title,
-            icon=page.icon,
-            level_rank=page.level_rank,
-            updated_at=page.updated_at,
-        )
-        for page in linking
-    ]
+    boards = await cards.boards_showing(session, principal, found.whiteboard)
+    return sorted(
+        [
+            *(
+                PageBacklink(
+                    id=page.id,
+                    project_id=page.project_id,
+                    kind=page.kind,
+                    title=page.title,
+                    icon=page.icon,
+                    level_rank=page.level_rank,
+                    updated_at=page.updated_at,
+                )
+                for page in linking
+            ),
+            *(cards.backlink(board) for board in boards),
+        ],
+        key=lambda backlink: backlink.updated_at,
+        reverse=True,
+    )
+
+
+@router.get("/whiteboards/{whiteboard_id}/cards")
+async def list_whiteboard_cards(
+    found: Readable, principal: PrincipalDep, session: SessionDep
+) -> WhiteboardCards:
+    """What each card of the whiteboard stands for, as the caller may see it.
+
+    Each target once, from the scene as stored, including what connected editors
+    drew until now. A target the caller cannot open, of another workspace or that
+    does not exist answers ``restricted`` with nothing but the kind and id the card
+    holds; one in a trash the caller can read answers ``removed``. At most
+    ``limits.WHITEBOARD_CARDS_RESOLVED`` targets are resolved (``truncated``).
+    """
+    await rooms.flush(found.whiteboard.id)
+    return await cards.resolve(session, principal, found.whiteboard)
 
 
 # --- Trash ------------------------------------------------------------------
