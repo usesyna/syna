@@ -235,6 +235,48 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/ingest': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ingest Item
+     * @description Push a text into the memory of a project (editors, with a session or a read-write token).
+     *
+     *     The text is stored as a source item and treated as untrusted data.
+     */
+    post: operations['ingest_item']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/ingest/batch': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ingest Items
+     * @description Push up to 100 texts at once. All of them are stored, or none.
+     */
+    post: operations['ingest_items']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/instance': {
     parameters: {
       query?: never
@@ -411,6 +453,277 @@ export interface paths {
      * @description Deactivate or reactivate an account, grant or revoke the instance admin role.
      */
     patch: operations['update_instance_user']
+    trace?: never
+  }
+  '/api/v1/memory/items': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Memory Items
+     * @description What the caller can read in the memory, most recent first.
+     *
+     *     Without `workspace_id` or `project_id` the list spans every workspace of
+     *     the caller. Results depend on the caller's access.
+     */
+    get: operations['list_memory_items']
+    put?: never
+    /**
+     * Create Memory Item
+     * @description Write a note or a fact by hand (editors).
+     *
+     *     A fact lives in the project of its evidence and takes the highest level
+     *     among it; evidence from more than one project is refused.
+     */
+    post: operations['create_memory_item']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/items/{item_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Memory Item
+     * @description One item with its evidence (a fact) or the facts derived from it (a source or a page).
+     *
+     *     Related items the caller cannot access are a single `restricted`
+     *     placeholder with no title, excerpt or count.
+     */
+    get: operations['get_memory_item']
+    put?: never
+    post?: never
+    /**
+     * Trash Memory Item
+     * @description Move an item to the trash (editors). It is removed for good after the retention.
+     */
+    delete: operations['trash_memory_item']
+    options?: never
+    head?: never
+    /**
+     * Update Memory Item
+     * @description Edit a note, an ingested item or a fact (editors).
+     *
+     *     Imported items are changed in their source. Editing a verified fact clears
+     *     its verification.
+     */
+    patch: operations['update_memory_item']
+    trace?: never
+  }
+  '/api/v1/memory/items/{item_id}/level': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Change Memory Item Level
+     * @description Raise the level (editors, within their clearance) or, with `lowering`, lower it.
+     *
+     *     Lowering widens the audience: it must be asked explicitly, is recorded in
+     *     the audit log and answers with how many more people can read the item. A
+     *     fact never goes below its evidence.
+     */
+    put: operations['change_memory_item_level']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/items/{item_id}/level-change': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Preview Memory Item Level
+     * @description How many people could read the item at another level. Changes nothing.
+     */
+    get: operations['preview_memory_item_level']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/items/{item_id}/reports': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Report Memory Item
+     * @description Tell the editors that an item or a fact is wrong or outdated.
+     */
+    post: operations['report_memory_item']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/items/{item_id}/restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Restore Memory Item
+     * @description Take an item out of the trash with what went there with it (editors).
+     */
+    post: operations['restore_memory_item']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/items/{item_id}/review': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Review Memory Fact
+     * @description Approve or reject a fact, optionally correcting its text first (editors).
+     */
+    post: operations['review_memory_fact']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/items/{item_id}/verified': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Set Memory Item Verified
+     * @description Mark a fact as confirmed by a human, or take the mark back (editors).
+     */
+    put: operations['set_memory_item_verified']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/reports/{report_id}/resolve': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Resolve Memory Report
+     * @description Close a report once the item is fixed, or dismiss it (editors).
+     */
+    post: operations['resolve_memory_report']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/review': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Memory Review
+     * @description The review inbox of the projects the caller can edit, newest first.
+     *
+     *     It holds the facts waiting for approval, with an excerpt of their evidence,
+     *     and the items somebody reported as wrong or outdated.
+     */
+    get: operations['list_memory_review']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/review/decisions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Review Memory Facts
+     * @description Decide several facts at once. Each decision succeeds or fails on its own.
+     */
+    post: operations['review_memory_facts']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/trash': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Memory Trash
+     * @description The trash of the projects the caller can edit, most recently deleted first.
+     */
+    get: operations['list_memory_trash']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
     trace?: never
   }
   '/api/v1/pages/{page_id}': {
@@ -1208,6 +1521,25 @@ export interface components {
        */
       workspace_id: string
     }
+    /**
+     * AudienceOut
+     * @description How many people can read the item before and after a level change.
+     */
+    AudienceOut: {
+      /** After */
+      after: number
+      /** Before */
+      before: number
+      /** From Level Rank */
+      from_level_rank: number
+      /**
+       * Gained
+       * @description People who gain access; negative when the level is raised.
+       */
+      gained: number
+      /** To Level Rank */
+      to_level_rank: number
+    }
     /** AuditActor */
     AuditActor: {
       /** Email */
@@ -1292,6 +1624,21 @@ export interface components {
        */
       setup_required: boolean
     }
+    /** AuthorOut */
+    AuthorOut: {
+      /**
+       * External Id
+       * @description Identifier of the author in the source.
+       */
+      external_id: string | null
+      /** Name */
+      name: string | null
+      /**
+       * User Id
+       * @description Set when the author is a user of Syna.
+       */
+      user_id: string | null
+    }
     /** Body_upload_attachment */
     Body_upload_attachment: {
       /** File */
@@ -1320,6 +1667,11 @@ export interface components {
       /** Unpriced Calls */
       unpriced_calls: number
     }
+    /**
+     * FactOrigin
+     * @enum {string}
+     */
+    FactOrigin: 'auto' | 'manual'
     /**
      * FactReviewMode
      * @enum {string}
@@ -1367,6 +1719,106 @@ export interface components {
        * @constant
        */
       status: 'ok'
+    }
+    /** IngestBatch */
+    IngestBatch: {
+      /** Client Name */
+      client_name?: string | null
+      /** Items */
+      items: components['schemas']['IngestItem'][]
+    }
+    /** IngestBatchResult */
+    IngestBatchResult: {
+      /** Results */
+      results: components['schemas']['IngestResult'][]
+    }
+    /** IngestItem */
+    IngestItem: {
+      /**
+       * Body
+       * @description Text or Markdown.
+       */
+      body: string
+      /**
+       * External Id
+       * @description Your identifier of the item. Sending it again updates the item you ingested before instead of creating another one.
+       */
+      external_id?: string | null
+      /**
+       * Item Type
+       * @default document
+       */
+      item_type: string
+      /**
+       * Level Rank
+       * @description Defaults to the level of the project; never above your clearance. Ignored when the item already exists: ingesting never changes a level.
+       */
+      level_rank?: number | null
+      /**
+       * Metadata
+       * @default {}
+       */
+      metadata: {
+        [key: string]: components['schemas']['JsonValue']
+      }
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Title */
+      title: string
+      /** Url */
+      url?: string | null
+    }
+    /** IngestRequest */
+    IngestRequest: {
+      /**
+       * Body
+       * @description Text or Markdown.
+       */
+      body: string
+      /**
+       * Client Name
+       * @description Name of the program that sends the item, kept as provenance.
+       */
+      client_name?: string | null
+      /**
+       * External Id
+       * @description Your identifier of the item. Sending it again updates the item you ingested before instead of creating another one.
+       */
+      external_id?: string | null
+      /**
+       * Item Type
+       * @default document
+       */
+      item_type: string
+      /**
+       * Level Rank
+       * @description Defaults to the level of the project; never above your clearance. Ignored when the item already exists: ingesting never changes a level.
+       */
+      level_rank?: number | null
+      /**
+       * Metadata
+       * @default {}
+       */
+      metadata: {
+        [key: string]: components['schemas']['JsonValue']
+      }
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Title */
+      title: string
+      /** Url */
+      url?: string | null
+    }
+    /** IngestResult */
+    IngestResult: {
+      item: components['schemas']['MemoryItemOut']
+      outcome: components['schemas']['UpsertOutcome']
     }
     /** InstanceInfo */
     InstanceInfo: {
@@ -1635,6 +2087,66 @@ export interface components {
        */
       reason: 'already_member'
     }
+    /** ItemCreate */
+    ItemCreate: {
+      /** Body */
+      body: string
+      /**
+       * Evidence Ids
+       * @description Facts only: the items the fact comes from.
+       * @default []
+       */
+      evidence_ids: string[]
+      /**
+       * Kind
+       * @description A note is a source item written by hand.
+       * @default note
+       * @enum {string}
+       */
+      kind: 'note' | 'fact'
+      /**
+       * Labels
+       * @default []
+       */
+      labels: string[]
+      /**
+       * Level Rank
+       * @description Defaults to the level of the project or, for a fact, to the highest level of its evidence, below which it cannot go.
+       */
+      level_rank?: number | null
+      /**
+       * Project Id
+       * @description Required, except for a fact with evidence: it lives with it.
+       */
+      project_id?: string | null
+      /** Title */
+      title?: string | null
+      /**
+       * Url
+       * @description Notes only.
+       */
+      url?: string | null
+    }
+    /**
+     * ItemUpdate
+     * @description Only the fields present in the body change. A null title or URL clears it.
+     */
+    ItemUpdate: {
+      /** Body */
+      body?: string | null
+      /** Labels */
+      labels?: string[] | null
+      /** Title */
+      title?: string | null
+      /** Url */
+      url?: string | null
+    }
+    JsonValue: unknown
+    /** LevelChangeOut */
+    LevelChangeOut: {
+      audience: components['schemas']['AudienceOut']
+      item: components['schemas']['MemoryItemOut']
+    }
     /** LevelCreate */
     LevelCreate: {
       /** Color */
@@ -1657,13 +2169,6 @@ export interface components {
       name: string
       /** Rank */
       rank: number
-    }
-    /** LevelUpdate */
-    LevelUpdate: {
-      /** Color */
-      color?: string | null
-      /** Name */
-      name?: string | null
     }
     /** LoginRequest */
     LoginRequest: {
@@ -1746,6 +2251,251 @@ export interface components {
      * @enum {string}
      */
     MembershipStatus: 'active' | 'suspended'
+    /** MemoryItemDetail */
+    MemoryItemDetail: {
+      /**
+       * Audience Id
+       * @description Set when only the participants of a private conversation can read the item.
+       */
+      audience_id: string | null
+      author: components['schemas']['AuthorOut'] | null
+      /** Body */
+      body: string
+      /** Body Format */
+      body_format: string
+      /** Connection Id */
+      connection_id: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Evidence
+       * @description Facts: the items the fact was derived from.
+       */
+      evidence: components['schemas']['RelatedItem'][]
+      /**
+       * Evidence Changed
+       * @description The evidence was edited after the fact was derived or last verified.
+       */
+      evidence_changed: boolean
+      /**
+       * Evidence Lost
+       * @description Some of the evidence was removed for good.
+       */
+      evidence_lost: boolean
+      /**
+       * Excerpt
+       * @description The beginning of the body.
+       */
+      excerpt: string
+      /** External Id */
+      external_id: string | null
+      /**
+       * Facts
+       * @description Sources and pages: the facts derived from it.
+       */
+      facts: components['schemas']['RelatedItem'][]
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Item Type */
+      item_type: string
+      kind: components['schemas']['MemoryKind']
+      /** Labels */
+      labels: string[]
+      /** Level Rank */
+      level_rank: number
+      /** Metadata */
+      metadata: {
+        [key: string]: unknown
+      }
+      /**
+       * Occurred At
+       * Format: date-time
+       */
+      occurred_at: string
+      /** @description Facts only: auto-extracted or written by hand. */
+      origin: components['schemas']['FactOrigin'] | null
+      /** @description The item this one replies to. */
+      parent: components['schemas']['RelatedItem'] | null
+      /** Parent Id */
+      parent_id: string | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      provenance: components['schemas']['ProvenanceOut']
+      /**
+       * Purge At
+       * @description When an item in the trash is removed for good.
+       */
+      purge_at: string | null
+      /** @description Facts only. */
+      review_status: components['schemas']['ReviewStatus'] | null
+      /** Source Created At */
+      source_created_at: string | null
+      /**
+       * Source Type
+       * @description A connector key, or ingest, manual, mcp, page.
+       */
+      source_type: string
+      /** Source Updated At */
+      source_updated_at: string | null
+      /** Summary */
+      summary: string | null
+      /** Title */
+      title: string | null
+      /** Trashed At */
+      trashed_at: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /** Url */
+      url: string | null
+      /**
+       * Verified
+       * @description Confirmed by a human.
+       */
+      verified: boolean
+      /** Verified At */
+      verified_at: string | null
+      /** Verified By Id */
+      verified_by_id: string | null
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /** MemoryItemOut */
+    MemoryItemOut: {
+      /**
+       * Audience Id
+       * @description Set when only the participants of a private conversation can read the item.
+       */
+      audience_id: string | null
+      author: components['schemas']['AuthorOut'] | null
+      /** Connection Id */
+      connection_id: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Evidence Changed
+       * @description The evidence was edited after the fact was derived or last verified.
+       */
+      evidence_changed: boolean
+      /**
+       * Evidence Lost
+       * @description Some of the evidence was removed for good.
+       */
+      evidence_lost: boolean
+      /**
+       * Excerpt
+       * @description The beginning of the body.
+       */
+      excerpt: string
+      /** External Id */
+      external_id: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Item Type */
+      item_type: string
+      kind: components['schemas']['MemoryKind']
+      /** Labels */
+      labels: string[]
+      /** Level Rank */
+      level_rank: number
+      /** Metadata */
+      metadata: {
+        [key: string]: unknown
+      }
+      /**
+       * Occurred At
+       * Format: date-time
+       */
+      occurred_at: string
+      /** @description Facts only: auto-extracted or written by hand. */
+      origin: components['schemas']['FactOrigin'] | null
+      /** Parent Id */
+      parent_id: string | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      provenance: components['schemas']['ProvenanceOut']
+      /**
+       * Purge At
+       * @description When an item in the trash is removed for good.
+       */
+      purge_at: string | null
+      /** @description Facts only. */
+      review_status: components['schemas']['ReviewStatus'] | null
+      /** Source Created At */
+      source_created_at: string | null
+      /**
+       * Source Type
+       * @description A connector key, or ingest, manual, mcp, page.
+       */
+      source_type: string
+      /** Source Updated At */
+      source_updated_at: string | null
+      /** Summary */
+      summary: string | null
+      /** Title */
+      title: string | null
+      /** Trashed At */
+      trashed_at: string | null
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /** Url */
+      url: string | null
+      /**
+       * Verified
+       * @description Confirmed by a human.
+       */
+      verified: boolean
+      /** Verified At */
+      verified_at: string | null
+      /** Verified By Id */
+      verified_by_id: string | null
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * MemoryKind
+     * @enum {string}
+     */
+    MemoryKind: 'source' | 'fact' | 'page'
+    /** MemoryPage */
+    MemoryPage: {
+      /** Items */
+      items: components['schemas']['MemoryItemOut'][]
+      /**
+       * Next Cursor
+       * @description Pass it as `cursor` to get the next page. Null on the last page.
+       */
+      next_cursor: string | null
+    }
     /** MigrationStatus */
     MigrationStatus: {
       /**
@@ -2242,6 +2992,21 @@ export interface components {
      * @enum {string}
      */
     ProjectVisibility: 'workspace' | 'private'
+    /**
+     * ProvenanceOut
+     * @description Who wrote the item into the memory.
+     */
+    ProvenanceOut: {
+      /** Client Name */
+      client_name: string | null
+      /**
+       * Token Id
+       * @description Set when written with an access token.
+       */
+      token_id: string | null
+      /** User Id */
+      user_id: string | null
+    }
     /** QueueDepth */
     QueueDepth: {
       /** Failed */
@@ -2255,6 +3020,194 @@ export interface components {
       /** Waiting */
       waiting: number
     }
+    /**
+     * ReferenceState
+     * @enum {string}
+     */
+    ReferenceState: 'available' | 'restricted' | 'removed'
+    /**
+     * RelatedItem
+     * @description An item referenced by another one.
+     *
+     *     Only an ``available`` reference has fields. ``restricted`` stands for
+     *     everything the caller cannot access and ``removed`` for what was deleted:
+     *     each appears at most once in a list, whatever the number of items behind it.
+     */
+    RelatedItem: {
+      /**
+       * Changed
+       * @description Evidence only: its content changed since the fact was derived.
+       */
+      changed?: boolean | null
+      /** Excerpt */
+      excerpt?: string | null
+      /** Id */
+      id?: string | null
+      /** Item Type */
+      item_type?: string | null
+      kind?: components['schemas']['MemoryKind'] | null
+      /** Level Rank */
+      level_rank?: number | null
+      origin?: components['schemas']['FactOrigin'] | null
+      /** Project Id */
+      project_id?: string | null
+      /** Source Type */
+      source_type?: string | null
+      state: components['schemas']['ReferenceState']
+      /** Title */
+      title?: string | null
+      /** Url */
+      url?: string | null
+      /** Verified */
+      verified?: boolean | null
+    }
+    /** ReportCreate */
+    ReportCreate: {
+      /** Note */
+      note?: string | null
+      reason: components['schemas']['ReportReason']
+    }
+    /** ReportOut */
+    ReportOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string
+      /** Note */
+      note: string | null
+      reason: components['schemas']['ReportReason']
+      /** Reporter Id */
+      reporter_id: string | null
+      /** Resolved At */
+      resolved_at: string | null
+      /** Resolved By Id */
+      resolved_by_id: string | null
+      status: components['schemas']['ReportStatus']
+    }
+    /**
+     * ReportReason
+     * @enum {string}
+     */
+    ReportReason: 'wrong' | 'outdated'
+    /** ReportResolve */
+    ReportResolve: {
+      /**
+       * Resolution
+       * @enum {string}
+       */
+      resolution: 'resolved' | 'dismissed'
+    }
+    /**
+     * ReportStatus
+     * @enum {string}
+     */
+    ReportStatus: 'open' | 'resolved' | 'dismissed'
+    /** ReviewBatch */
+    ReviewBatch: {
+      /** Decisions */
+      decisions: components['schemas']['ReviewBatchItem'][]
+    }
+    /** ReviewBatchItem */
+    ReviewBatchItem: {
+      /**
+       * Body
+       * @description Correct the text before deciding.
+       */
+      body?: string | null
+      decision: components['schemas']['ReviewDecision']
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string
+      /**
+       * Title
+       * @description Correct the title before deciding.
+       */
+      title?: string | null
+    }
+    /** ReviewBatchOutcome */
+    ReviewBatchOutcome: {
+      /**
+       * Error
+       * @description Why this decision was not applied.
+       */
+      error?: string | null
+      item?: components['schemas']['MemoryItemOut'] | null
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string
+      /** Ok */
+      ok: boolean
+    }
+    /** ReviewBatchResult */
+    ReviewBatchResult: {
+      /** Results */
+      results: components['schemas']['ReviewBatchOutcome'][]
+    }
+    /**
+     * ReviewDecision
+     * @enum {string}
+     */
+    ReviewDecision: 'approve' | 'reject'
+    /**
+     * ReviewEntry
+     * @description Something waiting for an editor: a pending fact, or an item somebody reported.
+     */
+    ReviewEntry: {
+      /** Body */
+      body: string
+      /**
+       * Evidence
+       * @description With an excerpt of each item.
+       */
+      evidence: components['schemas']['RelatedItem'][]
+      item: components['schemas']['MemoryItemOut']
+      /**
+       * Reports
+       * @description Open reports on the item.
+       */
+      reports: components['schemas']['ReportOut'][]
+    }
+    /** ReviewPage */
+    ReviewPage: {
+      /** Items */
+      items: components['schemas']['ReviewEntry'][]
+      /** Next Cursor */
+      next_cursor: string | null
+    }
+    /** ReviewRequest */
+    ReviewRequest: {
+      /**
+       * Body
+       * @description Correct the text before deciding.
+       */
+      body?: string | null
+      decision: components['schemas']['ReviewDecision']
+      /**
+       * Title
+       * @description Correct the title before deciding.
+       */
+      title?: string | null
+    }
+    /**
+     * ReviewStatus
+     * @enum {string}
+     */
+    ReviewStatus: 'approved' | 'pending' | 'rejected'
     /**
      * Role
      * @enum {string}
@@ -2295,6 +3248,12 @@ export interface components {
       /** Expires At */
       expires_at?: string | null
       /**
+       * Include Conversations
+       * @description Let the token read content restricted to the participants of a private channel or a direct conversation its owner is part of.
+       * @default false
+       */
+      include_conversations: boolean
+      /**
        * Max Level Rank
        * @description Highest confidentiality level the token can reach.
        */
@@ -2328,6 +3287,11 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /**
+       * Include Conversations
+       * @description Whether the token reads the private conversations of its owner.
+       */
+      include_conversations: boolean
       /** Last Used At */
       last_used_at: string | null
       /**
@@ -2369,6 +3333,11 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /**
+       * Include Conversations
+       * @description Whether the token reads the private conversations of its owner.
+       */
+      include_conversations: boolean
       /** Last Used At */
       last_used_at: string | null
       /**
@@ -2422,6 +3391,11 @@ export interface components {
        */
       trashed_at: string
     }
+    /**
+     * UpsertOutcome
+     * @enum {string}
+     */
+    UpsertOutcome: 'created' | 'updated' | 'unchanged' | 'stale'
     /** UsageTotals */
     UsageTotals: {
       /** Calls */
@@ -2461,6 +3435,11 @@ export interface components {
       msg: string
       /** Error Type */
       type: string
+    }
+    /** VerifiedUpdate */
+    VerifiedUpdate: {
+      /** Verified */
+      verified: boolean
     }
     /** WorkerHeartbeat */
     WorkerHeartbeat: {
@@ -2553,6 +3532,24 @@ export interface components {
        */
       since: string
       total: components['schemas']['UsageTotals']
+    }
+    /** LevelUpdate */
+    syna__memory__schemas__LevelUpdate: {
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Lowering
+       * @description Must be true to lower the level: it widens the audience and is recorded in the audit log. Preview the change first.
+       * @default false
+       */
+      lowering: boolean
+    }
+    /** LevelUpdate */
+    syna__workspaces__schemas__LevelUpdate: {
+      /** Color */
+      color?: string | null
+      /** Name */
+      name?: string | null
     }
   }
   responses: never
@@ -2946,6 +3943,79 @@ export interface operations {
       }
     }
   }
+  ingest_item: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['IngestRequest']
+      }
+    }
+    responses: {
+      /** @description The external id was ingested before: see `outcome`. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['IngestResult']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  ingest_items: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['IngestBatch']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['IngestBatchResult']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
   get_instance: {
     parameters: {
       query?: never
@@ -3225,6 +4295,524 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['InstanceUser']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_memory_items: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+        project_id?: string | null
+        kind?: components['schemas']['MemoryKind'] | null
+        source_type?: string | null
+        item_type?: string | null
+        /** @description Display name, case-insensitive. */
+        author?: string | null
+        author_user_id?: string | null
+        /** @description Replies to this item. */
+        parent_id?: string | null
+        /** @description Occurred at or after. */
+        since?: string | null
+        /** @description Occurred before. */
+        until?: string | null
+        /** @description Facts with this status. Pending and rejected facts are listed only in the projects the caller can edit. */
+        review_status?: components['schemas']['ReviewStatus'] | null
+        /** @description Facts confirmed by a human, or not. */
+        verified?: boolean | null
+        cursor?: string | null
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MemoryPage']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  create_memory_item: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ItemCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MemoryItemOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  get_memory_item: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MemoryItemDetail']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  trash_memory_item: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  update_memory_item: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ItemUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MemoryItemOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  change_memory_item_level: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['syna__memory__schemas__LevelUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['LevelChangeOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  preview_memory_item_level: {
+    parameters: {
+      query: {
+        level_rank: number
+      }
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AudienceOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  report_memory_item: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReportCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReportOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  restore_memory_item: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MemoryItemOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  review_memory_fact: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReviewRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MemoryItemOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  set_memory_item_verified: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VerifiedUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MemoryItemOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  resolve_memory_report: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        report_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReportResolve']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReportOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_memory_review: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+        project_id?: string | null
+        cursor?: string | null
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReviewPage']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  review_memory_facts: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReviewBatch']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReviewBatchResult']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  list_memory_trash: {
+    parameters: {
+      query?: {
+        workspace_id?: string | null
+        project_id?: string | null
+        cursor?: string | null
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MemoryPage']
         }
       }
       /** @description Validation Error */
@@ -4452,7 +6040,7 @@ export interface operations {
     }
     requestBody: {
       content: {
-        'application/json': components['schemas']['LevelUpdate']
+        'application/json': components['schemas']['syna__workspaces__schemas__LevelUpdate']
       }
     }
     responses: {
