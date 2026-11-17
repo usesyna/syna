@@ -53,6 +53,13 @@ import { VersionsPanel } from './VersionsPanel'
 
 // The editor and Yjs load with the first page opened, not with the app.
 const CollaborativeEditor = lazy(() => import('../editor/CollaborativeEditor'))
+// A database page shows its views; a row shows its properties above its content.
+const DatabaseScreen = lazy(() => import('@/features/databases/DatabaseScreen'))
+const RowPageProperties = lazy(() =>
+  import('@/features/databases/row/RowProperties').then((module) => ({
+    default: module.RowPageProperties,
+  })),
+)
 
 // Picks up renames, level changes and trashing by other people.
 const REFRESH_MS = 20_000
@@ -91,6 +98,14 @@ export function PageRoute() {
   if (!home) return <NotFoundPage />
   if (home.slug !== slug) {
     return <Navigate to={pagePaths.page(workspace.slug, home.slug, page.data.id)} replace />
+  }
+
+  if (page.data.kind === 'database') {
+    return (
+      <Suspense fallback={<PageSkeleton />}>
+        <DatabaseScreen key={page.data.id} workspace={workspace} project={home} page={page.data} />
+      </Suspense>
+    )
   }
 
   return (
@@ -351,6 +366,17 @@ function PageView({
           <DotSeparator className="mx-1.5 align-middle" />
           <SyncIndicator status={shownStatus} readOnly={!canEdit} uploadProgress={uploadProgress} />
         </p>
+
+        {page.kind === 'row' ? (
+          <Suspense fallback={null}>
+            <RowPageProperties
+              workspace={workspace}
+              project={project}
+              rowId={page.id}
+              editable={canEdit && !closed}
+            />
+          </Suspense>
+        ) : null}
 
         {trashed ? (
           <TrashedNotice

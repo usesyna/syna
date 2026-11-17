@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_CONFIG } from './types'
+import type { Property } from './types'
+import {
+  decodeAdhoc,
+  effectiveConfig,
+  encodeAdhoc,
+  moveVisible,
+  normalizeAdhoc,
+  orderGroups,
+  querySpec,
+  toggleVisible,
+  visibleProperties,
+} from './viewState'
+
+const props: Property[] = [
+  { id: 'title', name: 'Name', type: 'title', config: {}, deleted_at: null },
+  { id: 'a', name: 'Status', type: 'status', config: {}, deleted_at: null },
+  { id: 'b', name: 'Files', type: 'files', config: {}, deleted_at: null },
+  { id: 'c', name: 'Due', type: 'date', config: {}, deleted_at: null },
+]
+
+describe('unsaved view changes', () => {
+  it('round-trip through the link, Unicode included', () => {
+    const adhoc = {
+      filter: { and: [{ property: 'title', operator: 'contains', value: 'caffè ☕' }] },
+      sorts: [],
+    }
+    expect(decodeAdhoc(encodeAdhoc(adhoc))).toEqual(adhoc)
+    expect(encodeAdhoc({})).toBeNull()
+    expect(decodeAdhoc('%%%')).toEqual({})
+  })
+
+  it('drop what equals the saved view', () => {
+    const saved = { ...DEFAULT_CONFIG, sorts: [{ property: 'a', direction: 'ascending' as const }] }
+    expect(
+      normalizeAdhoc(saved, { sorts: [{ property: 'a', direction: 'ascending' }], group_by: 'a' }),
+    ).toEqual({
+      group_by: 'a',
+    })
+    expect(effectiveConfig(saved, { group_by: 'a' }).group_by).toBe('a')
+  })
+
+  it('build a query the API accepts', () => {
+    const spec = querySpec(
+      {
+        ...DEFAULT_CONFIG,
+        filter: {
+          and: [
+            { property: 'gone', operator: 'is_empty' },
+            { property: 'c', operator: 'is_empty' },
+          ],
+        },
+        sorts: [
+          { property: 'b', direction: 'ascending' },
+          { property: 'c', direction: 'descending' },
+        ],
+        group_by: 'c',
+      },
+      props,
+      '  plan ',
+    )
+    expect(spec).toEqual({
+      filter: { and: [{ property: 'c', operator: 'is_empty' }] },
+      sorts: [{ property: 'c', direction: 'descending' }],
+      group_by: null,
+      search: 'plan',
+    })
+  })
+})
+
+describe('properties of a view', () => {
+  it('show the title first, then the order of the view', () => {
+    const config = { ...DEFAULT_CONFIG, visible_properties: ['c', 'a'] }
+    expect(visibleProperties(props, config).map((prop) => prop.id)).toEqual(['title', 'c', 'a'])
+    expect(visibleProperties(props, DEFAULT_CONFIG).map((prop) => prop.id)).toEqual([
+      'title',
+      'a',
+      'b',
+      'c',
+    ])
+  })
+
+  it('hide, show and move', () => {
+    expect(toggleVisible(props, DEFAULT_CONFIG, 'b', false)).toEqual(['a', 'c'])
+    expect(
+      toggleVisible(props, { ...DEFAULT_CONFIG, visible_properties: ['a'] }, 'c', true),
+    ).toEqual(['a', 'c'])
+    expect(moveVisible(['a', 'b', 'c'], 'c', 'a')).toEqual(['c', 'a', 'b'])
+    expect(moveVisible(['a', 'b', 'c'], 'a', null)).toEqual(['b', 'c', 'a'])
+  })
+})
+
+describe('groups', () => {
+  it('follow the order of the view and mark the hidden ones', () => {
+    const groups = [
+      { key: null, count: 1, hidden: false },
+      { key: 'x', count: 0, hidden: false },
+      { key: 'y', count: 4, hidden: false },
+    ]
+    const ordered = orderGroups(groups, {
+      ...DEFAULT_CONFIG,
+      group_order: ['y', null],
+      hidden_groups: ['x'],
+      hide_empty_groups: false,
+    })
+    expect(ordered.map((group) => [group.key, group.hidden])).toEqual([
+      ['y', false],
+      [null, false],
+      ['x', true],
+    ])
+    expect(
+      orderGroups(groups, { ...DEFAULT_CONFIG, hide_empty_groups: true }).map((group) => group.key),
+    ).toEqual([null, 'y'])
+  })
+})

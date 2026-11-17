@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, Table2, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -16,6 +16,7 @@ import { pagePaths } from './paths'
 import { canEditIn } from './roles'
 import { timeAgo } from './time'
 import { usePageActions } from './usePageActions'
+import { useCreateDatabase } from '@/features/databases/useCreateDatabase'
 
 interface ProjectPagesProps {
   workspace: Workspace
@@ -30,6 +31,8 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
   const pages = usePageChildren(project.id, null)
   const levels = useLevels(workspace.id)
   const actions = usePageActions(workspace, project)
+  const { t: tDb } = useTranslation('databases')
+  const databases = useCreateDatabase(workspace)
   const canEdit = canEditIn(project)
   const showLevels = workspace.kind !== 'personal'
 
@@ -49,6 +52,15 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
                 <Trash2 aria-hidden className={iconSm} />
                 {t('project.trash')}
               </Link>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={databases.creating}
+              onClick={() => databases.createDatabase(project, null)}
+            >
+              <Table2 aria-hidden className={iconSm} />
+              {tDb('database.new')}
             </Button>
             <Button
               variant="primary"
