@@ -436,7 +436,7 @@ test('an admin deletes a trashed board for good', async () => {
   await expect(page.getByRole('heading', { name: 'The trash is empty' })).toBeVisible()
 })
 
-test('a whiteboard nested under a page shows in the tree as a leaf that opens the board', async () => {
+test('a whiteboard nested under a page shows in the tree as a leaf that moves like a page', async () => {
   const parent = await (
     await adaContext.request.post(`/api/v1/projects/${projectId}/pages`, {
       data: { title: 'Mission notes', kind: 'doc', level_rank: INTERNAL },
@@ -453,9 +453,11 @@ test('a whiteboard nested under a page shows in the tree as a leaf that opens th
   await tree.getByRole('button', { name: 'Expand Mission notes' }).click()
   const leaf = tree.getByRole('link', { name: 'Orbit sketch' })
   await expect(leaf).toHaveAttribute('href', `${projectPath}/whiteboards/${nested.id}`)
-  // No menu and no dragging: it is moved from the board itself.
-  await expect(leaf).not.toHaveAttribute('draggable', 'true')
-  await expect(tree.getByRole('button', { name: /Orbit sketch/ })).toHaveCount(0)
+  // A leaf: nothing goes inside it, but it is dragged and has the actions of a row.
+  await expect(leaf).toHaveAttribute('draggable', 'true')
+  await expect(tree.getByRole('button', { name: 'Expand Orbit sketch' })).toHaveCount(0)
+  await leaf.hover()
+  await expect(tree.getByRole('button', { name: 'Actions for Orbit sketch' })).toBeVisible()
 
   await leaf.click()
   await expect(page).toHaveURL(`${projectPath}/whiteboards/${nested.id}`)

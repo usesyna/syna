@@ -66,6 +66,10 @@ test.beforeAll(async ({ browser }) => {
   adaContext = await browser.newContext()
   await signInAdmin(adaContext.request)
   const workspace = await createWorkspace(adaContext.request, 'Embeds Lab', 'embeds-lab')
+  const settings = await adaContext.request.patch(`/api/v1/workspaces/${workspace.id}/settings`, {
+    data: { public_links: 'editors' },
+  })
+  expect(settings.ok()).toBe(true)
   const project = await (
     await adaContext.request.post(`/api/v1/workspaces/${workspace.id}/projects`, {
       data: {
@@ -222,5 +226,19 @@ test('a reader without access to the whiteboard sees Restricted, and nothing of 
   await expect(block).not.toContainText(target.title || 'Untitled')
   await expect(block.locator('img')).toHaveCount(0)
   await context.close()
+  expect(problems).toEqual([])
+})
+
+test('the page lists what it shows, and sharing it says what is left out', async () => {
+  await page.goto(`${projectPath}/pages/${plansId}`)
+  const shown = page.getByRole('region', { name: 'Shown in this page' })
+  await expect(shown.getByRole('link')).toHaveCount(2)
+
+  await page.getByRole('button', { name: 'Share', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Share on the web' })
+  await expect(dialog).toContainText('Left out of the public page')
+  await expect(dialog).toContainText('1 whiteboard shown in the page')
+  await expect(dialog).toContainText('1 database view shown in the page')
+  await dialog.getByRole('button', { name: 'Close' }).click()
   expect(problems).toEqual([])
 })
