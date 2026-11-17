@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
@@ -564,3 +564,20 @@ async def test_the_owner_has_saved_answers_that_cite_the_company(
             assert {source["state"] for source in turn["sources"]} == {"available"}
             assert "[1]" in turn["answer"]
     assert (await clients["reader"].get("/ask/conversations")).json()["items"] == []
+
+
+async def test_the_sample_connections_never_queue_a_sync_of_their_own(
+    seeded: demo.DemoResult, db: AsyncSession
+) -> None:
+    """Only the pretend import runs: a worker must never sync them against a real service."""
+    connections = list(
+        await db.scalars(select(Connection).where(Connection.workspace_id == seeded.workspace_id))
+    )
+    assert connections
+    queued = await db.execute(
+        text("SELECT args FROM procrastinate_jobs WHERE task_name = 'connections.sync'")
+    )
+    queued_ids = {row.args.get("connection_id") for row in queued}
+    for connection in connections:
+        assert str(connection.id) not in queued_ids
+        assert connection.next_sync_at is None
