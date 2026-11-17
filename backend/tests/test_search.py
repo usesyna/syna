@@ -184,7 +184,10 @@ async def test_the_sweeper_repairs_what_the_events_missed(db: AsyncSession, worl
     await db.commit()
 
     assert titles(await search(world.editor.client, "rewritten")) == ["Rewritten title"]
-    assert (await entry_of(db, item.id)).content_hash == "changed"
+    stored = await db.scalar(
+        select(MemoryItem).where(MemoryItem.id == item.id).execution_options(populate_existing=True)
+    )
+    assert (await entry_of(db, item.id)).content_hash == indexing.source_hash(stored)
 
 
 async def test_a_failing_indexer_never_fails_the_change(
@@ -510,3 +513,80 @@ async def test_index_status_of_a_workspace_counts_only_what_the_caller_reads(
     assert admin["pending"] == 1
     viewer = await world.viewer.client.get(f"/workspaces/{world.acme}/search/status")
     assert viewer.status_code == 403
+
+
+# --- Summary, labels and suggestions ----------------------------------------
+
+
+async def test_the_summary_and_the_labels_are_found(db: AsyncSession, world: World) -> None:
+    item = await memory.create_note(
+        db,
+        world.editor.principal,
+        project_id=uuid.UUID(world.general),
+        title="Vendor call",
+        body="Notes of the call",
+        labels=["procurement"],
+    )
+    await db.commit()
+    assert titles(await search(world.editor.client, "procurement")) == ["Vendor call"]
+
+    await memory.set_summary(db, item.id, "They will ship the platypus kit in May")
+    await db.commit()
+    [hit] = (await search(world.editor.client, "platypus"))["hits"]
+    assert "platypus" in snippet_text(hit)
+
+    await memory.set_summary(db, item.id, "Shipping slips to June")
+    await db.commit()
+    assert titles(await search(world.editor.client, "platypus")) == []
+    assert titles(await search(world.editor.client, "june")) == ["Vendor call"]
+
+
+async def suggested(client, q: str, **params) -> list[dict]:
+    response = await client.get("/search/suggest", params={"q": q, **params})
+    assert response.status_code == 200, response.text
+    return response.json()["items"]
+
+
+async def test_suggestions_match_word_prefixes_and_rank_title_starts_first(
+    db: AsyncSession, world: World
+) -> None:
+    await note(db, world.editor, world.general, "Guide to onboarding new hires", "Steps")
+    await note(db, world.editor, world.general, "Onboarding guide", "Welcome")
+    await note(db, world.editor, world.general, "Città metropolitana", "Comune")
+    await note(db, world.editor, world.general, "Weekly sync", "about onboarding, in the body")
+    page_id = uuid.uuid4()
+    await memory.mirror_page(
+        db,
+        page_id=page_id,
+        project_id=uuid.UUID(world.general),
+        level_rank=0,
+        title="Onboarding checklist",
+        body="Laptop, badge",
+    )
+    await db.commit()
+
+    found = await suggested(world.editor.client, "onb")
+    assert [item["title"] for item in found] == [
+        "Onboarding guide",
+        "Onboarding checklist",
+        "Guide to onboarding new hires",
+    ]
+    assert found[1]["page_id"] == str(page_id)
+    assert found[1]["kind"] == "page"
+    assert set(found[0]) >= {"item_id", "project_id", "workspace_id", "level_rank", "url"}
+    assert "snippet" not in found[0]
+    assert [i["title"] for i in await suggested(world.editor.client, "gu onbo")] == [
+        "Onboarding guide",
+        "Guide to onboarding new hires",
+    ]
+    assert [i["title"] for i in await suggested(world.editor.client, "CITTA met")] == [
+        "Città metropolitana"
+    ]
+    assert [i["title"] for i in await suggested(world.editor.client, "onb", kind="page")] == [
+        "Onboarding checklist"
+    ]
+    assert len(await suggested(world.editor.client, "onb", limit=1)) == 1
+    # Query syntax typed by a person is only text.
+    assert await suggested(world.editor.client, "onb:* | !x & (") == []
+    assert await suggested(world.editor.client, "!!!") == []
+    assert (await world.editor.client.get("/search/suggest", params={"q": ""})).status_code == 422
