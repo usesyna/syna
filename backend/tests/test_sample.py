@@ -26,7 +26,7 @@ from syna.db import SessionLocal
 from syna.main import app
 from syna.memory.models import FactOrigin, MemoryItem, MemoryKind, ReviewStatus
 from syna.pages import document
-from syna.pages.models import Page, PageReference, PageRevision, PageRevisionKind
+from syna.pages.models import Page, PageKind, PageReference, PageRevision, PageRevisionKind
 from syna.permissions import UNLIMITED_CLEARANCE
 from syna.sample import content, demo
 from syna.whiteboards.models import Whiteboard
@@ -180,10 +180,12 @@ async def test_the_sample_company_is_complete(seeded: demo.DemoResult, db: Async
             .options(undefer(Page.content_text))
         )
     )
-    live = [page for page in pages if page.trashed_at is None]
+    # Documents; the database and its rows are checked on their own.
+    docs = [page for page in pages if page.kind is PageKind.DOC]
+    live = [page for page in docs if page.trashed_at is None]
     assert 25 <= len(live) <= 35
     assert [page.title for page in pages if page.trashed_at] == [PAGE_TITLES["launch-date-options"]]
-    assert all(page.content_text for page in pages)
+    assert all(page.content_text for page in docs)
     launch_plan = await _page(db, workspace_id, "launch-plan")
     labels = await db.scalars(
         select(PageRevision.label).where(
@@ -416,3 +418,47 @@ async def test_seeding_again_changes_nothing(seeded: demo.DemoResult, db: AsyncS
     assert await db.scalar(select(func.count()).select_from(Workspace)) == workspaces_before
     assert await db.scalar(select(func.count()).select_from(PersonalAccessToken)) == tokens_before
     await (await _client("reader")).aclose()  # The password is the one set the first time.
+
+
+# --- What the newer domains add -----------------------------------------------
+
+
+async def _database(db: AsyncSession, workspace_id: uuid.UUID) -> Page:
+    return await db.scalar(
+        select(Page).where(Page.workspace_id == workspace_id, Page.kind == PageKind.DATABASE)
+    )
+
+
+async def test_the_launch_project_has_a_feedback_database(
+    seeded: demo.DemoResult, db: AsyncSession, clients: dict[str, AsyncClient]
+) -> None:
+    database = await _database(db, seeded.workspace_id)
+    assert database.title == "Pilot feedback tracker"
+    assert database.parent_id == (await _page(db, seeded.workspace_id, "launch-plan")).id
+    described = (await clients["writer"].get(f"/databases/{database.id}")).json()
+    types = {prop["name"]: prop["type"] for prop in described["properties"]}
+    assert {"select", "person", "date", "checkbox", "number", "status"} <= set(types.values())
+    views = {view["name"]: view for view in described["views"]}
+    assert views["Table"]["layout"] == "table"
+    assert views["By status"]["layout"] == "board"
+    status = next(p["id"] for p in described["properties"] if p["name"] == "Status")
+    assert views["By status"]["config"]["group_by"] == status
+    rows = list(
+        await db.scalars(
+            select(Page)
+            .where(Page.parent_id == database.id, Page.kind == PageKind.ROW)
+            .options(undefer(Page.content_text))
+        )
+    )
+    assert 12 <= len(rows) <= 20
+    [with_body] = [row for row in rows if row.content_text]
+    assert "idempotency key" in with_body.content_text
+    # The writer sees every row; customer success, below Restricted, one less.
+    restricted = [row for row in rows if row.level_rank > 10]
+    assert len(restricted) == 1
+    seen = await clients["writer"].post(f"/databases/{database.id}/query", json={"limit": 100})
+    read = await clients["reader"].post(f"/databases/{database.id}/query", json={"limit": 100})
+    assert len(seen.json()["rows"]) == len(rows)
+    assert len(read.json()["rows"]) == len(rows) - 1
+    assert (await clients["reader"].get(f"/database-rows/{restricted[0].id}")).status_code == 404
+    assert all(hit["level_rank"] <= 10 for hit in await _search(clients["reader"], "regions"))

@@ -12,7 +12,7 @@ under ``data/`` and appends its contribution here.
 
 from collections.abc import Awaitable, Callable
 
-from syna.sample import documents, memory, sources, structure
+from syna.sample import databases, documents, memory, sources, structure
 from syna.sample.content import SampleContext
 
 Contribution = Callable[[SampleContext], Awaitable[None]]
@@ -29,6 +29,7 @@ CONTRIBUTIONS: list[Contribution] = [
     memory.add_facts,
     documents.add_whiteboards,
     documents.add_pages,
+    databases.add_databases,
     documents.trash_pages,
     memory.trash_items,
 ]
