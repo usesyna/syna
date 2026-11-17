@@ -6,6 +6,7 @@ the audience of an item is 1 person, at 20 it is 2, at 10 it is 3 and at 0 it
 is 4.
 """
 
+import asyncio
 import uuid
 
 import pytest
@@ -19,7 +20,7 @@ from syna.memory import service
 from syna.memory.content import SourceItem
 from syna.memory.models import FactOrigin, MemoryItem
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 
 READ_ONLY = "This access token is read-only"
 
@@ -483,6 +484,12 @@ async def test_parent_beyond_access_is_a_placeholder(db: AsyncSession, world: Wo
     assert (await get(world.owner, child.id))["parent"]["title"] == "Layoffs in Q3"
     assert await status_of(world.editor, parent.id) == 404
     assert await titles(world.editor, parent_id=str(parent.id)) == {"comment-1"}
+    # Not even the id of the parent is given, in any answer that carries the child.
+    assert response.json()["parent_id"] is None
+    listed = (await world.editor.client.get("/memory/items")).json()["items"]
+    assert [item["parent_id"] for item in listed] == [None]
+    assert str(parent.id) not in str(listed)
+    assert (await get(world.owner, child.id))["parent_id"] == str(parent.id)
 
 
 async def test_evidence_hidden_by_a_scope_policy_is_a_placeholder(
@@ -720,6 +727,24 @@ async def test_lowering_must_be_explicit_and_is_audited_with_the_audience(
     ).status_code == 422
 
 
+async def test_a_level_change_waiting_for_the_item_is_checked_again(
+    db: AsyncSession, world: World
+) -> None:
+    item = await note(world.owner, world.general, "Plan", level_rank=0)
+    await service.raise_level(db, world.owner.principal, uuid.UUID(item["id"]), 30)
+
+    lowering = asyncio.create_task(
+        world.editor.client.put(
+            f"/memory/items/{item['id']}/level", json={"level_rank": 0, "lowering": True}
+        )
+    )
+    await wait_until_blocked(lowering)
+    await db.commit()
+
+    assert (await lowering).status_code == 404
+    assert (await get(world.owner, item["id"]))["level_rank"] == 30
+
+
 async def test_audience_counts_only_people_with_access_to_the_project(
     api: Api, world: World
 ) -> None:
@@ -950,6 +975,28 @@ async def test_trash_listing_is_for_editors_within_their_access(world: World) ->
     by_title = {item["title"]: item["id"] for item in hidden["items"]}
     restore = await world.editor.client.post(f"/memory/items/{by_title['General 20']}/restore")
     assert restore.status_code == 404
+
+
+async def test_replies_beyond_the_caller_keep_an_item_out_of_their_hands(
+    db: AsyncSession, world: World
+) -> None:
+    issue = await imported(db, world.general, "issue-1", level_rank=0)
+    hidden = await imported(
+        db, world.general, "comment-1", level_rank=30, parent_external_id="issue-1"
+    )
+    url = f"/memory/items/{issue.id}"
+
+    trashed = await world.editor.client.delete(url)
+
+    assert trashed.status_code == 403
+    assert "you cannot access" in trashed.json()["detail"]
+    assert await status_of(world.owner, hidden.id) == 200
+    assert await status_of(world.editor, issue.id) == 200
+    # Out of the trash only with everything that went there with it.
+    assert (await world.owner.client.delete(url)).status_code == 204
+    assert (await world.editor.client.post(f"{url}/restore")).status_code == 403
+    assert (await world.owner.client.post(f"{url}/restore")).status_code == 200
+    assert await status_of(world.owner, hidden.id) == 200
 
 
 async def test_trashing_a_source_hides_its_auto_facts(db: AsyncSession, world: World) -> None:

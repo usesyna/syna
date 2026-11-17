@@ -132,6 +132,9 @@ class PageRevision(Base):
     state: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
     # ``pages.version`` of the state: tells whether the page changed since.
     page_version: Mapped[int] = mapped_column(Integer)
+    # Level of the page when the revision was kept. The revision stays at least
+    # this confidential when the page is lowered later: who reads it needs both.
+    level_rank: Mapped[int] = mapped_column(Integer)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )

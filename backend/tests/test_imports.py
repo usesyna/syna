@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.config import get_settings
 from syna.imports import tasks
 from syna.imports.models import Import, ImportState
+from syna.storage import tasks as storage_tasks
 from syna.storage.models import Attachment
 
 from .conftest import Actor, World
@@ -359,14 +360,17 @@ async def test_a_failed_run_leaves_nothing_and_can_be_started_again(
     await tasks.run.func(import_id=import_id)
     done = (await world.editor.client.get(f"/imports/{import_id}")).json()
     assert done["state"] == "done"
-    # The archive is removed once imported.
+    # The archive is removed once imported, by the purge job: blob first, then row.
+    jobs = await db.scalar(
+        text("SELECT count(*) FROM procrastinate_jobs WHERE task_name = 'storage.purge'")
+    )
+    assert jobs == 1
+    await db.rollback()
+    await storage_tasks.purge.func()
     assert (
         await db.scalar(select(Attachment.id).where(Attachment.storage_key == archive_key)) is None
     )
-    jobs = await db.scalar(
-        text("SELECT count(*) FROM procrastinate_jobs WHERE task_name = 'storage.delete_blobs'")
-    )
-    assert jobs == 1
+    assert not blob.exists()
     # A run that is not queued does nothing.
     await tasks.run.func(import_id=import_id)
     assert (await world.editor.client.get(f"/imports/{import_id}")).json()["state"] == "done"
@@ -392,6 +396,8 @@ async def test_the_target_can_change_before_confirming_and_cancel_drops_the_arch
 
     cancelled = await world.admin.client.post(f"/imports/{import_id}/cancel")
     assert cancelled.json()["state"] == "cancelled"
+    await db.rollback()
+    await storage_tasks.purge.func()
     assert await db.scalar(select(Attachment.id)) is None
     assert (await world.admin.client.post(f"/imports/{import_id}/confirm")).status_code == 409
 
@@ -525,4 +531,4 @@ async def test_the_sweeper_requeues_stalled_runs_and_cancels_forgotten_analyses(
     assert rows[uuid.UUID(forgotten)].archive_id is None
     assert rows[uuid.UUID(stalled)].state is ImportState.QUEUED
     names = (await db.scalars(text("SELECT task_name FROM procrastinate_jobs"))).all()
-    assert sorted(names) == ["imports.run", "storage.delete_blobs"]
+    assert sorted(names) == ["imports.run", "storage.purge"]

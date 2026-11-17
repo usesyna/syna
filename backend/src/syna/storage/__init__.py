@@ -14,8 +14,10 @@ Public API
   store with the size limit, checks the level against the caller's clearance),
   ``get_visible`` / ``list_visible`` (through the access scope), ``trash``,
   ``usage``, and ``purge_attachments`` for a domain that deletes the attachments
-  it owns (their blobs go with the ``storage.delete_blobs`` job). Trashed
-  attachments are purged after 30 days by the ``storage.purge_trash`` job.
+  it owns. Trashed attachments are purged after ``SYNA_TRASH_RETENTION_DAYS`` by
+  the ``storage.purge_trash`` job, and those of deleted owners at once by the
+  ``storage.purge`` job: both delete the blob first, then the row, so a blob the
+  store fails to delete keeps its row for the next run.
 
 Uploads are limited to ``SYNA_UPLOAD_MAX_MB``. File names are sanitized for
 display and never used as paths: storage keys are generated.

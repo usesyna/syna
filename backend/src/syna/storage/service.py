@@ -22,7 +22,7 @@ from syna.storage.models import Attachment
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project
 
-TRASH_RETENTION = timedelta(days=30)
+TRASH_RETENTION = timedelta(days=get_settings().trash_retention_days)
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
 
 _CONTENT_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*")
@@ -229,63 +229,58 @@ async def set_attachment_level(
     )
 
 
-async def delete_attachments(
-    session: AsyncSession, attachment_ids: Collection[uuid.UUID]
-) -> list[str]:
-    """Delete attachments for good, for content that owns them and is itself deleted.
+async def purge_trashed(session: AsyncSession, *, limit: int = 500) -> int:
+    """Delete for good the attachments trashed for longer than the retention, blob first.
 
-    Returns their storage keys: the caller deletes the blobs once the deletion is
-    committed (:func:`delete_blobs`), as for the purge of the trash.
-    """
-    if not attachment_ids:
-        return []
-    keys = await session.scalars(
-        delete(Attachment)
-        .where(Attachment.id.in_(attachment_ids))
-        .returning(Attachment.storage_key)
-    )
-    return list(keys)
-
-
-async def delete_blobs(keys: Collection[str]) -> None:
-    storage = get_storage()
-    for key in keys:
-        await storage.delete(key)
-
-
-async def purge_trashed(session: AsyncSession, *, limit: int = 500) -> list[str]:
-    """Delete the rows of attachments trashed for longer than the retention.
-
-    Returns their storage keys: the caller deletes the blobs once the deletion is
-    committed, so a failure leaves an orphan blob rather than a row without content.
+    A row is deleted only once its blob is gone: when the store fails, the row
+    stays in the trash, hidden as before, for the next run (deleting a blob is
+    idempotent). The other attachments of the batch are deleted all the same,
+    then the error is raised. Commit in any case, also after an error. Returns
+    the number of attachments deleted.
     """
     expired = (
-        select(Attachment.id)
-        .where(Attachment.trashed_at < func.now() - TRASH_RETENTION)
-        .limit(limit)
-        .scalar_subquery()
-    )
-    keys = await session.scalars(
-        delete(Attachment).where(Attachment.id.in_(expired)).returning(Attachment.storage_key)
-    )
-    return list(keys)
+        await session.execute(
+            select(Attachment.id, Attachment.storage_key)
+            .where(Attachment.trashed_at < func.now() - TRASH_RETENTION)
+            .order_by(Attachment.trashed_at)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+    ).all()
+    storage = get_storage()
+    deleted: list[uuid.UUID] = []
+    failure: Exception | None = None
+    for attachment_id, storage_key in expired:
+        try:
+            await storage.delete(storage_key)
+        except Exception as exc:
+            failure = exc
+            continue
+        deleted.append(attachment_id)
+    if deleted:
+        await session.execute(delete(Attachment).where(Attachment.id.in_(deleted)))
+    if failure is not None:
+        raise failure
+    return len(deleted)
 
 
-async def purge_attachments(
-    session: AsyncSession, attachment_ids: Collection[uuid.UUID]
-) -> list[str]:
-    """Delete attachments at once, for the domain that owns them (a purged memory file).
+async def purge_attachments(session: AsyncSession, attachment_ids: Collection[uuid.UUID]) -> int:
+    """Delete attachments for good, for the content that owns them and is itself deleted.
 
-    Enqueues the deletion of their blobs, which runs once the deletion is committed.
-    Returns their storage keys.
+    The attachments are hidden at once, as trash whose time is over, and deleted
+    by the ``storage.purge`` job through :func:`purge_trashed` once this
+    transaction is committed: blob first, then row, so a blob the store fails to
+    delete keeps its row for the next run. Returns how many were marked.
     """
     if not attachment_ids:
-        return []
+        return 0
     rows = (
         await session.execute(
-            delete(Attachment)
+            update(Attachment)
             .where(Attachment.id.in_(attachment_ids))
-            .returning(Attachment.id, Attachment.workspace_id, Attachment.storage_key)
+            .values(trashed_at=func.now() - TRASH_RETENTION - timedelta(seconds=1))
+            .returning(Attachment.id, Attachment.workspace_id)
+            .execution_options(synchronize_session=False)
         )
     ).all()
     for row in rows:
@@ -296,10 +291,9 @@ async def purge_attachments(
             target_type="attachment",
             target_id=row.id,
         )
-    keys = [row.storage_key for row in rows]
-    if keys:
-        await jobs.enqueue(session, "storage.delete_blobs", keys=keys)
-    return keys
+    if rows:
+        await jobs.enqueue(session, "storage.purge")
+    return len(rows)
 
 
 async def usage(session: AsyncSession) -> StorageUsage:

@@ -53,7 +53,8 @@ Trusted callers (no principal: the caller decided the audience):
 * ``set_extracted_text(session, item_id, body, body_format=)``: store the text
   extracted from the file of an item (``syna.files``).
 * ``purge_item(session, item_id)`` / ``purge_expired(session, now=, limit=)``:
-  delete for good; the second is what a scheduler calls for the trash retention.
+  delete for good; the second is what the daily ``memory.purge_trash`` task calls
+  for the trash retention.
 * ``create_fact(session, None, origin=FactOrigin.AUTO, ...)``: a fact from an
   automation (see below).
 
@@ -82,7 +83,7 @@ On behalf of a caller (the principal's role, clearance and token limits apply):
 
 Inputs live in ``syna.memory.content`` (``SourceItem``, ``Author``,
 ``Provenance``), errors in ``syna.memory.errors`` (``ItemNotFound``,
-``RuleViolation``, ``Conflict``: ``HTTPException`` subclasses, so endpoints let
+``RuleViolation``, ``Conflict``, ``Forbidden``: ``HTTPException`` subclasses, so endpoints let
 them through and jobs catch them by type).
 
 Events

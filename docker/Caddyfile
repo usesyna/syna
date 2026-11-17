@@ -2,6 +2,16 @@
 {$SYNA_SITE_ADDRESS} {
 	# API, including the realtime WebSockets, and the MCP server.
 	handle /api/* {
+		# The same ceilings as the API (SYNA_REQUEST_MAX_MB, SYNA_UPLOAD_MAX_MB and
+		# SYNA_IMPORT_MAX_MB at their defaults): imports and multi-file uploads are larger.
+		@bulk path_regexp ^/api/v1/projects/[^/]+/(imports|files)$
+		request_body @bulk {
+			max_size 520MB
+		}
+		@other not path_regexp ^/api/v1/projects/[^/]+/(imports|files)$
+		request_body @other {
+			max_size 26MB
+		}
 		reverse_proxy api:8000
 	}
 	handle /mcp* {

@@ -174,9 +174,8 @@ async def restore_whiteboard(
 @router.post("/whiteboards/{whiteboard_id}/purge", status_code=status.HTTP_204_NO_CONTENT)
 async def purge_whiteboard(found: Purgeable, session: SessionDep) -> None:
     """Delete a trashed whiteboard for good, with the images uploaded for it."""
-    keys = await service.purge_whiteboard(session, found)
+    await service.purge_whiteboard(session, found)
     await session.commit()
-    await storage.delete_blobs(keys)
 
 
 @router.get("/projects/{project_id}/whiteboard-trash")

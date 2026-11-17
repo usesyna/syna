@@ -1,5 +1,6 @@
 """Pages over REST: the tree, confidentiality, moves, trash, content and revisions."""
 
+import asyncio
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -11,13 +12,14 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events
+from syna import events, jobs
+from syna.config import get_settings
 from syna.events import Event
 from syna.extensions import registry
-from syna.pages import document, service
+from syna.pages import document, service, tasks
 from syna.pages.models import Page, PageRevision
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 
 
 async def create(actor: Actor, project_id: str, title: str = "Page", **fields) -> dict:
@@ -369,6 +371,50 @@ async def test_lowering_is_explicit_previewed_and_audited(api: Api, world: World
     }
 
 
+async def raise_without_committing(db: AsyncSession, owner: Actor, page: dict, level: int) -> None:
+    """Raise a page in a transaction the test keeps open: it holds the lock of the tree."""
+    found = await service.get_page(db, owner.principal, uuid.UUID(page["id"]))
+    await service.change_level(
+        db, owner.principal, found, level, confirm_lowering=False, dry_run=False
+    )
+
+
+async def test_a_change_waiting_for_the_tree_is_checked_again_against_the_page_as_it_is_now(
+    world: World, db: AsyncSession
+) -> None:
+    page = await create(world.owner, world.general, "Plan", level_rank=0)
+    url = f"/pages/{page['id']}"
+    await raise_without_committing(db, world.owner, page, 30)
+
+    lowering = asyncio.create_task(
+        world.editor.client.put(f"{url}/level", json={"level_rank": 0, "confirm_lowering": True})
+    )
+    await wait_until_blocked(lowering)
+    await db.commit()
+
+    assert (await lowering).status_code == 404
+    assert await level_of(world.owner, page) == 30
+
+
+async def test_a_content_write_waiting_for_the_tree_is_checked_again(
+    world: World, db: AsyncSession
+) -> None:
+    page = await create(world.owner, world.general, "Plan", level_rank=0)
+    await raise_without_committing(db, world.owner, page, 30)
+
+    writing = asyncio.create_task(
+        world.editor.client.put(
+            f"/pages/{page['id']}/content", json={"base_version": 0, "text": "Overwritten"}
+        )
+    )
+    await wait_until_blocked(writing)
+    await db.commit()
+
+    assert (await writing).status_code == 404
+    content = (await world.owner.client.get(f"/pages/{page['id']}/content")).json()
+    assert (content["version"], content["text"]) == (0, "")
+
+
 async def test_audience_of_a_level_change_counts_only_who_reaches_the_project(
     world: World,
 ) -> None:
@@ -483,6 +529,38 @@ async def test_moving_to_another_project_needs_the_editor_role_in_both(
     other_root = await create(world.editor, world.general, "Elsewhere")
     wrong_parent = await world.editor.client.post(move, json={"parent_id": other_root["id"]})
     assert wrong_parent.status_code == 404
+
+
+async def test_a_subtree_with_pages_beyond_the_caller_stays_where_it_is(
+    api: Api, world: World
+) -> None:
+    lab = await api.create_project(world.owner, world.acme, "Lab")
+    team = await create(world.owner, world.general, "Team")
+    hidden = await create(
+        world.owner, world.general, "Layoffs", parent_id=team["id"], level_rank=30
+    )
+    url = f"/pages/{team['id']}"
+
+    moved = await world.editor.client.post(
+        f"{url}/move", json={"project_id": lab["id"], "parent_id": None}
+    )
+    trashed = await world.editor.client.delete(url)
+
+    assert (moved.status_code, trashed.status_code) == (403, 403)
+    assert "sub-pages you cannot access" in moved.json()["detail"]
+    assert "Layoffs" not in moved.text + trashed.text
+    stored = (await world.owner.client.get(f"/pages/{hidden['id']}")).json()
+    assert (stored["project_id"], stored["trashed_at"]) == (world.general, None)
+    # Inside the project the subtree can still be reordered: nobody gains access.
+    reordered = await world.editor.client.post(f"{url}/move", json={"parent_id": None})
+    assert reordered.status_code == 200
+    # Restore and purge take hidden pages along too.
+    assert (await world.owner.client.delete(url)).status_code == 204
+    restored = await world.editor.client.post(f"{url}/restore")
+    purged = await world.admin.client.post(f"{url}/purge")
+    assert (restored.status_code, purged.status_code) == (403, 403)
+    assert (await world.owner.client.get(f"/pages/{hidden['id']}")).json()["trashed_at"]
+    assert (await world.owner.client.post(f"{url}/purge")).status_code == 204
 
 
 async def test_pages_never_move_across_workspaces(world: World) -> None:
@@ -621,6 +699,30 @@ async def test_expired_trash_is_purged_by_the_scheduler_function(
     assert {event.workspace_id for event in received} == {uuid.UUID(world.acme)}
 
 
+async def test_the_trash_is_purged_on_a_schedule_after_the_retention_of_the_instance(
+    world: World, db: AsyncSession
+) -> None:
+    old = await create(world.editor, world.general, "Old")
+    await world.editor.client.delete(f"/pages/{old['id']}")
+    retention = timedelta(days=get_settings().trash_retention_days)
+    trash = (await world.editor.client.get(f"/projects/{world.general}/trash")).json()
+    assert (
+        datetime.fromisoformat(trash[0]["purge_at"])
+        - datetime.fromisoformat(trash[0]["trashed_at"])
+        == retention
+    )
+
+    await tasks.purge_trash.func()
+    assert (await db.scalars(select(Page.title))).all() == ["Old"]
+    await db.execute(update(Page).values(trashed_at=Page.trashed_at - retention))
+    await db.commit()
+    await tasks.purge_trash.func()
+
+    assert (await db.scalars(select(Page.title))).all() == []
+    jobs.load_tasks()
+    assert ("pages.purge_trash", "") in jobs.app.periodic_registry.periodic_tasks
+
+
 # --- Content over HTTP ------------------------------------------------------
 
 
@@ -719,6 +821,44 @@ async def test_revisions_belong_to_their_page_and_follow_its_access(world: World
     await world.owner.client.put(f"/pages/{page['id']}/level", json={"level_rank": 30})
     assert (await world.viewer.client.get(viewer_url)).status_code == 404
     assert (await world.admin.client.get(f"/pages/{page['id']}/revisions")).status_code == 404
+
+
+async def test_revisions_keep_the_level_the_page_had_when_they_were_kept(
+    api: Api, world: World
+) -> None:
+    page = await create(world.owner, world.general, "Merger", level_rank=30)
+    revisions = f"/pages/{page['id']}/revisions"
+    await write(world.owner, page, "Target: Initech at 40M")
+    secret = (await world.owner.client.post(revisions, json={})).json()
+    await world.owner.client.patch(f"/pages/{page['id']}", json={"title": "Plans"})
+    await write(world.owner, page, "Nothing to see")
+    lowered = await world.owner.client.put(
+        f"/pages/{page['id']}/level", json={"level_rank": 0, "confirm_lowering": True}
+    )
+    assert lowered.status_code == 200
+    public = (await world.owner.client.post(revisions, json={})).json()
+    capped, _ = await api.token(world.owner, max_level_rank=0)
+
+    for reader in (world.viewer.client, capped):
+        listed = await reader.get(revisions)
+        assert [revision["id"] for revision in listed.json()] == [public["id"]]
+        assert "Merger" not in listed.text
+        assert (await reader.get(f"{revisions}/{secret['id']}")).status_code == 404
+    assert len((await world.owner.client.get(revisions)).json()) == 2
+    # Who cannot read a revision cannot restore it either.
+    refused = await world.admin.client.post(f"{revisions}/{secret['id']}/restore")
+    assert refused.status_code == 404
+
+    restored = await world.owner.client.post(f"{revisions}/{secret['id']}/restore")
+
+    # The page goes back to the level of the revision: the old text never reaches more people.
+    assert restored.status_code == 201, restored.text
+    assert await level_of(world.owner, page) == 30
+    assert (await world.viewer.client.get(f"/pages/{page['id']}")).status_code == 404
+    change = (await api.audit(world.owner, world.acme, action="page.change_level"))[0]
+    assert (change["metadata"]["from"], change["metadata"]["to"]) == (0, 30)
+    content = (await world.owner.client.get(f"/pages/{page['id']}/content")).json()
+    assert content["text"] == "Target: Initech at 40M"
 
 
 async def test_automatic_revisions_keep_what_an_edit_replaces_at_most_every_ten_minutes(
