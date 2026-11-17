@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import ColumnElement, delete, or_, select, update
+from sqlalchemy import ColumnElement, and_, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -64,6 +64,7 @@ __all__ = [
     "report_item",
     "resolve_report",
     "restore_item",
+    "restrict_source_item",
     "review_fact",
     "set_audience",
     "set_extracted_text",
@@ -88,8 +89,17 @@ EDITABLE_FIELDS = frozenset({"title", "body", "url", "labels"})
 # --- Building blocks --------------------------------------------------------
 
 
+_IMPORT_VERBS = frozenset({"create", "update", "trash", "restore", "purge"})
+
+
 async def _emit(session: AsyncSession, verb: str, item: MemoryItem, **metadata: Any) -> None:
-    """Announce a change to an item. The metadata never carries content."""
+    """Announce a change to an item. The metadata never carries content.
+
+    What a connection imports, updates and removes outside a request (a sync, a
+    webhook, the purge of a removed connection) reaches the subscribers but not
+    the audit log: the connections domain audits each run once, with its totals.
+    Level and audience changes are always audited.
+    """
     await events.emit(
         session,
         f"memory_item.{verb}",
@@ -104,6 +114,9 @@ async def _emit(session: AsyncSession, verb: str, item: MemoryItem, **metadata: 
             "audience_id": item.audience_id,
             **metadata,
         },
+        audit=item.connection_id is None
+        or verb not in _IMPORT_VERBS
+        or events.request_context().user_id is not None,
     )
 
 
@@ -604,16 +617,31 @@ async def delete_source_item(
 ) -> int:
     """The source deleted an item: remove it with its descendants (by parent).
 
+    The children of a parent that was never stored (a channel, a page the
+    connection does not import) go too: they name it as ``parent_external_id``.
     By default they move to the trash, where they are hidden from every reader
     and purged after the retention; ``purge=True`` deletes them at once. Returns
     the number of rows affected, 0 when the external id is unknown.
     """
-    root = await _find_source(
-        session, (MemoryItem.connection_id == connection_id, MemoryItem.external_id == external_id)
+    roots = list(
+        await session.scalars(
+            select(MemoryItem.id)
+            .where(
+                MemoryItem.connection_id == connection_id,
+                or_(
+                    MemoryItem.external_id == external_id,
+                    and_(
+                        MemoryItem.parent_external_id == external_id,
+                        MemoryItem.parent_id.is_(None),
+                    ),
+                ),
+            )
+            .with_for_update()
+        )
     )
-    if root is None:
+    if not roots:
         return 0
-    item_ids = [root.id, *await _descendant_ids(session, [root.id])]
+    item_ids = [*roots, *await _descendant_ids(session, roots)]
     if purge:
         return await _purge(session, item_ids, "source_deleted")
     return await _trash(session, item_ids, TrashReason.SOURCE)
@@ -649,6 +677,25 @@ async def purge_connection_items(session: AsyncSession, connection_id: uuid.UUID
         select(MemoryItem.id).where(MemoryItem.connection_id == connection_id)
     )
     return await _purge(session, list(imported), "connection_removed")
+
+
+async def restrict_source_item(session: AsyncSession, item_id: uuid.UUID, level_rank: int) -> bool:
+    """The source now restricts an imported item: raise it to ``level_rank``.
+
+    For the connector engine. It only ever raises (lowering stays with
+    :func:`lower_level`); the facts derived from the item are raised with it.
+    Returns whether the level changed.
+    """
+    item = await session.get(MemoryItem, item_id, with_for_update=True)
+    if item is None or item.level_rank >= level_rank:
+        return False
+    previous, item.level_rank = item.level_rank, level_rank
+    await session.flush()
+    await _emit(
+        session, "raise_level", item, **{"from": previous, "to": level_rank}, cause="source"
+    )
+    await _raise_derived_facts(session, item)
+    return True
 
 
 async def ingest(

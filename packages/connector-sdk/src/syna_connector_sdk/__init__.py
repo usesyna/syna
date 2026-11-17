@@ -28,6 +28,7 @@ from .registry import ENTRY_POINT_GROUP, LoadFailure, Registry, load_connectors
 from .version import SDK_VERSION, __version__, is_compatible
 from .webhooks import (
     WebhookRequest,
+    WebhookResponse,
     WebhookResult,
     hmac_sha256,
     secrets_equal,
@@ -67,6 +68,7 @@ __all__ = [
     "UnsupportedOperationError",
     "WebhookRejectedError",
     "WebhookRequest",
+    "WebhookResponse",
     "WebhookResult",
     "__version__",
     "action",

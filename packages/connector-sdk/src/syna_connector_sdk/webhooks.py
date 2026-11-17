@@ -40,16 +40,33 @@ class WebhookRequest:
 
 
 @dataclass(frozen=True)
+class WebhookResponse:
+    """What the engine answers the sender instead of its usual acknowledgement.
+
+    For sources that expect a specific answer, such as the challenge of an
+    endpoint verification. Return it only after authenticating the request.
+    """
+
+    status_code: int = 200
+    body: bytes | str = b""
+    content_type: str = "text/plain"
+
+
+@dataclass(frozen=True)
 class WebhookResult:
     """Outcome of an authenticated request.
 
     ``delivery_id`` identifies the delivery in the source. The engine remembers the identifiers
     it has processed for the connection and drops a request that reuses one, so a replayed
     request has no effect. Return it whenever the source or the payload provides one.
+
+    ``response``, when set, is sent back to the source as it is; by default the
+    engine acknowledges the request itself.
     """
 
     events: tuple[ItemEvent, ...] = ()
     delivery_id: str | None = None
+    response: WebhookResponse | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "events", tuple(self.events))

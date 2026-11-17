@@ -317,6 +317,20 @@ async def test_deleting_by_external_id_takes_the_descendants(
     assert await service.delete_source_item(db, connection_id=github.id, external_id="x") == 0
 
 
+async def test_deleting_a_parent_never_stored_takes_its_children(
+    db: AsyncSession, github: Connection
+) -> None:
+    await github.upsert("message-1", parent_external_id="channel-1")
+    await github.upsert("reply-1", parent_external_id="message-1")
+    await github.upsert("message-2", parent_external_id="channel-2")
+
+    removed = await service.delete_source_item(db, connection_id=github.id, external_id="channel-1")
+    await db.commit()
+
+    assert removed == 2
+    assert set(await github.items()) == {"message-2"}
+
+
 async def test_deleting_with_purge_removes_the_rows(db: AsyncSession, github: Connection) -> None:
     await github.upsert("issue-1")
     await github.upsert("comment-1", parent_external_id="issue-1")

@@ -22,6 +22,11 @@ dependencies = [
     "python-multipart",
     "pyyaml",
     "sqlalchemy[asyncio]",
+    # Connectors: the SDK and the first-party connector packages of this workspace.
+    "syna-connector-github",
+    "syna-connector-jira",
+    "syna-connector-sdk",
+    "syna-connector-webhook",
     "uvicorn[standard]",
 ]
 
@@ -36,6 +41,12 @@ dev = [
     "pytest-asyncio",
     "ruff",
 ]
+
+[tool.uv.sources]
+syna-connector-github = { workspace = true }
+syna-connector-jira = { workspace = true }
+syna-connector-sdk = { workspace = true }
+syna-connector-webhook = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

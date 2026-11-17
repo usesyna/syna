@@ -403,6 +403,8 @@ async def handle_webhook(self, ctx, request: WebhookRequest) -> WebhookResult:
     )
 ```
 
+Some sources expect a specific answer, such as Slack echoing the `challenge` of its endpoint verification. Once the request is authenticated, return it in `WebhookResult(response=WebhookResponse(status_code=200, body=..., content_type="text/plain"))`: Syna sends it as it is instead of its usual acknowledgement, and still applies the events of the result.
+
 `handle_webhook` may make HTTP requests through `ctx.request`, for example to read the full object again when the payload carries only part of it, or to apply the restriction rule above. Verify the authenticity of the request first: never call the source because of an unverified payload. Stay fast, since the sender waits for the answer and may give up and resend: do a few requests at most, and leave bulk work to the next `pull`.
 
 In tests, `webhook_request(payload, secret=..., signature_header=...)` builds a signed request and `tester.webhook(request)` delivers it; delivering the same one twice yields no events the second time.
