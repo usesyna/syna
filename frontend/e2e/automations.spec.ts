@@ -188,7 +188,7 @@ test('a default rule, once edited, says so and can be restored', async () => {
 
 test('a labelling rule written as a sentence, tested, saved and seen at work', async () => {
   await page.goto(`/w/${WORKSPACE}/automations`)
-  await page.getByRole('link', { name: 'New rule' }).click()
+  await page.getByRole('banner').getByRole('link', { name: 'New rule' }).click()
   await expect(page.getByRole('heading', { name: 'New rule', level: 1 })).toBeVisible()
 
   const sentence = page.getByRole('region', { name: 'What it does' })
@@ -243,10 +243,36 @@ test('a labelling rule written as a sentence, tested, saved and seen at work', a
   await expect(runs).toContainText('Done')
   await expect(runs).toContainText('Read 1 · wrote 1')
   await expect(runs).toContainText('after a change in memory')
+  ids.labelRule = page.url().split('/').pop()!
 
   await page.goto(`/w/${WORKSPACE}/memories/${note.id}`)
   const tags = page.getByRole('list', { name: 'Labels' })
   await expect(tags).toContainText('billing')
+})
+
+test('the run history comes a page at a time, with older runs on request', async () => {
+  const rule = ids.labelRule
+  const first = await json<{ items: Record<string, unknown>[] }>(
+    await context.request.get(`/api/v1/automation-rules/${rule}/runs`),
+  )
+  const run = first.items[0]!
+  // The stack has too few runs to fill a page: the API's answer is cut in two.
+  const runsUrl = (url: URL) => url.pathname === `/api/v1/automation-rules/${rule}/runs`
+  await page.route(runsUrl, (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    return route.fulfill({
+      json: cursor
+        ? { items: [{ ...run, id: crypto.randomUUID() }], next_cursor: null }
+        : { items: [run], next_cursor: 'older' },
+    })
+  })
+  await page.goto(`/w/${WORKSPACE}/automations/${rule}`)
+  const runs = page.getByRole('list', { name: 'Run history' })
+  await expect(runs.getByRole('listitem')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Show older runs' }).click()
+  await expect(runs.getByRole('listitem')).toHaveCount(2)
+  await expect(page.getByRole('button', { name: 'Show older runs' })).toBeHidden()
+  await page.unroute(runsUrl)
 })
 
 test('a paused rule says why, and an admin takes it over', async ({ browser }) => {
