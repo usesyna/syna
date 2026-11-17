@@ -14,9 +14,9 @@ from .conftest import BACKEND_DIR
 
 
 def test_every_domain_is_discovered() -> None:
-    assert domains.names() == ["audit", "auth", "instance", "workspaces"]
+    assert domains.names() == ["audit", "auth", "instance", "memory", "workspaces"]
     assert len(domains.routers()) == 4
-    assert {"audit_events", "users", "instance_settings", "workspaces", "projects"} <= set(
+    assert {"audit_events", "users", "instance_settings", "memory_items", "projects"} <= set(
         Base.metadata.tables
     )
 

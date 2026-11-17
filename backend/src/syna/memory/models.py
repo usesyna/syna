@@ -1,0 +1,264 @@
+"""The unified memory: items, the evidence of facts and reports."""
+
+import enum
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from syna.db import Base, UpdatedAtMixin, string_enum
+
+
+class MemoryKind(enum.StrEnum):
+    SOURCE = "source"
+    FACT = "fact"
+    PAGE = "page"
+
+
+class FactOrigin(enum.StrEnum):
+    # Extracted by a model or written by an agent: labelled until a human verifies it.
+    AUTO = "auto"
+    MANUAL = "manual"
+
+
+class ReviewStatus(enum.StrEnum):
+    APPROVED = "approved"
+    PENDING = "pending"
+    REJECTED = "rejected"
+
+
+class TrashReason(enum.StrEnum):
+    USER = "user"
+    # Deleted in the source, or not seen by a full sync: seeing it again restores it.
+    SOURCE = "source"
+
+
+class ReportReason(enum.StrEnum):
+    WRONG = "wrong"
+    OUTDATED = "outdated"
+
+
+class ReportStatus(enum.StrEnum):
+    OPEN = "open"
+    RESOLVED = "resolved"
+    DISMISSED = "dismissed"
+
+
+class MemoryItem(UpdatedAtMixin, Base):
+    """One entry of the memory.
+
+    ``workspace_id`` is repeated next to ``project_id`` so the database
+    guarantees that an item, its project, its workspace and its level never
+    disagree. ``created_at`` and ``updated_at`` are the row's; the timestamps of
+    the source are ``source_created_at`` and ``source_updated_at``.
+    """
+
+    __tablename__ = "memory_items"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workspace_id", "project_id"],
+            ["projects.workspace_id", "projects.id"],
+            name="fk_memory_items_project",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["workspace_id", "level_rank"],
+            ["confidentiality_levels.workspace_id", "confidentiality_levels.rank"],
+            name="fk_memory_items_level",
+        ),
+        # Target of the composite foreign keys that keep parents, evidence and
+        # facts inside one project.
+        UniqueConstraint("project_id", "id"),
+        ForeignKeyConstraint(
+            ["project_id", "parent_id"],
+            ["memory_items.project_id", "memory_items.id"],
+            name="fk_memory_items_parent",
+            ondelete="SET NULL (parent_id)",
+        ),
+        # Connector upserts: one item per external id of a connection.
+        UniqueConstraint("connection_id", "external_id"),
+        # Ingest API: one item per external id, project and writer.
+        Index(
+            "uq_memory_items_ingest_external_id",
+            "project_id",
+            "source_type",
+            "created_by_user_id",
+            "external_id",
+            unique=True,
+            postgresql_where=text("connection_id IS NULL AND kind = 'source'"),
+        ),
+        # Page mirrors: one per page, whose id is the external id.
+        Index(
+            "uq_memory_items_page_external_id",
+            "external_id",
+            unique=True,
+            postgresql_where=text("kind = 'page'"),
+        ),
+        CheckConstraint(
+            "(kind = 'fact') = (origin IS NOT NULL) "
+            "AND (kind = 'fact') = (review_status IS NOT NULL)",
+            name="fact_fields",
+        ),
+        CheckConstraint("(trashed_at IS NULL) = (trash_reason IS NULL)", name="trash_fields"),
+        Index(None, "project_id", "occurred_at", "id"),
+        Index(None, "parent_id"),
+        # Children that arrived before their parent.
+        Index(
+            "ix_memory_items_unresolved_parent",
+            "connection_id",
+            "parent_external_id",
+            postgresql_where=text("parent_id IS NULL AND parent_external_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_memory_items_trashed_at",
+            "trashed_at",
+            postgresql_where=text("trashed_at IS NOT NULL"),
+        ),
+        Index(
+            "ix_memory_items_pending_review",
+            "project_id",
+            postgresql_where=text("review_status = 'pending'"),
+        ),
+    )
+
+    kind: Mapped[MemoryKind] = mapped_column(string_enum(MemoryKind, "kind"))
+    workspace_id: Mapped[uuid.UUID] = mapped_column()
+    project_id: Mapped[uuid.UUID] = mapped_column()
+    level_rank: Mapped[int] = mapped_column(Integer)
+
+    # Where it comes from: a connector key (github, jira, webhook), or ingest,
+    # manual, mcp, automation, page.
+    source_type: Mapped[str] = mapped_column(String(32))
+    # No foreign key yet: the connections table belongs to a later change.
+    connection_id: Mapped[uuid.UUID | None] = mapped_column()
+    external_id: Mapped[str | None] = mapped_column(String(512))
+    url: Mapped[str | None] = mapped_column(String(2048))
+    item_type: Mapped[str] = mapped_column(String(64))
+
+    title: Mapped[str | None] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text, server_default="")
+    body_format: Mapped[str] = mapped_column(String(16), server_default="markdown")
+    summary: Mapped[str | None] = mapped_column(Text)
+    author_name: Mapped[str | None] = mapped_column(String(255))
+    author_external_id: Mapped[str | None] = mapped_column(String(255))
+    author_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    labels: Mapped[list[str]] = mapped_column(ARRAY(String(120)), server_default=text("'{}'"))
+    # ``metadata`` is reserved on declarative classes, hence the attribute name.
+    meta: Mapped[dict[str, Any]] = mapped_column(
+        "metadata", JSONB, server_default=text("'{}'::jsonb")
+    )
+
+    # When it happened in the source: what lists sort and filter by.
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    source_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    source_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    # Last time a sync or a webhook emitted the item: what a sweep compares.
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    parent_id: Mapped[uuid.UUID | None] = mapped_column()
+    # Kept so that a parent arriving after its children can adopt them.
+    parent_external_id: Mapped[str | None] = mapped_column(String(512))
+
+    # Who wrote the row into the memory, as opposed to the author in the source.
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    # Kept after the token is revoked, like the audit log does.
+    created_by_token_id: Mapped[uuid.UUID | None] = mapped_column()
+    client_name: Mapped[str | None] = mapped_column(String(120))
+
+    trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    trash_reason: Mapped[TrashReason | None] = mapped_column(
+        string_enum(TrashReason, "trash_reason")
+    )
+
+    # Facts only.
+    origin: Mapped[FactOrigin | None] = mapped_column(string_enum(FactOrigin, "origin"))
+    review_status: Mapped[ReviewStatus | None] = mapped_column(
+        string_enum(ReviewStatus, "review_status")
+    )
+    verified: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    verified_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The content of some evidence is no longer what the fact was derived from.
+    evidence_changed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Some evidence was purged: set on the manual and verified facts that outlive it.
+    evidence_lost: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+
+
+class FactEvidence(Base):
+    """A fact was derived from a source or page item.
+
+    ``project_id`` belongs to both foreign keys: evidence of another project
+    cannot be stored.
+    """
+
+    __tablename__ = "memory_fact_evidence"
+    __table_args__ = (
+        UniqueConstraint("fact_id", "source_id"),
+        ForeignKeyConstraint(
+            ["project_id", "fact_id"],
+            ["memory_items.project_id", "memory_items.id"],
+            name="fk_memory_fact_evidence_fact",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "source_id"],
+            ["memory_items.project_id", "memory_items.id"],
+            name="fk_memory_fact_evidence_source",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("fact_id <> source_id", name="not_itself"),
+        Index(None, "source_id"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column()
+    fact_id: Mapped[uuid.UUID] = mapped_column()
+    source_id: Mapped[uuid.UUID] = mapped_column()
+    # Content hash of the evidence when the fact was derived, or last verified.
+    content_hash: Mapped[str] = mapped_column(String(64))
+
+
+class MemoryReport(Base):
+    """A reader says an item is wrong or outdated; editors see it in the review inbox."""
+
+    __tablename__ = "memory_reports"
+
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("memory_items.id", ondelete="CASCADE"), index=True
+    )
+    reporter_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    reason: Mapped[ReportReason] = mapped_column(string_enum(ReportReason, "reason"))
+    note: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[ReportStatus] = mapped_column(
+        string_enum(ReportStatus, "status"), server_default=ReportStatus.OPEN.value
+    )
+    resolved_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
