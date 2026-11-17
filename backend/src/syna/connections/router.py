@@ -12,7 +12,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import Capability, ConnectorError, WebhookRequest
 
-from syna import jobs, permissions
+from syna import errors, jobs, permissions
 from syna import status as status_page
 from syna.auth.principal import PrincipalDep
 from syna.connections import engine, registry, service, tasks
@@ -47,6 +47,7 @@ from syna.connections.schemas import (
     WebhookDeliveryOut,
 )
 from syna.db import SessionDep
+from syna.errors import ApiError
 
 router = APIRouter(tags=["connections"])
 logger = logging.getLogger("syna.connections")
@@ -432,8 +433,6 @@ async def keep_restricted_item(
 
 # --- Webhooks ---------------------------------------------------------------
 
-_NOT_FOUND = {"detail": "Not found"}
-
 
 async def _read_body(request: Request) -> bytes | None:
     """The body, or None when it is larger than the limit."""
@@ -452,14 +451,16 @@ async def _read_body(request: Request) -> bytes | None:
     "/hooks/{hook_id}",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=WebhookAck,
-    responses={404: {"description": "No connection receives webhooks at this address."}},
+    responses=errors.responses(401, 404, 413, 422),
 )
 async def receive_webhook(hook_id: str, request: Request, session: SessionDep) -> Response:
     """Public endpoint where a source pushes its changes. Authenticated by the connector
     (signature or shared secret); the work happens in the background."""
     body = await _read_body(request)
     if body is None:
-        return JSONResponse({"detail": "The request is too large"}, status_code=413)
+        raise ApiError(
+            status.HTTP_413_CONTENT_TOO_LARGE, "webhook.too_large", "The request is too large"
+        )
     connection = await session.scalar(
         select(Connection).where(
             Connection.hook_id == hook_id,
@@ -467,7 +468,7 @@ async def receive_webhook(hook_id: str, request: Request, session: SessionDep) -
         )
     )
     if connection is None or not engine.has_capability(connection, Capability.WEBHOOK):
-        return JSONResponse(_NOT_FOUND, status_code=404)
+        raise ApiError(status.HTTP_404_NOT_FOUND, "webhook.not_found", "Not found")
     webhook = WebhookRequest(
         body=body, headers=dict(request.headers), query=dict(request.query_params)
     )
@@ -475,12 +476,21 @@ async def receive_webhook(hook_id: str, request: Request, session: SessionDep) -
         received = await engine.receive_webhook(session, connection, webhook)
     except ConnectorError as exc:
         await session.commit()
-        code = getattr(exc, "status_code", status.HTTP_422_UNPROCESSABLE_CONTENT)
-        return JSONResponse({"detail": problem_of(exc).message}, status_code=code)
+        problem = problem_of(exc)
+        raise ApiError(
+            getattr(exc, "status_code", status.HTTP_422_UNPROCESSABLE_CONTENT),
+            "webhook.rejected",
+            problem.message,
+            params={"reason": problem.code.value},
+        ) from None
     except Exception as exc:
         await session.commit()
         problem_of(exc)  # Logs it.
-        return JSONResponse({"detail": "The request could not be processed"}, status_code=500)
+        raise ApiError(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "webhook.failed",
+            "The request could not be processed",
+        ) from None
     if received.delivery is not None:
         await jobs.enqueue(
             session,

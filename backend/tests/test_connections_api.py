@@ -668,7 +668,11 @@ async def test_a_bad_signature_is_refused_and_recorded(
     )
 
     assert response.status_code == 401
-    assert response.json() == {"detail": "The signature does not match."}
+    assert response.json() == {
+        "detail": "The signature does not match.",
+        "code": "webhook.rejected",
+        "params": {"reason": "webhook_rejected"},
+    }
     [delivery] = await db.scalars(select(WebhookDelivery))
     assert (delivery.status, delivery.events) == (DeliveryStatus.REJECTED, None)
     assert await items_of(db, connection["id"]) == {}
@@ -688,7 +692,10 @@ async def test_unknown_hooks_and_oversized_bodies_reveal_nothing(
     monkeypatch.setattr(router, "MAX_WEBHOOK_BYTES", 10)
     too_large = await anonymous.post("/hooks/nothing-here", content=body, headers=signed(body))
 
-    assert (unknown.status_code, unknown.json()) == (404, {"detail": "Not found"})
+    assert (unknown.status_code, unknown.json()) == (
+        404,
+        {"detail": "Not found", "code": "webhook.not_found", "params": {}},
+    )
     assert (not_active.status_code, not_active.text) == (404, unknown.text)
     assert too_large.status_code == 413
     assert await db.scalar(select(func.count()).select_from(WebhookDelivery)) == 0
