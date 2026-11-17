@@ -11,6 +11,7 @@ Functions add and flush; the caller commits. Every function that takes a
 Anything else is "not found", so a connection never reveals that it exists.
 """
 
+import asyncio
 import secrets as random_tokens
 import uuid
 from collections import Counter
@@ -22,9 +23,9 @@ from typing import Any, Literal
 import httpx
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from syna_connector_sdk import Capability, Connector, Estimate, Resource, Target
+from syna_connector_sdk import Capability, Connector, Estimate, Resource, Target, TransientError
 
 from syna import events, jobs, permissions
 from syna.audiences.models import AudienceMember
@@ -80,6 +81,7 @@ __all__ = [
     "list_unrestricted",
     "pause_connection",
     "preview_audience",
+    "reads_everything",
     "request_sync",
     "resume_connection",
     "retry_connection",
@@ -94,6 +96,9 @@ MAX_SYNC_INTERVAL = 7 * 24 * 60
 DEFAULT_SYNC_INTERVAL = 60
 #: Rough pace of a first import, to tell an admin how long it takes.
 ITEMS_PER_MINUTE = 500
+#: Longest an action may take in the source. The items it changes stay locked meanwhile, so a
+#: change of their level waits for it, never longer than this.
+ACTION_TIMEOUT_SECONDS = 30
 
 
 def _not_found() -> HTTPException:
@@ -872,10 +877,11 @@ async def run_action(
     must see the connection (so read at its level; the owner for a personal
     one) and edit its target project. An action that changes an existing
     object also needs a caller who can read the item imported for it (see
-    :func:`_require_target`). Every attempt that reaches the connector is
-    audited (``connection.run_action``); a failure raises ``ConnectionFailure``
-    carrying the problem, after the failure event is emitted, so the caller
-    commits before letting it through.
+    :func:`_require_target`); that item stays locked until the caller commits,
+    and the source has ``ACTION_TIMEOUT_SECONDS`` to finish. Every attempt that
+    reaches the connector is audited (``connection.run_action``); a failure
+    raises ``ConnectionFailure`` carrying the problem, after the failure event is
+    emitted, so the caller commits before letting it through.
     """
     connection = await get_connection(session, principal, connection_id)
     await permissions.require_project_access(session, principal, connection.project_id, Role.EDITOR)
@@ -895,10 +901,14 @@ async def run_action(
         raise _invalid(describe_validation(exc)) from None
     await _require_target(session, principal, connection, spec.targets(payload))
     try:
-        async with engine.connection_context(connection, transport=transport) as (connector, ctx):
-            output = await connector.run_action(ctx, name, payload)
+        async with asyncio.timeout(ACTION_TIMEOUT_SECONDS):
+            async with engine.connection_context(connection, transport=transport) as (
+                connector,
+                ctx,
+            ):
+                output = await connector.run_action(ctx, name, payload)
     except Exception as exc:
-        problem = problem_of(exc)
+        problem = problem_of(_late() if isinstance(exc, TimeoutError) else exc)
         await _emit(
             session,
             "run_action",
@@ -910,6 +920,13 @@ async def run_action(
         raise ConnectionFailure(problem) from None
     await _emit(session, "run_action", connection, action=name)
     return output.model_dump(mode="json")
+
+
+def _late() -> TransientError:
+    return TransientError(
+        "The source did not answer in time.",
+        fix="Check in the source whether the change was made before trying again.",
+    )
 
 
 def _target_not_found() -> ApiError:
@@ -946,15 +963,22 @@ async def _require_target(
 
     Not imported and not readable are the same answer, given before the source
     is asked anything, so an action never reveals what the caller cannot see.
+    The matched items are locked (``FOR SHARE``) before they are checked and stay
+    locked until the caller's transaction ends: a raise of their level waiting
+    for the lock is applied after the action, and one that got there first is
+    seen by the check.
     """
     if not targets:
         return
     found = list(
         await session.scalars(
-            select(MemoryItem.id).where(
+            select(MemoryItem.id)
+            .where(
                 MemoryItem.connection_id == connection.id,
                 or_(*(_matches(target) for target in targets)),
             )
+            .order_by(MemoryItem.id)
+            .with_for_update(read=True)
         )
     )
     if not found:
@@ -1060,6 +1084,21 @@ def health_sentence(connection: Connection) -> str:
     if connection.last_success_at is None:
         return "Waiting for the first import."
     return "Up to date."
+
+
+async def reads_everything(
+    session: AsyncSession, principal: Principal, connection: Connection
+) -> bool:
+    """Whether the caller reads whatever the connection may import, the items its source
+    restricts included (kept at the top level of the workspace).
+
+    Only they see totals and source ids in its history: those count and name items
+    others may not know exist. The audience is checked when the connection is loaded.
+    """
+    access = await permissions.get_project_access(session, principal, connection.project_id)
+    if access is None:
+        return False
+    return access.clearance_rank >= await engine.top_level_rank(session, connection.workspace_id)
 
 
 async def item_counts(
@@ -1171,8 +1210,11 @@ async def _check_owners(session: AsyncSession, event: events.Event) -> None:
     """A change of role, clearance or project access: owners who can no longer feed their
     personal connections see them paused, once the change is committed.
 
-    Until then, pulls and webhook deliveries check the owner themselves. A workspace that
-    starts requiring two-step verification checks every owner in it.
+    In the transaction of the change, the syncs running for the connections concerned
+    lose their lease, so they stop before their next write and commit nothing more; the
+    next sync checks the owner when it starts, like pulls and webhook deliveries do until
+    the job has run. A workspace that starts requiring two-step verification checks
+    every owner in it.
     """
     if event.workspace_id is None or event.target_id is None:
         return
@@ -1184,6 +1226,20 @@ async def _check_owners(session: AsyncSession, event: events.Event) -> None:
         user_id, project_id = event.target_id, None
     else:
         user_id, project_id = event.metadata.get("user_id"), event.target_id
+    running = update(Connection).where(
+        Connection.workspace_id == event.workspace_id,
+        Connection.owner_id.is_not(None),
+        Connection.lease_token.is_not(None),
+    )
+    if user_id is not None:
+        running = running.where(Connection.owner_id == uuid.UUID(str(user_id)))
+    if project_id is not None:
+        running = running.where(Connection.project_id == uuid.UUID(str(project_id)))
+    await session.execute(
+        running.values(lease_token=None, lease_until=None).execution_options(
+            synchronize_session=False
+        )
+    )
     await jobs.enqueue(
         session,
         tasks.check_owners,

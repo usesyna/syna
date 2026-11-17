@@ -19,7 +19,7 @@ from pycrdt import Doc, XmlElement, XmlFragment
 
 from syna.automations.origin import rule_writes
 from syna.pages import document
-from syna.pages.realtime import PageGone, rooms
+from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
 
 type Json = dict[str, Any]
 
@@ -27,7 +27,7 @@ BLOCK = "livingBlock"
 CONTAINER = "blockContainer"
 GROUP = "blockGroup"
 
-WriteOutcome = Literal["written", "unchanged", "missing", "gone"]
+WriteOutcome = Literal["written", "unchanged", "missing", "gone", "too_large"]
 
 
 # --- Content ----------------------------------------------------------------
@@ -203,6 +203,8 @@ async def _write(page_id: uuid.UUID, change: Any) -> Any:
         await rooms.write(page_id, apply, store_context=rule_writes)
     except PageGone:
         return "gone"
+    except DocumentTooLarge:
+        return "too_large"
     return outcome
 
 

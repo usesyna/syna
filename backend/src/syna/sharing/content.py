@@ -18,7 +18,9 @@ what is served.
   removed; attachments keep a link (through the token) only when they qualify,
   otherwise their address is emptied. Only the node types and marks of the
   editor (:data:`NODE_TYPES`, :data:`MARK_TYPES`) go through: anything else is
-  dropped with its content, an unknown mark is dropped from its text. A link or
+  dropped with its content, an unknown mark is dropped from its text. A living
+  block is left out with everything it holds: it is derived from memory that
+  the page's signed-in readers can open, never for anonymous readers. A link or
   a media address goes through only with an ``http``, ``https`` or ``mailto``
   scheme (a link mark keeps nothing but its ``href``); any other address is
   emptied and a link without a safe address keeps only its text.
@@ -53,6 +55,9 @@ PERSON_PLACEHOLDER = "personPlaceholder"
 PLACEHOLDERS = (CITATION_PLACEHOLDER, MENTION_PLACEHOLDER, PERSON_PLACEHOLDER)
 
 _ATTACHMENT_URL = re.compile(r"/api/v1/attachments/([0-9a-fA-F-]{36})/content")
+
+# The block an automation rule keeps up to date (see "Living blocks" in syna.pages.document).
+LIVING_BLOCK = "livingBlock"
 
 # What the public reader may receive: the nodes and marks of the editor.
 NODE_TYPES = frozenset(
@@ -151,6 +156,11 @@ def attachment_ids(snapshot: Any) -> set[uuid.UUID]:
             if isinstance(value, str):
                 found.update(filter(None, map(_uuid, _ATTACHMENT_URL.findall(value))))
     return found
+
+
+def living_blocks(snapshot: Any) -> int:
+    """How many living blocks a page holds: a public link leaves them out."""
+    return sum(1 for node in _nodes(snapshot) if node.get("type") == LIVING_BLOCK)
 
 
 def mentioned_users(snapshot: Any) -> set[uuid.UUID]:
@@ -261,7 +271,7 @@ def _node(node: Json, context: _Context) -> Json | None:
         if name and name.casefold() in context.text:
             return {"type": "text", "text": name}
         return {"type": PERSON_PLACEHOLDER}
-    if node_type not in NODE_TYPES:
+    if node_type not in NODE_TYPES or _holds_living_block(node):
         return None
     result: Json = {"type": node_type}
     if node_type == "text":
@@ -278,6 +288,14 @@ def _node(node: Json, context: _Context) -> Json | None:
         if kept:
             result["content"] = kept
     return result
+
+
+def _holds_living_block(node: Json) -> bool:
+    """A block whose content is a living block: its nested blocks are the derived content."""
+    content = node.get("content")
+    return isinstance(content, list) and any(
+        isinstance(child, dict) and child.get("type") == LIVING_BLOCK for child in content
+    )
 
 
 def placeholders(content: Json | None) -> dict[str, int]:

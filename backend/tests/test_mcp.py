@@ -11,6 +11,7 @@ from mcp.shared.exceptions import MCPError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import permissions
 from syna.auth.models import PersonalAccessToken
 from syna.config import get_settings
 from syna.mcp import content
@@ -129,6 +130,20 @@ async def test_host_and_origin_are_checked(api: Api, world: World) -> None:
     assert (await post(value, Host="localhost:8072")).status_code == 200
 
 
+async def test_a_bearer_request_is_exempt_from_the_cross_site_rule(api: Api, world: World) -> None:
+    """A browser never adds a bearer token by itself: a session cookie beside it is no risk."""
+    cookie = world.editor.client.cookies.get("syna_session")
+    assert cookie
+    cross_site = {"Cookie": f"syna_session={cookie}", "Sec-Fetch-Site": "cross-site"}
+
+    with_token = await post(await token(api, world.editor), **cross_site)
+    assert with_token.status_code == 200, with_token.text
+
+    without_token = await post(**cross_site)
+    assert without_token.status_code == 403
+    assert without_token.json()["code"] == "auth.cross_site_request"
+
+
 async def test_rate_limit_per_token(
     api: Api, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -200,6 +215,44 @@ async def test_calls_are_counted_per_token(api: Api, world: World, db: AsyncSess
     assert pat.last_used_at is not None
     listed = (await world.editor.client.get("/auth/tokens")).json()
     assert listed[0]["mcp_calls"] == 2
+
+
+async def test_no_tool_reaches_a_privilege_path(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tools never grant a privilege nor weaken a protection, even with the owner's token."""
+    reached: list[uuid.UUID | None] = []
+    guard = permissions.ensure_browser_session
+
+    def recording(principal) -> None:
+        reached.append(principal.token_id)
+        guard(principal)
+
+    monkeypatch.setattr(permissions, "ensure_browser_session", recording)
+    item = await note(db, world.owner, world.general, "Pump maintenance", "Replace the seals")
+    since = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    async with connect(await token(api, world.owner)) as client:
+        listed = {tool.name for tool in (await client.list_tools()).tools}
+        page = await ok(client, "create_page", project_id=world.general, title="Pumps")
+        page_id = page.data["page"]["id"]
+        calls = {
+            "list_workspaces": {},
+            "list_projects": {"workspace_id": world.acme},
+            "search": {"query": "pump"},
+            "get_memory_item": {"id": str(item.id)},
+            "list_pages": {"project_id": world.general},
+            "get_page": {"id": page_id},
+            "find_related": {"id": str(item.id)},
+            "recent_changes": {"since": since},
+            "ask": {"question": "How are the pumps maintained?"},
+            "create_note": {"project_id": world.general, "text": "Check the seals"},
+            "add_fact": {"project_id": world.general, "text": "Seals last a year."},
+            "update_page": {"id": page_id, "markdown": "More.", "mode": "append"},
+        }
+        assert listed == set(calls) | {"create_page"}
+        for name, arguments in calls.items():
+            await call(client, name, **arguments)
+    assert reached == []
 
 
 # --- Reading ----------------------------------------------------------------
@@ -515,3 +568,24 @@ async def test_update_page_merges_what_another_process_wrote(
     await rooms.flush(page_id)
     text = await db.scalar(select(Page.content_text).where(Page.id == page_id))
     assert text.split("\n") == ["One", "Two", "Three"]
+
+
+async def test_update_page_keeps_the_document_within_its_limit(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Editors' own updates are held to the limit: a write from an agent cannot exceed it."""
+    monkeypatch.setattr(get_settings(), "realtime_max_document_bytes", 4_000)
+    async with connect(await token(api, world.editor)) as client:
+        page = (
+            await ok(client, "create_page", project_id=world.general, title="Log", markdown="One")
+        ).data["page"]
+        refused = await call(
+            client, "update_page", id=page["id"], markdown="word " * 2_000, mode="append"
+        )
+        appended = await ok(client, "update_page", id=page["id"], markdown="Two", mode="append")
+
+    assert refused.error["code"] == "page.too_large"
+    assert appended.data["page"]["version"] == page["version"] + 1
+    await rooms.flush(uuid.UUID(page["id"]))
+    text = await db.scalar(select(Page.content_text).where(Page.id == uuid.UUID(page["id"])))
+    assert text.split("\n") == ["One", "Two"]

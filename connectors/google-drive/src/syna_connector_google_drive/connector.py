@@ -7,7 +7,9 @@ cursor, and re-walk a folder only when it was renamed, moved or had its access c
 Every file names its folder as its parent, and the cursor keeps the parent of every folder
 below the chosen ones (folders only, never files). A folder trashed, moved out, deleted or no
 longer visible is then removed with all the folders below it, and the engine removes the
-files they hold, without listing them: the source may no longer allow it.
+files they hold, without listing them: the source may no longer allow it. A chosen folder that
+can no longer be read, or that is no longer chosen, is removed the same way before the position
+moves on; it is imported again from scratch if it comes back.
 """
 
 import hashlib
@@ -117,7 +119,7 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
             return CheckResult.success(f"{who} Choose the folders or shared drives to import.")
         roots, problems = await self._roots(ctx)
         if problems:
-            return CheckResult.from_error(problems[0])
+            return CheckResult.from_error(next(iter(problems.values())))
         count = "1 folder" if len(roots) == 1 else f"{len(roots)} folders"
         return CheckResult.success(f"{who} {count} can be read.")
 
@@ -165,7 +167,7 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
     async def estimate(self, ctx: DriveContext) -> Estimate:
         roots, problems = await self._roots(ctx)
         if problems:
-            raise problems[0]
+            raise next(iter(problems.values()))
         fields = "nextPageToken,files(id,mimeType,name,driveId,inheritedPermissionsDisabled)"
         queue = [root.entry() for root in roots.values()]
         count, spent, token = 0, 0, None
@@ -204,6 +206,14 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
         }
         if "walk" in stored:
             state["walk"] = stored["walk"]
+        # Chosen folders walked before that can no longer be read, or are no longer chosen:
+        # what was imported from them goes before anything else is saved.
+        lost = [root for root in stored.get("roots", []) if root not in roots]
+        for root in lost:
+            gone = _forget(state, root)
+            for removed in gone:
+                yield ItemDelete(removed)
+            _unqueue(state, set(gone))
         for root in roots.values():
             if root.id in state["roots"]:
                 continue
@@ -227,7 +237,10 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
             async for event in self._changes(ctx, feed, roots, state, found):
                 yield event
         if problems:
-            raise problems[0]
+            folder_id, problem = next(iter(problems.items()))
+            if folder_id in lost:
+                raise _removed(problem)
+            raise problem
 
     async def _walk(self, ctx: DriveContext, state: dict[str, Any]) -> AsyncIterator[Event]:
         """List the folders queued in the cursor, saving the position after every page."""
@@ -475,15 +488,15 @@ class GoogleDriveConnector(Connector[DriveConfig, DriveSecrets]):
             current = parent
         return None
 
-    async def _roots(self, ctx: DriveContext) -> tuple[dict[str, _Root], list[ConnectorError]]:
+    async def _roots(self, ctx: DriveContext) -> tuple[dict[str, _Root], dict[str, ConnectorError]]:
         """The chosen folders that can be read, and the problem with each of the others."""
         roots: dict[str, _Root] = {}
-        problems: list[ConnectorError] = []
+        problems: dict[str, ConnectorError] = {}
         for folder_id in ctx.config.folders:
             try:
                 root = await self._root(ctx, folder_id)
             except PermissionLostError as error:
-                problems.append(error)
+                problems[folder_id] = error
                 continue
             roots[root.id] = root
         return roots, problems
@@ -605,6 +618,27 @@ def _forget(state: dict[str, Any], removed: str) -> list[str]:
         state["parents"].pop(current, None)
         queue.extend(below.get(current, []))
     return gone
+
+
+def _unqueue(state: dict[str, Any], gone: set[str]) -> None:
+    """Folders still to walk below removed ones are not walked."""
+    walk = state.get("walk")
+    if walk is None:
+        return
+    if walk["queue"] and walk["queue"][0]["id"] in gone:
+        walk["page"] = None
+    walk["queue"] = [entry for entry in walk["queue"] if entry["id"] not in gone]
+    if not walk["queue"]:
+        del state["walk"]
+
+
+def _removed(problem: ConnectorError) -> PermissionLostError:
+    """The problem with a chosen folder whose imported files were just removed."""
+    return PermissionLostError(
+        f"{problem.message} What Syna had imported from it was removed from Syna; it is "
+        "imported again once the folder can be read.",
+        fix=problem.fix,
+    )
 
 
 def _location(entry: Entry) -> Location:

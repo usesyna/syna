@@ -1,17 +1,19 @@
 """Database rows: values, concurrency, order, lifecycle, bulk changes, relations and rollups."""
 
+import asyncio
 import time
 import tracemalloc
 import uuid
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
 from syna.databases import rows as rows_service
 from syna.events import Event
 
-from .conftest import World
+from .conftest import World, wait_until_blocked
 from .database_support import (
     add_property,
     create_database,
@@ -370,6 +372,34 @@ async def test_two_way_relations_stay_consistent(world: World) -> None:
     await world.editor.client.post(f"/databases/{tasks['id']}/properties/{relation['id']}/restore")
     restored = (await get_row(world.editor, task))["values"][relation["id"]]
     assert sorted(item["title"] for item in restored) == ["Alpha", "Beta"]
+
+
+async def test_a_request_chosen_to_end_a_deadlock_answers_a_retryable_conflict(
+    world: World, db: AsyncSession
+) -> None:
+    projects, tasks, relation, _ = await two_databases(world)
+    alpha = await create_row(world.editor, projects, "Alpha")
+    task = await create_row(world.editor, tasks, "Task")
+    # Another transaction holds the related row, as a type change of the other side does.
+    await db.execute(
+        text("SELECT 1 FROM database_rows WHERE id = :id FOR UPDATE"), {"id": alpha["id"]}
+    )
+
+    linking = asyncio.create_task(
+        world.editor.client.patch(
+            f"/database-rows/{task['id']}",
+            json={"base_version": 0, "values": {relation["id"]: [alpha["id"]]}},
+        )
+    )
+    await wait_until_blocked(linking)
+    # ... and then waits for the database of the row being written: a deadlock.
+    await db.execute(text("SELECT 1 FROM databases WHERE id = :id FOR UPDATE"), {"id": tasks["id"]})
+    response = await linking
+    await db.rollback()
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "database.conflict"
+    assert (await get_row(world.editor, task))["version"] == 0
 
 
 async def test_relations_only_point_to_rows_of_the_related_database(world: World) -> None:

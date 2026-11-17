@@ -37,7 +37,7 @@ from syna.pages import document
 from syna.pages import references as page_references
 from syna.pages import service as pages
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
-from syna.pages.realtime import PageGone, VersionConflict, rooms
+from syna.pages.realtime import DocumentTooLarge, PageGone, VersionConflict, rooms
 from syna.permissions import Principal, Role
 from syna.search import service as search_service
 from syna.search.text import SnippetPart
@@ -1355,6 +1355,8 @@ async def update_page(call: Call, args: UpdatePage) -> Outcome:
             f"{conflict.version}. Read it again with get_page before writing.",
             current_version=conflict.version,
         ) from None
+    except DocumentTooLarge as too_large:
+        raise ToolError("page.too_large", f"The page would be too large: {too_large}") from None
     except PageGone:
         raise ToolError("page.not_found", "Page not found") from None
     if args.title is not None:

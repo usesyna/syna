@@ -304,7 +304,7 @@ async def get_turn(
 async def forget_item(session: AsyncSession, item_id: uuid.UUID) -> None:
     """Blank what saved turns kept of a purged item: its excerpts and the answers built on it.
 
-    The turn stays, with the question; showing it gives a "removed" placeholder.
+    The turn stays, with the question; showing it gives a "restricted" placeholder.
     """
     await forget_items(session, [item_id])
 

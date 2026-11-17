@@ -334,7 +334,7 @@ class AutomationRunOut(BaseModel):
         description=(
             "Reason to count: confidentiality (above the external processing ceiling), "
             "no_access, conditions, unchanged, duplicate, rejected_output, too_short, "
-            "budget, waiting_for_model, page_unavailable."
+            "budget, waiting_for_model, page_unavailable, connection_paused."
         )
     )
     model_calls: int

@@ -102,11 +102,17 @@ def periodic_tasks() -> None:
 
 
 @pytest.fixture(autouse=True)
-async def _clean_state(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[None]:
+def _no_periodic_tasks(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Workers started by a test defer no periodic task unless it requests ``periodic_tasks``.
+
+    Its own fixture, so that a module overriding ``_clean_state`` keeps it.
+    """
     if "periodic_tasks" not in request.fixturenames:
         monkeypatch.setattr(Worker, "_periodic_deferrer", _no_periodic_deferrer)
+
+
+@pytest.fixture(autouse=True)
+async def _clean_state() -> AsyncIterator[None]:
     async with engine.begin() as conn:
         await conn.execute(text(f"TRUNCATE {', '.join(_JOB_TABLES)} CASCADE"))
     yield
@@ -141,7 +147,13 @@ async def wait_until_blocked(task: asyncio.Task) -> None:
     deadline = time.monotonic() + 5
     async with engine.connect() as conn:
         while not task.done() and time.monotonic() < deadline:
-            waiting = await conn.scalar(text("SELECT count(*) FROM pg_locks WHERE NOT granted"))
+            # Only sessions of the test database: other suites may share the server.
+            waiting = await conn.scalar(
+                text(
+                    "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
+                    "WHERE NOT l.granted AND a.datname = current_database()"
+                )
+            )
             await conn.rollback()
             if waiting:
                 return

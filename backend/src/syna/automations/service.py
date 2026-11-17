@@ -424,6 +424,7 @@ async def take_ownership(
     """An admin makes the rule run with their access, for instance when its owner left."""
     rule = (await get_rule(session, principal, rule_id)).rule
     await permissions.require_workspace_access(session, principal, rule.workspace_id, Role.ADMIN)
+    await _require_could_create(session, principal, rule)
     previous = rule.owner_id
     rule.owner_id = principal.user_id
     if rule.pause_code in (engine.PAUSE_OWNER, engine.PAUSE_TWO_STEP):
@@ -431,6 +432,24 @@ async def take_ownership(
     await session.flush()
     await _emit(session, "take_ownership", rule, previous_owner_id=previous)
     return rule
+
+
+async def _require_could_create(
+    session: AsyncSession, principal: Principal, rule: AutomationRule
+) -> None:
+    """The rule runs with its new owner's access: they must be able to create it as it is."""
+    if rule.project_id is not None:
+        await permissions.require_project_access(session, principal, rule.project_id, Role.EDITOR)
+    definition = engine.definition_of(rule)
+    action = definition.action
+    if action.type == "living_block":
+        await pages.get_page(session, principal, action.page_id, Role.EDITOR, in_trash=False)
+        for project_id in action.project_ids:
+            access = await permissions.get_project_access(session, principal, project_id)
+            if access is None or access.workspace_id != rule.workspace_id:
+                raise _invalid("unknown_project", "A project to look in is not reachable")
+        return
+    await _check_references(session, principal, rule.workspace_id, rule.project_id, definition)
 
 
 def _unpause(rule: AutomationRule) -> None:

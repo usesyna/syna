@@ -87,6 +87,9 @@ class PublicLinkPreview(BaseModel):
     citations: int = Field(description="Memory citations shown as a placeholder.")
     page_mentions: int = Field(description="Mentions of pages outside the link, as placeholders.")
     people: int = Field(description="Mentions of people shown as a placeholder.")
+    living_blocks: int = Field(
+        description="Living blocks in those pages: they are never public and are left out."
+    )
     workspace_name_shown: bool
     page_ids: list[uuid.UUID] = Field(
         description="The pages confirming publishes, the shared page first: send them back "

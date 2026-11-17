@@ -11,6 +11,8 @@ from syna import events
 from syna.automations import engine, schedule, triggers
 from syna.automations.models import AutomationRule, RunStatus
 from syna.automations.schemas import RuleScheduleTrigger
+from syna.connections import engine as connections_engine
+from syna.connections import tasks as connections_tasks
 from syna.db import SessionLocal
 from syna.jobs import app as jobs_app
 from syna.memory import service as memory
@@ -424,6 +426,67 @@ async def test_connection_actions_interpolate_whitelisted_fields_only(
     )
 
 
+async def test_a_connection_action_skips_what_its_owner_cannot_reach(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A target the owner cannot read, or a connection paused for its owner: a skip, no call."""
+    from .connection_fakes import item
+    from .test_connections_api import activate, jobs_named
+    from .test_connections_api import create as create_connection
+
+    scenario = install(monkeypatch, Scenario(pages=[[item(1), item(2, restricted=True)]]))
+    await only_defaults(world.acme)
+    shared = await activate(
+        world.admin, await create_connection(world.admin, world.acme, level_rank=0)
+    )
+    await connections_engine.run_sync(uuid.UUID(shared["id"]), force=True)
+    personal = await activate(
+        world.editor,
+        await create_connection(world.editor, world.acme, scope="personal", private=False),
+    )
+
+    def comment_rule(connection: dict, target: str) -> dict:
+        return {
+            "name": f"Comment on {target}",
+            "project_id": world.general,
+            "trigger": {"type": "memory_item", "debounce_seconds": 0},
+            "conditions": {"text_contains": "please follow up"},
+            "action": {
+                "type": "connection_action",
+                "connection_id": connection["id"],
+                "action": "comment",
+                "inputs": {"item": target, "text": "{{item.title}}"},
+            },
+        }
+
+    # Imported at the top level, restricted in the source: the editor cannot read it.
+    hidden = await create_rule(world.editor, world.acme, **comment_rule(shared, "2"))
+    paused = await create_rule(world.editor, world.acme, **comment_rule(personal, "1"))
+    member = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    lowered = await world.owner.client.patch(member, json={"clearance_rank": 0})
+    assert lowered.status_code == 200, lowered.text
+    for job in await jobs_named(db, "connections.check_owners"):
+        await connections_tasks.check_owners.func(**job)
+
+    await note(db, world.editor, world.general, "Call Dana", "Please follow up.", level_rank=0)
+    await run_due()
+
+    assert scenario.actions_run == []
+    [refused] = await runs_of(hidden["id"])
+    assert (refused.status, refused.skipped, refused.error) == (
+        RunStatus.SUCCEEDED,
+        {"no_access": 1},
+        None,
+    )
+    [waiting] = await runs_of(paused["id"])
+    assert (waiting.status, waiting.skipped, waiting.error) == (
+        RunStatus.SKIPPED,
+        {"connection_paused": 1},
+        None,
+    )
+    assert (await load_rule(paused["id"])).paused_at is None
+
+
 # --- Trust: the owner's access ----------------------------------------------------
 
 
@@ -461,6 +524,50 @@ async def test_a_rule_whose_owner_lost_access_pauses_until_an_admin_takes_it(
     assert (taken.json()["owner_id"], taken.json()["state"]) == (str(world.admin.id), "active")
     await engine.run_rule(rule_id=uuid.UUID(rule["id"]), trigger="memory_item", item_id=item.id)
     assert (await item_of(item.id)).summary is not None
+
+
+async def test_taking_over_a_rule_needs_what_creating_it_needs(
+    world: World, model: FakeModel, scenario: Scenario
+) -> None:
+    """The rule then runs with the new owner's access: they must reach all that it acts on."""
+    from .test_connections_api import activate
+    from .test_connections_api import create as create_connection
+    from .test_pages import create as create_page
+
+    await only_defaults(world.acme)
+    confidential = await activate(
+        world.owner, await create_connection(world.owner, world.acme, level_rank=30)
+    )
+    acting = await create_rule(
+        world.owner,
+        world.acme,
+        name="Follow up",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        action={
+            "type": "connection_action",
+            "connection_id": confidential["id"],
+            "action": "create_note",
+            "inputs": {"title": "{{item.title}}"},
+        },
+    )
+    board = await create_page(world.owner, world.general, "Board", level_rank=30)
+    block = await world.owner.client.post(
+        f"/pages/{board['id']}/living-blocks",
+        json={"instruction": "open risks", "trigger": {"type": "manual"}},
+    )
+    assert block.status_code == 201, block.text
+    summaries = await default_rule(world.owner, world.acme, "summarise_long_items")
+
+    # The admin (clearance 20) cannot see the connection nor edit the page.
+    for rule in (acting, block.json()):
+        url = f"/automation-rules/{rule['id']}"
+        refused = await world.admin.client.post(f"{url}/take-ownership")
+        assert refused.status_code in (403, 404), refused.text
+        assert (await load_rule(rule["id"])).owner_id == world.owner.id
+    taken = await world.admin.client.post(f"/automation-rules/{summaries['id']}/take-ownership")
+    assert taken.status_code == 200, taken.text
+    assert taken.json()["owner_id"] == str(world.admin.id)
 
 
 async def test_a_rule_pauses_while_its_owner_has_not_turned_on_a_required_two_step(

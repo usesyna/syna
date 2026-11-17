@@ -588,4 +588,5 @@ async def test_a_purged_item_leaves_no_excerpt_nor_answer_behind(
     assert untouched.answer == kept["answer"]
     shown = await _shown(world.editor.client, turn["conversation_id"])
     _withheld(shown)
-    assert [source["state"] for source in shown["turns"][0]["sources"]] == ["removed"]
+    # Gone for good: the same placeholder as what the reader cannot access.
+    assert [source["state"] for source in shown["turns"][0]["sources"]] == ["restricted"]

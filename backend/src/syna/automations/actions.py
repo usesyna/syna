@@ -39,7 +39,8 @@ from syna.automations.schemas import (
 )
 from syna.connections import service as connections
 from syna.connections.errors import ConnectionFailure
-from syna.connections.models import Connection
+from syna.connections.models import Connection, ConnectionState
+from syna.errors import ApiError
 from syna.llm.pricing import estimate_cost
 from syna.memory import service as memory
 from syna.memory.access import get_readable, readable_items
@@ -455,11 +456,23 @@ def render_inputs(action: RuleConnectionAction, item: MemoryItem) -> dict[str, s
     return rendered
 
 
+# What the connections service answers when the caller cannot read the target of an action.
+TARGET_NOT_FOUND = "connection.action_target_not_found"
+
+
 async def connection_action(ctx: RunContext, item: MemoryItem) -> None:
     action: RuleConnectionAction = ctx.action
     connection = await ctx.session.get(Connection, action.connection_id)
     if connection is None or connection.workspace_id != ctx.workspace.id:
         raise ActionFailed("The connection this rule calls no longer exists")
+    if connection.state not in (ConnectionState.ACTIVE, ConnectionState.ERROR):
+        # Paused by a person or because its owner lost access: nothing to call until resumed.
+        return ctx.skip("connection_paused")
+    try:
+        await connections.get_connection(ctx.session, ctx.principal, connection.id)
+    except HTTPException:
+        # The owner no longer sees the connection (its level, project or owner).
+        return ctx.skip("no_access")
     ctx.read += 1
     # What reaches the other system must not be more confidential than what the connection holds.
     if item.level_rank > connection.level_rank or item.audience_id not in (
@@ -481,6 +494,11 @@ async def connection_action(ctx: RunContext, item: MemoryItem) -> None:
         # The failure was audited by the connection: keep that record.
         await ctx.session.commit()
         raise ActionFailed(f"The connection refused the action: {failure.detail}") from None
+    except ApiError as refused:
+        if refused.code != TARGET_NOT_FOUND:
+            raise ActionFailed(f"The action could not run: {refused.detail}") from None
+        # The owner cannot read what the action would change (or it was never imported).
+        return ctx.skip("no_access")
     except HTTPException as refused:
         raise ActionFailed(f"The action could not run: {refused.detail}") from None
     ctx.written += 1
@@ -573,7 +591,7 @@ async def _record_write(
     )
     if outcome == "unchanged":
         return ctx.skip("unchanged")
-    if outcome == "gone":
+    if outcome in ("gone", "too_large"):
         return ctx.skip("page_unavailable")
     if outcome == "missing":
         raise BlockRemoved()

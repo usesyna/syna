@@ -497,6 +497,14 @@ async def preview(
         citations=counts[content.CITATION_PLACEHOLDER],
         page_mentions=counts[content.MENTION_PLACEHOLDER],
         people=counts[content.PERSON_PLACEHOLDER],
+        living_blocks=sum(
+            map(
+                content.living_blocks,
+                await session.scalars(
+                    select(Page.content_json).where(Page.id.in_(served.page_ids))
+                ),
+            )
+        ),
         workspace_name_shown=workspace_settings.get_settings(workspace).public_links_show_workspace,
         page_ids=[shared.id for shared in served.pages],
         attachment_ids=sorted(served.attachments),

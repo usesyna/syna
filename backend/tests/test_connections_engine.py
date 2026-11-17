@@ -275,14 +275,14 @@ async def test_new_settings_are_not_overwritten_by_the_checkpoint_of_a_running_s
 async def test_items_that_cannot_be_stored_are_counted_and_others_go_on(
     db: AsyncSession, world: World, monkeypatch
 ) -> None:
-    install(monkeypatch, Scenario(pages=[[item(1), item(2, url="https://x/" + "a" * 3000)]]))
+    install(monkeypatch, Scenario(pages=[[item(1), item(2, type="x" * 65)]]))
     connection_id = await connect(db, world)
 
     run = await sync(connection_id)
 
     assert totals(run) == (2, 1, 0, 0, 0, 1)
     assert run.errors == [
-        {"external_id": "2", "message": "This item could not be stored: invalid url."}
+        {"external_id": "2", "message": "This item could not be stored: invalid type."}
     ]
     assert run.message == "Items: 1 new. 1 could not be stored."
 
@@ -311,12 +311,12 @@ async def test_an_item_that_cannot_be_stored_holds_its_batch_back_until_it_is(
     for attempt in range(1, engine.MAX_FAILURES + 1):
         run = await sync(connection_id)
         assert (run.status, run.error_code) == (RunStatus.FAILED, "internal_error")
-        assert run.message == "The source object 2 could not be stored."
+        assert run.message == "An item of the source could not be stored."
         connection = await load(db, connection_id)
         assert (connection.cursor, connection.consecutive_failures) == ({}, attempt)
         assert await items_of(db, connection_id) == {}
     assert connection.state == "error"
-    assert "The source object 2 could not be stored." in connection.error_message
+    assert "An item of the source could not be stored." in connection.error_message
 
     failing.clear()
     await world.admin.client.post(f"/connections/{connection_id}/retry")
@@ -355,7 +355,7 @@ async def test_an_item_the_source_sends_invalid_is_kept_by_the_next_sweep(
     scenario = install(monkeypatch, Scenario(pages=[[item(1), item(2)]]))
     connection_id = await connect(db, world)
     await sync(connection_id)
-    scenario.pages = [[item(1), item(2, url="https://x/" + "a" * 3000)]]
+    scenario.pages = [[item(1), item(2, type="x" * 65)]]
     await world.admin.client.post(f"/connections/{connection_id}/sync", json={"full": True})
 
     full = await sync(connection_id)
@@ -471,6 +471,65 @@ async def test_restricted_items_go_up_and_never_come_down_on_their_own(
         10,
         world.owner.id,
     )
+
+
+async def test_a_restriction_is_applied_even_when_the_new_version_cannot_be_stored(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1), item(2)]]))
+    connection_id = await connect(db, world, level_rank=10)
+    await sync(connection_id)
+
+    # The source restricts both; the new version of 2 has a type storage refuses.
+    scenario.pages.append(
+        [item(1, restricted=True), item(2, type="x" * 65, title="Secret", restricted=True)]
+    )
+    run = await sync(connection_id)
+
+    assert (run.status, run.failed) == (RunStatus.SUCCEEDED, 1)
+    assert (await load(db, connection_id)).cursor == {"page": 2}
+    stored = await items_of(db, connection_id)
+    assert (stored["1"].level_rank, stored["2"].level_rank) == (30, 30)
+    # The stored version of 2 stays as it was, now at the top level.
+    assert stored["2"].title == "Item 2"
+    restricted = await db.scalar(
+        select(RestrictedItem.state).where(RestrictedItem.item_id == stored["2"].id)
+    )
+    assert restricted is RestrictionState.RESTRICTED
+
+
+async def test_details_storage_cannot_keep_are_fitted_instead_of_failing_the_item(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]]))
+    connection_id = await connect(db, world, level_rank=10)
+    await sync(connection_id)
+
+    scenario.pages.append(
+        [
+            item(
+                1,
+                title="Secret\x00plan",
+                body="Body\x00",
+                url="https://x/" + "a" * 3000,
+                author={"name": "N" * 300, "external_id": "i" * 300},
+                labels=("l" * 200,),
+                restricted=True,
+            )
+        ]
+    )
+    run = await sync(connection_id)
+
+    assert (run.status, run.failed, run.updated) == (RunStatus.SUCCEEDED, 0, 1)
+    stored = (await items_of(db, connection_id))["1"]
+    assert (stored.level_rank, stored.url, stored.title, stored.body) == (
+        30,
+        None,
+        "Secretplan",
+        "Body",
+    )
+    assert (len(stored.author_name), stored.author_external_id) == (255, None)
+    assert stored.labels == ["l" * 120]
 
 
 async def test_keeping_an_item_restricted_clears_the_flag(
@@ -722,6 +781,98 @@ async def test_github_happy_path(db: AsyncSession, world: World) -> None:
         "github",
         "issue",
     )
+
+
+# --- Actions ----------------------------------------------------------------
+
+
+async def _comment(world: World, connection_id: uuid.UUID) -> dict:
+    """The editor comments on item 1, in a transaction of its own, as a request would."""
+    async with engine.SessionLocal() as session:
+        output = await service.run_action(
+            session,
+            world.editor.principal,
+            connection_id,
+            "comment",
+            {"item": "1", "text": "Done"},
+        )
+        await session.commit()
+        return output
+
+
+async def _raise(world: World, item_id: uuid.UUID, *, commit: asyncio.Event | None = None):
+    async with engine.SessionLocal() as session:
+        await memory_service.raise_level(session, world.admin.principal, item_id, 20)
+        if commit is not None:
+            await commit.wait()
+        await session.commit()
+
+
+async def test_a_level_raise_waits_for_an_action_on_the_item_in_flight(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]], action_release=asyncio.Event()))
+    connection_id = await connect(db, world, level_rank=10)
+    await sync(connection_id)
+    item_id = (await items_of(db, connection_id))["1"].id
+    await db.commit()
+
+    action = asyncio.create_task(_comment(world, connection_id))
+    await asyncio.wait_for(scenario.action_started.wait(), 5)
+    raising = asyncio.create_task(_raise(world, item_id))
+    try:
+        await asyncio.sleep(0.5)
+        # The action reached the source while the editor could read the item: the raise waits.
+        assert not raising.done()
+    finally:
+        scenario.action_release.set()
+        done = await asyncio.wait_for(asyncio.gather(action, raising, return_exceptions=True), 5)
+
+    assert done[0]["id"] == "comment-1"
+    assert done[1] is None
+    assert (await items_of(db, connection_id))["1"].level_rank == 20
+
+
+async def test_an_action_waits_for_a_level_raise_under_way_then_is_refused(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]]))
+    connection_id = await connect(db, world, level_rank=10)
+    await sync(connection_id)
+    item_id = (await items_of(db, connection_id))["1"].id
+    await db.commit()
+
+    commit = asyncio.Event()
+    raising = asyncio.create_task(_raise(world, item_id, commit=commit))
+    await asyncio.sleep(0.3)
+    action = asyncio.create_task(_comment(world, connection_id))
+    try:
+        await asyncio.sleep(0.5)
+        assert not action.done()
+    finally:
+        commit.set()
+        done = await asyncio.wait_for(asyncio.gather(raising, action, return_exceptions=True), 5)
+
+    assert done[0] is None
+    assert isinstance(done[1], ApiError)
+    assert done[1].code == "connection.action_target_not_found"
+    assert scenario.actions_run == []
+
+
+async def test_an_action_the_source_does_not_finish_in_time_is_a_failure(
+    db: AsyncSession, world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]], action_release=asyncio.Event()))
+    connection_id = await connect(db, world, level_rank=10)
+    await sync(connection_id)
+    monkeypatch.setattr(service, "ACTION_TIMEOUT_SECONDS", 0.3)
+
+    with pytest.raises(ConnectionFailure) as failure:
+        await _comment(world, connection_id)
+
+    assert failure.value.problem.code == "source_unavailable"
+    assert "did not answer in time" in failure.value.problem.message
+    assert scenario.actions_run == []
 
 
 async def _jira(db: AsyncSession, world: World) -> tuple[uuid.UUID, MockSource]:

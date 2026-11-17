@@ -1,5 +1,6 @@
 """Ask Syna: grounded answers, citations, streaming, follow-ups, degraded modes, the ceiling."""
 
+import asyncio
 import uuid
 
 import pytest
@@ -12,6 +13,7 @@ from syna.ask import service
 from syna.llm import middleware
 from syna.llm.models import LlmUsage
 from syna.llm.types import LlmCall
+from syna.memory import service as memory
 
 from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask, ask_stream, install_models
 from .conftest import World
@@ -453,5 +455,49 @@ async def test_the_gateway_sees_the_highest_level_among_the_passages_sent(
     await ask(world.owner.client, "public tower", workspace_id=world.acme)
     [prompt] = fake.prompts()[1:]
     assert {title for _, title, _ in FakeChat.sources_of(prompt)} == {"Falcon public"}
+    [answer_call] = [call for call in calls if call.feature == service.ANSWER_FEATURE]
+    assert answer_call.max_level_rank == 0
+
+
+@pytest.mark.parametrize("change", ["raise", "ceiling"])
+async def test_access_lost_while_the_query_is_embedded_never_reaches_the_answer(
+    db: AsyncSession,
+    world: World,
+    fake: FakeChat,
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+) -> None:
+    """Only passages still readable after the embedding call are sent, at their level."""
+    calls: list[LlmCall] = []
+
+    class Recorder:
+        async def before(self, call: LlmCall) -> None:
+            calls.append(call)
+
+        async def after(self, call: LlmCall, usage) -> None:
+            return None
+
+    chain = middleware.chain
+    monkeypatch.setattr(middleware, "chain", lambda: [*chain(), Recorder()])
+    public = await note(db, world.owner, world.general, "Falcon public", NEST, level_rank=0)
+    internal = await note(db, world.owner, world.general, "Falcon internal", DIET, level_rank=10)
+    await run_jobs()
+
+    fake.embeddings.hold()
+    running = asyncio.create_task(ask(world.editor.client, "falcon", workspace_id=world.acme))
+    await fake.embeddings.held.wait()
+    if change == "raise":
+        await memory.raise_level(db, world.owner.principal, internal.id, 20)
+        await db.commit()
+    else:
+        await set_ceiling(world, 0)
+    fake.embeddings.release()
+    turn = await running
+
+    [prompt] = fake.prompts()
+    assert {title for _, title, _ in FakeChat.sources_of(prompt)} == {"Falcon public"}
+    assert DIET not in prompt
+    assert {source["item_id"] for source in turn["sources"]} == {str(public.id)}
+    assert turn["ceiling_limited"] is (change == "ceiling")
     [answer_call] = [call for call in calls if call.feature == service.ANSWER_FEATURE]
     assert answer_call.max_level_rank == 0
