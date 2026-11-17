@@ -204,6 +204,22 @@ test('a call starts in a thread, and a guest of the channel joins like everyone'
   await guestContext.close()
 })
 
+test('a call in a direct conversation reaches the other person', async () => {
+  const katherineId = (await (await katherineContext.request.get('/api/v1/auth/me')).json()).user
+    .id as string
+  const direct = await (
+    await graceContext.request.post(`/api/v1/workspaces/${workspaceId}/direct-conversations`, {
+      data: { user_ids: [katherineId] },
+    })
+  ).json()
+  await open(gracePage, `/w/${slug}/c/${direct.id}`)
+  await open(katherinePage, `/w/${slug}/c/${direct.id}`)
+  await gracePage.getByRole('button', { name: 'Start a call on meet.jit.si' }).click()
+  const join = katherinePage.getByRole('link', { name: /Join the call on meet\.jit\.si/ })
+  await expect(join).toHaveAttribute('href', /^https:\/\/meet\.jit\.si\/syna-[a-z2-7]{26}$/)
+  await shot(katherinePage, 'calls-direct')
+})
+
 test('a person keeps their own link in their account', async () => {
   await gracePage.goto('/account')
   const section = gracePage.getByRole('region', { name: 'Meeting link' })
