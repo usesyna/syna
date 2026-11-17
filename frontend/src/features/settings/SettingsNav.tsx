@@ -68,17 +68,18 @@ export function sectionOf(pathname: string): Section | undefined {
 
 /** The sections of the workspace settings, as tabs above each settings page. */
 export function SettingsNav({ workspace }: { workspace: Workspace }) {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
   const { pathname } = useLocation()
   const bar = useRef<HTMLElement>(null)
   const sections = useSettingsSections(workspace)
   const [more, setMore] = useState(false)
-  // With a dozen tabs the bar scrolls: the current one stays in view.
+  // With a dozen tabs the bar scrolls: the current one stays in view, also when the tabs
+  // change width (the language) or number (sections known once the instance answers).
   useEffect(() => {
     bar.current
       ?.querySelector('[aria-current=page]')
       ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-  }, [pathname])
+  }, [pathname, i18n.language, sections.length])
   // While tabs hide past the right edge, the edge fades to say so.
   useEffect(() => {
     const element = bar.current
@@ -100,7 +101,7 @@ export function SettingsNav({ workspace }: { workspace: Workspace }) {
         ref={bar}
         aria-label={t('nav.label')}
         className={cn(
-          'flex gap-4 overflow-x-auto border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+          'flex scroll-px-6 gap-4 overflow-x-auto border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
           more && '[mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]',
         )}
       >
