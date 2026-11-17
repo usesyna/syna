@@ -21,5 +21,7 @@ The domain that owns the content owns its audiences and calls
 
 Only members of the workspace can be in an audience, and leaving the workspace
 leaves its audiences. Changes emit ``audience.create``,
-``audience.change_members`` and ``audience.delete``.
+``audience.change_members`` and ``audience.delete``; those of a ``direct``
+audience are not written to the audit log, which must not show who talks to
+whom.
 """

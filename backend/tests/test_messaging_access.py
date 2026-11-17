@@ -10,8 +10,13 @@ from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.audiences import service as audiences
 from syna.config import get_settings
+from syna.messaging import tasks
+from syna.messaging.models import Conversation
 
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, history, mention, open_direct, post
@@ -88,6 +93,12 @@ async def assert_message_hidden(client: AsyncClient, message: dict) -> None:
     assert {(await request).status_code for request in requests} == {404}
 
 
+async def mirror_now(*conversations: dict) -> None:
+    """Run the job that writes the conversations into the memory."""
+    for conversation in conversations:
+        await tasks.sync_memory.func(conversation_id=conversation["id"])
+
+
 async def said_with_a_file(actor: Actor, conversation: dict, body: str) -> tuple[dict, str]:
     """Post a message with a file; returns the message and the URL of the file."""
     uploaded = await actor.client.post(
@@ -154,6 +165,91 @@ async def test_direct_conversations_are_closed_to_everyone_else_admins_included(
     assert (await post(world.viewer, group, "me too"))["author_id"] == str(world.viewer.id)
     assert (await peer.client.get(file_url)).status_code == 200
     assert "between-us" not in str(await api.audit(world.owner, world.acme))
+
+
+async def test_the_audit_log_does_not_show_who_talks_to_whom(
+    api: Api, world: World, peer: Actor, db: AsyncSession
+) -> None:
+    before = len(await api.audit(world.owner, world.acme))
+    direct = await open_direct(world.editor, world.acme, peer)
+    group = await open_direct(world.editor, world.acme, peer, world.viewer)
+    said, _ = await said_with_a_file(world.editor, direct, "between-us")
+    await world.editor.client.patch(f"/messages/{said['id']}", json={"body": "between-us again"})
+    await post(peer, group, "between-us three")
+    # The participants change: one leaves the workspace, comes back and is written to again.
+    gone = await world.owner.client.delete(f"/workspaces/{world.acme}/members/{peer.id}")
+    assert gone.status_code == 204, gone.text
+    await api.add(world.owner, world.acme, peer)
+    assert (await open_direct(world.editor, world.acme, peer))["id"] == direct["id"]
+    await mirror_now(direct, group)
+
+    conversations = (
+        await db.scalars(
+            select(Conversation).where(
+                Conversation.id.in_([uuid.UUID(direct["id"]), uuid.UUID(group["id"])])
+            )
+        )
+    ).all()
+    members = await audiences.list_audience_members(db, conversations[0].audience_id)
+    assert world.editor.id in members
+    events = await api.audit(world.owner, world.acme)
+    logged = events[: len(events) - before]
+    # Only that someone left the workspace and came back.
+    assert {event["target_type"] for event in logged} <= {"user", "invite"}
+    private = [direct["id"], group["id"], *(str(row.audience_id) for row in conversations)]
+    assert not [word for word in (*private, "between-us") if word in str(logged)]
+
+
+async def test_the_audit_log_of_a_private_channel_has_ids_and_no_content(
+    api: Api, world: World, peer: Actor
+) -> None:
+    private = await create_channel(
+        world.editor,
+        world.general,
+        "Reorg",
+        is_private=True,
+        topic="Who leaves",
+        description="The list of names",
+    )
+    await add_member(world.editor, private, peer)
+    renamed = await world.editor.client.patch(
+        f"/conversations/{private['id']}", json={"name": "Layoffs", "topic": "Who stays"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    said, _ = await said_with_a_file(world.editor, private, "confidential figures")
+    await world.editor.client.patch(f"/messages/{said['id']}", json={"body": "confidential sums"})
+    assert (await world.editor.client.delete(f"/messages/{said['id']}")).status_code == 204
+    assert (await peer.client.post(f"/conversations/{private['id']}/leave")).status_code == 204
+    await mirror_now(private)
+
+    logged = await api.audit(world.owner, world.acme)
+    written = str(logged)
+    for content in ("Reorg", "Layoffs", "Who", "names", "confidential", "plan.txt"):
+        assert content not in written, content
+    # What happened to it is recorded with ids and the person who did it.
+    about = {
+        event["action"]: event
+        for event in logged
+        if event["target_type"] in ("conversation", "audience")
+    }
+    assert set(about) == {
+        "conversation.create",
+        "conversation.update",
+        "conversation_member.add",
+        "conversation_member.remove",
+        "audience.create",
+        "audience.change_members",
+    }
+    assert about["conversation.update"]["metadata"]["fields"] == ["name", "topic"]
+    assert about["conversation_member.remove"]["metadata"]["user_id"] == str(peer.id)
+    changes = [
+        event["metadata"] for event in logged if event["action"] == "audience.change_members"
+    ]
+    assert {"added": [], "removed": [str(peer.id)]} in changes
+    assert {event["actor"]["user_id"] for event in about.values()} == {
+        str(world.editor.id),
+        str(peer.id),
+    }
 
 
 async def test_a_channel_is_closed_below_its_level_and_outside_its_project(

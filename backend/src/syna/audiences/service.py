@@ -33,6 +33,12 @@ async def _get(session: AsyncSession, audience_id: uuid.UUID) -> Audience:
     return audience
 
 
+def _audited(audience: Audience) -> bool:
+    """Who is in a direct conversation is not for the audit log, which the owners and
+    admins of the workspace read: its events reach the subscribers only."""
+    return not audience.direct
+
+
 async def list_audience_members(session: AsyncSession, audience_id: uuid.UUID) -> set[uuid.UUID]:
     members = await session.scalars(
         select(AudienceMember.user_id).where(AudienceMember.audience_id == audience_id)
@@ -78,6 +84,7 @@ async def _change_members(
             target_type="audience",
             target_id=audience.id,
             metadata={"added": sorted(add), "removed": sorted(remove)},
+            audit=_audited(audience),
         )
 
 
@@ -102,6 +109,7 @@ async def create_audience(
         workspace_id=workspace_id,
         target_type="audience",
         target_id=audience.id,
+        audit=_audited(audience),
     )
     await _change_members(session, audience, add=set(user_ids), remove=set())
     return audience
@@ -139,7 +147,7 @@ async def delete_audience(session: AsyncSession, audience_id: uuid.UUID) -> None
     become readable by everyone who reaches its project.
     """
     audience = await _get(session, audience_id)
-    workspace_id = audience.workspace_id
+    workspace_id, audited = audience.workspace_id, _audited(audience)
     try:
         async with session.begin_nested():
             await session.delete(audience)
@@ -155,4 +163,5 @@ async def delete_audience(session: AsyncSession, audience_id: uuid.UUID) -> None
         workspace_id=workspace_id,
         target_type="audience",
         target_id=audience_id,
+        audit=audited,
     )
