@@ -2170,6 +2170,13 @@ export interface components {
       /** Rank */
       rank: number
     }
+    /** LevelUpdate */
+    LevelUpdate: {
+      /** Color */
+      color?: string | null
+      /** Name */
+      name?: string | null
+    }
     /** LoginRequest */
     LoginRequest: {
       /**
@@ -2486,6 +2493,17 @@ export interface components {
      * @enum {string}
      */
     MemoryKind: 'source' | 'fact' | 'page'
+    /** MemoryLevelUpdate */
+    MemoryLevelUpdate: {
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Lowering
+       * @description Must be true to lower the level: it widens the audience and is recorded in the audit log. Preview the change first.
+       * @default false
+       */
+      lowering: boolean
+    }
     /** MemoryPage */
     MemoryPage: {
       /** Items */
@@ -3533,24 +3551,6 @@ export interface components {
       since: string
       total: components['schemas']['UsageTotals']
     }
-    /** LevelUpdate */
-    syna__memory__schemas__LevelUpdate: {
-      /** Level Rank */
-      level_rank: number
-      /**
-       * Lowering
-       * @description Must be true to lower the level: it widens the audience and is recorded in the audit log. Preview the change first.
-       * @default false
-       */
-      lowering: boolean
-    }
-    /** LevelUpdate */
-    syna__workspaces__schemas__LevelUpdate: {
-      /** Color */
-      color?: string | null
-      /** Name */
-      name?: string | null
-    }
   }
   responses: never
   parameters: never
@@ -4497,7 +4497,7 @@ export interface operations {
     }
     requestBody: {
       content: {
-        'application/json': components['schemas']['syna__memory__schemas__LevelUpdate']
+        'application/json': components['schemas']['MemoryLevelUpdate']
       }
     }
     responses: {
@@ -6040,7 +6040,7 @@ export interface operations {
     }
     requestBody: {
       content: {
-        'application/json': components['schemas']['syna__workspaces__schemas__LevelUpdate']
+        'application/json': components['schemas']['LevelUpdate']
       }
     }
     responses: {
