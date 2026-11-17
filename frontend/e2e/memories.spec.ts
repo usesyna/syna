@@ -203,7 +203,7 @@ test('the review inbox is a keyboard flow with undo', async () => {
     .getByRole('dialog')
     .getByRole('button', { name: /Approve \d/ })
     .click()
-  await expect(page.getByText(/facts? approved/)).toBeVisible()
+  await expect(page.getByText(/^\d+ facts? approved$/)).toBeVisible()
   while (await page.getByText('Reported', { exact: true }).isVisible()) {
     await page.keyboard.press('r')
   }
