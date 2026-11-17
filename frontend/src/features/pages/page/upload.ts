@@ -1,3 +1,5 @@
+import { ApiError } from '@/api/client'
+
 /** Where an uploaded attachment is read from, with the session of whoever opens the page. */
 export function attachmentUrl(id: string): string {
   return `/api/v1/attachments/${id}/content`
@@ -29,10 +31,27 @@ export function uploadAttachment(
         const { id } = JSON.parse(request.responseText) as { id: string }
         resolve(attachmentUrl(id))
       } else {
-        reject(new Error(`Upload failed with status ${request.status}`))
+        reject(new ApiError(request.status, errorBody(request.responseText)))
       }
     }
-    request.onerror = () => reject(new Error('Upload failed'))
+    request.onerror = () => reject(new ApiError(0))
     request.send(body)
   })
+}
+
+/** The `{ detail, code, params }` of an error response, when it has one. */
+function errorBody(text: string): ConstructorParameters<typeof ApiError>[1] {
+  try {
+    const body = JSON.parse(text) as Record<string, unknown>
+    return {
+      code: typeof body.code === 'string' ? body.code : null,
+      detail: typeof body.detail === 'string' ? body.detail : null,
+      params:
+        body.params && typeof body.params === 'object'
+          ? (body.params as Record<string, unknown>)
+          : {},
+    }
+  } catch {
+    return {}
+  }
 }

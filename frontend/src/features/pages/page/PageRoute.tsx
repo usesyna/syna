@@ -153,7 +153,11 @@ function PageView({
       try {
         return await uploadAttachment(file, page.project_id, levelRef.current, track)
       } catch (error) {
-        notify({ tone: 'error', title: t('upload.failed', { name: file.name }) })
+        notify({
+          tone: 'error',
+          title: t('upload.failed', { name: file.name }),
+          description: errorMessage(error),
+        })
         throw error
       } finally {
         track(null)
