@@ -21,9 +21,12 @@ from syna.pages import document
 from syna.pages.models import Page, PageRevision
 from syna.pages.realtime import RoomManager, rooms
 
+from .bot_support import bot_token, install_bot
 from .conftest import Api, World
 from .mcp_support import MCP_URL, call, connect, http_client, ok
+from .messaging import create_channel
 from .search_support import imported, note
+from .test_guests import invite_guest
 
 WRITE_TOOLS = {
     "create_note",
@@ -89,6 +92,21 @@ async def test_tools_listed_depend_on_the_token(api: Api, world: World, mode: st
         search = next(tool for tool in listed if tool.name == "search")
         assert search.input_schema["required"] == ["query"]
         assert search.input_schema["properties"]["limit"]["maximum"] == 50
+
+
+async def test_bots_and_guests_never_open_the_server(api: Api, world: World) -> None:
+    bot = await install_bot(world.admin, world.acme)
+    _, of_bot = await bot_token(api, world.admin, bot)
+    channel = await create_channel(world.editor, world.general, "project-x")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    _, created = await api.token(guest, include_conversations=True)
+
+    for refused in (await post(of_bot), await post(created["token"])):
+        assert refused.status_code == 401
+        assert refused.headers["www-authenticate"] == 'Bearer realm="syna", error="invalid_token"'
+        assert refused.json()["code"] == "auth.invalid_token"
+    # A member who is a guest elsewhere still is a member.
+    assert (await post(await token(api, world.editor))).status_code == 200
 
 
 async def test_requests_need_a_valid_token(api: Api, world: World) -> None:
