@@ -9,6 +9,8 @@ Two-step verification applies to local accounts, which sign in with an email and
 
 ## Require it in a workspace
 
+In the app: turn it on for yourself under your profile (account menu, **Profile**), tab **Security**, then switch on **Require two-step verification** in **Settings**, **General**. The steps below are the same through the API.
+
 1. Turn it on for your own account first. Start with `POST /api/v1/auth/two-step/setup` and your password, which returns a secret and an `otpauth://` address for the authenticator app. Then send a code from the app to `POST /api/v1/auth/two-step/enable`. The answer lists the recovery codes. They are shown once: store them somewhere safe. An account without a password cannot turn it on.
 2. Turn the requirement on in the workspace settings: `PATCH /api/v1/workspaces/{workspace_id}/settings` with `require_two_step: true`.
 
