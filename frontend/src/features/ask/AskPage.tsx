@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useTranslation } from 'react-i18next'
 import { useMatch, useNavigate, useSearchParams } from 'react-router'
 import { isApiError } from '@/api/client'
-import { isAdminRole, useDefaultProject, useProjects } from '@/api/hooks'
+import { isAdminRole, useDefaultProject, useProjects, useWorkspaces } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -48,6 +48,7 @@ export function AskPage() {
   const workspace = useCurrentWorkspace()
   const workspaceName = useWorkspaceLabel()(workspace)
   const projects = useProjects(workspace.id).data
+  const workspaces = useWorkspaces()
   const defaultProject = useDefaultProject(workspace.id)
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
@@ -131,6 +132,16 @@ export function AskPage() {
   })
   const { reset } = live
 
+  // A conversation of another workspace opens there, where its sources and scope belong.
+  const elsewhere = workspaces.find(
+    (item) => item.id === conversation.data?.workspace_id && item.id !== workspace.id,
+  )
+  useEffect(() => {
+    if (elsewhere && conversationId) {
+      void navigate(askPaths.conversation(elsewhere.slug, conversationId), { replace: true })
+    }
+  }, [elsewhere, conversationId, navigate])
+
   // Opening another conversation leaves the one being answered.
   useEffect(() => {
     if (ownNavigation.current) {
@@ -158,8 +169,8 @@ export function AskPage() {
     void live.ask({
       question,
       mode: sourcesOnly ? 'sources_only' : 'answer',
-      conversation_id: fresh ? null : conversationId,
-      ...scopeRequest(target, workspace),
+      // A conversation keeps its own scope: only new ones say where to search.
+      ...(fresh ? scopeRequest(target, workspace) : { conversation_id: conversationId }),
     })
   }
 

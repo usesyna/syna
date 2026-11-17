@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { errorMessage } from '@/api/errors'
+import { useWorkspaces } from '@/api/hooks'
 import { Button, IconButton } from '@/components/ui/Button'
 import {
   DropdownMenu,
@@ -17,6 +18,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { modKeyLabel } from '@/components/ui/Kbd'
 import { iconSm } from '@/components/ui/icon'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
+import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { cn } from '@/lib/cn'
 import { formatRelative } from '@/lib/format'
 import { useToast } from '@/lib/toast'
@@ -48,6 +50,11 @@ export function Conversations({
   const queryClient = useQueryClient()
   const notify = useToast()
   const list = useConversations()
+  const workspaces = useWorkspaces()
+  const label = useWorkspaceLabel()
+  // A conversation opens in its own workspace; one asked of every workspace, here.
+  const home = (item: Conversation) =>
+    workspaces.find((entry) => entry.id === item.workspace_id) ?? workspace
   const [search, setSearch] = useState('')
   const [hidden, setHidden] = useState<Set<string>>(new Set())
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -144,7 +151,7 @@ export function Conversations({
               ) : (
                 <li key={item.id} className="group relative min-w-0">
                   <Link
-                    to={askPaths.conversation(workspace.slug, item.id)}
+                    to={askPaths.conversation(home(item).slug, item.id)}
                     aria-current={item.id === currentId ? 'page' : undefined}
                     className={cn(
                       'flex min-h-(--row-height) flex-col justify-center rounded-sm py-1.5 pr-9 pl-2 text-sm',
@@ -156,6 +163,9 @@ export function Conversations({
                     <span className="truncate text-fg">{item.title}</span>
                     <span className="flex items-center gap-1 text-xs font-regular text-fg-subtle">
                       {item.workspace_id ? null : <Globe aria-hidden className="size-3" />}
+                      {item.workspace_id && item.workspace_id !== workspace.id
+                        ? `${label(home(item))} · `
+                        : null}
                       {formatRelative(item.updated_at, i18n.language)}
                     </span>
                   </Link>
