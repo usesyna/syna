@@ -156,14 +156,11 @@ function DatabaseView({
 
   const updateParams = useCallback(
     (change: (next: URLSearchParams) => void, replace = true) => {
-      setParams(
-        (current) => {
-          const next = new URLSearchParams(current)
-          change(next)
-          return next
-        },
-        { replace },
-      )
+      // From the link as it is now, not as the last render saw it: changes made in quick
+      // succession all land.
+      const next = new URLSearchParams(window.location.search)
+      change(next)
+      setParams(next, { replace })
     },
     [setParams],
   )

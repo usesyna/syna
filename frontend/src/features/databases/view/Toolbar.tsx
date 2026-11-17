@@ -114,20 +114,23 @@ function SearchBox() {
   const [text, setText] = useState(params.get('q') ?? '')
   const [open, setOpen] = useState(Boolean(params.get('q')))
   const field = useRef<HTMLInputElement>(null)
+  const setParamsRef = useRef(setParams)
+  useEffect(() => {
+    setParamsRef.current = setParams
+  }, [setParams])
+  // Only the search itself is written, onto the link as it is now: other changes made
+  // meanwhile (a sort, a filter) stay.
   useEffect(() => {
     const timer = setTimeout(() => {
-      setParams(
-        (current) => {
-          const next = new URLSearchParams(current)
-          if (text.trim()) next.set('q', text.trim())
-          else next.delete('q')
-          return next
-        },
-        { replace: true },
-      )
+      const live = new URLSearchParams(window.location.search)
+      const wanted = text.trim()
+      if ((live.get('q') ?? '') === wanted) return
+      if (wanted) live.set('q', wanted)
+      else live.delete('q')
+      setParamsRef.current(live, { replace: true })
     }, 200)
     return () => clearTimeout(timer)
-  }, [text, setParams])
+  }, [text])
   if (!open) {
     return (
       <IconButton
