@@ -581,6 +581,32 @@ async def test_nested_whiteboards_stay_with_their_page_and_embeds_are_links(
     assert "Salary of Ada" not in text
 
 
+async def test_an_export_is_gone_once_the_requester_no_longer_reads_a_nested_whiteboard_in_it(
+    db: AsyncSession, world: World
+) -> None:
+    owner = world.owner
+    handbook = await create(owner, world.general, "Handbook", level_rank=0)
+    before = await build(await request(world.admin, world.acme))
+    # The only content above Internal: a whiteboard under the page, named by an embed line.
+    reorg = await create_board(
+        owner, world.general, "Reorg", level_rank=20, parent_page_id=handbook["id"]
+    )
+    await store(handbook["id"], embed(reorg["id"]))
+    export = await build(await request(world.admin, world.acme))
+    archive = await download(world.admin, export)
+    assert "[Reorg](Handbook/Reorg.json)" in page_file(archive, "general/Handbook.md")
+    recorded = await db.get(Export, uuid.UUID(export["id"]), populate_existing=True)
+    assert recorded.contents["level_rank"] == 20
+
+    member = f"/workspaces/{world.acme}/members/{world.admin.id}"
+    lowered = await owner.client.patch(member, json={"clearance_rank": 10})
+    assert lowered.status_code == 200, lowered.text
+    assert (await world.admin.client.get(f"/exports/{export['id']}")).status_code == 404
+    assert (await download(world.admin, export, 404))["code"] == "export.not_found"
+    # The file built before the whiteboard existed holds nothing they lost.
+    await download(world.admin, before)
+
+
 async def test_a_workspace_that_requires_two_step_verification(
     api: Api, db: AsyncSession, world: World
 ) -> None:
