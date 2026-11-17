@@ -25,7 +25,6 @@ import { Checkbox } from '@/components/ui/Checkbox'
 import { FormField } from '@/components/ui/FormField'
 import { Select, Textarea } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
-import { paths } from '@/lib/paths'
 import { peopleKeys } from './api'
 import { MAX_BULK_INVITES, parseEmails } from './rules'
 
@@ -231,7 +230,6 @@ function InviteResult({
         new Date(first.expires_at),
       )
     : ''
-  const linkOf = (token: string) => `${window.location.origin}${paths.invite(token)}`
   return (
     <>
       <DialogHeader
@@ -252,7 +250,7 @@ function InviteResult({
         {result.invites.map((invite) => (
           <CopyField
             key={invite.id}
-            value={linkOf(invite.token)}
+            value={invite.link}
             label={result.invites.length === 1 ? t('dialog.link') : invite.email}
           />
         ))}
