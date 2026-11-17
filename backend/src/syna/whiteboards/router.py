@@ -70,7 +70,10 @@ async def _out(
     session: AsyncSession, principal: Principal, whiteboard_id: uuid.UUID
 ) -> WhiteboardOut:
     """The whiteboard as the API returns it, read again so that it reflects the last change."""
-    return service.whiteboard_out(await service.get_whiteboard(session, principal, whiteboard_id))
+    found = await service.get_whiteboard(session, principal, whiteboard_id)
+    out = service.whiteboard_out(found)
+    out.breadcrumbs = await service.breadcrumbs(session, principal, found.whiteboard)
+    return out
 
 
 # --- Whiteboards ------------------------------------------------------------
@@ -84,13 +87,29 @@ async def list_whiteboards(
     return await service.list_whiteboards(session, principal, access.project_id)
 
 
-@router.post("/projects/{project_id}/whiteboards", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/projects/{project_id}/whiteboards",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(404, 409),
+)
 async def create_whiteboard(
     payload: WhiteboardCreate, access: AsProjectEditor, principal: PrincipalDep, session: SessionDep
 ) -> WhiteboardOut:
-    """Create a whiteboard. Its level defaults to the default level of the project."""
+    """Create a whiteboard, at the top level of the project or under one of its pages.
+
+    Its level defaults to the level of the page, or to the default level of the
+    project. A page the caller cannot open, of another project or in the trash
+    is 404 ``whiteboard.parent_not_found``; a database is 409
+    ``whiteboard.parent_not_allowed``; a level below the page's is 409
+    ``whiteboard.level_below_parent``.
+    """
     board = await service.create_whiteboard(
-        session, access, title=payload.title, level_rank=payload.level_rank
+        session,
+        access,
+        title=payload.title,
+        level_rank=payload.level_rank,
+        parent_page_id=payload.parent_page_id,
+        principal=principal,
     )
     await session.commit()
     return await _out(session, principal, board.id)

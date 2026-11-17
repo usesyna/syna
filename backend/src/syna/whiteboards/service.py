@@ -17,7 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
 from syna.auth.models import User
+from syna.errors import ApiError
 from syna.memory import service as memory
+from syna.pages import service as pages
+from syna.pages.models import Page, PageKind
+from syna.pages.schemas import PageBreadcrumb
 from syna.pages.service import TRASH_RETENTION
 from syna.permissions import Principal, ProjectAccess
 from syna.storage import service as storage
@@ -125,6 +129,8 @@ def whiteboard_out(found: WhiteboardAccess) -> WhiteboardOut:
         id=board.id,
         workspace_id=board.workspace_id,
         project_id=board.project_id,
+        parent_page_id=board.parent_page_id,
+        position=board.position,
         title=board.title,
         level_rank=board.level_rank,
         version=board.version,
@@ -280,20 +286,88 @@ async def enqueue_mirror(
 # --- Creating and changing --------------------------------------------------
 
 
+async def breadcrumbs(
+    session: AsyncSession, principal: Principal, board: Whiteboard
+) -> list[PageBreadcrumb]:
+    """The parent page and its ancestors the caller can open, from the root down."""
+    if board.parent_page_id is None:
+        return []
+    return await pages.path_to(session, principal, board.project_id, board.parent_page_id)
+
+
+async def _parent_page(
+    session: AsyncSession, principal: Principal, page_id: uuid.UUID, project_id: uuid.UUID
+) -> Page:
+    """A page to nest a whiteboard under: one the caller can open, in the project, not trashed.
+
+    Anything else is answered as a page that does not exist.
+    """
+    found = await pages.find_page(session, principal, page_id)
+    if found is None or found.page.project_id != project_id or found.page.trashed_at is not None:
+        raise ApiError(
+            status.HTTP_404_NOT_FOUND,
+            "whiteboard.parent_not_found",
+            "The page to put the whiteboard under was not found in this project",
+        )
+    if found.page.kind is PageKind.DATABASE:
+        raise ApiError(
+            status.HTTP_409_CONFLICT,
+            "whiteboard.parent_not_allowed",
+            "Only rows go inside a database",
+        )
+    return found.page
+
+
+def _below_parent() -> ApiError:
+    return ApiError(
+        status.HTTP_409_CONFLICT,
+        "whiteboard.level_below_parent",
+        "A whiteboard cannot be less confidential than the page it is under",
+    )
+
+
 async def create_whiteboard(
-    session: AsyncSession, access: ProjectAccess, *, title: str, level_rank: int | None
+    session: AsyncSession,
+    access: ProjectAccess,
+    *,
+    title: str,
+    level_rank: int | None,
+    parent_page_id: uuid.UUID | None = None,
+    principal: Principal | None = None,
 ) -> Whiteboard:
-    """Create a whiteboard. It takes the default level of the project unless told otherwise."""
+    """Create a whiteboard, at the top level or last under a page of the project.
+
+    It takes the level of its page, or the default level of the project, unless
+    told otherwise; never one below its page. Under a page the caller must be
+    able to open that page (``principal``).
+    """
+    floor = None
+    position = 0
+    if parent_page_id is not None:
+        if principal is None:
+            raise ValueError("A whiteboard is put under a page on behalf of someone")
+        await pages.lock_tree(session, access.project_id)
+        parent = await _parent_page(session, principal, parent_page_id, access.project_id)
+        floor = parent.level_rank
+        position = await pages.next_position(session, access.project_id, parent.id)
     if level_rank is None:
-        level_rank = await session.scalar(
-            select(Project.default_level_rank).where(Project.id == access.project_id)
+        level_rank = (
+            floor
+            if floor is not None
+            else await session.scalar(
+                select(Project.default_level_rank).where(Project.id == access.project_id)
+            )
         )
     else:
+        if floor is not None and level_rank < floor:
+            raise _below_parent()
         await ensure_level_exists(session, access.workspace_id, level_rank)
     permissions.ensure_can_assign_level(access, level_rank)
     board = Whiteboard(
         workspace_id=access.workspace_id,
         project_id=access.project_id,
+        parent_page_id=parent_page_id,
+        position=position,
         title=title,
         level_rank=level_rank,
         created_by_id=access.user_id,
@@ -308,7 +382,11 @@ async def create_whiteboard(
         workspace_id=board.workspace_id,
         target_type="whiteboard",
         target_id=board.id,
-        metadata={"project_id": board.project_id, "level_rank": level_rank},
+        metadata={
+            "project_id": board.project_id,
+            "parent_page_id": parent_page_id,
+            "level_rank": level_rank,
+        },
         payload={"title": title},
     )
     return board

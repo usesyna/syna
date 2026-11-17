@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -19,6 +19,9 @@ Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 class PageNode(BaseModel):
     """A page as it appears in the tree."""
 
+    node: Literal["page"] = Field(
+        default="page", description="What the node is: a page, or a whiteboard under a page."
+    )
     id: uuid.UUID
     project_id: uuid.UUID
     parent_id: uuid.UUID | None
@@ -27,9 +30,28 @@ class PageNode(BaseModel):
     icon: str | None
     level_rank: int
     has_children: bool = Field(
-        description="Whether the page has children the caller can open; load them lazily."
+        description="Whether the page has children the caller can open, sub-pages or "
+        "whiteboards; load them lazily."
     )
     updated_at: datetime
+
+
+class WhiteboardNode(BaseModel):
+    """A whiteboard nested under a page, as it appears in the tree: always a leaf."""
+
+    node: Literal["whiteboard"] = "whiteboard"
+    id: uuid.UUID
+    project_id: uuid.UUID
+    parent_id: uuid.UUID = Field(description="The page the whiteboard is nested under.")
+    title: str = Field(description="May be empty: the whiteboard is untitled.")
+    level_rank: int
+    has_children: Literal[False] = False
+    has_preview: bool
+    version: int = Field(description="Version of the stored scene.")
+    updated_at: datetime
+
+
+TreeNode = Annotated[PageNode | WhiteboardNode, Field(discriminator="node")]
 
 
 class PageBreadcrumb(BaseModel):

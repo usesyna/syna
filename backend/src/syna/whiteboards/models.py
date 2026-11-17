@@ -62,7 +62,9 @@ class Whiteboard(Base):
             onupdate="CASCADE",
         ),
         Index(None, "project_id", "created_at"),
-        Index(None, "parent_page_id", "position", postgresql_where=text("parent_page_id IS NOT NULL")),
+        Index(
+            None, "parent_page_id", "position", postgresql_where=text("parent_page_id IS NOT NULL")
+        ),
         Index(None, "trashed_at", postgresql_where=text("trashed_at IS NOT NULL")),
         Index(None, "mirror_requested_at", postgresql_where=text("mirror_state = 'pending'")),
     )

@@ -8,6 +8,13 @@ The tree keeps two invariants, under a lock on the project so that concurrent
 changes cannot break them: a page lives in the project of its parent, and it is
 at least as confidential as its parent. Everyone who can open a page can
 therefore open all its ancestors.
+
+Whiteboards (``syna.whiteboards``) may sit under a page as leaves of the tree,
+with the same two invariants. What happens to a page happens to the whiteboards
+under its subtree in the same statements (trash, restore, level raises, moves
+through the foreign key); the events carry their ids in ``whiteboard_ids`` so
+that the whiteboards domain brings their mirrors, images and realtime rooms in
+step, and deletes the ones a purge detached.
 """
 
 import uuid
@@ -17,7 +24,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import CTE, Select, delete, exists, func, literal, select, update
+from sqlalchemy import CTE, Select, delete, exists, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, undefer
 
@@ -33,8 +40,10 @@ from syna.pages.schemas import (
     PageOut,
     PageRevisionOut,
     TrashedPage,
+    WhiteboardNode,
 )
 from syna.permissions import Principal, ProjectAccess
+from syna.whiteboards.models import Whiteboard
 from syna.workspaces.models import Project, Role
 from syna.workspaces.schemas import ContentMoveChange
 from syna.workspaces.service import (
@@ -83,10 +92,19 @@ def visible_pages(principal: Principal, *, project_id: uuid.UUID | None = None) 
     """
     scope = permissions.access_scope_cte(principal, project_id=project_id)
     child = aliased(Page)
-    has_children = exists().where(
-        child.parent_id == Page.id,
-        child.trashed_at.is_(None),
-        permissions.content_visible(principal, scope, child.project_id, child.level_rank),
+    has_children = or_(
+        exists().where(
+            child.parent_id == Page.id,
+            child.trashed_at.is_(None),
+            permissions.content_visible(principal, scope, child.project_id, child.level_rank),
+        ),
+        exists().where(
+            Whiteboard.parent_page_id == Page.id,
+            Whiteboard.trashed_at.is_(None),
+            permissions.content_visible(
+                principal, scope, Whiteboard.project_id, Whiteboard.level_rank
+            ),
+        ),
     )
     return select(
         Page, scope.c.role, scope.c.clearance_rank, has_children.label("has_children")
@@ -155,14 +173,56 @@ async def list_children(
     *,
     project_id: uuid.UUID,
     parent_id: uuid.UUID | None,
-) -> list[PageNode]:
-    """The pages under a parent, or at the root, that the caller can open."""
+    whiteboards: bool = False,
+) -> list[PageNode | WhiteboardNode]:
+    """The pages under a parent, or at the root, that the caller can open.
+
+    With ``whiteboards``, a parent page also lists the whiteboards under it that
+    the caller can open, in the order of the children. Whiteboards at the top
+    level of the project are not in the tree.
+    """
     rows = await session.execute(
         visible_pages(principal, project_id=project_id)
         .where(Page.parent_id.is_not_distinct_from(parent_id), Page.trashed_at.is_(None))
         .order_by(Page.position, Page.id)
     )
-    return [PageNode(**_node(row.Page, row.has_children)) for row in rows]
+    nodes: list[tuple[int, uuid.UUID, PageNode | WhiteboardNode]] = [
+        (row.Page.position, row.Page.id, PageNode(**_node(row.Page, row.has_children)))
+        for row in rows
+    ]
+    if whiteboards and parent_id is not None:
+        scope = permissions.access_scope_cte(principal, project_id=project_id)
+        boards = await session.scalars(
+            select(Whiteboard)
+            .join(
+                scope,
+                permissions.content_visible(
+                    principal, scope, Whiteboard.project_id, Whiteboard.level_rank
+                ),
+            )
+            .where(
+                Whiteboard.project_id == project_id,
+                Whiteboard.parent_page_id == parent_id,
+                Whiteboard.trashed_at.is_(None),
+            )
+        )
+        nodes.extend((board.position, board.id, whiteboard_node(board)) for board in boards)
+        nodes.sort(key=lambda node: (node[0], node[1]))
+    return [node for _, _, node in nodes]
+
+
+def whiteboard_node(board: Whiteboard) -> WhiteboardNode:
+    assert board.parent_page_id is not None
+    return WhiteboardNode(
+        id=board.id,
+        project_id=board.project_id,
+        parent_id=board.parent_page_id,
+        title=board.title,
+        level_rank=board.level_rank,
+        has_preview=board.preview_type is not None,
+        version=board.version,
+        updated_at=board.updated_at,
+    )
 
 
 async def breadcrumbs(
@@ -171,9 +231,19 @@ async def breadcrumbs(
     """The ancestors of a page, from the root down."""
     if page.parent_id is None:
         return []
+    return await path_to(session, principal, page.project_id, page.parent_id)
+
+
+async def path_to(
+    session: AsyncSession, principal: Principal, project_id: uuid.UUID, page_id: uuid.UUID
+) -> list[PageBreadcrumb]:
+    """A page and its ancestors that the caller can open, from the root down.
+
+    The breadcrumbs of what sits under that page (a sub-page or a whiteboard).
+    """
     ancestors = (
         select(Page.id, Page.parent_id, literal(0).label("depth"))
-        .where(Page.id == page.parent_id)
+        .where(Page.id == page_id)
         .cte("ancestors", recursive=True)
     )
     parent = aliased(Page)
@@ -182,7 +252,7 @@ async def breadcrumbs(
             ancestors, parent.id == ancestors.c.parent_id
         )
     )
-    scope = permissions.access_scope_cte(principal, project_id=page.project_id)
+    scope = permissions.access_scope_cte(principal, project_id=project_id)
     rows = await session.execute(
         select(Page.id, Page.title, Page.icon)
         .join(ancestors, ancestors.c.id == Page.id)
@@ -326,32 +396,67 @@ async def _get_in_project(
 async def _next_position(
     session: AsyncSession, project_id: uuid.UUID, parent_id: uuid.UUID | None
 ) -> int:
-    position = await session.scalar(
-        select(func.coalesce(func.max(Page.position), -1) + 1).where(
-            Page.project_id == project_id, Page.parent_id.is_not_distinct_from(parent_id)
-        )
+    return await next_position(session, project_id, parent_id)
+
+
+async def next_position(
+    session: AsyncSession, project_id: uuid.UUID, parent_id: uuid.UUID | None
+) -> int:
+    """The position after the last child of a page, pages and whiteboards together,
+    or after the last page at the root of the project."""
+    highest = select(func.max(Page.position)).where(
+        Page.project_id == project_id, Page.parent_id.is_not_distinct_from(parent_id)
     )
+    if parent_id is not None:
+        boards = select(func.max(Whiteboard.position)).where(
+            Whiteboard.project_id == project_id, Whiteboard.parent_page_id == parent_id
+        )
+        highest = select(func.greatest(highest.scalar_subquery(), boards.scalar_subquery()))
+    position = await session.scalar(select(func.coalesce(highest.scalar_subquery(), -1) + 1))
     return position or 0
 
 
 async def _place(session: AsyncSession, page: Page, before_id: uuid.UUID | None) -> None:
-    """Put the page before a sibling, or last, and renumber the siblings."""
-    siblings = list(
-        await session.scalars(
-            select(Page.id)
-            .where(
-                Page.project_id == page.project_id,
-                Page.parent_id.is_not_distinct_from(page.parent_id),
-                Page.id != page.id,
-            )
-            .order_by(Page.position, Page.id)
-        )
+    await place(session, page.project_id, page.parent_id, page.id, before_id)
+
+
+async def place(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    parent_id: uuid.UUID | None,
+    child_id: uuid.UUID,
+    before_id: uuid.UUID | None,
+) -> None:
+    """Put a child (a page or a whiteboard) before a sibling, or last, and renumber.
+
+    Under a page, sub-pages and whiteboards share one order. At the root of the
+    project only pages are ordered: whiteboards there are not in the tree.
+    """
+    pages = select(
+        Page.id.label("id"), Page.position.label("position"), literal(True).label("page")
     )
-    siblings.insert(siblings.index(before_id) if before_id else len(siblings), page.id)
-    await session.execute(
-        update(Page),
-        [{"id": sibling, "position": position} for position, sibling in enumerate(siblings)],
+    pages = pages.where(
+        Page.project_id == project_id, Page.parent_id.is_not_distinct_from(parent_id)
     )
+    siblings_query = pages
+    if parent_id is not None:
+        boards = select(
+            Whiteboard.id.label("id"), Whiteboard.position.label("position"), literal(False)
+        ).where(Whiteboard.project_id == project_id, Whiteboard.parent_page_id == parent_id)
+        siblings_query = pages.union_all(boards)
+    rows = (await session.execute(siblings_query)).all()
+    is_page = {row.id: row.page for row in rows}
+    siblings = [
+        row.id for row in sorted(rows, key=lambda row: (row.position, row.id)) if row.id != child_id
+    ]
+    siblings.insert(siblings.index(before_id) if before_id else len(siblings), child_id)
+    numbered = [{"id": sibling, "position": position} for position, sibling in enumerate(siblings)]
+    page_rows = [row for row in numbered if is_page.get(row["id"], True)]
+    board_rows = [row for row in numbered if not is_page.get(row["id"], True)]
+    if page_rows:
+        await session.execute(update(Page), page_rows)
+    if board_rows:
+        await session.execute(update(Whiteboard), board_rows)
 
 
 async def create_page(

@@ -4,6 +4,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from syna.pages.schemas import PageBreadcrumb
 from syna.workspaces.models import Role
 from syna.workspaces.schemas import ContentMoveChange
 
@@ -14,6 +15,13 @@ class WhiteboardOut(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
     project_id: uuid.UUID
+    parent_page_id: uuid.UUID | None = Field(
+        description="The page the whiteboard is nested under; null at the top level of the project."
+    )
+    position: int = Field(
+        description="Order among the children of the parent page (sub-pages and whiteboards); "
+        "meaningless at the top level."
+    )
     title: str = Field(description="May be empty: the whiteboard is untitled.")
     level_rank: int
     version: int = Field(description="Version of the stored content.")
@@ -24,12 +32,24 @@ class WhiteboardOut(BaseModel):
     updated_at: datetime
     trashed_at: datetime | None
     role: Role = Field(description="Role of the caller: viewers open the whiteboard read-only.")
+    breadcrumbs: list[PageBreadcrumb] = Field(
+        default_factory=list,
+        description="The parent page and its ancestors, from the root down. Only filled when "
+        "one whiteboard is returned, empty in lists.",
+    )
 
 
 class WhiteboardCreate(BaseModel):
     title: Title = ""
     level_rank: int | None = Field(
-        default=None, description="Defaults to the default level of the project."
+        default=None,
+        description="Defaults to the level of the parent page, or to the default level of the "
+        "project. Never below the level of the parent page.",
+    )
+    parent_page_id: uuid.UUID | None = Field(
+        default=None,
+        description="A page of the project, not in the trash and not a database, to nest the "
+        "whiteboard under; it is placed last among the page's children. Null: the top level.",
     )
 
 
@@ -38,7 +58,20 @@ class WhiteboardUpdate(BaseModel):
 
 
 class WhiteboardMove(BaseModel):
-    project_id: uuid.UUID = Field(description="Another project of the same workspace.")
+    project_id: uuid.UUID | None = Field(
+        default=None, description="A project of the same workspace. Omit to stay."
+    )
+    parent_page_id: uuid.UUID | None = Field(
+        default=None,
+        description="A page of the target project to nest the whiteboard under. Null or "
+        "omitted: the top level of the project. Under a more confidential page the whiteboard "
+        "is raised to its level.",
+    )
+    before_id: uuid.UUID | None = Field(
+        default=None,
+        description="A child of the parent page (sub-page or whiteboard) to place the "
+        "whiteboard before. Null places it last.",
+    )
     dry_run: bool = Field(
         default=False,
         description="Change nothing: answer with who would gain access (`move_change`).",
