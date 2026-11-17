@@ -685,6 +685,35 @@ async def test_a_permission_change_pauses_the_connections_its_owner_can_no_longe
     assert (await load(db, other["id"])).state == still
 
 
+async def test_confirmed_visibility_changes_check_the_owners_of_the_project(
+    api: Api, world: World, scenario: Scenario, db: AsyncSession
+) -> None:
+    lab = await api.create_project(world.owner, world.acme, "Lab", visibility="private")
+    project = f"/projects/{lab['id']}"
+    await db.execute(text("DELETE FROM procrastinate_jobs"))
+    await db.commit()
+
+    preview = await world.owner.client.patch(
+        project, json={"visibility": "workspace", "dry_run": True}
+    )
+    assert preview.status_code == 200, preview.text
+    assert await jobs_named(db, "connections.check_owners") == []
+
+    widened = await world.owner.client.patch(
+        project, json={"visibility": "workspace", "confirm_widening": True}
+    )
+    assert widened.status_code == 200, widened.text
+    assert await jobs_named(db, "connections.check_owners") == [
+        {"workspace_id": world.acme, "user_id": None, "project_id": lab["id"]}
+    ]
+    await db.execute(text("DELETE FROM procrastinate_jobs"))
+    await db.commit()
+
+    narrowed = await world.owner.client.patch(project, json={"visibility": "private"})
+    assert narrowed.status_code == 200, narrowed.text
+    assert len(await jobs_named(db, "connections.check_owners")) == 1
+
+
 async def test_requiring_two_step_pauses_the_connections_of_owners_without_it(
     world: World, scenario: Scenario, db: AsyncSession
 ) -> None:
