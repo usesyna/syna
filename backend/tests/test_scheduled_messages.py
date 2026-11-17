@@ -13,8 +13,8 @@ from syna.limits import MAX_SCHEDULED_MESSAGES_PER_PERSON
 from syna.messaging import scheduled
 from syna.messaging.models import ScheduledMessage, ScheduledState
 
-from .conftest import Actor, World
-from .messaging import add_member, create_channel, history, join, mention
+from .conftest import Actor, Api, World
+from .messaging import add_member, create_channel, history, join, mention, open_direct
 
 
 @pytest.fixture(autouse=True)
@@ -139,6 +139,42 @@ async def test_an_author_who_lost_access_gets_a_failure_and_nothing_is_posted(
     assert notification["kind"] == "scheduled_message_failed"
     assert notification["place"] is None
     assert "board" not in str(notification)
+
+
+async def test_tokens_reach_scheduled_messages_as_they_reach_their_conversations(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    direct = await open_direct(world.editor, world.acme, world.viewer)
+    waiting = await schedule(world.editor, direct, "a private word")
+    channel = await create_channel(world.editor, world.general, "old", level_rank=10)
+    item = await schedule(world.editor, channel)
+    await world.editor.client.post(f"/conversations/{channel['id']}/archive")
+    await run_due(db, item["id"])
+
+    async def seen(client) -> tuple[list[str], list[str], int]:
+        notified = (await client.get("/notifications")).json()["items"]
+        listed = (await client.get(f"/workspaces/{world.acme}/scheduled-messages")).json()
+        counted = (await client.get("/notifications/counts")).json()["total"]
+        return [n["kind"] for n in notified], sorted(row["id"] for row in listed), counted
+
+    assert await seen(world.editor.client) == (
+        ["scheduled_message_failed"],
+        sorted([waiting["id"], item["id"]]),
+        1,
+    )
+    full, _ = await api.token(world.editor, include_conversations=True)
+    assert (await seen(full))[0] == ["scheduled_message_failed"]
+    # Without the option, no conversation notification, and no direct conversation.
+    plain, _ = await api.token(world.editor)
+    assert await seen(plain) == ([], [item["id"]], 0)
+    [failure] = (await world.editor.client.get("/notifications")).json()["items"]
+    touched = await plain.patch(f"/notifications/{failure['id']}", json={"read": True})
+    assert touched.status_code == 404
+    assert (await plain.get(f"/scheduled-messages/{waiting['id']}")).status_code == 404
+    # Capped below the channel's level: neither the channel nor the direct conversation.
+    capped, _ = await api.token(world.editor, include_conversations=True, max_level_rank=0)
+    assert await seen(capped) == ([], [], 0)
+    assert (await capped.get(f"/scheduled-messages/{item['id']}")).status_code == 404
 
 
 async def test_an_archived_conversation_fails_and_rescheduling_retries(

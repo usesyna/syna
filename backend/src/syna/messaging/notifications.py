@@ -23,12 +23,12 @@ import uuid
 from collections.abc import Collection
 from datetime import UTC, datetime
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, realtime
 from syna.auth.models import User
-from syna.messaging.access import readable_conversations, readers
+from syna.messaging.access import reaches_private, readable_conversations, readers
 from syna.messaging.models import (
     Conversation,
     ConversationKind,
@@ -169,6 +169,10 @@ class ConversationSource:
     name = "conversation"
 
     def readable(self, principal: Principal, workspace_id: uuid.UUID | None) -> Select:
+        """A token without the conversations option sees no conversation notification at
+        all; one limited to projects or a level, none of a direct conversation."""
+        if not reaches_private(principal):
+            return select(Conversation.id).where(false())
         return readable_conversations(principal, workspace_id=workspace_id).with_only_columns(
             Conversation.id
         )

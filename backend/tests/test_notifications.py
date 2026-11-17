@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from .conftest import Actor, Api, World
-from .messaging import add_member, create_channel, join, mention, post
+from .messaging import add_member, create_channel, join, mention, open_direct, post
 
 
 async def centre(actor: Actor, **params) -> dict:
@@ -232,6 +232,37 @@ async def test_marking_one_all_or_a_place_and_paging(api: Api, world: World) -> 
     ).status_code == 404
     unknown = await world.viewer.client.get("/notifications", params={"before": str(uuid.uuid4())})
     assert unknown.status_code == 404
+
+
+async def test_tokens_see_conversation_notifications_only_as_they_read_conversations(
+    api: Api, world: World
+) -> None:
+    channel = await create_channel(world.editor, world.general, "open", level_rank=0)
+    await join(world.viewer, channel)
+    await post(world.editor, channel, f"{mention(world.viewer)} in the open")
+    direct = await open_direct(world.editor, world.acme, world.viewer)
+    await post(world.editor, direct, "just between us")
+    plan = await page(world.editor, world.general, "Spec")
+    await open_thread(world.admin, plan["id"], [comment_mention(world.viewer), *text(" hi")])
+
+    async def seen(client) -> tuple[list[str], int]:
+        listed = (await client.get("/notifications")).json()
+        counted = (await client.get("/notifications/counts")).json()
+        assert listed["unread_count"] == counted["total"]
+        return sorted(item["kind"] for item in listed["items"]), counted["total"]
+
+    full, _ = await api.token(world.viewer, include_conversations=True)
+    assert await seen(full) == (["comment_mention", "direct_message", "mention"], 3)
+    # Without the conversations option: no conversation at all, neither rows nor counts.
+    plain, _ = await api.token(world.viewer)
+    assert await seen(plain) == (["comment_mention"], 1)
+    # Limited to a level or to projects: never a direct conversation.
+    capped, _ = await api.token(world.viewer, include_conversations=True, max_level_rank=0)
+    assert await seen(capped) == (["comment_mention", "mention"], 2)
+    scoped, _ = await api.token(
+        world.viewer, include_conversations=True, project_ids=[world.general]
+    )
+    assert await seen(scoped) == (["comment_mention", "mention"], 2)
 
 
 # --- Settings --------------------------------------------------------------------------------

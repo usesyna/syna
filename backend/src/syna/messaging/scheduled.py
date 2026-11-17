@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import status
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import Select, func, select
+from sqlalchemy import ColumnElement, Select, false, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs
@@ -29,8 +29,14 @@ from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.limits import MAX_SCHEDULED_MESSAGES_PER_PERSON
 from syna.messaging import messages
-from syna.messaging.access import ConversationAccess, get_access
+from syna.messaging.access import (
+    ConversationAccess,
+    get_access,
+    reaches_private,
+    readable_conversations,
+)
 from syna.messaging.models import (
+    Conversation,
     Message,
     MessageAttachment,
     ScheduledMessage,
@@ -103,6 +109,16 @@ def out(row: ScheduledMessage) -> ScheduledOut:
         message_id=row.message_id,
         created_at=row.created_at,
     )
+
+
+def _mine(principal: Principal) -> list[ColumnElement[bool]]:
+    """The caller's scheduled messages. A token reaches those of the conversations it reads:
+    never a direct conversation when it is limited to projects or a level."""
+    conditions = [ScheduledMessage.author_id == principal.user_id]
+    if principal.token_id is not None:
+        readable = readable_conversations(principal).with_only_columns(Conversation.id)
+        conditions.append(ScheduledMessage.conversation_id.in_(readable.scalar_subquery()))
+    return conditions
 
 
 def _check_time(send_at: datetime) -> None:
@@ -217,7 +233,7 @@ async def list_mine(
 ) -> list[ScheduledOut]:
     """Pending and failed ones first by time, then the ones sent. Failed ones stay listed
     even when the conversation is out of reach, so the author learns why."""
-    stmt = select(ScheduledMessage).where(ScheduledMessage.author_id == principal.user_id)
+    stmt = select(ScheduledMessage).where(*_mine(principal))
     if workspace_id is not None:
         stmt = stmt.where(ScheduledMessage.workspace_id == workspace_id)
     if conversation_id is not None:
@@ -231,9 +247,7 @@ async def list_mine(
 async def get_mine(
     session: AsyncSession, principal: Principal, scheduled_id: uuid.UUID, *, lock: bool = False
 ) -> ScheduledMessage:
-    stmt = select(ScheduledMessage).where(
-        ScheduledMessage.id == scheduled_id, ScheduledMessage.author_id == principal.user_id
-    )
+    stmt = select(ScheduledMessage).where(ScheduledMessage.id == scheduled_id, *_mine(principal))
     row = await session.scalar(stmt.with_for_update() if lock else stmt)
     if row is None:
         raise _not_found()
@@ -372,7 +386,10 @@ class ScheduledSource:
     name = "scheduled_message"
 
     def readable(self, principal: Principal, workspace_id: uuid.UUID | None) -> Select:
-        stmt = select(ScheduledMessage.id).where(ScheduledMessage.author_id == principal.user_id)
+        # Notifications about conversations: none for a token without the option.
+        stmt = select(ScheduledMessage.id).where(*_mine(principal))
+        if not reaches_private(principal):
+            stmt = stmt.where(false())
         if workspace_id is not None:
             stmt = stmt.where(ScheduledMessage.workspace_id == workspace_id)
         return stmt
@@ -392,7 +409,7 @@ class ScheduledSource:
             for row in await session.scalars(
                 select(ScheduledMessage).where(
                     ScheduledMessage.id.in_({n.source_id for n in notifications}),
-                    ScheduledMessage.author_id == principal.user_id,
+                    ScheduledMessage.id.in_(self.readable(principal, None).scalar_subquery()),
                 )
             )
         }
