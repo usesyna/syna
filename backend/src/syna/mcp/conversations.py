@@ -427,7 +427,18 @@ async def search_messages(call: Call, args: SearchMessages) -> Outcome:
         more = more or page.has_more
     found.sort(key=lambda message: message.created_at, reverse=True)
     more = more or len(found) > args.limit
-    hits = await _messages(call, found[: args.limit])
+    shown = found[: args.limit]
+    # The conversations of the hits are read as plain values: each must still be readable,
+    # under the person's access as it is (a public channel made private meanwhile), when the
+    # final check runs.
+    conversation_ids = {message.conversation_id for message in shown}
+    call.authorization.recheck(
+        readable_conversations(call.principal)
+        .with_only_columns(Conversation.id)
+        .where(Conversation.id.in_(conversation_ids)),
+        [(conversation_id,) for conversation_id in conversation_ids],
+    )
+    hits = await _messages(call, shown)
     await still_authorized(call)
     lines = [_message_line(hit) + f" conversation={hit['conversation_id']}" for hit in hits]
     return Outcome(

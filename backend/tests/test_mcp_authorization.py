@@ -10,29 +10,35 @@ import asyncio
 import dataclasses
 import uuid
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 import pytest
 from mcp.shared.exceptions import MCPError
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.audit.models import AuditEvent
 from syna.auth.models import PersonalAccessToken
 from syna.db import SessionLocal
 from syna.mcp import tools
 from syna.memory.models import MemoryItem
 from syna.messaging.models import Conversation
+from syna.messaging.tasks import sync_memory
 from syna.pages import document
 from syna.pages.models import Page
 from syna.pages.realtime import RoomManager, rooms
+from syna.storage.models import Attachment
 from syna.workspaces.models import WorkspaceMember
 
 from .conftest import Api, World, wait_until_blocked
-from .database_support import create_database, create_row
+from .database_support import add_property, create_database, create_row
 from .mcp_support import call, connect, ok
-from .messaging import create_channel, history
+from .messaging import create_channel, history, post
 from .search_support import run_jobs
+from .test_database_permissions import storage_dir  # noqa: F401
 from .test_mcp_conversations import revoke
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
+from .test_whiteboards_nesting import board
 
 SECRET = "Kestrel"
 
@@ -122,6 +128,32 @@ async def test_a_read_returns_nothing_once_access_changed_while_it_ran(
 
     assert late.error["code"] == REFUSALS[change]
     assert SECRET not in late.dump()
+
+
+@pytest.mark.parametrize(
+    "raised", [{"clearance_rank": 20}, {"role": "admin"}, {"role": "admin", "clearance_rank": 20}]
+)
+async def test_a_read_answers_when_access_was_raised_while_it_ran(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, raised: dict
+) -> None:
+    """Only a loss of access stops a call: a person promoted or cleared higher meanwhile
+    still reads what they were allowed when the call started."""
+    page = await _page(api, world)
+    _, created = await api.token(world.editor)
+    spec = tools.TOOLS["get_page"]
+
+    async def then_raised(call, args):
+        outcome = await spec.handler(call, args)
+        response = await world.owner.client.patch(
+            f"/workspaces/{world.acme}/members/{world.editor.id}", json=raised
+        )
+        assert response.status_code == 200, response.text
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, "get_page", dataclasses.replace(spec, handler=then_raised))
+    async with connect(created["token"]) as client:
+        result = await ok(client, "get_page", id=page["id"])
+    assert SECRET in result.text
 
 
 @pytest.mark.parametrize("change", list(REFUSALS))
@@ -303,6 +335,62 @@ async def test_a_token_expiring_while_a_write_waits_for_its_room_stores_nothing(
     assert (text, version) == (f"The {SECRET} plan.", page["version"])
 
 
+@pytest.mark.parametrize("kind", ["page", "whiteboard"])
+async def test_a_room_edit_is_audited_with_it_and_reported_once_stored(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """The room stores an agent's edit in a transaction of its own and sends it to the
+    people who have the page or board open: its ``mcp.write`` entry is committed in that
+    same transaction, and once it is, the call says it happened, whatever comes after.
+    Here the page or board is raised above the caller while the edit is announced to the
+    other processes: the answer says what was changed, by id and version, and nothing of
+    what is now out of reach."""
+    from syna.pages import realtime
+    from syna.whiteboards.models import Whiteboard
+
+    if kind == "page":
+        target = await _page(api, world, level_rank=0)
+        model: type = Page
+        tool, arguments = "update_page", {"id": target["id"], "markdown": "Late", "mode": "append"}
+    else:
+        target = await board(world.editor, world.general, f"{SECRET} board")
+        model = Whiteboard
+        tool = "add_whiteboard_elements"
+        arguments = {
+            "whiteboard_id": target["id"],
+            "elements": [{"kind": "rectangle", "x": 0, "y": 0, "text": "Late"}],
+        }
+    _, created = await api.token(world.editor)
+    announce = realtime.announce_stored
+
+    async def raised_meanwhile(target_id: uuid.UUID) -> None:
+        await _set(model, model.id == target_id, level_rank=30)
+        await announce(target_id)
+
+    monkeypatch.setattr(realtime, "announce_stored", raised_meanwhile)
+    async with connect(created["token"]) as client:
+        await client.list_tools()
+        result = await ok(client, tool, **arguments)
+
+    assert SECRET not in result.dump()
+    assert result.data[kind]["id"] == target["id"]
+    audited = (
+        await db.scalars(
+            select(AuditEvent.target_id).where(
+                AuditEvent.action == "mcp.write",
+                AuditEvent.details["token_id"].astext == created["id"],
+            )
+        )
+    ).all()
+    assert audited == [target["id"]]
+    if kind == "page":
+        await rooms.flush(uuid.UUID(target["id"]))
+        stored = await db.scalar(
+            select(Page.content_text).where(Page.id == uuid.UUID(target["id"]))
+        )
+        assert stored.endswith("Late")
+
+
 @pytest.mark.parametrize("change", ["suspended", "revoked"])
 async def test_a_write_that_waited_and_merged_another_process_is_still_checked(
     api: Api,
@@ -434,4 +522,269 @@ async def test_hits_and_rows_returned_without_loading_them_are_followed_too(
         late = await call(client, name, **arguments)
 
     assert late.error["code"] == refusal
+    assert SECRET not in late.dump()
+
+
+async def test_a_refusal_quoting_stored_text_leaves_only_while_its_content_is_readable(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refusal may quote what is stored (here the name of a property): it passes the
+    whole check, the content the call loaded included, after its rollback. A database
+    raised above the caller while the refusal is made answers like one that does not
+    exist."""
+    database = await create_database(world.owner, world.general, "Plans", level_rank=10)
+    prop = await add_property(world.owner, database, f"{SECRET} notes", "text")
+    await create_row(world.owner, database, "One")
+    _, created = await api.token(world.editor)
+    arguments = {"database_id": database["id"], "calculations": {prop["id"]: "sum"}}
+    async with connect(created["token"]) as client:
+        refused = await call(client, "calculate_database", **arguments)
+    assert SECRET in refused.dump(), refused.text
+    spec = tools.TOOLS["calculate_database"]
+
+    async def then_raised(call, args):
+        try:
+            return await spec.handler(call, args)
+        finally:
+            await _set(Page, Page.id == uuid.UUID(database["id"]), level_rank=30)
+
+    monkeypatch.setitem(
+        tools.TOOLS, "calculate_database", dataclasses.replace(spec, handler=then_raised)
+    )
+    async with connect(created["token"]) as client:
+        late = await call(client, "calculate_database", **arguments)
+
+    assert late.error["code"] == "database.not_found"
+    assert SECRET not in late.dump()
+
+
+async def test_content_loaded_before_a_statement_changed_its_table_is_still_compared(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Trashing rows changes the table of pages with one statement: the database the call
+    loaded from that table is still compared, so one raised above the caller before the
+    answer leaves stops it like anything else the call read."""
+    database = await create_database(world.owner, world.general, f"{SECRET} base", level_rank=10)
+    row = await create_row(world.owner, database, "One")
+    _, created = await api.token(world.editor)
+    spec = tools.TOOLS["trash_rows"]
+
+    async def then_raised(call, args):
+        outcome = await spec.handler(call, args)
+        await asyncio.wait_for(
+            _set(Page, Page.id == uuid.UUID(database["id"]), level_rank=30), timeout=10
+        )
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, "trash_rows", dataclasses.replace(spec, handler=then_raised))
+    async with connect(created["token"]) as client:
+        late = await call(client, "trash_rows", database_id=database["id"], row_ids=[row["id"]])
+
+    assert late.error["code"] == "database_row.not_found"
+    assert SECRET not in late.dump()
+
+
+async def _made_private(world: World, channel: dict, note: dict) -> None:
+    response = await world.editor.client.patch(
+        f"/conversations/{channel['id']}", json={"is_private": True}
+    )
+    assert response.status_code == 200, response.text
+
+
+async def _trashed(world: World, channel: dict, note: dict) -> None:
+    await _set(
+        MemoryItem,
+        MemoryItem.id == uuid.UUID(note["id"]),
+        trashed_at=func.now(),
+        trash_reason="user",
+    )
+
+
+async def _held_for_review(world: World, channel: dict, note: dict) -> None:
+    await _set(
+        MemoryItem,
+        MemoryItem.id == uuid.UUID(note["id"]),
+        kind="fact",
+        origin="auto",
+        review_status="pending",
+    )
+
+
+@pytest.mark.parametrize("change", [_made_private, _trashed, _held_for_review])
+async def test_search_hits_pass_the_readers_current_visibility_before_they_leave(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, change
+) -> None:
+    """Hits are read as plain values: right before the answer leaves, the reader's access
+    as it is now is applied to them again, every part of it (a public channel made
+    private, an item trashed, a fact held for review), not only project and level."""
+    channel = await create_channel(world.editor, world.general, "Launch", level_rank=0)
+    await post(world.editor, channel, f"the {SECRET} waits")
+    await sync_memory.func(conversation_id=channel["id"])
+    _, owner_token = await api.token(world.owner)
+    async with connect(owner_token["token"]) as client:
+        note = (
+            await ok(
+                client,
+                "create_note",
+                project_id=world.general,
+                title=f"{SECRET} note",
+                text=f"The {SECRET} note.",
+                level_rank=0,
+            )
+        ).data["item"]
+    await run_jobs()
+    _, created = await api.token(world.viewer, include_conversations=True)
+    async with connect(created["token"]) as client:
+        found = await ok(client, "search", query=SECRET)
+    titles = " ".join(hit["title"] or "" for hit in found.data["hits"])
+    assert "Launch" in titles, titles
+    assert f"{SECRET} note" in titles, titles
+    spec = tools.TOOLS["search"]
+
+    async def then_changed(call, args):
+        outcome = await spec.handler(call, args)
+        await change(world, channel, note)
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, "search", dataclasses.replace(spec, handler=then_changed))
+    async with connect(created["token"]) as client:
+        late = await call(client, "search", query=SECRET)
+
+    assert late.error["code"] == "memory_item.not_found"
+    assert SECRET not in late.dump()
+
+
+async def test_message_hits_pass_the_readers_current_access_before_they_leave(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A public channel the reader never joined, made private while their search runs:
+    its messages do not leave."""
+    channel = await create_channel(world.editor, world.general, "Launch", level_rank=0)
+    await post(world.editor, channel, f"the {SECRET} waits")
+    _, created = await api.token(world.viewer, include_conversations=True)
+    spec = tools.TOOLS["search_messages"]
+
+    async def then_private(call, args):
+        outcome = await spec.handler(call, args)
+        assert SECRET in outcome.text
+        await _made_private(world, channel, {})
+        return outcome
+
+    monkeypatch.setitem(
+        tools.TOOLS, "search_messages", dataclasses.replace(spec, handler=then_private)
+    )
+    async with connect(created["token"]) as client:
+        late = await call(client, "search_messages", query=SECRET)
+
+    assert late.error["code"] == "conversation.not_found"
+    assert SECRET not in late.dump()
+
+
+async def _numbers(world: World) -> dict:
+    """A database of amounts, and one that relates to it with a rollup of them."""
+    amounts = await create_database(world.owner, world.general, "Amounts", level_rank=10)
+    amount = await add_property(world.owner, amounts, "Amount", "number")
+    small = await create_row(world.owner, amounts, "Small", values={amount["id"]: 5})
+    large = await create_row(world.owner, amounts, "Large", values={amount["id"]: 700})
+    plans = await create_database(world.owner, world.general, "Plans", level_rank=10)
+    relation = await add_property(
+        world.owner, plans, "Amounts", "relation", database_id=amounts["id"]
+    )
+    spent = await add_property(
+        world.owner,
+        plans,
+        "Spent",
+        "rollup",
+        relation_property_id=relation["id"],
+        target_property_id=amount["id"],
+        function="sum",
+    )
+    plan = await create_row(
+        world.owner, plans, "Plan", values={relation["id"]: [small["id"], large["id"]]}
+    )
+    return {
+        "amounts": amounts,
+        "amount": amount,
+        "large": large,
+        "plans": plans,
+        "spent": spent,
+        "plan": plan,
+    }
+
+
+@pytest.mark.parametrize("name", ["calculate_database", "query_database", "get_row"])
+async def test_what_a_database_answer_is_computed_from_is_checked_before_it_leaves(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """A sum, a total or a rollup is computed from rows the answer does not show: one of
+    them raised above the caller before the answer leaves makes the call answer
+    ``server.busy``, and the same call made again computes under the new access."""
+    made = await _numbers(world)
+    arguments = {
+        "calculate_database": {
+            "database_id": made["amounts"]["id"],
+            "calculations": {made["amount"]["id"]: "sum"},
+        },
+        # The large amount is not among the rows returned: only the total counts it.
+        "query_database": {
+            "database_id": made["amounts"]["id"],
+            "sorts": [{"property": made["amount"]["id"], "direction": "ascending"}],
+            "limit": 1,
+        },
+        "get_row": {"row_id": made["plan"]["id"]},
+    }[name]
+    _, created = await api.token(world.editor)
+    spec = tools.TOOLS[name]
+
+    async def then_raised(call, args):
+        outcome = await spec.handler(call, args)
+        assert "705" in outcome.text or "2 matching" in outcome.text, outcome.text
+        await _set(Page, Page.id == uuid.UUID(made["large"]["id"]), level_rank=30)
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, name, dataclasses.replace(spec, handler=then_raised))
+    async with connect(created["token"]) as client:
+        late = await call(client, name, **arguments)
+    assert late.error["code"] == "server.busy", late.text
+    assert "705" not in late.dump()
+
+    monkeypatch.setitem(tools.TOOLS, name, spec)
+    async with connect(created["token"]) as client:
+        again = await ok(client, name, **arguments)
+    assert "705" not in again.dump()
+    assert "2 matching" not in again.text
+
+
+async def test_a_file_named_in_a_row_is_checked_before_the_row_leaves(
+    api: Api,
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_dir: Path,  # noqa: F811
+) -> None:
+    """A files value names attachments, which have a level of their own: one raised above
+    the caller before the row leaves stops the answer."""
+    response = await world.owner.client.post(
+        f"/projects/{world.general}/attachments",
+        files={"file": (f"{SECRET}.txt", b"data", "text/plain")},
+        data={"level_rank": "10"},
+    )
+    assert response.status_code == 201, response.text
+    attachment = response.json()["id"]
+    database = await create_database(world.owner, world.general, "Docs", level_rank=10)
+    files = await add_property(world.owner, database, "Files", "files")
+    row = await create_row(world.owner, database, "Docs", values={files["id"]: [attachment]})
+    _, created = await api.token(world.editor)
+    spec = tools.TOOLS["get_row"]
+
+    async def then_raised(call, args):
+        outcome = await spec.handler(call, args)
+        assert SECRET in outcome.text
+        await _set(Attachment, Attachment.id == uuid.UUID(attachment), level_rank=30)
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, "get_row", dataclasses.replace(spec, handler=then_raised))
+    async with connect(created["token"]) as client:
+        late = await call(client, "get_row", row_id=row["id"])
+
+    assert late.error["code"] == "database_row.not_found"
     assert SECRET not in late.dump()

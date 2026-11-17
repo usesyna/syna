@@ -144,6 +144,9 @@ class _Denied(Exception):
 # What an ``authorize`` function raises to refuse a connection with a close code.
 Denied = _Denied
 
+# What a server-side write commits together with its change (see `RoomManager.write`).
+type Record = Callable[[AsyncSession], Awaitable[None]]
+
 
 class Connection:
     """A client of a room."""
@@ -444,16 +447,20 @@ class Room:
         *,
         restored_from_id: uuid.UUID | None = None,
         session: AsyncSession | None = None,
+        record: Record | None = None,
     ) -> int:
         """Store the document if it changed; returns its version. Call with the lock held.
 
-        With ``session``, the document is stored and committed in its transaction.
+        With ``session``, the document is stored and committed in its transaction; with
+        ``record``, what is written with it (see :meth:`RoomManager.write`).
         """
         if not self.dirty and restored_from_id is None:
             return self.version
         self.dirty = False
         try:
-            version = await self.persist(self.doc.get_update(), restored_from_id, session)
+            version = await self.persist(
+                self.doc.get_update(), restored_from_id, session, record=record
+            )
         except DocumentTooLarge:
             # What could not be stored is dropped with the room (see `_overflow`).
             raise
@@ -546,8 +553,11 @@ class Room:
         state: bytes,
         restored_from_id: uuid.UUID | None,
         session: AsyncSession | None = None,
+        *,
+        record: Record | None = None,
     ) -> int | None:
-        """Write the document to the database; returns its new version, None when it is gone."""
+        """Write the document to the database; returns its new version, None when it is gone.
+        ``record`` runs in the same transaction once the document is stored."""
         async with contextlib.AsyncExitStack() as stack:
             if session is None:
                 session = await stack.enter_async_context(SessionLocal())
@@ -573,6 +583,8 @@ class Room:
                 editor_id=self.last_editor_id,
                 restored_from_id=restored_from_id,
             )
+            if version is not None and record is not None:
+                await record(session)
             await session.commit()
         return version
 
@@ -682,6 +694,7 @@ class RoomManager:
             [], contextlib.AbstractContextManager[Any]
         ] = contextlib.nullcontext,
         authorize: Callable[[], Awaitable[None]] | None = None,
+        record: Record | None = None,
     ) -> int:
         """Change the document of a page from the server while people may be editing it.
 
@@ -702,7 +715,10 @@ class RoomManager:
         and `PageGone` when the page no longer exists.
 
         ``authorize`` runs under the room's lock, after every wait and right before the
-        change is made: whatever it raises leaves the document as it was.
+        change is made: whatever it raises leaves the document as it was. ``record`` runs in
+        the transaction that stores the change, once it is stored and before it commits:
+        what must be committed with the change or not at all (the audit entry of an
+        agent's write). It does not run when ``change`` changed nothing.
         """
         async with self.open(page_id) as room, room.lock:
             # Until nothing is pending: an edit can arrive while the previous ones are stored.
@@ -722,7 +738,7 @@ class RoomManager:
                     room.last_editor_id = editor_id
                 room.dirty = True
                 with store_context():
-                    version = await room.store(session=session)
+                    version = await room.store(session=session, record=record)
         await announce_stored(page_id)
         return version
 

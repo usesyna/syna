@@ -201,11 +201,11 @@ def _invalid_arguments(exc: ValidationError) -> CallToolResult:
 
 async def _refusal_unless_revoked(call: tools.Call, refusal: CallToolResult) -> CallToolResult:
     """A refusal may quote what is stored (a property's name): it leaves, like a result, only
-    while the token and its person are still allowed what the call started with."""
+    while the call is still allowed what it started with, the content it loaded included."""
     if refusal.structured_content["error"]["code"].startswith("auth."):
         return refusal
     try:
-        await tools.still_authorized(call, content=False)
+        await tools.still_authorized(call, rolled_back=True)
     except tools.ToolError as exc:
         await call.session.rollback()
         return _error(exc.code, exc.message, exc.params)
@@ -254,6 +254,10 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
                 result = _error(
                     "server.error", "Something went wrong on the server; try again later."
                 )
+        if result.is_error and call.committed:
+            # A room committed the change with its audit entry: it happened, whatever
+            # failed after. The answer says so by id and version, nothing else.
+            result = _result(call.committed[-1])
         if principal.token_id is not None:
             await session.execute(
                 update(PersonalAccessToken)
