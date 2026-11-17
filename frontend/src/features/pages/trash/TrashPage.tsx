@@ -305,19 +305,19 @@ function RowsRestoreBar({ ids, onDone }: { ids: string[]; onDone: () => void }) 
         size="sm"
         loading={restore.isPending}
         onClick={() =>
-          restore.mutate(ids, {
-            onSuccess: (count) => {
+          // The list drops the rows as they come back, and this bar with them: say it from the promise.
+          void restore.mutateAsync(ids).then(
+            (count) => {
               notify({ title: t('rows.restored', { count }) })
               onDone()
             },
-            onError: (error) => {
+            (error: unknown) =>
               notify({
                 tone: 'error',
                 title: t('errors.restoreRows'),
                 description: restoreFailure(error, t),
-              })
-            },
-          })
+              }),
+          )
         }
       >
         {t('trash.restoreRows')}
