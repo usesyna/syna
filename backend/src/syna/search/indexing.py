@@ -443,6 +443,40 @@ async def _free_entries(
     return {row.id: row.item_id for row in await session.execute(_free(entry_ids))}
 
 
+async def _put_above_ceiling(session: AsyncSession, entry_ids: list[uuid.UUID]) -> bool:
+    """Drop the vectors of the items of these entries, then mark them above the ceiling.
+
+    Returns whether some were left for the next batch: the entries a change is
+    updating, and the items one of whose vectors a change holds. The chunks are
+    never waited for either: a purge deletes the chunks of an item before its
+    entry, and would wait for the entry held here while this waited for them.
+    An item left out keeps its state with its vectors: it is marked only once
+    they are gone.
+    """
+    free = await _free_entries(session, entry_ids)
+    # No vector is added meanwhile: the job writes them holding the entry.
+    with_vector = (
+        await session.execute(
+            select(MemoryChunk.id, MemoryChunk.item_id).where(
+                MemoryChunk.item_id.in_(list(free.values())),
+                MemoryChunk.embedding_model.is_not(None),
+            )
+        )
+    ).all()
+    free_chunks = set(
+        await session.scalars(
+            select(MemoryChunk.id)
+            .where(MemoryChunk.id.in_([chunk.id for chunk in with_vector]))
+            .with_for_update(skip_locked=True)
+        )
+    )
+    held = {chunk.item_id for chunk in with_vector if chunk.id not in free_chunks}
+    done = {entry_id: item_id for entry_id, item_id in free.items() if item_id not in held}
+    await _clear_vectors(session, list(done.values()))
+    await _set_state(session, list(done), EmbeddingState.ABOVE_CEILING, embedding_error=None)
+    return len(done) < len(entry_ids)
+
+
 async def _set_all_pending(
     session: AsyncSession, workspace_id: uuid.UUID, state: EmbeddingState, error: str | None
 ) -> None:
@@ -566,15 +600,8 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             return False
         model, dimensions = target
         above = [row.id for row in rows if _above(row.level_rank, ceiling)]
-        # Entries a change is updating wait for the next batch, after a pause.
-        busy = False
-        if above:
-            free = await _free_entries(session, above)
-            busy = len(free) < len(above)
-            await _clear_vectors(session, list(free.values()))
-            await _set_state(
-                session, list(free), EmbeddingState.ABOVE_CEILING, embedding_error=None
-            )
+        # What a change is updating waits for the next batch, after a pause.
+        busy = bool(above) and await _put_above_ceiling(session, above)
         eligible = {row.item_id: row for row in rows if not _above(row.level_rank, ceiling)}
         chunks = (
             await session.execute(
@@ -623,10 +650,10 @@ async def _embed_batch(workspace_id: uuid.UUID) -> bool:
             return False
         except llm.CeilingExceeded:
             async with SessionLocal() as session:
-                free = await _free_entries(session, entry_ids)
-                await _clear_vectors(session, list(free.values()))
-                await _set_state(session, list(free), EmbeddingState.ABOVE_CEILING)
+                left = await _put_above_ceiling(session, entry_ids)
                 await session.commit()
+            if left:
+                await asyncio.sleep(BUSY_RETRY_SECONDS)
             return True
         except llm.ProviderError as error:
             async with SessionLocal() as session:
