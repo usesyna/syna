@@ -260,6 +260,11 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* Citations and page links are chips, not underlined text. */
+.syna-editor .bn-editor .syna-reference a {
+  color: var(--color-fg-muted);
+  text-decoration: none;
+}
 
 .syna-editor .bn-block-content:has(.ProseMirror-trailingBreak:only-child)::after {
   color: var(--color-fg-disabled);

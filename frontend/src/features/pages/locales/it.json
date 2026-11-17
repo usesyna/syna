@@ -187,5 +187,27 @@
     "group": "Pagine",
     "newPage": "Nuova pagina in {{project}}",
     "recent": "Pagine recenti"
+  },
+  "references": {
+    "group": "Riferimenti",
+    "label": "Inserisci un collegamento o una citazione",
+    "cite": "Cita una memoria",
+    "citeHelp": "Una issue, un fatto o una nota, mostrati a ogni lettore per quello che può vedere",
+    "link": "Collega una pagina",
+    "linkHelp": "Un'altra pagina di questo spazio di lavoro",
+    "pages": "Pagine",
+    "memories": "Memorie",
+    "recent": "Pagine recenti",
+    "type": "Scrivi per trovare una pagina o una memoria",
+    "typeMemory": "Scrivi il titolo di una issue, di un fatto o di una nota",
+    "empty": "Nessun titolo corrisponde. Prova con un'altra parola.",
+    "searching": "Cerco",
+    "insert": "per inserire",
+    "loading": "Cerco il riferimento",
+    "open": "Apri",
+    "fewerReaders_zero": "Nessuna delle {{total}} persone che leggono questa pagina può vederlo: vedono un riferimento riservato.",
+    "fewerReaders_one": "Solo 1 delle {{total}} persone che leggono questa pagina può vederlo; le altre vedono un riferimento riservato.",
+    "fewerReaders_other": "Solo {{readers}} delle {{total}} persone che leggono questa pagina possono vederlo; le altre vedono un riferimento riservato.",
+    "linkedFrom": "Collegata da"
   }
 }

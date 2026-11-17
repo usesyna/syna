@@ -1,5 +1,6 @@
 import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs } from '@blocknote/core'
 import { calloutBlock } from './CalloutBlock'
+import { memoryCitation, pageMention } from './ReferenceChips'
 
 // Images go to the project's attachments at the level of the page. Video, audio
 // and generic files are left out until pages have a place to show them.
@@ -33,15 +34,14 @@ const textBlocks = {
 /*
  * The blocks and inline content a page can hold.
  *
- * Inline memory citations plug in here: add their inline content spec next to
- * the defaults (for example `memory: memoryMention`, rendering a Citation chip
- * with its preview), and register the "@" menu that inserts them in
- * `suggestionMenus.ts`. Nothing else in the editor needs to change, and the
- * server keeps unknown inline nodes as they are.
+ * `memoryCitation` and `pageMention` are the inline references the server
+ * reads (backend pages/document.py): they keep only an id, and show what the
+ * reader may see of their target (see ReferenceChips). The "@" menu that
+ * inserts them is ReferenceMenu.
  */
 export const pageSchema = BlockNoteSchema.create({
   blockSpecs: { ...textBlocks, callout: calloutBlock() },
-  inlineContentSpecs: { ...defaultInlineContentSpecs },
+  inlineContentSpecs: { ...defaultInlineContentSpecs, memoryCitation, pageMention },
 })
 
 export type PageEditor = typeof pageSchema.BlockNoteEditor

@@ -2,7 +2,8 @@ import { insertOrUpdateBlockForSlashMenu } from '@blocknote/core'
 import { getDefaultReactSlashMenuItems } from '@blocknote/react'
 import type { DefaultReactSuggestionItem } from '@blocknote/react'
 import type { TFunction } from 'i18next'
-import { Flag } from 'lucide-react'
+import { FileSymlink, Flag, Quote } from 'lucide-react'
+import { openReferencePicker } from './ReferenceMenu'
 import type { PageEditor } from './schema'
 
 export interface SuggestionMenu {
@@ -13,10 +14,8 @@ export interface SuggestionMenu {
 }
 
 /**
- * Menus opened by typing a character, besides the "/" menu of blocks.
- *
- * Inline memory citations register their "@" menu here: items that search the
- * memory and insert the citation inline content declared in `schema.ts`.
+ * Menus opened by typing a character, besides the "/" menu of blocks. The "@"
+ * menu of citations and page links is ReferenceMenu: it needs the page around it.
  */
 export const suggestionMenus: SuggestionMenu[] = []
 
@@ -39,5 +38,23 @@ export function slashMenuItems(
     },
   }
   items.splice(quote === -1 ? items.length : quote + 1, 0, callout)
-  return items
+  const references: DefaultReactSuggestionItem[] = [
+    {
+      title: t('references.cite'),
+      subtext: t('references.citeHelp'),
+      aliases: ['cite', 'citation', 'memory', 'source', 'cita', 'citazione', 'memoria', 'fonte'],
+      group: t('references.group'),
+      icon: <Quote size={18} aria-hidden />,
+      onItemClick: () => openReferencePicker(editor, 'memory'),
+    },
+    {
+      title: t('references.link'),
+      subtext: t('references.linkHelp'),
+      aliases: ['link', 'page', 'mention', 'collega', 'pagina', 'menziona'],
+      group: t('references.group'),
+      icon: <FileSymlink size={18} aria-hidden />,
+      onItemClick: () => openReferencePicker(editor, 'page'),
+    },
+  ]
+  return [...items, ...references]
 }

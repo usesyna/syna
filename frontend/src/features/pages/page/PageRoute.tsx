@@ -27,6 +27,7 @@ import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { usePage, useRestorePage, useUpdatePage } from '../api'
 import type { PageOut } from '../api'
+import { PageReferencesProvider } from '../editor/references'
 import type { EditorControls, PagePerson } from '../editor/types'
 import { IconPicker } from '../IconPicker'
 import { pagePaths } from '../paths'
@@ -363,21 +364,23 @@ function PageView({
           />
         ) : null}
 
-        <div className="mt-6">
-          <Suspense fallback={<EditorSkeleton />}>
-            <CollaborativeEditor
-              pageId={page.id}
-              user={{ id: me.user.id, name: me.user.name }}
-              canEdit={canEdit}
-              editable={canEdit && !closed}
-              onStatus={onStatus}
-              onPeople={onPeople}
-              controlsRef={controlsRef}
-              onReady={onReady}
-              uploadFile={uploadFile}
-            />
-          </Suspense>
-        </div>
+        <PageReferencesProvider pageId={page.id} workspace={workspace} canEdit={canEdit}>
+          <div className="mt-6">
+            <Suspense fallback={<EditorSkeleton />}>
+              <CollaborativeEditor
+                pageId={page.id}
+                user={{ id: me.user.id, name: me.user.name }}
+                canEdit={canEdit}
+                editable={canEdit && !closed}
+                onStatus={onStatus}
+                onPeople={onPeople}
+                controlsRef={controlsRef}
+                onReady={onReady}
+                uploadFile={uploadFile}
+              />
+            </Suspense>
+          </div>
+        </PageReferencesProvider>
       </article>
 
       <VersionsPanel
