@@ -9,7 +9,8 @@ Who may publish (and manage the link: see its token, change it, revoke it):
 public links allowed on the instance (``SYNA_PUBLIC_LINKS_ENABLED``) and by
 the workspace setting ``public_links`` for the caller's role in the project
 (``admins`` or ``editors``), with a clearance that covers the page. Workspace
-owners and admins can also list and revoke every link of the workspace.
+owners and admins can also list and revoke the links of the workspace on pages
+they can open.
 
 A link stores what was confirmed: the shared page, the sub-pages and the files
 shown in the preview. What is served is decided at every view from the current
@@ -46,7 +47,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import CTE, exists, literal, select, update
+from sqlalchemy import CTE, Select, exists, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -55,7 +56,7 @@ from syna.auth.models import User
 from syna.config import get_settings
 from syna.errors import ApiError, raise_on_unique
 from syna.pages.models import Page
-from syna.pages.service import PageAccess, visible_pages
+from syna.pages.service import PageAccess
 from syna.permissions import Principal, Role
 from syna.security import hash_token
 from syna.sharing import content
@@ -677,28 +678,37 @@ async def revoke(session: AsyncSession, link: PublicLink) -> None:
     await _emit(session, "revoke", link)
 
 
+def manageable_links(principal: Principal, workspace_id: uuid.UUID) -> Select:
+    """``SELECT PublicLink, title``: the links of the workspace that are not revoked, on
+    pages the caller can open. A link of a page above the caller's clearance or outside
+    their projects is not listed, counted or revocable from the workspace listing."""
+    scope = permissions.access_scope_cte(principal, workspace_id=workspace_id)
+    return (
+        select(PublicLink, Page.title)
+        .join(Page, Page.id == PublicLink.page_id)
+        .join(
+            scope, permissions.content_visible(principal, scope, Page.project_id, Page.level_rank)
+        )
+        .where(
+            PublicLink.workspace_id == workspace_id,
+            PublicLink.status != PublicLinkStatus.REVOKED,
+        )
+    )
+
+
 async def workspace_links(
     session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
 ) -> list[WorkspacePublicLink]:
-    """Every link of the workspace that is not revoked, newest first, for its admins.
-
-    The title of a page is shown only to who can open it.
-    """
-    links = list(
-        await session.scalars(
-            select(PublicLink)
-            .where(
-                PublicLink.workspace_id == workspace_id,
-                PublicLink.status != PublicLinkStatus.REVOKED,
+    """The links of :func:`manageable_links`, newest first, for the workspace admins."""
+    rows = (
+        await session.execute(
+            manageable_links(principal, workspace_id).order_by(
+                PublicLink.created_at.desc(), PublicLink.id
             )
-            .order_by(PublicLink.created_at.desc(), PublicLink.id)
         )
-    )
-    page_ids = [link.page_id for link in links]
-    readable = {
-        row.Page.id: row.Page.title
-        for row in await session.execute(visible_pages(principal).where(Page.id.in_(page_ids)))
-    }
+    ).all()
+    links = [row.PublicLink for row in rows]
+    readable = {row.PublicLink.page_id: row.title for row in rows}
     people = await _people(
         session, *(user for link in links for user in (link.created_by_id, link.confirmed_by_id))
     )

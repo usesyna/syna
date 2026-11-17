@@ -836,7 +836,7 @@ async def test_changes_are_audited_and_the_token_stays_secret(
     assert "/public/shares/<token>/pages/x" in record.getMessage()
 
 
-async def test_admins_list_and_revoke_every_link_of_the_workspace(
+async def test_admins_list_and_revoke_the_links_of_pages_they_can_open(
     world: World, anonymous: AsyncClient
 ) -> None:
     await allow(world)
@@ -844,28 +844,48 @@ async def test_admins_list_and_revoke_every_link_of_the_workspace(
     await publish(world.editor, mine["id"])
     confidential = await page(world.owner, world.general, "Board", level_rank=30)
     token = (await publish(world.owner, confidential["id"]))["link"]["token"]
+    stopped = await page(world.owner, world.general, "Old board", level_rank=30)
+    await publish(world.owner, stopped["id"])
+    await world.owner.client.delete(f"/pages/{stopped['id']}")
 
+    # The admin's clearance (20) does not cover the board pages: their links, active or
+    # suspended, are not listed at all.
     listed = await world.admin.client.get(f"/workspaces/{world.acme}/public-links")
     assert listed.status_code == 200
     rows = listed.json()
-    # The admin cannot open the board page: its title stays hidden.
     assert [(row["page_title"], row["created_by"]["name"], row["status"]) for row in rows] == [
-        (None, "Olivia Owner", "active"),
         ("Team page", "Editor", "active"),
     ]
     assert all("token" not in row for row in rows)
     assert (
         await world.editor.client.get(f"/workspaces/{world.acme}/public-links")
     ).status_code == 403
+    by_owner = (await world.owner.client.get(f"/workspaces/{world.acme}/public-links")).json()
+    assert [(row["page_title"], row["status"]) for row in by_owner] == [
+        ("Old board", "suspended"),
+        ("Board", "active"),
+        ("Team page", "active"),
+    ]
+
+    # Nor can the admin stop a link they cannot see.
+    hidden = await world.admin.client.delete(
+        f"/workspaces/{world.acme}/public-links/{by_owner[1]['id']}"
+    )
+    assert (hidden.status_code, hidden.json()["code"]) == (404, "public_link.not_found")
+    assert (await read(anonymous, token)).status_code == 200
+    revoked = await world.owner.client.delete(
+        f"/workspaces/{world.acme}/public-links/{by_owner[1]['id']}"
+    )
+    assert revoked.status_code == 204
+    await assert_gone(anonymous, token)
 
     revoked = await world.admin.client.delete(
         f"/workspaces/{world.acme}/public-links/{rows[0]['id']}"
     )
     assert revoked.status_code == 204
-    await assert_gone(anonymous, token)
-    assert len((await world.admin.client.get(f"/workspaces/{world.acme}/public-links")).json()) == 1
+    assert (await world.admin.client.get(f"/workspaces/{world.acme}/public-links")).json() == []
     other = await world.outsider.client.delete(
-        f"/workspaces/{world.acme}/public-links/{rows[1]['id']}"
+        f"/workspaces/{world.acme}/public-links/{by_owner[0]['id']}"
     )
     assert other.status_code == 404
 

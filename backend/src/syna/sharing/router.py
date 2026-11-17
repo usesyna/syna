@@ -9,7 +9,6 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.principal import PrincipalDep, SessionPrincipalDep
@@ -20,7 +19,7 @@ from syna.pages.service import PageAccess
 from syna.permissions import Principal, Role, WorkspaceAccess, require_workspace_role
 from syna.sharing import service
 from syna.sharing.limits import public_limiter
-from syna.sharing.models import PublicLink, PublicLinkStatus
+from syna.sharing.models import PublicLink
 from syna.sharing.schemas import (
     PublicLinkCreate,
     PublicLinkPreview,
@@ -184,9 +183,9 @@ AsAdmin = Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.ADMIN))
 async def list_workspace_public_links(
     access: AsAdmin, principal: PrincipalDep, session: SessionDep
 ) -> list[WorkspacePublicLink]:
-    """Every link of the workspace that is not revoked, with who created it and when.
+    """The links of the workspace that are not revoked, with who created it and when.
 
-    Page titles are shown only for pages the caller can open.
+    Only links of pages the caller can open (project and level) are listed.
     """
     return await service.workspace_links(session, principal, access.workspace_id)
 
@@ -197,17 +196,13 @@ async def list_workspace_public_links(
     responses=responses(404),
 )
 async def revoke_workspace_public_link(
-    link_id: uuid.UUID, access: AsAdmin, session: SessionDep
+    link_id: uuid.UUID, access: AsAdmin, principal: PrincipalDep, session: SessionDep
 ) -> None:
-    """Revoke any link of the workspace, also of a page above the admin's clearance."""
+    """Revoke a link of the workspace listing: only of a page the caller can open."""
     link = await session.scalar(
-        select(PublicLink)
-        .where(
-            PublicLink.id == link_id,
-            PublicLink.workspace_id == access.workspace_id,
-            PublicLink.status != PublicLinkStatus.REVOKED,
-        )
-        .with_for_update()
+        service.manageable_links(principal, access.workspace_id)
+        .where(PublicLink.id == link_id)
+        .with_for_update(of=PublicLink)
     )
     if link is None:
         raise service.not_found()
