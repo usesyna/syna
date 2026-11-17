@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Ellipsis,
   FilePlus,
+  FileUp,
   FolderInput,
   PencilLine,
   Plus,
@@ -13,7 +14,7 @@ import {
 import { useState } from 'react'
 import type { DragEvent, KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
 import type { Project, Workspace } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
@@ -27,6 +28,7 @@ import {
 } from '@/components/ui/DropdownMenu'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { importPaths } from '@/features/imports/paths'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -90,6 +92,8 @@ export function ProjectPageTree({
   pathname: string
 }) {
   const { t } = useTranslation('pages')
+  const { t: tImports } = useTranslation('imports')
+  const navigate = useNavigate()
   const notify = useToast()
   const href = paths.project(workspace.slug, project.slug)
   const inside = pathname === href || pathname.startsWith(`${href}/`)
@@ -195,6 +199,24 @@ export function ProjectPageTree({
               disabled={actions.creating}
               className={ghostOnCanvas}
             />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton
+                  size="xs"
+                  label={t('tree.actions', { title: project.name })}
+                  icon={<Ellipsis aria-hidden className={iconSm} />}
+                  className={ghostOnCanvas}
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem
+                  icon={<FileUp aria-hidden />}
+                  onSelect={() => void navigate(importPaths.start(workspace.slug, project.slug))}
+                >
+                  {tImports('entry.intoProject')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </span>
         ) : null}
       </div>
@@ -313,6 +335,8 @@ function PageRow({
   siblingIds: string[]
 }) {
   const { t } = useTranslation('pages')
+  const { t: tImports } = useTranslation('imports')
+  const navigate = useNavigate()
   const { workspace, project, canEdit, activeId, actions } = context
   const [renaming, setRenaming] = useState(false)
   const [drop, setDrop] = useState<DropPosition | null>(null)
@@ -454,6 +478,16 @@ function PageRow({
                   }}
                 >
                   {t('tree.addSubpage')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  icon={<FileUp aria-hidden />}
+                  onSelect={() =>
+                    void navigate(
+                      `${importPaths.start(workspace.slug, project.slug)}?parent=${page.id}`,
+                    )
+                  }
+                >
+                  {tImports('entry.intoPage')}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   icon={<PencilLine aria-hidden />}

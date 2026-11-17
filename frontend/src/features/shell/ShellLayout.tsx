@@ -22,6 +22,7 @@ import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
 import { ActivityDock } from '@/features/files/ActivityDock'
+import { useImportCommands } from '@/features/imports/useImportCommands'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
@@ -97,6 +98,7 @@ export function ShellLayout() {
 
   const projects = useProjects(workspace?.id)
   const pageCommands = usePageCommands(workspace, pathname)
+  const importCommands = useImportCommands(workspace, pathname)
 
   if (!workspace || !pageValue) {
     // Every account has a personal workspace; this only happens if it was removed.
@@ -178,6 +180,7 @@ export function ShellLayout() {
 
   const commands: PaletteCommand[] = [
     ...pageCommands,
+    ...importCommands,
     ...nav.map((item) => ({
       id: `nav-${item.id}`,
       label: item.label,
