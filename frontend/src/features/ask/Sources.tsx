@@ -1,5 +1,5 @@
 import { ArrowUpRight, ShieldOff, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useLevels } from '@/api/hooks'
@@ -112,7 +112,7 @@ function SourceRow({
   const opens = target(source)
   const title = source.title?.trim() || t('sources.untitled')
   const excerpt = source.excerpt?.trim() ?? ''
-  const long = excerpt.length > (expanded ? 420 : 200)
+  const [excerptRef, clipped] = useClamped(excerpt)
 
   const titleClasses =
     'min-w-0 truncate rounded-xs font-semibold text-fg underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
@@ -196,6 +196,7 @@ function SourceRow({
         {excerpt ? (
           <div className="mt-1.5">
             <p
+              ref={excerptRef}
               id={`${id}-excerpt`}
               className={cn(
                 'border-l-2 border-border-strong pl-2.5 text-fg-muted',
@@ -204,7 +205,7 @@ function SourceRow({
             >
               {excerpt}
             </p>
-            {long ? (
+            {clipped || more ? (
               <button
                 type="button"
                 aria-expanded={more}
@@ -220,6 +221,22 @@ function SourceRow({
       </div>
     </li>
   )
+}
+
+/** Whether a clamped excerpt hides part of its text, at the width it has now. */
+function useClamped(text: string) {
+  const ref = useRef<HTMLParagraphElement>(null)
+  const [cut, setCut] = useState(false)
+  useLayoutEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const measure = () => setCut(element.scrollHeight > element.clientHeight + 1)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [text])
+  return [ref, cut] as const
 }
 
 function SourceLevel({ workspaceId, rank }: { workspaceId: string; rank: number }) {
