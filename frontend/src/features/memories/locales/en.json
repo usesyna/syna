@@ -129,7 +129,9 @@
     "changedSince": "Changed since the fact was drawn",
     "added": "Added on {{date}}",
     "changed": "changed {{time}}",
-    "you": "you"
+    "you": "you",
+    "pending": "It waits for review: until someone approves it, answers don't use it.",
+    "goReview": "Open the review inbox"
   },
   "provenance": {
     "imported": "Imported from {{source}} by a connection, {{time}}.",

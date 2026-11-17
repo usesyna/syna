@@ -129,7 +129,9 @@
     "changedSince": "Cambiato da quando è stato ricavato il fatto",
     "added": "Aggiunto il {{date}}",
     "changed": "modificato {{time}}",
-    "you": "te"
+    "you": "te",
+    "pending": "È in attesa di revisione: finché qualcuno non lo approva, le risposte non lo usano.",
+    "goReview": "Apri la revisione"
   },
   "provenance": {
     "imported": "Importato da {{source}} tramite un collegamento, {{time}}.",

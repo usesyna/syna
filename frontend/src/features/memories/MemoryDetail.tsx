@@ -4,6 +4,7 @@ import {
   BadgeCheck,
   Ellipsis,
   FileText,
+  Inbox,
   Flag,
   Maximize2,
   Pencil,
@@ -48,7 +49,7 @@ import {
   usePeopleNames,
 } from './api'
 import type { MemoryDetail as Detail, RelatedItem } from './api'
-import { itemLabel, provenanceKind, sourceInfo, sourceVars } from './describe'
+import { itemLabel, plainText, provenanceKind, sourceInfo, sourceVars } from './describe'
 import { useShortcuts } from './keys'
 import { LevelDialog } from './LevelDialog'
 import { Markdown } from './Markdown'
@@ -350,6 +351,17 @@ function DetailBody({
             {t('detail.inTrash', { date: formatDate(item.purge_at, i18n.language) })}
           </Notice>
         ) : null}
+        {item.kind === 'fact' && item.review_status === 'pending' && canManage ? (
+          <Notice icon={<Inbox aria-hidden />}>
+            {t('detail.pending')}{' '}
+            <Link
+              to={paths.review(workspace.slug)}
+              className="font-semibold text-secondary-text hover:underline"
+            >
+              {t('detail.goReview')}
+            </Link>
+          </Notice>
+        ) : null}
         {item.evidence_lost ? (
           <Notice warning icon={<TriangleAlert aria-hidden />}>
             {t('detail.evidenceLost')}
@@ -383,7 +395,9 @@ function DetailBody({
             <RelatedList items={item.facts} hrefFor={hrefFor} empty={t('detail.noFacts')} />
           </Section>
         ) : null}
-        <Backlinks itemId={item.id} />
+        {item.kind === 'fact' && item.review_status !== 'approved' ? null : (
+          <Backlinks itemId={item.id} />
+        )}
         <p className="text-xs text-fg-subtle">
           {t('detail.added', {
             date: formatDateTime(item.created_at, i18n.language),
@@ -564,7 +578,7 @@ export function RelatedList({
               </span>
               {related.title && related.excerpt ? (
                 <span className="mt-0.5 line-clamp-2 text-xs text-fg-muted">
-                  {itemLabel({ excerpt: related.excerpt })}
+                  {plainText(related.excerpt)}
                 </span>
               ) : null}
               {related.changed ? (
