@@ -617,6 +617,7 @@ async def update(
     changed: list[str] = []
     renamed: dict[str, Any] = {}
     readers_changed = False
+    promoted: ConversationMember | None = None
 
     if payload.name is not None and payload.name != conversation.name:
         await _ensure_name_free(
@@ -674,6 +675,26 @@ async def update(
         conversation.is_private = private
         if private:
             await _ensure_audience(session, conversation)
+            managed = await session.scalar(
+                select(ConversationMember.id)
+                .where(
+                    ConversationMember.conversation_id == conversation.id,
+                    ConversationMember.is_manager,
+                )
+                .limit(1)
+            )
+            if managed is None:
+                # Nobody outside can step in from now on: who closes it manages it.
+                promoted = access.member
+                promoted.is_manager = True
+                await _emit(
+                    session,
+                    conversation,
+                    "conversation_member.change_role",
+                    user_id=promoted.user_id,
+                    is_manager=True,
+                    via="visibility",
+                )
         await _emit(
             session,
             conversation,
@@ -689,6 +710,8 @@ async def update(
     await session.flush()
     if changed or readers_changed:
         await _publish_updated(session, conversation)
+    if promoted is not None:
+        await _publish_manager(session, conversation, promoted)
     if readers_changed:
         # People who gained or lost the channel load their lists again.
         await realtime.publish(

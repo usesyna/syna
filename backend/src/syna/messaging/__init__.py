@@ -17,7 +17,8 @@ Modules
   settings, members. A private channel always has a manager while it has
   members: when the last one leaves or is removed from the workspace, the
   longest-standing member takes over (``conversation_member.change_role`` with
-  ``via: "succession"``); left without members, it is archived.
+  ``via: "succession"``); left without members, it is archived. Who makes a
+  channel without a manager private becomes its manager.
 * :mod:`~syna.messaging.messages`: posting, threads, references, reactions,
   attachments, edits, deletion, pins, saved messages, history.
 * :mod:`~syna.messaging.notifications` and :mod:`~syna.messaging.reads`: who is

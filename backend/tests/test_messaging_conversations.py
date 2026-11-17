@@ -262,6 +262,24 @@ async def test_a_private_channel_keeps_a_manager_while_it_has_members(
     await assert_hidden(world.admin, world.acme, private)
 
 
+async def test_a_channel_made_private_without_a_manager_is_managed_by_who_closed_it(
+    world: World,
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch")
+    await join(world.admin, channel)
+    cid = channel["id"]
+    # A public channel can be left without a manager: the admins of the project manage it.
+    assert (await world.editor.client.post(f"/conversations/{cid}/leave")).status_code == 204
+
+    closed = await world.admin.client.patch(f"/conversations/{cid}", json={"is_private": True})
+
+    assert closed.status_code == 200, closed.text
+    members = (await world.admin.client.get(f"/conversations/{cid}/members")).json()
+    assert [(member["user_id"], member["is_manager"]) for member in members] == [
+        (str(world.admin.id), True)
+    ]
+
+
 async def test_a_private_channel_left_empty_by_a_workspace_removal_is_archived(
     world: World, peer: Actor, db: AsyncSession
 ) -> None:
