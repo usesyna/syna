@@ -259,6 +259,7 @@ test('a slow upload shows real progress and can be cancelled', async () => {
 
 test('the palette offers the upload, and the screen speaks Italian', async () => {
   await page.goto(`/w/${WORKSPACE}/ask`)
+  await expect(page.getByRole('button', { name: /Search or jump to/ })).toBeVisible()
   await page.keyboard.press('ControlOrMeta+k')
   await page.getByPlaceholder(/Search|Cerca/).fill('Upload')
   await page.getByRole('option', { name: /Upload files/ }).click()
