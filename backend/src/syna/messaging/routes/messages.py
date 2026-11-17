@@ -1,0 +1,230 @@
+"""Messages, threads, reactions, pins, saved messages and attachments."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, UploadFile, status
+from fastapi.responses import StreamingResponse
+
+from syna.auth.principal import PrincipalDep
+from syna.db import SessionDep
+from syna.messaging import messages
+from syna.messaging.access import ConversationAccess, ConversationDep
+from syna.messaging.models import Message
+from syna.messaging.schemas import (
+    MessageAttachmentOut,
+    MessageCreate,
+    MessageOut,
+    MessagePage,
+    MessageUpdate,
+    RevisionOut,
+    SavedMessageOut,
+    ThreadOut,
+)
+from syna.permissions import Role, WorkspaceAccess, require_workspace_role
+from syna.storage import service as storage
+from syna.storage.download import content_response
+
+router = APIRouter()
+
+PageSize = Annotated[int, Query(ge=1, le=200)]
+EmojiPath = Annotated[str, Path(min_length=1, max_length=64, pattern=r"^\S+$")]
+
+
+async def message_access(
+    message_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> tuple[Message, ConversationAccess]:
+    """Dependency for routes with a ``message_id`` path parameter."""
+    return await messages.require_message(session, principal, message_id)
+
+
+MessageDep = Annotated[tuple[Message, ConversationAccess], Depends(message_access)]
+
+
+@router.post("/conversations/{conversation_id}/messages", status_code=status.HTTP_201_CREATED)
+async def post_message(
+    payload: MessageCreate, access: ConversationDep, session: SessionDep
+) -> MessageOut:
+    """Post a message. Everyone who can read the conversation can; posting in a public
+    channel joins it."""
+    message = await messages.post_message(
+        session,
+        access,
+        body=payload.body,
+        thread_root_id=payload.thread_root_id,
+        broadcast=payload.broadcast,
+        attachment_ids=payload.attachment_ids,
+    )
+    await session.commit()
+    return await messages.serialize_one(session, message)
+
+
+@router.get("/conversations/{conversation_id}/messages")
+async def list_messages(
+    access: ConversationDep,
+    session: SessionDep,
+    before: Annotated[uuid.UUID | None, Query(description="Messages older than this one.")] = None,
+    after: Annotated[uuid.UUID | None, Query(description="Messages newer than this one.")] = None,
+    around: Annotated[
+        uuid.UUID | None, Query(description="This message with what surrounds it.")
+    ] = None,
+    limit: PageSize = 50,
+) -> MessagePage:
+    """A page of the history of a conversation: the newest messages by default."""
+    if sum(anchor is not None for anchor in (before, after, around)) > 1:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Use one of before, after and around"
+        )
+    return await messages.history(
+        session, access.conversation, before=before, after=after, around=around, limit=limit
+    )
+
+
+@router.get("/conversations/{conversation_id}/pins")
+async def list_pinned_messages(access: ConversationDep, session: SessionDep) -> list[MessageOut]:
+    return await messages.list_pins(session, access.conversation)
+
+
+@router.post(
+    "/conversations/{conversation_id}/attachments",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(storage.reject_oversized_body)],
+)
+async def upload_message_attachment(
+    file: UploadFile, access: ConversationDep, session: SessionDep
+) -> MessageAttachmentOut:
+    """Upload a file to attach to the next message: pass its id in `attachment_ids`."""
+    attachment = await messages.upload_attachment(
+        session, access, file, file_name=file.filename, content_type=file.content_type
+    )
+    await session.commit()
+    return MessageAttachmentOut.model_validate(attachment)
+
+
+@router.get(
+    "/conversations/{conversation_id}/attachments/{attachment_id}/content",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"application/octet-stream": {}}}},
+)
+async def download_message_attachment(
+    attachment_id: uuid.UUID, access: ConversationDep, session: SessionDep
+) -> StreamingResponse:
+    """The content of a file of a conversation, for whoever can read the conversation."""
+    return await content_response(await messages.get_attachment(session, access, attachment_id))
+
+
+@router.get("/messages/{message_id}")
+async def get_message(found: MessageDep, session: SessionDep) -> MessageOut:
+    return await messages.get_message(session, found[0])
+
+
+@router.patch("/messages/{message_id}")
+async def edit_message(
+    payload: MessageUpdate, found: MessageDep, session: SessionDep
+) -> MessageOut:
+    """Edit the caller's own message; the previous text stays in its history."""
+    message, access = found
+    await messages.edit_message(session, access, message, payload.body)
+    await session.commit()
+    return await messages.serialize_one(session, message)
+
+
+@router.delete("/messages/{message_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_message(found: MessageDep, session: SessionDep) -> None:
+    message, access = found
+    await messages.delete_message(session, access, message)
+    await session.commit()
+
+
+@router.get("/messages/{message_id}/revisions")
+async def list_message_revisions(found: MessageDep, session: SessionDep) -> list[RevisionOut]:
+    """The previous texts of an edited message, oldest first."""
+    return await messages.list_revisions(session, found[0])
+
+
+@router.get("/messages/{message_id}/thread")
+async def get_thread(
+    found: MessageDep,
+    session: SessionDep,
+    before: uuid.UUID | None = None,
+    after: uuid.UUID | None = None,
+    limit: PageSize = 50,
+) -> ThreadOut:
+    """The thread of a message: its first message and a page of the replies."""
+    if before is not None and after is not None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Use one of before and after")
+    message, access = found
+    return await messages.thread(session, access, message, before=before, after=after, limit=limit)
+
+
+@router.put("/messages/{message_id}/reactions/{emoji}", status_code=status.HTTP_204_NO_CONTENT)
+async def add_reaction(emoji: EmojiPath, found: MessageDep, session: SessionDep) -> None:
+    message, access = found
+    await messages.set_reaction(session, access, message, emoji, present=True)
+    await session.commit()
+
+
+@router.delete("/messages/{message_id}/reactions/{emoji}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_reaction(emoji: EmojiPath, found: MessageDep, session: SessionDep) -> None:
+    message, access = found
+    await messages.set_reaction(session, access, message, emoji, present=False)
+    await session.commit()
+
+
+@router.put("/messages/{message_id}/pin")
+async def pin_message(found: MessageDep, session: SessionDep) -> MessageOut:
+    message, access = found
+    await messages.set_pinned(session, access, message, True)
+    await session.commit()
+    return await messages.serialize_one(session, message)
+
+
+@router.delete("/messages/{message_id}/pin")
+async def unpin_message(found: MessageDep, session: SessionDep) -> MessageOut:
+    message, access = found
+    await messages.set_pinned(session, access, message, False)
+    await session.commit()
+    return await messages.serialize_one(session, message)
+
+
+@router.put("/messages/{message_id}/saved", status_code=status.HTTP_204_NO_CONTENT)
+async def save_message(found: MessageDep, session: SessionDep) -> None:
+    message, access = found
+    await messages.set_saved(session, access, message, True)
+    await session.commit()
+
+
+@router.delete("/messages/{message_id}/saved", status_code=status.HTTP_204_NO_CONTENT)
+async def unsave_message(found: MessageDep, session: SessionDep) -> None:
+    message, access = found
+    await messages.set_saved(session, access, message, False)
+    await session.commit()
+
+
+@router.put("/messages/{message_id}/follow", status_code=status.HTTP_204_NO_CONTENT)
+async def follow_thread(found: MessageDep, session: SessionDep) -> None:
+    """Be notified of the replies in the thread of this message."""
+    message, access = found
+    await messages.set_following(session, access, message, True)
+    await session.commit()
+
+
+@router.delete("/messages/{message_id}/follow", status_code=status.HTTP_204_NO_CONTENT)
+async def unfollow_thread(found: MessageDep, session: SessionDep) -> None:
+    message, access = found
+    await messages.set_following(session, access, message, False)
+    await session.commit()
+
+
+@router.get("/workspaces/{workspace_id}/saved-messages")
+async def list_saved_messages(
+    access: Annotated[WorkspaceAccess, Depends(require_workspace_role(Role.VIEWER))],
+    principal: PrincipalDep,
+    session: SessionDep,
+    limit: PageSize = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[SavedMessageOut]:
+    """The messages the caller saved, the most recently saved first."""
+    return await messages.list_saved(
+        session, principal, access.workspace_id, limit=limit, offset=offset
+    )

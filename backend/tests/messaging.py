@@ -38,3 +38,23 @@ async def my_conversations(actor: Actor, workspace_id: str) -> dict[str, dict]:
     response = await actor.client.get(f"/workspaces/{workspace_id}/conversations")
     assert response.status_code == 200, response.text
     return {item["id"]: item for item in response.json()}
+
+
+async def post(actor: Actor, conversation: dict, body: str = "hello", **fields) -> dict:
+    response = await actor.client.post(
+        f"/conversations/{conversation['id']}/messages", json={"body": body, **fields}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def history(actor: Actor, conversation: dict, **params) -> dict:
+    response = await actor.client.get(
+        f"/conversations/{conversation['id']}/messages", params=params
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def mention(actor: Actor) -> str:
+    return f"[[user:{actor.id}]]"

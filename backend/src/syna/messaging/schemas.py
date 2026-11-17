@@ -7,9 +7,9 @@ saved messages) lives in separate fields that events leave empty.
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from syna.messaging.models import ConversationKind, NotifyLevel
 
@@ -125,3 +125,100 @@ class MemberAdd(BaseModel):
 class PreferencesUpdate(BaseModel):
     notify: NotifyLevel | None = None
     muted: bool | None = None
+
+
+# --- Messages ---------------------------------------------------------------
+
+MessageBody = Annotated[str, StringConstraints(max_length=40_000)]
+Emoji = Annotated[str, StringConstraints(min_length=1, max_length=64, pattern=r"^\S+$")]
+
+
+class MentionOut(BaseModel):
+    """Something the body refers to. Ids only: names and titles are resolved by whoever
+    renders the message, with their own access."""
+
+    type: Literal["user", "everyone", "here", "channel", "page", "memory"]
+    id: uuid.UUID | None = None
+
+
+class ReactionOut(BaseModel):
+    emoji: str
+    count: int
+    user_ids: list[uuid.UUID]
+
+
+class MessageAttachmentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    file_name: str
+    content_type: str
+    size_bytes: int
+
+
+class MessageOut(BaseModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    seq: int = Field(description="Position in the conversation: the cursor of the history.")
+    author_id: uuid.UUID | None
+    body: str | None = Field(
+        description="Markdown. References are written `[[user:<id>]]`, `[[everyone]]`, "
+        "`[[here]]`, `[[channel:<id>]]`, `[[page:<id>]]` and `[[memory:<id>]]`. Null once "
+        "the message is deleted."
+    )
+    mentions: list[MentionOut]
+    thread_root_id: uuid.UUID | None = Field(description="Set on a reply.")
+    broadcast: bool = Field(description="A reply also sent to the conversation.")
+    reply_count: int
+    reply_user_ids: list[uuid.UUID] = Field(description="Who replied in the thread.")
+    last_reply_at: datetime | None
+    reactions: list[ReactionOut]
+    attachments: list[MessageAttachmentOut]
+    created_at: datetime
+    edited_at: datetime | None
+    deleted_at: datetime | None = Field(
+        description="A deleted message is a placeholder kept where a thread hangs from it."
+    )
+    pinned_at: datetime | None
+    pinned_by_id: uuid.UUID | None
+
+
+class MessageCreate(BaseModel):
+    body: MessageBody = ""
+    thread_root_id: uuid.UUID | None = Field(
+        default=None, description="Reply in the thread of this message."
+    )
+    broadcast: bool = Field(default=False, description="Also send the reply to the conversation.")
+    attachment_ids: list[uuid.UUID] = Field(
+        default_factory=list,
+        max_length=10,
+        description="Files the caller uploaded to this conversation and has not posted yet.",
+    )
+
+
+class MessageUpdate(BaseModel):
+    body: MessageBody
+
+
+class MessagePage(BaseModel):
+    items: list[MessageOut] = Field(description="Oldest first.")
+    has_older: bool
+    has_newer: bool
+
+
+class ThreadOut(BaseModel):
+    root: MessageOut
+    replies: list[MessageOut] = Field(description="Oldest first.")
+    has_older: bool
+    has_newer: bool
+    following: bool = Field(description="Whether the caller is notified of new replies.")
+
+
+class RevisionOut(BaseModel):
+    body: str
+    written_at: datetime
+
+
+class SavedMessageOut(BaseModel):
+    message: MessageOut
+    saved_at: datetime
