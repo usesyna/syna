@@ -432,9 +432,35 @@ async def test_a_conversion_that_would_hurt_rows_the_caller_cannot_read_is_refus
     to_select = await convert(world, database, prop, "select", dry_run=True)
     assert to_select["blocked"] is True
     assert [o["name"] for o in to_select["property"]["config"]["options"]] == ["42"]
-    # The owner reads every row and can do it.
+    # The owner reads every row and can do it by naming the options.
     done = await world.owner.client.post(
-        f"/databases/{database['id']}/properties/{prop['id']}/convert", json={"type": "select"}
+        f"/databases/{database['id']}/properties/{prop['id']}/convert",
+        json={"type": "select", "config": {"options": [{"name": "42"}, {"name": "Project Falcon"}]}},
     )
     assert done.status_code == 200
     assert done.json()["blocked"] is False
+
+
+@pytest.mark.parametrize("target", ["select", "multi_select", "status"])
+async def test_options_made_by_a_conversion_only_come_from_rows_at_the_database_level(
+    world: World, target: str
+) -> None:
+    database = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    prop = await add_property(world.owner, database, "Plan", "text")
+    await create_row(world.owner, database, "Open", values={prop["id"]: "Lemonade"})
+    secret = await create_row(
+        world.owner, database, "Hidden", values={prop["id"]: "Acquire Globex"}
+    )
+    raised = await world.owner.client.put(f"/pages/{secret['id']}/level", json={"level_rank": 30})
+    assert raised.status_code == 200
+    url = f"/databases/{database['id']}/properties/{prop['id']}/convert"
+
+    # Even the owner, who reads every row, does not turn the raised value into an option.
+    preview = await world.owner.client.post(url, json={"type": target, "dry_run": True})
+    assert preview.json()["blocked"] is True
+    assert "Acquire Globex" not in str(preview.json()["property"])
+    refused = await world.owner.client.post(url, json={"type": target})
+    assert refused.status_code == 409
+    schema = (await world.viewer.client.get(f"/databases/{database['id']}")).json()
+    assert "Acquire Globex" not in str(schema)
+    assert (await get_row(world.owner, secret))["values"][prop["id"]] == "Acquire Globex"
