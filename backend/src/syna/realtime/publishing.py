@@ -7,7 +7,9 @@ alone: it is not stored and cannot be replayed.
 
 A domain that forwards durable events elsewhere (the signed requests sent to
 bots) registers a hook with :func:`on_publish`: it is called with every durable
-event, in the transaction of the change, once the event has its sequence.
+event, in the transaction of the change, once the event has its sequence. It
+registers one with :func:`on_forget` too, to drop what it still holds of a
+subject whose content was replaced or deleted, as the stored events are.
 """
 
 import json
@@ -44,6 +46,16 @@ def on_publish(hook: PublishHook) -> PublishHook:
     jobs, never wait for a row lock.
     """
     _publish_hooks.append(hook)
+    return hook
+
+
+ForgetHook = Callable[[AsyncSession, str], Awaitable[None]]
+_forget_hooks: list[ForgetHook] = []
+
+
+def on_forget(hook: ForgetHook) -> ForgetHook:
+    """Call ``hook`` with every subject :func:`forget` removes, in its transaction."""
+    _forget_hooks.append(hook)
     return hook
 
 
@@ -120,6 +132,8 @@ async def forget(session: AsyncSession, subject: str) -> None:
     """Remove the stored events of a subject: its content was deleted or replaced and
     must not be replayed to a client that resumes. Publish what happened to it afterwards."""
     await session.execute(delete(RealtimeEvent).where(RealtimeEvent.subject == subject))
+    for hook in _forget_hooks:
+        await hook(session, subject)
 
 
 async def publish_ephemeral(

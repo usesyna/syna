@@ -209,6 +209,29 @@ async def test_a_message_deleted_before_its_delivery_is_not_sent(
     assert [row.status for row in rows if row.event_type == "message.created"] == ["dropped"]
 
 
+async def test_an_edit_drops_the_earlier_text_waiting_for_the_bot(
+    world: World, bot: dict, receiver: Receiver, db: AsyncSession
+) -> None:
+    await configure(world, bot)
+    channel = await create_channel(world.editor, world.general, "deploys")
+    await add_bot(world.editor, channel, bot)
+    await deliver_all(db, bot)
+    message = await post(world.editor, channel, "the password is hunter2")
+    edited = await world.editor.client.patch(
+        f"/messages/{message['id']}", json={"body": "ask me for the password"}
+    )
+    assert edited.status_code == 200, edited.text
+    # Nothing waits with the earlier text, as nothing is replayed with it.
+    rows = await pending(db, bot)
+    assert "hunter2" not in str([row.payload for row in rows])
+    assert [row.status for row in rows if row.event_type == "message.created"] == ["dropped"]
+    await db.rollback()
+    await deliver_all(db, bot)
+    assert [body["type"] for body in receiver.bodies()] == ["bot.added", "message.updated"]
+    assert "hunter2" not in str(receiver.bodies())
+    assert "ask me" in str(receiver.bodies())
+
+
 # --- Failures ---------------------------------------------------------------
 
 

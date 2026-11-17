@@ -37,7 +37,9 @@ deliveries are dropped and nothing is recorded until an admin resumes them.
 The delivery log (``GET /bots/{bot_id}/deliveries``) keeps the type, status,
 attempts, last answer code and a plain-language error, never the content or
 the conversation. The content waits in the row only until the delivery is
-settled, and a delivery whose message was deleted meanwhile is dropped.
+settled, and a delivery whose message was edited or deleted meanwhile is
+dropped with its content, as the stored realtime events are (the bot receives
+``message.updated`` or ``message.deleted`` instead).
 """
 
 import json
@@ -60,7 +62,7 @@ from syna.messaging.integration_models import Bot, BotDelivery, BotDeliveryStatu
 from syna.messaging.integration_schemas import BotDeliveryOut, BotEventsOut
 from syna.messaging.models import Message
 from syna.realtime import Recipients
-from syna.realtime.publishing import on_publish
+from syna.realtime.publishing import on_forget, on_publish
 
 DELIVER_TASK = "messaging.deliver_bot_event"
 
@@ -332,6 +334,28 @@ async def _forward(
             session, bot, type, data, workspace_id=recipients.workspace_id, subject=subject
         )
         await _enqueue(session, delivery)
+
+
+@on_forget
+async def _drop_forgotten(session: AsyncSession, subject: str) -> None:
+    """Drop the waiting deliveries carrying content that was just replaced or deleted. One
+    being sent at this moment is left to its attempt, which is never waited for."""
+    waiting = (
+        select(BotDelivery.id)
+        .where(BotDelivery.subject == subject, BotDelivery.status == BotDeliveryStatus.PENDING)
+        .with_for_update(skip_locked=True)
+    )
+    await session.execute(
+        update(BotDelivery)
+        .where(BotDelivery.id.in_(waiting.scalar_subquery()))
+        .values(
+            status=BotDeliveryStatus.DROPPED,
+            payload=None,
+            next_attempt_at=None,
+            error="Not sent: the message was edited or deleted meanwhile",
+        )
+        .execution_options(synchronize_session=False)
+    )
 
 
 # --- Sending ----------------------------------------------------------------
