@@ -11,6 +11,7 @@ import {
   signInAdmin,
 } from './support'
 import type { Person } from './support'
+import { goTo } from './palette'
 
 // A workspace that requires two-step verification, from the admin who turns it on to the member
 // who is held at the door, enrols, and walks in at the page they wanted.
@@ -77,7 +78,7 @@ test('the admin turns the requirement on, knowing what it does', async () => {
 
 test('a member inside is met by an explanation, not by errors', async () => {
   // The next request of Bob is refused by the API; the shell explains instead.
-  await bobPage.getByRole('link', { name: 'Memories' }).click()
+  await goTo(bobPage, 'Memories')
   await expect(
     bobPage.getByRole('heading', { name: 'Gate Lab asks for two-step verification' }),
   ).toBeVisible()
