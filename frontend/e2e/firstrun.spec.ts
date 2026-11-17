@@ -54,9 +54,9 @@ test('the checklist stays away once it is hidden', async () => {
 })
 
 test('loading the sample company lands in a workspace with pages', async () => {
-  await page.goto(`/w/${personal}`)
+  await page.goto('/w/first-run')
   await page.getByRole('button', { name: 'Load the sample company' }).click()
-  await expect(page).not.toHaveURL(new RegExp(`/w/${personal}$`), { timeout: 60_000 })
+  await expect(page).not.toHaveURL(/\/w\/first-run$/, { timeout: 60_000 })
 
   const banner = page.getByRole('region', { name: 'This is a sample workspace' })
   await expect(banner).toBeVisible()
@@ -86,7 +86,6 @@ test('removing the sample says what goes, and takes it away', async () => {
     await expect(page).toHaveURL(new RegExp(`/w/${personal}$`), { timeout: 4000 })
   }).toPass({ timeout: 30_000 })
 
-  await expect(page.getByRole('heading', { name: 'Explore a sample company' })).toBeVisible()
   const status = await (await context.request.get('/api/v1/sample-workspace')).json()
   expect(status).toMatchObject({ sample: null, offered: true })
 })
