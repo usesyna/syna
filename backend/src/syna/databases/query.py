@@ -858,14 +858,16 @@ async def _groups(
 class QuerySpec:
     """What to run: a saved view and, on top of it, an ad-hoc filter and sorts.
 
-    ``filter`` is AND-ed with the filter of the view; ``sorts`` and
-    ``group_by`` replace those of the view when given. ``group`` limits the
-    rows (not the group counts) to one group: ``{"key": <option id, user id
-    or null>}``.
+    ``filter`` is AND-ed with the filter of the view, or with ``filter_mode``
+    ``"replace"`` it takes its place for this query (the view is not changed):
+    no filter then means no condition at all. ``sorts`` and ``group_by``
+    replace those of the view when given. ``group`` limits the rows (not the
+    group counts) to one group: ``{"key": <option id, user id or null>}``.
     """
 
     view_id: uuid.UUID | None = None
     filter: Mapping[str, Any] | None = None
+    filter_mode: str = "and"
     sorts: list[Mapping[str, Any]] | None = None
     group_by: str | None = None
     group: Mapping[str, Any] | None = None
@@ -940,9 +942,9 @@ async def plan(
         if view is None or view.database_id != found.id:
             raise not_found("View")
         config = dict(view.config)
-    filters = [node for node in (config.get("filter"), spec.filter) if node]
+    filters = [config["filter"]] if config.get("filter") and spec.filter_mode != "replace" else []
     if spec.filter:
-        filters[-1] = clean_filter(spec.filter, schema)
+        filters.append(clean_filter(spec.filter, schema))
     tree = {"and": filters} if filters else None
     sorts = clean_sorts(spec.sorts, schema) if spec.sorts is not None else config.get("sorts", [])
     group_by = spec.group_by if spec.group_by is not None else config.get("group_by")

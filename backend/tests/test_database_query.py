@@ -508,3 +508,67 @@ async def test_search_matches_titles(world: World, catalog: dict) -> None:
     assert await titles(world.editor, catalog["database"], search="DU") == ["Dune"]
     assert await titles(world.editor, catalog["database"], search="%") == []
     assert date.today()  # keeps the import used across Python versions
+
+
+async def test_a_filter_can_replace_the_one_of_the_view(world: World, catalog: dict) -> None:
+    database = catalog["database"]
+    view = (
+        await world.editor.client.post(
+            f"/databases/{database['id']}/views",
+            json={"name": "Films", "config": {"filter": leaf(catalog, "Kind", "equals", "Film")}},
+        )
+    ).json()
+    expensive = leaf(catalog, "Price", "greater_than", 6)
+
+    # By default the filter is added to the one of the view.
+    assert await titles(world.editor, database, view_id=view["id"], filter=expensive) == ["Contact"]
+    anded = await titles(
+        world.editor, database, view_id=view["id"], filter=expensive, filter_mode="and"
+    )
+    assert anded == ["Contact"]
+    # Replacing it tries the filter alone, over the same view (sorts, groups) and rows.
+    replaced = await titles(
+        world.editor, database, view_id=view["id"], filter=expensive, filter_mode="replace"
+    )
+    assert replaced == ["Dune", "Contact"]
+    # Replacing with no filter looks at every row; the saved view is left as it was.
+    everything = await titles(world.editor, database, view_id=view["id"], filter_mode="replace")
+    assert len(everything) == 4
+    assert await titles(world.editor, database, view_id=view["id"]) == ["Alien", "Contact"]
+    stored = (await world.editor.client.get(f"/databases/{database['id']}/views")).json()
+    saved = next(v for v in stored if v["id"] == view["id"])
+    assert saved["config"]["filter"] == view["config"]["filter"]
+    # A bad filter is refused in both modes, and so is an unknown mode.
+    bad = {"property": "nope", "operator": "equals", "value": 1}
+    for mode in ("and", "replace"):
+        refused = await world.editor.client.post(
+            f"/databases/{database['id']}/query",
+            json={"view_id": view["id"], "filter": bad, "filter_mode": mode},
+        )
+        assert refused.status_code == 422
+    unknown = await world.editor.client.post(
+        f"/databases/{database['id']}/query", json={"filter_mode": "or"}
+    )
+    assert unknown.status_code == 422
+
+
+async def test_replacing_the_filter_never_shows_rows_the_caller_cannot_read(
+    world: World, catalog: dict
+) -> None:
+    database = catalog["database"]
+    dune = next(
+        row for row in (await run_query(world.owner, database))["rows"] if row["title"] == "Dune"
+    )
+    raised = await world.owner.client.put(f"/pages/{dune['id']}/level", json={"level_rank": 30})
+    assert raised.status_code == 200, raised.text
+    view = (
+        await world.editor.client.post(
+            f"/databases/{database['id']}/views",
+            json={"name": "Films", "config": {"filter": leaf(catalog, "Kind", "equals", "Film")}},
+        )
+    ).json()
+
+    everything = await titles(world.editor, database, view_id=view["id"], filter_mode="replace")
+    assert everything == ["Alien", "Contact", "Emma"]
+    result = await run_query(world.editor, database, view_id=view["id"], filter_mode="replace")
+    assert result["total"] == 3

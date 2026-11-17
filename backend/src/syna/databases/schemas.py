@@ -258,7 +258,14 @@ class DatabaseGroupKey(BaseModel):
 class DatabaseQuery(BaseModel):
     view_id: uuid.UUID | None = None
     filter: dict[str, Any] | None = Field(
-        default=None, description="AND-ed with the filter of the view."
+        default=None, description="AND-ed with the filter of the view (see filter_mode)."
+    )
+    filter_mode: Literal["and", "replace"] = Field(
+        default="and",
+        description=(
+            "`replace` ignores the filter of the view for this request and uses `filter` alone "
+            "(none at all when it is absent), to try a filter before saving it."
+        ),
     )
     sorts: list[DatabaseSort] | None = Field(
         default=None, description="Replaces the sorts of the view when given."

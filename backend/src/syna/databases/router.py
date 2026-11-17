@@ -419,6 +419,7 @@ async def _run_query(
         QuerySpec(
             view_id=payload.view_id,
             filter=payload.filter,
+            filter_mode=payload.filter_mode,
             sorts=[sort.model_dump() for sort in payload.sorts]
             if payload.sorts is not None
             else None,
