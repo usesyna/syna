@@ -1,5 +1,6 @@
 import { ChevronDown, ShieldAlert, UserMinus, UserPlus } from 'lucide-react'
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
 import { useLevels } from '@/api/hooks'
@@ -23,7 +24,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { useToast } from '@/lib/toast'
 import { useChangeLevel, useLevelPreview, usePage } from '../api'
-import type { PageLevelChange, PageOut } from '../api'
+import type { PageOut } from '../api'
 
 // Past this many names, the rest are counted.
 const NAMES_SHOWN = 6
@@ -36,11 +37,35 @@ interface LevelControlProps {
 
 /** The level of the page, always in view; editors change it from here. */
 export function LevelControl({ workspace, page, canChange }: LevelControlProps) {
+  return (
+    <LevelButton workspace={workspace} levelRank={page.level_rank} canChange={canChange}>
+      {(levels, onDone) => (
+        <PageLevelForm workspace={workspace} page={page} levels={levels} onDone={onDone} />
+      )}
+    </LevelButton>
+  )
+}
+
+/**
+ * The level tag of what is open, always in view. Editors click it to open the
+ * change dialog, whose content is given by `children`.
+ */
+export function LevelButton({
+  workspace,
+  levelRank,
+  canChange,
+  children,
+}: {
+  workspace: Workspace
+  levelRank: number
+  canChange: boolean
+  children: (levels: Level[], onDone: () => void) => ReactNode
+}) {
   const { t } = useTranslation('pages')
   const { t: tCommon } = useTranslation()
   const levels = useLevels(workspace.id)
   const [open, setOpen] = useState(false)
-  const level = levels.data?.find((item) => item.rank === page.level_rank)
+  const level = levels.data?.find((item) => item.rank === levelRank)
   if (!level) return <Skeleton className="w-18" />
   if (!canChange) return <LevelTag level={level} className="shrink-0" />
   return (
@@ -59,21 +84,14 @@ export function LevelControl({ workspace, page, canChange }: LevelControlProps) 
       </Tooltip>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-125 flex-col">
-          {open && levels.data ? (
-            <LevelForm
-              workspace={workspace}
-              page={page}
-              levels={levels.data}
-              onDone={() => setOpen(false)}
-            />
-          ) : null}
+          {open && levels.data ? children(levels.data, () => setOpen(false)) : null}
         </DialogContent>
       </Dialog>
     </>
   )
 }
 
-function LevelForm({
+function PageLevelForm({
   workspace,
   page,
   levels,
@@ -85,38 +103,111 @@ function LevelForm({
   onDone: () => void
 }) {
   const { t } = useTranslation('pages')
-  const { t: tCommon } = useTranslation()
-  const notify = useToast()
   const parent = usePage(page.parent_id ?? undefined)
   const [rank, setRank] = useState(page.level_rank)
-  const [understood, setUnderstood] = useState(false)
   const change = useChangeLevel(page.id)
-  const changed = rank !== page.level_rank
-  const preview = useLevelPreview(page.id, changed ? rank : null)
-  const lowering = rank < page.level_rank
-
-  // A page is at least as confidential as the page it is in, and nobody
-  // assigns a level above their own clearance.
+  const preview = useLevelPreview(page.id, rank !== page.level_rank ? rank : null)
+  // A page is at least as confidential as the page it is in.
   const floor = page.parent_id ? (parent.data?.level_rank ?? page.level_rank) : -Infinity
+  return (
+    <LevelForm
+      ns="pages"
+      workspace={workspace}
+      levels={levels}
+      currentRank={page.level_rank}
+      floorRank={floor}
+      floorKnown={!page.parent_id || parent.data !== undefined}
+      loading={Boolean(page.parent_id) && parent.isPending}
+      rank={rank}
+      onRankChange={setRank}
+      preview={preview}
+      change={change}
+      onDone={onDone}
+      note={
+        preview.data && preview.data.raised_descendants > 0
+          ? t('level.raisedDescendants', { count: preview.data.raised_descendants })
+          : null
+      }
+    />
+  )
+}
+
+/** Who gains and who loses access with a level, as both kinds of content report it. */
+export interface AudiencePreview {
+  from_rank: number
+  to_rank: number
+  gained_access: { name: string }[]
+  lost_access: { name: string }[]
+}
+
+interface LevelFormProps<Body> {
+  /** Whose strings: both namespaces have the same `level` section. */
+  ns: 'pages' | 'whiteboards'
+  workspace: Workspace
+  levels: Level[]
+  currentRank: number
+  /** Levels below this one aren't offered (the level of the parent page). */
+  floorRank: number
+  /** Whether the floor comes from a parent that was read, to explain it. */
+  floorKnown: boolean
+  loading: boolean
+  rank: number
+  onRankChange: (rank: number) => void
+  preview: { data: AudiencePreview | undefined; isPending: boolean; error: unknown }
+  change: {
+    mutate: (body: Body, options: { onSuccess: () => void }) => void
+    isPending: boolean
+    isError: boolean
+    error: unknown
+  }
+  onDone: () => void
+  /** One more line under the audience: what else changes level along. */
+  note?: ReactNode
+}
+
+/** Choose a level, see who gains or loses access, confirm a lowering. */
+export function LevelForm<
+  Body extends { level_rank: number; confirm_lowering: boolean; dry_run: boolean },
+>({
+  ns,
+  workspace,
+  levels,
+  currentRank,
+  floorRank,
+  floorKnown,
+  loading,
+  rank,
+  onRankChange,
+  preview,
+  change,
+  onDone,
+  note,
+}: LevelFormProps<Body>) {
+  const { t } = useTranslation(ns)
+  const { t: tPages } = useTranslation('pages')
+  const { t: tCommon } = useTranslation()
+  const notify = useToast()
+  const [understood, setUnderstood] = useState(false)
+  const changed = rank !== currentRank
+  const lowering = rank < currentRank
+
+  // Nobody assigns a level above their own clearance.
   const choices = levels.filter(
     (level) =>
-      (level.rank >= floor && level.rank <= workspace.clearance_rank) ||
-      level.rank === page.level_rank,
+      (level.rank >= floorRank && level.rank <= workspace.clearance_rank) ||
+      level.rank === currentRank,
   )
-  const below = page.parent_id && parent.data ? levels.some((level) => level.rank < floor) : false
-  const parentLevel = levels.find((level) => level.rank === floor)
+  const below = floorKnown && levels.some((level) => level.rank < floorRank)
+  const floorLevel = levels.find((level) => level.rank === floorRank)
   const chosen = levels.find((level) => level.rank === rank)
 
   function submit() {
-    change.mutate(
-      { level_rank: rank, confirm_lowering: lowering, dry_run: false },
-      {
-        onSuccess: () => {
-          notify({ title: t('level.changed', { level: chosen ? levelName(chosen, tCommon) : '' }) })
-          onDone()
-        },
+    change.mutate({ level_rank: rank, confirm_lowering: lowering, dry_run: false } as Body, {
+      onSuccess: () => {
+        notify({ title: t('level.changed', { level: chosen ? levelName(chosen, tCommon) : '' }) })
+        onDone()
       },
-    )
+    })
   }
 
   return (
@@ -125,19 +216,19 @@ function LevelForm({
       <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
         <DialogDescription>{t('level.lead')}</DialogDescription>
         {change.isError ? <FormAlert>{errorMessage(change.error)}</FormAlert> : null}
-        {page.parent_id && parent.isPending ? (
+        {loading ? (
           <Skeleton className="h-24" />
         ) : (
           <ChoiceList<string>
             legend={t('level.choose')}
             help={
-              below && parentLevel
-                ? t('level.floor', { level: levelName(parentLevel, tCommon) })
+              below && floorLevel
+                ? tPages('level.floor', { level: levelName(floorLevel, tCommon) })
                 : undefined
             }
             value={String(rank)}
             onValueChange={(value) => {
-              setRank(Number(value))
+              onRankChange(Number(value))
               setUnderstood(false)
             }}
             choices={choices.map((level) => ({
@@ -145,7 +236,7 @@ function LevelForm({
               label: (
                 <span className="inline-flex items-center gap-2">
                   <LevelTag level={level} />
-                  {level.rank === page.level_rank ? (
+                  {level.rank === currentRank ? (
                     <span className="text-xs font-normal text-fg-subtle">{t('level.current')}</span>
                   ) : null}
                 </span>
@@ -154,7 +245,14 @@ function LevelForm({
           />
         )}
         {changed ? (
-          <Audience preview={preview.data} loading={preview.isPending} error={preview.error} />
+          <Audience
+            ns={ns}
+            preview={preview.data}
+            loading={preview.isPending}
+            error={preview.error}
+          >
+            {note}
+          </Audience>
         ) : null}
         {changed && lowering && preview.data ? (
           <Checkbox
@@ -188,15 +286,19 @@ function LevelForm({
 
 /** Who gains and who loses access with the chosen level: the audience preview. */
 function Audience({
+  ns,
   preview,
   loading,
   error,
+  children,
 }: {
-  preview: PageLevelChange | undefined
+  ns: 'pages' | 'whiteboards'
+  preview: AudiencePreview | undefined
   loading: boolean
   error: unknown
+  children?: ReactNode
 }) {
-  const { t } = useTranslation('pages')
+  const { t } = useTranslation(ns)
   if (error) return <FormAlert>{errorMessage(error)}</FormAlert>
   if (loading || !preview) {
     return (
@@ -229,10 +331,10 @@ function Audience({
           {rest > 0 ? t('level.namesAndMore', { names: shown, count: rest }) : shown}
         </p>
       ) : null}
-      {preview.raised_descendants > 0 ? (
+      {children ? (
         <p className="flex items-start gap-2 text-fg-muted">
           <ShieldAlert aria-hidden className={`${iconSm} mt-0.5 shrink-0`} />
-          {t('level.raisedDescendants', { count: preview.raised_descendants })}
+          {children}
         </p>
       ) : null}
     </section>
