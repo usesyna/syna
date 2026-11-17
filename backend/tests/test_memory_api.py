@@ -484,6 +484,12 @@ async def test_parent_beyond_access_is_a_placeholder(db: AsyncSession, world: Wo
     assert (await get(world.owner, child.id))["parent"]["title"] == "Layoffs in Q3"
     assert await status_of(world.editor, parent.id) == 404
     assert await titles(world.editor, parent_id=str(parent.id)) == {"comment-1"}
+    # Not even the id of the parent is given, in any answer that carries the child.
+    assert response.json()["parent_id"] is None
+    listed = (await world.editor.client.get("/memory/items")).json()["items"]
+    assert [item["parent_id"] for item in listed] == [None]
+    assert str(parent.id) not in str(listed)
+    assert (await get(world.owner, child.id))["parent_id"] == str(parent.id)
 
 
 async def test_evidence_hidden_by_a_scope_policy_is_a_placeholder(
