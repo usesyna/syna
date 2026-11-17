@@ -166,6 +166,13 @@ class SearchFilters:
     until: datetime | None = None
     # Facts a person confirmed.
     verified_only: bool = False
+    # Facts nobody confirmed.
+    unverified_only: bool = False
+    item_types: tuple[str, ...] = ()
+    # The items replying to this one.
+    parent_id: uuid.UUID | None = None
+    # Exactly this confidentiality level.
+    level_rank: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,6 +314,14 @@ def _filtered(stmt: Select, filters: SearchFilters) -> Select:
         stmt = stmt.where(MemoryItem.occurred_at < filters.until)
     if filters.verified_only:
         stmt = stmt.where(MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(True))
+    if filters.unverified_only:
+        stmt = stmt.where(MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(False))
+    if filters.item_types:
+        stmt = stmt.where(MemoryItem.item_type.in_(filters.item_types))
+    if filters.parent_id is not None:
+        stmt = stmt.where(MemoryItem.parent_id == filters.parent_id)
+    if filters.level_rank is not None:
+        stmt = stmt.where(MemoryItem.level_rank == filters.level_rank)
     return stmt
 
 

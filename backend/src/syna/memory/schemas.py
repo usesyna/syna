@@ -215,8 +215,20 @@ class MemoryPage(BaseModel):
 
 
 class ItemFilters(BaseModel):
+    q: str | None = Field(
+        default=None,
+        max_length=500,
+        description=(
+            "Words to look for, through the search: every word must match, the best matches "
+            "come first instead of the most recent, and the other filters apply. Only what the "
+            "search reads is found, so combined with `review_status` it is `approved`."
+        ),
+    )
     workspace_id: uuid.UUID | None = None
     project_id: uuid.UUID | None = None
+    level_rank: int | None = Field(
+        default=None, ge=0, description="Items at exactly this confidentiality level."
+    )
     kind: MemoryKind | None = None
     source_type: str | None = None
     item_type: str | None = None
