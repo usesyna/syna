@@ -10,6 +10,7 @@ dependencies = [
     "cryptography",
     "fastapi",
     "markdown-it-py",
+    "mcp>=2.3",
     "openai",
     # Its schema is applied by an Alembic revision: a new minor needs a new revision.
     "procrastinate>=3.11,<3.12",
