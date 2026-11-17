@@ -1,4 +1,4 @@
-import { FileText, Globe, Lock, Settings, ShieldCheck, Sparkles } from 'lucide-react'
+import { FileText, Globe, Lock, MessageCircle, Settings, ShieldCheck, Sparkles } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
@@ -36,14 +36,22 @@ export function ProjectHomePage() {
       title={project.name}
       lead={project.is_default ? t('home.default') : undefined}
       actions={
-        !isPersonal && isAdminRole(project.role) ? (
-          <Button asChild>
-            <Link to={paths.projectSettings(workspace.slug, project.slug)}>
-              <Settings aria-hidden />
-              {t('home.settings')}
+        <>
+          <Button asChild variant="ghost">
+            <Link to={`${paths.ask(workspace.slug)}?project=${encodeURIComponent(project.slug)}`}>
+              <MessageCircle aria-hidden />
+              {t('home.askAbout')}
             </Link>
           </Button>
-        ) : undefined
+          {!isPersonal && isAdminRole(project.role) ? (
+            <Button asChild>
+              <Link to={paths.projectSettings(workspace.slug, project.slug)}>
+                <Settings aria-hidden />
+                {t('home.settings')}
+              </Link>
+            </Button>
+          ) : null}
+        </>
       }
     >
       <dl className="grid gap-x-8 gap-y-4 border-y border-border py-4 text-sm sm:grid-cols-3">

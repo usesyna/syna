@@ -37,6 +37,7 @@
     "source": "Connect a source",
     "ask": "Ask Syna",
     "notFound": "This project doesn't exist, or you don't have access to it.",
-    "settings": "Project settings"
+    "settings": "Project settings",
+    "askAbout": "Ask about this project"
   }
 }
