@@ -459,7 +459,9 @@ async def classify(ctx: RunContext, item: MemoryItem) -> None:
         return ctx.skip("unchanged")
     if not ctx.dry_run:
         with rule_writes():
-            await memory.set_labels(ctx.session, item.id, add=chosen, remove=action.labels)
+            await memory.set_labels(
+                ctx.session, item.id, add=chosen, remove=action.labels, rule_id=ctx.rule.id
+            )
     ctx.written += 1
 
 

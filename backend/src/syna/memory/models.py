@@ -175,6 +175,11 @@ class MemoryItem(UpdatedAtMixin, Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     labels: Mapped[list[str]] = mapped_column(ARRAY(String(120)), server_default=text("'{}'"))
+    # Label -> who put it there: ``{"user_id": ...}`` or ``{"rule_id": ...}``. Labels that came
+    # with the source, or from before this was recorded, have no entry.
+    label_origins: Mapped[dict[str, dict[str, str]]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb")
+    )
     # ``metadata`` is reserved on declarative classes, hence the attribute name.
     meta: Mapped[dict[str, Any]] = mapped_column(
         "metadata", JSONB, server_default=text("'{}'::jsonb")

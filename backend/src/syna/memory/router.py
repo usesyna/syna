@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import permissions
 from syna.auth.principal import PrincipalDep
+from syna.automations import service as automations
 from syna.db import SessionDep
 from syna.memory import access, service
 from syna.memory.access import ReferenceState
@@ -49,6 +50,7 @@ from syna.memory.schemas import (
     ReviewPage,
     ReviewRequest,
     VerifiedUpdate,
+    rule_ids_of,
 )
 from syna.memory.service import UpsertOutcome
 
@@ -102,14 +104,24 @@ async def _items_out(
     parents = await access.resolve_references(
         session, principal, {item.parent_id for item in items if item.parent_id is not None}
     )
+    rule_names = await _rule_names(session, principal, items)
     return [
         MemoryItemOut.of(
             item,
             parent_shown=item.parent_id in parents
             and parents[item.parent_id].state is ReferenceState.AVAILABLE,
+            rule_names=rule_names,
         )
         for item in items
     ]
+
+
+async def _rule_names(
+    session: AsyncSession, principal: permissions.Principal, items: list[MemoryItem]
+) -> dict[uuid.UUID, str]:
+    """The rules that labelled the items, by name, for those the caller can read."""
+    rule_ids = {rule_id for item in items for rule_id in rule_ids_of(item)}
+    return await automations.readable_rule_names(session, principal, rule_ids)
 
 
 @router.get("/memory/items")
@@ -147,6 +159,8 @@ async def list_memory_items(
         stmt = stmt.where(
             MemoryItem.kind == MemoryKind.FACT, MemoryItem.verified.is_(filters.verified)
         )
+    if filters.label is not None:
+        stmt = stmt.where(MemoryItem.labels.contains([filters.label]))
     if filters.since is not None:
         stmt = stmt.where(MemoryItem.occurred_at >= filters.since)
     if filters.until is not None:
@@ -189,7 +203,7 @@ async def create_memory_item(
             labels=payload.labels,
         )
     await session.commit()
-    return MemoryItemOut.of(item)
+    return MemoryItemOut.of(item, rule_names=await _rule_names(session, principal, [item]))
 
 
 @router.get("/memory/items/{item_id}")
@@ -219,6 +233,7 @@ async def get_memory_item(
         parent=parent,
         evidence=[RelatedItem.of_evidence(reference) for reference in evidence],
         facts=[RelatedItem.of(reference) for reference in facts],
+        rule_names=await _rule_names(session, principal, [item]),
     )
 
 
@@ -235,7 +250,7 @@ async def update_memory_item(
         session, principal, item_id, payload.model_dump(exclude_unset=True)
     )
     await session.commit()
-    return MemoryItemOut.of(item)
+    return MemoryItemOut.of(item, rule_names=await _rule_names(session, principal, [item]))
 
 
 @router.get("/memory/items/{item_id}/level-change")

@@ -26,7 +26,7 @@ from syna.automations.schemas import (
     AutomationRunQueued,
 )
 from syna.db import SessionDep
-from syna.memory.schemas import MemoryItemOut
+from syna.memory.schemas import MemoryItemOut, rule_ids_of
 from syna.permissions import Principal
 
 router = APIRouter(tags=["automations"])
@@ -41,7 +41,10 @@ async def _matches(
     session: SessionDep, rule: AutomationRule, principal: Principal, limit: int
 ) -> AutomationMatches:
     items = await engine.recent_matches(session, rule, principal, limit)
-    return AutomationMatches(items=[MemoryItemOut.of(item) for item in items])
+    names = await service.readable_rule_names(
+        session, principal, {rule_id for item in items for rule_id in rule_ids_of(item)}
+    )
+    return AutomationMatches(items=[MemoryItemOut.of(item, rule_names=names) for item in items])
 
 
 # --- Rules --------------------------------------------------------------------

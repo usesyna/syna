@@ -12,6 +12,7 @@ Functions add and flush; the caller commits. Configuration changes are audited.
 
 import base64
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -137,6 +138,29 @@ async def get_rule(
             params={"role": role},
         )
     return RuleAccess(rule, can_edit)
+
+
+async def readable_rule_names(
+    session: AsyncSession, principal: Principal, rule_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """The names of the rules among ``rule_ids`` the caller can read; the others are left out."""
+    if not rule_ids:
+        return {}
+    names: dict[uuid.UUID, str] = {}
+    reaches: dict[uuid.UUID, _Reach | None] = {}
+    for rule in await session.scalars(
+        select(AutomationRule).where(AutomationRule.id.in_(rule_ids))
+    ):
+        if rule.workspace_id not in reaches:
+            reaches[rule.workspace_id] = (
+                await _Reach.of(session, principal, rule.workspace_id)
+                if await permissions.get_workspace_access(session, principal, rule.workspace_id)
+                else None
+            )
+        reach = reaches[rule.workspace_id]
+        if reach is not None and await reach.sees(session, principal, rule):
+            names[rule.id] = rule.name
+    return names
 
 
 async def list_rules(

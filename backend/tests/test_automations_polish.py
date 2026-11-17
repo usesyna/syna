@@ -9,10 +9,12 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
-from syna.automations import actions, engine
+from syna.automations import actions, engine, service
 from syna.automations.models import AutomationRule, AutomationRun, RunStatus
 from syna.db import SessionLocal
 from syna.main import app
+from syna.memory import service as memory
+from syna.permissions import Principal
 
 from .automation_support import (
     FakeModel,
@@ -24,7 +26,7 @@ from .automation_support import (
     runs_of,
 )
 from .conftest import Api, World
-from .search_support import note
+from .search_support import imported, note
 from .test_pages import create, write
 
 LONG = "The quarterly launch plan. " * 80
@@ -551,3 +553,168 @@ async def test_a_place_that_is_not_in_the_page_creates_nothing(
     assert inside.status_code == 422, inside.text
     # Only editors of the page place blocks in it.
     assert (await place(world.viewer, page, at_start=True)).status_code == 404
+
+
+# --- Labels: the filter and who put them there ---------------------------------------
+
+
+async def get_item(actor, item_id) -> dict:
+    response = await actor.client.get(f"/memory/items/{item_id}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def test_the_memory_list_filters_by_label(world: World, db: AsyncSession) -> None:
+    team = await world.editor.client.post(
+        "/memory/items",
+        json={"project_id": world.general, "title": "Standup", "body": "x", "labels": ["team"]},
+    )
+    await world.editor.client.post(
+        "/memory/items",
+        json={"project_id": world.general, "title": "Lunch", "body": "x", "labels": ["food"]},
+    )
+    await world.editor.client.post(
+        "/memory/items", json={"project_id": world.general, "title": "Bare", "body": "x"}
+    )
+    # A label only items the viewer cannot read carry matches nothing for them.
+    board = await world.owner.client.post(
+        "/memory/items",
+        json={
+            "project_id": world.general,
+            "title": "Board",
+            "body": "x",
+            "labels": ["team"],
+            "level_rank": 30,
+        },
+    )
+    assert board.status_code == 201, board.text
+
+    async def titles(actor, **params) -> list[str]:
+        response = await actor.client.get(
+            "/memory/items", params={"workspace_id": world.acme, **params}
+        )
+        assert response.status_code == 200, response.text
+        return [item["title"] for item in response.json()["items"]]
+
+    assert await titles(world.editor, label="team") == ["Standup"]
+    assert await titles(world.owner, label="team") == ["Board", "Standup"]
+    assert await titles(world.editor, label="food") == ["Lunch"]
+    assert await titles(world.editor, label="unknown") == []
+    assert await titles(world.editor, label="Team") == []
+    assert sorted(await titles(world.editor)) == ["Bare", "Lunch", "Standup"]
+    assert team.json()["labels"] == ["team"]
+
+
+async def test_each_label_says_whether_a_rule_or_a_person_put_it_there(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    created = await world.editor.client.post(
+        "/memory/items",
+        json={
+            "project_id": world.general,
+            "title": "Plan",
+            "body": "The launch plan.",
+            "labels": ["team"],
+            "level_rank": 0,
+        },
+    )
+    item_id = created.json()["id"]
+    assert created.json()["label_origins"] == {
+        "team": {
+            "kind": "person",
+            "user_id": str(world.editor.id),
+            "rule_id": None,
+            "rule_name": None,
+        }
+    }
+    rule = await create_rule(
+        world.editor,
+        world.acme,
+        name="Label plans",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        action={"type": "classify", "labels": ["plan", "other"]},
+    )
+    await world.editor.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+
+    detail = await get_item(world.viewer, item_id)
+    assert detail["labels"] == ["team", "plan"]
+    assert detail["label_origins"]["team"]["kind"] == "person"
+    # Everyone who reads the item sees which rule labelled it: the rule is theirs to read.
+    assert detail["label_origins"]["plan"] == {
+        "kind": "rule",
+        "user_id": None,
+        "rule_id": rule["id"],
+        "rule_name": "Label plans",
+    }
+    listed = await world.viewer.client.get("/memory/items", params={"workspace_id": world.acme})
+    assert listed.json()["items"][0]["label_origins"] == detail["label_origins"]
+
+    # The editor's own change: new labels are theirs, the rule's label is gone with its entry.
+    edited = await world.editor.client.patch(
+        f"/memory/items/{item_id}", json={"labels": ["team", "risk"]}
+    )
+    assert edited.status_code == 200, edited.text
+    assert {label: origin["kind"] for label, origin in edited.json()["label_origins"].items()} == {
+        "team": "person",
+        "risk": "person",
+    }
+
+    # The rule labels it again; once it is deleted nobody learns which rule it was.
+    await world.editor.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    assert (await get_item(world.viewer, item_id))["label_origins"]["plan"]["kind"] == "rule"
+    assert (await world.editor.client.delete(f"/automation-rules/{rule['id']}")).status_code == 204
+    gone = (await get_item(world.viewer, item_id))["label_origins"]["plan"]
+    assert gone == {"kind": "rule", "user_id": None, "rule_id": None, "rule_name": None}
+
+
+async def test_a_rule_is_named_only_to_people_who_can_read_it(
+    world: World, db: AsyncSession
+) -> None:
+    rule = await create_rule(
+        world.editor,
+        world.acme,
+        name="Label plans",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "classify", "labels": ["plan"]},
+    )
+    rule_id = uuid.UUID(rule["id"])
+    editor = Principal(user_id=world.editor.id)
+    # A token limited to another project does not reach the rule's project.
+    narrow = Principal(
+        user_id=world.editor.id,
+        project_ids=frozenset({uuid.UUID(world.secret)}),
+        token_id=uuid.uuid4(),
+    )
+    outsider = Principal(user_id=world.outsider.id)
+
+    assert await service.readable_rule_names(db, editor, [rule_id]) == {rule_id: "Label plans"}
+    assert await service.readable_rule_names(db, narrow, [rule_id]) == {}
+    assert await service.readable_rule_names(db, outsider, [rule_id]) == {}
+    assert await service.readable_rule_names(db, editor, []) == {}
+
+
+async def test_a_change_in_the_source_replaces_the_labels_and_their_origins(
+    world: World, db: AsyncSession
+) -> None:
+    connection_id = uuid.uuid4()
+    fields = {"external_id": "issue-1", "connection_id": connection_id}
+    item = await imported(db, world.general, "Outage", "Down.", labels=["p1"], **fields)
+    await memory.set_labels(db, item.id, add=["incident"], rule_id=uuid.uuid4())
+    await db.commit()
+    shown = (await get_item(world.owner, item.id))["label_origins"]
+    assert {label: origin["kind"] for label, origin in shown.items()} == {
+        "p1": "unknown",
+        "incident": "rule",
+    }
+
+    await imported(db, world.general, "Outage", "Back up.", labels=["p2"], **fields)
+    changed = await get_item(world.owner, item.id)
+    assert changed["labels"] == ["p2"]
+    assert {label: origin["kind"] for label, origin in changed["label_origins"].items()} == {
+        "p2": "unknown"
+    }
