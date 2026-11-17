@@ -478,5 +478,55 @@
   "previews": {
     "remove": "Rimuovi anteprima",
     "removeLabel": "Rimuovi l'anteprima di {{site}}"
+  },
+  "scheduled": {
+    "title": "Programmati",
+    "lead": "Messaggi in attesa di essere inviati per te. Gli orari seguono l'orologio di questo spazio di lavoro.",
+    "menu": "Invia più tardi",
+    "sendLater": "Invia più tardi",
+    "custom": "Scegli data e ora…",
+    "dialogTitle": "Invia più tardi",
+    "confirm": "Programma",
+    "cancel": "Annulla",
+    "presets": {
+      "in30": "Tra 30 minuti",
+      "in3h": "Tra 3 ore",
+      "tomorrow": "Domani mattina",
+      "monday": "Lunedì mattina"
+    },
+    "date": "Data",
+    "time": "Ora",
+    "incomplete": "Scegli una data e un'ora.",
+    "tooSoon": "Scegli un momento almeno un minuto da adesso.",
+    "willSend": "Parte {{when}}, ora di {{zone}}.",
+    "done": "Programmato per {{when}}",
+    "view": "Vedi",
+    "failed": "Impossibile programmare il messaggio",
+    "pendingTitle": "In attesa",
+    "nonePending": "Niente è in attesa di invio.",
+    "failedTitle": "Non inviati",
+    "sentTitle": "Inviati di recente",
+    "emptyTitle": "Niente di programmato",
+    "emptyBody": "Scrivi un messaggio e usa la freccia accanto a Invia per scegliere quando parte. Resta qui finché non viene inviato.",
+    "emptyAction": "Torna alle conversazioni",
+    "inThread": "Risposta in una discussione",
+    "sentAt": "Inviato {{when}}",
+    "openMessage": "Apri il messaggio",
+    "onlyFiles": "Solo file, senza testo.",
+    "sendNow": "Invia ora",
+    "sendAgain": "Invia ora",
+    "edit": "Modifica",
+    "reschedule": "Riprogramma",
+    "delete": "Elimina",
+    "rescheduleTitle": "Riprogramma",
+    "rescheduleConfirm": "Riprogramma",
+    "deleted": "Messaggio programmato eliminato",
+    "undo": "Annulla",
+    "undoFailed": "Impossibile ripristinarlo",
+    "reasons": {
+      "no_access": "Il messaggio non è stato inviato: non puoi più scrivere in questa conversazione. Il testo resta tuo.",
+      "archived": "Il messaggio non è stato inviato: il canale è stato archiviato. Il testo resta tuo.",
+      "other": "Non è stato possibile inviare questo messaggio ({{code}}). Puoi inviarlo di nuovo o scegliere un altro momento."
+    }
   }
 }

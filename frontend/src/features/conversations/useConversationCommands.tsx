@@ -1,5 +1,6 @@
 import {
   Bookmark,
+  CalendarClock,
   Compass,
   Hash,
   Inbox,
@@ -72,6 +73,15 @@ export function useConversationCommands(workspace: Workspace | undefined): Palet
       icon: <Bookmark aria-hidden />,
       href: paths.conversations(ws, 'saved'),
       onSelect: go(paths.conversations(ws, 'saved')),
+    },
+    {
+      id: 'conversations-scheduled',
+      label: t('scheduled.title'),
+      group,
+      icon: <CalendarClock aria-hidden />,
+      keywords: ['send later', 'schedule', 'programmati', 'invia più tardi'],
+      href: paths.conversations(ws, 'scheduled'),
+      onSelect: go(paths.conversations(ws, 'scheduled')),
     },
     {
       id: 'conversations-browse',

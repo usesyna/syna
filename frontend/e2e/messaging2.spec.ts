@@ -135,6 +135,41 @@ test('notification settings: quiet hours persist, a conversation level changes, 
   await shot(idaPage, 'p3-settings')
 })
 
+test('a scheduled message is listed, can be cancelled, restored and sent now', async () => {
+  await idaPage.goto(`/w/${slug}/c/${channelId}`)
+  const editor = idaPage
+    .locator('section[aria-label] .syna-composer [contenteditable="true"]')
+    .first()
+  await editor.click()
+  await idaPage.keyboard.type('Weekly numbers are in the sheet')
+  await idaPage.getByRole('button', { name: 'Send later' }).click()
+  await idaPage.getByRole('menuitem', { name: /Tomorrow morning/ }).click()
+  await expect(idaPage.getByText(/^Scheduled for /)).toBeVisible()
+  // The composer was emptied and nothing was posted yet.
+  await expect(idaPage.getByRole('log').first()).not.toContainText('Weekly numbers')
+
+  const sidebarLink = idaPage
+    .getByRole('complementary', { name: 'Workspace' })
+    .getByRole('link', { name: /Scheduled/ })
+  await sidebarLink.click()
+  await expect(idaPage).toHaveURL(new RegExp(`/w/${slug}/c/scheduled$`))
+  const row = idaPage.getByRole('listitem').filter({ hasText: 'Weekly numbers are in the sheet' })
+  await expect(row).toBeVisible()
+  await shot(idaPage, 'p4-scheduled')
+
+  await row.getByRole('button', { name: 'Delete' }).click()
+  await expect(idaPage.getByText('Nothing scheduled')).toBeVisible()
+  await idaPage.getByRole('button', { name: 'Undo' }).click()
+  await expect(row).toBeVisible()
+
+  await row.getByRole('button', { name: 'Send now' }).click()
+  // Once sent, the text is the message's: the row only points to it.
+  const opened = idaPage.getByRole('link', { name: 'Open the message' })
+  await expect(opened).toBeVisible()
+  await opened.click()
+  await expect(idaPage.getByRole('log').first()).toContainText('Weekly numbers are in the sheet')
+})
+
 test('screens of the notification centre', async () => {
   test.skip(!SHOTS, 'screenshots are written only when SYNA_E2E_SHOTS is set')
   await open(idaPage, `/w/${slug}`)

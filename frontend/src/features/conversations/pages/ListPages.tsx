@@ -32,7 +32,7 @@ import { MessageReferencesProvider, targetsOf } from '../references'
 import { unreadOf } from '../sidebar/ConversationsSection'
 import { ConversationRows } from './ConversationRows'
 
-function useConversationName(people: PeopleDirectory) {
+export function useConversationName(people: PeopleDirectory) {
   const { t } = useTranslation('conversations')
   const workspace = useCurrentWorkspace()
   const list = useConversations(workspace.id).data

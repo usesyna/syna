@@ -478,5 +478,55 @@
   "previews": {
     "remove": "Remove preview",
     "removeLabel": "Remove the preview of {{site}}"
+  },
+  "scheduled": {
+    "title": "Scheduled",
+    "lead": "Messages waiting to be sent for you. Times are on the clock of this workspace.",
+    "menu": "Send later",
+    "sendLater": "Send later",
+    "custom": "Pick a date and time…",
+    "dialogTitle": "Send later",
+    "confirm": "Schedule",
+    "cancel": "Cancel",
+    "presets": {
+      "in30": "In 30 minutes",
+      "in3h": "In 3 hours",
+      "tomorrow": "Tomorrow morning",
+      "monday": "Monday morning"
+    },
+    "date": "Date",
+    "time": "Time",
+    "incomplete": "Pick a date and a time.",
+    "tooSoon": "Pick a moment at least a minute from now.",
+    "willSend": "Sends {{when}}, {{zone}} time.",
+    "done": "Scheduled for {{when}}",
+    "view": "View",
+    "failed": "Couldn't schedule the message",
+    "pendingTitle": "Waiting",
+    "nonePending": "Nothing is waiting to be sent.",
+    "failedTitle": "Not sent",
+    "sentTitle": "Sent recently",
+    "emptyTitle": "Nothing scheduled",
+    "emptyBody": "Write a message, then use the arrow beside Send to choose when it goes out. It shows up here until it is sent.",
+    "emptyAction": "Back to conversations",
+    "inThread": "Reply in a thread",
+    "sentAt": "Sent {{when}}",
+    "openMessage": "Open the message",
+    "onlyFiles": "Files only, no text.",
+    "sendNow": "Send now",
+    "sendAgain": "Send now",
+    "edit": "Edit",
+    "reschedule": "Reschedule",
+    "delete": "Delete",
+    "rescheduleTitle": "Reschedule",
+    "rescheduleConfirm": "Reschedule",
+    "deleted": "Scheduled message deleted",
+    "undo": "Undo",
+    "undoFailed": "Couldn't bring it back",
+    "reasons": {
+      "no_access": "This message was not sent: you can no longer write in this conversation. The text is yours to keep.",
+      "archived": "This message was not sent: the channel was archived. The text is yours to keep.",
+      "other": "This message could not be sent ({{code}}). You can send it again or choose another time."
+    }
   }
 }

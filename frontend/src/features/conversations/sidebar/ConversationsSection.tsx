@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import {
   Bookmark,
+  CalendarClock,
   ChevronDown,
   ChevronRight,
   Compass,
@@ -38,6 +39,7 @@ import { paths } from '@/lib/paths'
 import { useConversations, useMyStatus } from '../api'
 import type { Conversation } from '../api'
 import { draftKey, useDrafts } from '../composer/drafts'
+import { openCount, useScheduled } from '../scheduled/api'
 import { useConversationDialogs } from '../manage/dialogs'
 import { conversationTitle, othersOf } from '../names'
 import { usePeopleDirectory } from '../people'
@@ -154,7 +156,8 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
     return level ? <LevelTag level={level} plain className="shrink-0 text-2xs" /> : null
   }
 
-  const viewHref = (view: 'threads' | 'saved') => paths.conversations(ws, view)
+  const viewHref = (view: 'threads' | 'saved' | 'scheduled') => paths.conversations(ws, view)
+  const scheduledCount = openCount(useScheduled(workspace.id).data)
 
   return (
     <>
@@ -230,6 +233,17 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
           <Bookmark aria-hidden />
           <span className="min-w-0 flex-1 truncate">{t('saved.title')}</span>
         </Link>
+        {scheduledCount > 0 || pathname === viewHref('scheduled') ? (
+          <Link
+            to={viewHref('scheduled')}
+            aria-current={pathname === viewHref('scheduled') ? 'page' : undefined}
+            className={rowClasses}
+          >
+            <CalendarClock aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{t('scheduled.title')}</span>
+            {scheduledCount > 0 ? <Count value={scheduledCount} /> : null}
+          </Link>
+        ) : null}
         {conversations.isPending ? (
           <div aria-busy className="grid gap-3 px-2 py-2">
             <span className="sr-only">{t('sidebar.loading')}</span>
