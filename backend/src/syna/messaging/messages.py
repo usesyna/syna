@@ -29,7 +29,7 @@ from sqlalchemy.orm import aliased
 
 from syna import events, permissions, realtime
 from syna.errors import ApiError
-from syna.messaging import conversations, notifications, throttle
+from syna.messaging import conversations, notifications, throttle, unread
 from syna.messaging.access import (
     ConversationAccess,
     get_access,
@@ -657,6 +657,8 @@ async def create_message(
         await _follow(session, root.id, followers)
     await session.flush()
     notified = await notifications.notify_message(session, conversation, message, root)
+    # Before anything is published: the members are sent their unread counts soon.
+    await unread.enqueue(session, conversation.id)
 
     await _emit(session, conversation, message, "message.create")
     await _publish_message(session, conversation, "message.created", message)
