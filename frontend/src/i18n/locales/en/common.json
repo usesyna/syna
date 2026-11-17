@@ -52,8 +52,8 @@
     "generic": "Ingest API"
   },
   "citation": {
-    "noAccess": "Above your clearance",
-    "removed": "No longer available",
+    "noAccess": "Not available to you",
+    "removed": "In the trash",
     "openIn": "Open in {{source}}",
     "autoExtracted": "Auto-extracted",
     "preview": "Memory preview"
@@ -215,7 +215,8 @@
     "tooLarge": "This file is too large to upload.",
     "tooLargeLimit": "This file is too large to upload: the limit is {{limit}} MB.",
     "endpointBlocked": "Syna can't connect to this address. Use a public https address, or ask an instance admin to allow it.",
-    "withDetail": "The server refused this: {{detail}}"
+    "withDetail": "The server refused this: {{detail}}",
+    "crossSite": "This change was refused because it did not come from this Syna address. Open Syna from its usual address and try again."
   },
   "load": {
     "title": "This couldn't be loaded",

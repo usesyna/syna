@@ -102,10 +102,10 @@
     "someone": "qualcuno",
     "untitled": "Senza titolo",
     "formerMember": "Ex membro",
-    "restrictedPage": "Pagina a cui non hai accesso",
-    "removedPage": "Pagina eliminata",
-    "restrictedMemory": "Memoria a cui non hai accesso",
-    "removedMemory": "Memoria eliminata"
+    "restrictedPage": "Non disponibile per te",
+    "removedPage": "Pagina nel cestino",
+    "restrictedMemory": "Non disponibile per te",
+    "removedMemory": "Memoria nel cestino"
   },
   "mine": {
     "title": "I miei commenti",

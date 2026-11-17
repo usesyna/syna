@@ -15,6 +15,7 @@ const KNOWN_CODES: Record<string, ErrorKey> = {
   'auth.account_deactivated': 'deactivated',
   'auth.invite_only': 'inviteOnly',
   'auth.session_required': 'browserOnly',
+  'auth.cross_site_request': 'crossSite',
   'auth.token_read_only': 'tokenReadOnly',
   'auth.wrong_password': 'wrongPassword',
   'setup.invalid_token': 'invalidSetupToken',
@@ -76,6 +77,7 @@ type ErrorKey =
   | 'ownerOnly'
   | 'expiryInPast'
   | 'browserOnly'
+  | 'crossSite'
   | 'lastOwner'
   | 'levelRankTaken'
   | 'levelNameTaken'

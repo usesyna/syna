@@ -102,10 +102,10 @@
     "someone": "someone",
     "untitled": "Untitled",
     "formerMember": "Former member",
-    "restrictedPage": "Page you can't open",
-    "removedPage": "Deleted page",
-    "restrictedMemory": "Memory you can't open",
-    "removedMemory": "Deleted memory"
+    "restrictedPage": "Not available to you",
+    "removedPage": "Page in the trash",
+    "restrictedMemory": "Not available to you",
+    "removedMemory": "Memory in the trash"
   },
   "mine": {
     "title": "My comments",
