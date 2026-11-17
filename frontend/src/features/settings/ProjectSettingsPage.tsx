@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
-import { api, unwrap } from '@/api/client'
+import { api, ApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { queryKeys, useLevels, useProjects } from '@/api/hooks'
@@ -48,6 +48,11 @@ type ReviewMode = Schemas['FactReviewMode']
 type ProjectRole = 'admin' | 'editor' | 'viewer'
 
 const PROJECT_ROLES: ProjectRole[] = ['admin', 'editor', 'viewer']
+
+/** The server wants an explicit yes before everyone in the workspace can open the project. */
+function asksWidening(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.code === 'project.widening_confirmation_required'
+}
 
 export function ProjectSettingsPage() {
   const { t } = useTranslation('settings')
@@ -98,6 +103,8 @@ function SettingsForm({ project }: { project: Project }) {
   const [level, setLevel] = useState(project.default_level_rank)
   const [review, setReview] = useState<ReviewMode>(project.fact_review_mode)
   const [confirming, setConfirming] = useState(false)
+  // How many people the server says gain access, once it asked for a confirmation.
+  const [wideningTotal, setWideningTotal] = useState<number | null>(null)
   const [showErrors, setShowErrors] = useState(false)
   const trimmed = name.trim()
 
@@ -110,7 +117,7 @@ function SettingsForm({ project }: { project: Project }) {
     review !== project.fact_review_mode
 
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (confirmWidening: boolean) =>
       unwrap(
         api.PATCH('/api/v1/projects/{project_id}', {
           params: { path: { project_id: project.id } },
@@ -119,11 +126,19 @@ function SettingsForm({ project }: { project: Project }) {
             visibility: visibility !== project.visibility ? visibility : undefined,
             default_level_rank: level !== project.default_level_rank ? level : undefined,
             fact_review_mode: review !== project.fact_review_mode ? review : undefined,
+            ...(confirmWidening ? { confirm_widening: true } : {}),
           },
         }),
       ),
+    onError: (error) => {
+      if (asksWidening(error)) {
+        const change = error.params.visibility_change as { gained_total?: unknown } | undefined
+        setWideningTotal(Number(change?.gained_total ?? 0))
+      }
+    },
     onSuccess: async () => {
       setConfirming(false)
+      setWideningTotal(null)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.projects(workspace.id) }),
         queryClient.invalidateQueries({ queryKey: settingsKeys.access(workspace.id) }),
@@ -148,7 +163,7 @@ function SettingsForm({ project }: { project: Project }) {
     if (!trimmed || !changed) return
     // Who can open the project changes: show who gains or loses access first.
     if (visibility !== project.visibility) setConfirming(true)
-    else save.mutate()
+    else save.mutate(false)
   }
 
   const affected = audience ? [...audience.gain, ...audience.lose] : []
@@ -218,7 +233,10 @@ function SettingsForm({ project }: { project: Project }) {
         open={confirming}
         onOpenChange={(open) => {
           setConfirming(open)
-          if (!open) save.reset()
+          if (!open) {
+            save.reset()
+            setWideningTotal(null)
+          }
         }}
         title={
           visibility === 'workspace'
@@ -230,17 +248,19 @@ function SettingsForm({ project }: { project: Project }) {
         }
         destructive={visibility === 'private'}
         pending={save.isPending}
-        error={save.isError ? save.error : undefined}
-        onConfirm={() => save.mutate()}
+        error={save.isError && !asksWidening(save.error) ? save.error : undefined}
+        onConfirm={() => save.mutate(wideningTotal !== null)}
       >
         <p>
-          {audience === null
-            ? t('project.audienceUnknown')
-            : visibility === 'workspace'
-              ? t('project.gain', { count: audience.gain.length })
-              : t('project.lose', { count: audience.lose.length })}
+          {wideningTotal !== null
+            ? t('project.wideningConfirm', { count: wideningTotal })
+            : audience === null
+              ? t('project.audienceUnknown')
+              : visibility === 'workspace'
+                ? t('project.gain', { count: audience.gain.length })
+                : t('project.lose', { count: audience.lose.length })}
         </p>
-        {affected.length > 0 ? (
+        {affected.length > 0 && wideningTotal === null ? (
           <p className="text-fg">
             {affected
               .slice(0, 8)
