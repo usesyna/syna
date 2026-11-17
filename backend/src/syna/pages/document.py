@@ -107,6 +107,22 @@ touched. People may edit the nested blocks, which the next refresh replaces.
 Detaching replaces the block by its nested blocks, which become ordinary
 content. A ``livingBlock`` without a rule that owns it is ignored.
 
+Embedded whiteboards
+--------------------
+A whiteboard (``syna.whiteboards``) shown in a page is a block of type
+``whiteboard`` (content ``none``) whose one attribute ``whiteboardId`` holds
+the id of the whiteboard as a string::
+
+    blockContainer {id}
+      whiteboard {whiteboardId: "<whiteboard id>"}
+
+In ProseMirror JSON it reads ``{"type": "whiteboard", "attrs": {"whiteboardId":
+...}}``. Like the inline references it carries only the id: the whiteboard is
+never copied into the page, adds nothing to the plain text, and what a reader
+sees of it (title, level, preview) is decided when the page is read
+(``GET /pages/{id}/references``, ``GET /whiteboards/{id}/preview``). The server
+keeps it in ``page_references`` as a target of kind ``whiteboard``.
+
 Other kinds of page (whiteboards, databases) lay out their document on their
 own; the server stores and synchronizes it without interpreting it.
 """
@@ -126,6 +142,9 @@ PAGE_MENTION = "pageMention"
 MENTION_ATTRIBUTE = "pageId"
 USER_MENTION = "userMention"
 USER_ATTRIBUTE = "userId"
+# The block that shows a whiteboard (see "Embedded whiteboards").
+WHITEBOARD_BLOCK = "whiteboard"
+WHITEBOARD_ATTRIBUTE = "whiteboardId"
 # The mark of a passage a comment thread is anchored to (see "Comment anchors").
 COMMENT_ANCHOR = "commentAnchor"
 ANCHOR_ATTRIBUTE = "threadId"
@@ -302,6 +321,34 @@ def references(snapshot: Json | None) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
         except (ValueError, TypeError, AttributeError):
             continue
     return items, pages
+
+
+def block_targets(snapshot: Json | None, block_type: str, attribute: str) -> list[uuid.UUID]:
+    """The ids held by the blocks of one type in a JSON snapshot, in document order, once each.
+
+    An id that is not a UUID is ignored.
+    """
+    found: dict[uuid.UUID, None] = {}
+    pending: list[Any] = [snapshot]
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, dict):
+            continue
+        content = node.get("content")
+        if isinstance(content, list):
+            pending.extend(reversed(content))
+        if node.get("type") != block_type:
+            continue
+        try:
+            found.setdefault(uuid.UUID(str((node.get("attrs") or {}).get(attribute))), None)
+        except ValueError:
+            continue
+    return list(found)
+
+
+def embedded_whiteboards(snapshot: Json | None) -> list[uuid.UUID]:
+    """The whiteboards a page shows, in document order (see "Embedded whiteboards")."""
+    return block_targets(snapshot, WHITEBOARD_BLOCK, WHITEBOARD_ATTRIBUTE)
 
 
 def from_text(text: str) -> Json:

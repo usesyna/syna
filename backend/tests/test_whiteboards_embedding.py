@@ -1,0 +1,227 @@
+"""Whiteboards embedded in pages: the block, references, backlinks, the preview and every
+consumer of page content."""
+
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.db import SessionLocal
+from syna.memory.models import MemoryItem
+from syna.pages import document, service
+from syna.pages import tasks as page_tasks
+
+from .conftest import Actor, Api, World
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+async def page(actor: Actor, project_id: str, title: str = "Page", **fields) -> dict:
+    response = await actor.client.post(
+        f"/projects/{project_id}/pages", json={"title": title, **fields}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def board(actor: Actor, project_id: str, title: str = "Board", **fields) -> dict:
+    response = await actor.client.post(
+        f"/projects/{project_id}/whiteboards", json={"title": title, **fields}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def paragraph(text: str) -> dict:
+    return {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}],
+    }
+
+
+def embed(whiteboard_id: str) -> dict:
+    """The block the editor writes for an embedded whiteboard."""
+    return {
+        "type": "blockContainer",
+        "attrs": {"id": str(uuid.uuid4())},
+        "content": [{"type": "whiteboard", "attrs": {"whiteboardId": whiteboard_id}}],
+    }
+
+
+async def store(page_id: str, *blocks: dict) -> None:
+    """Store a document the way the realtime server does, then run the debounced pass."""
+    doc = document.load(None)
+    document.replace_content(
+        doc, {"type": "doc", "content": [{"type": "blockGroup", "content": list(blocks)}]}
+    )
+    plain, snapshot = document.derive(doc)
+    async with SessionLocal() as session:
+        await service.store_content(
+            session,
+            uuid.UUID(page_id),
+            state=doc.get_update(),
+            text=plain,
+            snapshot=snapshot,
+            editor_id=None,
+        )
+        await session.commit()
+    await page_tasks.sync_memory.func(page_id=page_id)
+
+
+async def embedded(actor: Actor, page_id: str) -> list[dict]:
+    response = await actor.client.get(f"/pages/{page_id}/references")
+    assert response.status_code == 200, response.text
+    return response.json()["whiteboards"]
+
+
+# --- The block and its references -------------------------------------------
+
+
+def test_the_block_holds_only_the_id_and_adds_nothing_to_the_text() -> None:
+    board_id = str(uuid.uuid4())
+    doc = document.load(None)
+    document.replace_content(
+        doc,
+        {
+            "type": "doc",
+            "content": [{"type": "blockGroup", "content": [paragraph("Plan"), embed(board_id)]}],
+        },
+    )
+    text, snapshot = document.derive(doc)
+    assert text == "Plan"
+    assert document.embedded_whiteboards(snapshot) == [uuid.UUID(board_id)]
+    assert snapshot["content"][0]["content"][1]["content"] == [
+        {"type": "whiteboard", "attrs": {"whiteboardId": board_id}}
+    ]
+    # An id that is not one is ignored.
+    assert (
+        document.embedded_whiteboards(
+            {"type": "doc", "content": [{"type": "whiteboard", "attrs": {"whiteboardId": "x"}}]}
+        )
+        == []
+    )
+
+
+async def test_references_resolve_an_embedded_whiteboard_for_who_may_read_it(
+    world: World, api: Api
+) -> None:
+    host = await page(world.owner, world.general, "Host", level_rank=0)
+    open_board = await board(world.owner, world.general, "Open", level_rank=0)
+    hidden = await board(world.owner, world.general, "Hidden", level_rank=20)
+    secret = await board(world.owner, world.secret, "Secret", level_rank=0)
+    foreign = await board(world.outsider, world.other_general, "Foreign", level_rank=0)
+    missing = str(uuid.uuid4())
+    await store(
+        host["id"],
+        embed(open_board["id"]),
+        embed(hidden["id"]),
+        embed(secret["id"]),
+        embed(foreign["id"]),
+        embed(missing),
+    )
+
+    seen = await embedded(world.viewer, host["id"])
+    assert seen[0] == {
+        "whiteboard_id": open_board["id"],
+        "state": "available",
+        "project_id": world.general,
+        "title": "Open",
+        "level_rank": 0,
+        "version": 0,
+        "has_preview": False,
+    }
+    restricted = {
+        "state": "restricted",
+        "project_id": None,
+        "title": None,
+        "level_rank": None,
+        "version": None,
+        "has_preview": None,
+    }
+    # Above the clearance, in a private project, in another workspace, nonexistent: one answer.
+    assert seen[1:] == [
+        {"whiteboard_id": board_id, **restricted}
+        for board_id in (hidden["id"], secret["id"], foreign["id"], missing)
+    ]
+    # The owner reads the ones of this workspace, never the foreign one.
+    owner_view = await embedded(world.owner, host["id"])
+    assert [entry["state"] for entry in owner_view] == [
+        "available",
+        "available",
+        "available",
+        "restricted",
+        "restricted",
+    ]
+    # A trashed whiteboard reads as removed to who can see the trash; purged, as restricted.
+    await world.owner.client.delete(f"/whiteboards/{open_board['id']}")
+    assert (await embedded(world.viewer, host["id"]))[0]["state"] == "removed"
+    await world.owner.client.post(f"/whiteboards/{open_board['id']}/purge")
+    assert (await embedded(world.viewer, host["id"]))[0] == {
+        "whiteboard_id": open_board["id"],
+        **restricted,
+    }
+
+
+async def test_a_whiteboard_lists_the_pages_that_embed_it_to_who_can_open_them(
+    world: World,
+) -> None:
+    sketch = await board(world.owner, world.general, "Sketch", level_rank=0)
+    public_page = await page(world.owner, world.general, "Public", level_rank=0)
+    internal_page = await page(world.owner, world.general, "Internal", level_rank=10)
+    await store(public_page["id"], embed(sketch["id"]))
+    await store(internal_page["id"], embed(sketch["id"]))
+    url = f"/whiteboards/{sketch['id']}/backlinks"
+
+    assert [p["title"] for p in (await world.editor.client.get(url)).json()] == [
+        "Internal",
+        "Public",
+    ]
+    # The viewer (clearance 0) does not learn that a level 10 page embeds it.
+    assert [p["title"] for p in (await world.viewer.client.get(url)).json()] == ["Public"]
+    assert (await world.outsider.client.get(url)).status_code == 404
+    # Removing the block removes the backlink.
+    await store(public_page["id"], paragraph("No board"))
+    assert [p["title"] for p in (await world.viewer.client.get(url)).json()] == []
+    # Trashed, it has no backlinks.
+    await world.owner.client.delete(f"/whiteboards/{sketch['id']}")
+    assert (await world.owner.client.get(url)).json() == []
+
+
+async def test_the_preview_is_cached_by_its_content_and_never_served_to_others(
+    world: World,
+) -> None:
+    sketch = await board(world.owner, world.general, "Sketch", level_rank=10)
+    url = f"/whiteboards/{sketch['id']}/preview"
+    stored = await world.owner.client.put(url, content=PNG, headers={"content-type": "image/png"})
+    assert stored.status_code == 204
+
+    first = await world.editor.client.get(url)
+    assert (first.status_code, first.content) == (200, PNG)
+    etag = first.headers["etag"]
+    assert "private" in first.headers["cache-control"]
+    again = await world.editor.client.get(url, headers={"if-none-match": etag})
+    assert (again.status_code, again.content) == (304, b"")
+    # Someone who cannot open the whiteboard gets nothing, whatever they send.
+    for actor in (world.viewer, world.outsider):
+        refused = await actor.client.get(url, headers={"if-none-match": etag})
+        assert refused.status_code == 404
+    changed = PNG + b"\x01"
+    await world.owner.client.put(url, content=changed, headers={"content-type": "image/png"})
+    fresh = await world.editor.client.get(url, headers={"if-none-match": etag})
+    assert (fresh.status_code, fresh.content) == (200, changed)
+
+
+# --- Consumers of page content ----------------------------------------------
+
+
+async def test_the_page_mirror_holds_no_whiteboard_text(world: World, db: AsyncSession) -> None:
+    sketch = await board(world.owner, world.general, "Napkin plan", level_rank=0)
+    host = await page(world.owner, world.general, "Host", level_rank=0)
+    await store(host["id"], paragraph("Intro"), embed(sketch["id"]))
+
+    mirror = await db.scalar(select(MemoryItem).where(MemoryItem.external_id == host["id"]))
+    assert "Napkin" not in (mirror.body or "")
+    assert sketch["id"] not in (mirror.body or "")
+    content = (await world.owner.client.get(f"/pages/{host['id']}/content")).json()
+    assert content["text"] == "Intro"

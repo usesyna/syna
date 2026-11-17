@@ -236,9 +236,31 @@ class PageMention(BaseModel):
     level_rank: int | None = None
 
 
+class PageWhiteboard(BaseModel):
+    """A whiteboard embedded in a page. Only an ``available`` one has fields.
+
+    ``restricted`` stands for a whiteboard the caller cannot open, of another
+    workspace or that does not exist (any more): render the same placeholder
+    as for a page the caller cannot open. ``removed`` is one in a trash the
+    caller can read. The preview of an available one is read from
+    ``GET /whiteboards/{whiteboard_id}/preview`` when ``has_preview``.
+    """
+
+    whiteboard_id: uuid.UUID = Field(description="The id written in the document.")
+    state: ReferenceState
+    project_id: uuid.UUID | None = None
+    title: str | None = None
+    level_rank: int | None = None
+    version: int | None = Field(default=None, description="Changes when the scene changes.")
+    has_preview: bool | None = None
+
+
 class PageReferences(BaseModel):
     citations: list[PageCitation]
     mentions: list[PageMention]
+    whiteboards: list[PageWhiteboard] = Field(
+        default_factory=list, description="Whiteboards embedded in the page, in document order."
+    )
     page_readers: int | None = Field(
         description="Editors only: how many people can read this page."
     )

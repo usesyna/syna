@@ -1,5 +1,6 @@
 """Whiteboards: levels, trash, the scene, images, previews and the realtime endpoint."""
 
+import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -15,6 +16,8 @@ from syna.config import get_settings
 from syna.db import SessionDep
 from syna.errors import ApiError, responses
 from syna.pages import realtime as pages_realtime
+from syna.pages import references
+from syna.pages.schemas import PageBacklink
 from syna.permissions import ProjectAccess, require_project_role
 from syna.storage import service as storage
 from syna.storage.router import INLINE_TYPES, _reject_oversized_body
@@ -192,6 +195,27 @@ async def move_whiteboard(
         rooms.recheck([whiteboard_id])
     out = await _out(session, principal, whiteboard_id)
     return WhiteboardMoved(**out.model_dump(), applied=not payload.dry_run, move_change=change)
+
+
+@router.get("/whiteboards/{whiteboard_id}/backlinks")
+async def list_whiteboard_backlinks(
+    found: Readable, principal: PrincipalDep, session: SessionDep
+) -> list[PageBacklink]:
+    """The pages that embed the whiteboard (or cite its memory mirror) and that the caller
+    can open, most recently changed first. Empty while the whiteboard is in the trash."""
+    linking = await references.backlinks_of(session, principal, found.whiteboard)
+    return [
+        PageBacklink(
+            id=page.id,
+            project_id=page.project_id,
+            kind=page.kind,
+            title=page.title,
+            icon=page.icon,
+            level_rank=page.level_rank,
+            updated_at=page.updated_at,
+        )
+        for page in linking
+    ]
 
 
 # --- Trash ------------------------------------------------------------------
@@ -405,21 +429,30 @@ async def put_whiteboard_preview(request: Request, found: Editable, session: Ses
     response_class=Response,
     responses={200: {"content": {"image/png": {}, "image/svg+xml": {}}}},
 )
-async def get_whiteboard_preview(found: Readable, session: SessionDep) -> Response:
-    """The preview image of the whiteboard, for whoever can open it."""
+async def get_whiteboard_preview(
+    request: Request, found: Readable, session: SessionDep
+) -> Response:
+    """The preview image of the whiteboard, for whoever can open it.
+
+    Also what a page shows for an embedded whiteboard. The answer carries an
+    ``ETag`` of the image: a browser keeps it privately and revalidates it on
+    every use (``If-None-Match`` answers 304 when it did not change), so access
+    is checked every time and nobody else is served it.
+    """
     preview = await service.get_preview(session, found.whiteboard.id)
     if preview is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This whiteboard has no preview")
     data, content_type = preview
-    return Response(
-        data,
-        media_type=content_type,
-        headers={
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'none'; sandbox",
-            "Cache-Control": "private, no-cache",
-        },
-    )
+    etag = f'"{hashlib.sha256(data).hexdigest()[:32]}"'
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cache-Control": "private, no-cache",
+        "ETag": etag,
+    }
+    if etag in {tag.strip() for tag in request.headers.get("if-none-match", "").split(",")}:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return Response(data, media_type=content_type, headers=headers)
 
 
 # --- Realtime ---------------------------------------------------------------
