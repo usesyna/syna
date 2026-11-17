@@ -1,0 +1,577 @@
+{
+  "confluence": {
+    "config": {
+      "site_url": {
+        "title": "Confluence site",
+        "help": "Address of your Atlassian Cloud site, for example https://acme.atlassian.net."
+      },
+      "spaces": {
+        "title": "Spaces",
+        "help": "Keys of the spaces to import, for example DOCS."
+      },
+      "blog_posts": {
+        "title": "Blog posts",
+        "help": "Import the blog posts of the spaces as well as their pages."
+      },
+      "comments": {
+        "title": "Comments",
+        "help": "Import the footer and inline comments of the imported pages."
+      },
+      "start_date": {
+        "title": "Import from",
+        "help": "Import only pages updated on or after this date. Leave empty to import the whole history."
+      },
+      "restricted_content": {
+        "title": "Restricted content",
+        "help": "What to do with pages that have view restrictions, and with their comments. \"Leave them out\" skips them. \"Import them\" brings them in and Syna stores them at its highest confidentiality level, so only people allowed to see that level can read them."
+      }
+    },
+    "secrets": {
+      "email": {
+        "title": "Account email",
+        "help": "Email address of the Atlassian account the API token belongs to."
+      },
+      "api_token": {
+        "title": "API token",
+        "help": "An API token of that account, created at id.atlassian.com under Security, API tokens. The account needs to view the spaces to import."
+      },
+      "webhook_secret": {
+        "title": "Webhook secret",
+        "help": "A secret of your choice that the sender of the events signs them with or sends as a header. Needed only to receive changes in real time."
+      }
+    },
+    "actions": {
+      "create_page": {
+        "title": "Create a page",
+        "help": "Create a page in one of the spaces of the connection.",
+        "fields": {
+          "space": {
+            "title": "Space",
+            "help": "Key of a space of the connection, such as DOCS."
+          },
+          "title": {
+            "title": "Title",
+            "help": "Title of the page."
+          },
+          "body": {
+            "title": "Body",
+            "help": "Plain text; a blank line starts a new paragraph."
+          },
+          "parent": {
+            "title": "Parent",
+            "help": "Id of the page to create it under, or its exact title in the same space. Leave empty to create the page at the top of the space."
+          }
+        }
+      },
+      "add_comment": {
+        "title": "Add a comment",
+        "help": "Add a comment at the bottom of a page or blog post of the connection.",
+        "fields": {
+          "page": {
+            "title": "Page",
+            "help": "Id of the page or blog post to comment on."
+          },
+          "body": {
+            "title": "Body",
+            "help": "Plain text; a blank line starts a new paragraph."
+          }
+        }
+      }
+    }
+  },
+  "github": {
+    "config": {
+      "repositories": {
+        "title": "Repositories",
+        "help": "Repositories to import, written as owner/name."
+      },
+      "start_date": {
+        "title": "Import from",
+        "help": "Import only issues, pull requests and comments updated on or after this date. Leave empty to import the whole history."
+      },
+      "issues": {
+        "title": "Issues",
+        "help": "Import issues."
+      },
+      "pull_requests": {
+        "title": "Pull requests",
+        "help": "Import pull requests."
+      },
+      "comments": {
+        "title": "Comments",
+        "help": "Import the conversation of the imported issues and pull requests."
+      },
+      "api_url": {
+        "title": "API address",
+        "help": "Change it only for GitHub Enterprise Server, for example https://github.example.com/api/v3."
+      }
+    },
+    "secrets": {
+      "access_token": {
+        "title": "Access token",
+        "help": "A fine-grained personal access token limited to the repositories to import, with read access to Issues, Pull requests and Metadata. Add write access to Issues to create issues and comments from Syna."
+      },
+      "webhook_secret": {
+        "title": "Webhook secret",
+        "help": "The secret entered in the webhook settings on GitHub. Needed only to receive changes in real time."
+      }
+    },
+    "actions": {
+      "create_issue": {
+        "title": "Create an issue",
+        "help": "Create an issue in one of the repositories of the connection.",
+        "fields": {
+          "repository": {
+            "title": "Repository",
+            "help": "Repository of the connection to create the issue in, as owner/name."
+          },
+          "title": {
+            "title": "Title",
+            "help": ""
+          },
+          "body": {
+            "title": "Body",
+            "help": "Description of the issue, in Markdown."
+          },
+          "labels": {
+            "title": "Labels",
+            "help": "Names of existing labels."
+          }
+        }
+      },
+      "add_comment": {
+        "title": "Add a comment",
+        "help": "Add a comment to an issue or a pull request.",
+        "fields": {
+          "repository": {
+            "title": "Repository",
+            "help": "Repository of the connection, as owner/name."
+          },
+          "number": {
+            "title": "Number",
+            "help": "Number of the issue or pull request to comment on."
+          },
+          "body": {
+            "title": "Body",
+            "help": "Text of the comment, in Markdown."
+          }
+        }
+      }
+    }
+  },
+  "gmail": {
+    "config": {
+      "auth": {
+        "title": "Sign-in method",
+        "help": "\"Service account\" signs in with the JSON key of a Google Cloud service account, suited to a connection shared by a team. \"Google account (OAuth)\" signs in as a Google user through an OAuth client and a refresh token, suited to a personal connection."
+      },
+      "impersonate": {
+        "title": "Act as user",
+        "help": "Service account only: email of a user of your Google Workspace domain the service account acts as, through domain-wide delegation. Leave empty to read only what is shared with the service account itself."
+      },
+      "client_id": {
+        "title": "OAuth client ID",
+        "help": "OAuth only: the client ID of the OAuth client created in the Google Cloud console, ending in .apps.googleusercontent.com."
+      },
+      "labels": {
+        "title": "Labels",
+        "help": "Import the conversations carrying at least one of these Gmail labels. By default only the label 'syna': create it in Gmail and apply it to what Syna should know."
+      },
+      "query": {
+        "title": "Search",
+        "help": "A Gmail search, written as in the Gmail search box, for example 'from:board@acme.example after:2026/01/01'. With labels, a conversation must match both. Leave the labels empty to use the search alone."
+      }
+    },
+    "secrets": {
+      "service_account_json": {
+        "title": "Service account key",
+        "help": "Service account only: the whole content of the JSON key file downloaded from Google Cloud (IAM & Admin, Service accounts, Keys)."
+      },
+      "client_secret": {
+        "title": "OAuth client secret",
+        "help": "OAuth only: the client secret of the OAuth client."
+      },
+      "refresh_token": {
+        "title": "Refresh token",
+        "help": "OAuth only: the refresh token granted by the Google user when authorizing Syna."
+      }
+    },
+    "actions": {
+      "create_draft_reply": {
+        "title": "Draft a reply",
+        "help": "Save a draft reply in a conversation of the connection. The draft is never sent: the owner of the mailbox reviews and sends it from Gmail.",
+        "fields": {
+          "thread_id": {
+            "title": "Conversation",
+            "help": "Identifier of the conversation in Gmail: the external id of its item."
+          },
+          "body": {
+            "title": "Body",
+            "help": "Plain text of the reply. It is saved as a draft in the conversation, never sent: the owner of the mailbox reviews and sends it from Gmail."
+          }
+        }
+      }
+    }
+  },
+  "google_drive": {
+    "config": {
+      "auth": {
+        "title": "Sign-in method",
+        "help": "\"Service account\" signs in with the JSON key of a Google Cloud service account, suited to a connection shared by a team. \"Google account (OAuth)\" signs in as a Google user through an OAuth client and a refresh token, suited to a personal connection."
+      },
+      "impersonate": {
+        "title": "Act as user",
+        "help": "Service account only: email of a user of your Google Workspace domain the service account acts as, through domain-wide delegation. Leave empty to read only what is shared with the service account itself."
+      },
+      "client_id": {
+        "title": "OAuth client ID",
+        "help": "OAuth only: the client ID of the OAuth client created in the Google Cloud console, ending in .apps.googleusercontent.com."
+      },
+      "folders": {
+        "title": "Folders and shared drives",
+        "help": "Folders and shared drives to import, with everything inside them. Paste the address of a folder or shared drive as shown in the browser, or its ID."
+      },
+      "google_docs": {
+        "title": "Google Docs",
+        "help": "Import Google Docs as Markdown."
+      },
+      "google_sheets": {
+        "title": "Google Sheets",
+        "help": "Import the first sheet of each spreadsheet as CSV text."
+      },
+      "google_slides": {
+        "title": "Google Slides",
+        "help": "Import the text of each presentation."
+      },
+      "text_files": {
+        "title": "Text and Markdown files",
+        "help": "Import uploaded .txt, .md and .csv files."
+      },
+      "other_files": {
+        "title": "PDF and Office files",
+        "help": "Import PDF, Word, Excel and PowerPoint files by name, folder and link, so they can be found. Their text is not imported."
+      },
+      "restricted_content": {
+        "title": "Restricted content",
+        "help": "What to do with files inside a folder whose access is limited to fewer people than the folder or shared drive chosen above (folders with limited access in Google Drive). \"Leave them out\" skips them. \"Import them\" brings them in and Syna stores them at its highest confidentiality level, so only people allowed to see that level can read them."
+      }
+    },
+    "secrets": {
+      "service_account_json": {
+        "title": "Service account key",
+        "help": "Service account only: the whole content of the JSON key file downloaded from Google Cloud (IAM & Admin, Service accounts, Keys)."
+      },
+      "client_secret": {
+        "title": "OAuth client secret",
+        "help": "OAuth only: the client secret of the OAuth client."
+      },
+      "refresh_token": {
+        "title": "Refresh token",
+        "help": "OAuth only: the refresh token granted by the Google user when authorizing Syna."
+      }
+    },
+    "actions": {}
+  },
+  "jira": {
+    "config": {
+      "site_url": {
+        "title": "Jira site",
+        "help": "Address of your Jira Cloud site, for example https://acme.atlassian.net."
+      },
+      "projects": {
+        "title": "Projects",
+        "help": "Keys of the projects to import, for example DOCS."
+      },
+      "start_date": {
+        "title": "Import from",
+        "help": "Import only issues updated on or after this date. Leave empty to import the whole history."
+      },
+      "comments": {
+        "title": "Comments",
+        "help": "Import the comments of the imported issues."
+      },
+      "restricted_content": {
+        "title": "Restricted content",
+        "help": "What to do with issues that have a security level and with comments limited to a role or a group. \"Leave them out\" skips them. \"Import them\" brings them in and Syna stores them at its highest confidentiality level, so only people allowed to see that level can read them."
+      }
+    },
+    "secrets": {
+      "email": {
+        "title": "Account email",
+        "help": "Email address of the Atlassian account the API token belongs to."
+      },
+      "api_token": {
+        "title": "API token",
+        "help": "An API token of that account, created at id.atlassian.com under Security, API tokens. The account needs to browse the projects to import."
+      },
+      "webhook_secret": {
+        "title": "Webhook secret",
+        "help": "The secret entered in the webhook settings in Jira. Needed only to receive changes in real time."
+      }
+    },
+    "actions": {
+      "create_issue": {
+        "title": "Create an issue",
+        "help": "Create an issue in one of the projects of the connection.",
+        "fields": {
+          "project": {
+            "title": "Project",
+            "help": "Key of a project of the connection, such as DOCS."
+          },
+          "summary": {
+            "title": "Summary",
+            "help": "One line title."
+          },
+          "description": {
+            "title": "Description",
+            "help": "Plain text; a blank line starts a new paragraph."
+          },
+          "issue_type": {
+            "title": "Issue type",
+            "help": "Name of an issue type of the project, such as Task, Bug or Story."
+          },
+          "labels": {
+            "title": "Labels",
+            "help": "Labels, without spaces."
+          }
+        }
+      },
+      "add_comment": {
+        "title": "Add a comment",
+        "help": "Add a comment to an issue of the connection.",
+        "fields": {
+          "issue": {
+            "title": "Issue",
+            "help": "Key of the issue to comment on, such as DOCS-12."
+          },
+          "body": {
+            "title": "Body",
+            "help": "Plain text; a blank line starts a new paragraph."
+          }
+        }
+      },
+      "transition_issue": {
+        "title": "Move an issue",
+        "help": "Move an issue of the connection to another status of its workflow.",
+        "fields": {
+          "issue": {
+            "title": "Issue",
+            "help": "Key of the issue to move, such as DOCS-12."
+          },
+          "transition": {
+            "title": "Transition",
+            "help": "Name of the transition as shown on the issue (Start progress, Done...), name of the status it leads to, or id of the transition."
+          }
+        }
+      }
+    }
+  },
+  "linear": {
+    "config": {
+      "teams": {
+        "title": "Teams",
+        "help": "Keys of the teams to import, for example ENG (the prefix of its issues)."
+      },
+      "comments": {
+        "title": "Comments",
+        "help": "Import the comments of the imported issues."
+      },
+      "start_date": {
+        "title": "Import from",
+        "help": "Import only issues updated on or after this date. Leave empty to import the whole history."
+      },
+      "restricted_content": {
+        "title": "Restricted content",
+        "help": "What to do with the issues of private teams, and with their comments. \"Leave them out\" skips them. \"Import them\" brings them in and Syna stores them at its highest confidentiality level, so only people allowed to see that level can read them."
+      }
+    },
+    "secrets": {
+      "api_key": {
+        "title": "API key",
+        "help": "A personal API key, created in Linear under Settings, Account, Security & access. It reads what its owner can read, so use an account that is a member of the teams to import."
+      },
+      "webhook_secret": {
+        "title": "Webhook secret",
+        "help": "The signing secret Linear shows when the webhook is created. Needed only to receive changes in real time."
+      }
+    },
+    "actions": {
+      "create_issue": {
+        "title": "Create an issue",
+        "help": "Create an issue in one of the teams of the connection.",
+        "fields": {
+          "team": {
+            "title": "Team",
+            "help": "Key of a team of the connection, such as ENG."
+          },
+          "title": {
+            "title": "Title",
+            "help": "One line title."
+          },
+          "description": {
+            "title": "Description",
+            "help": "Markdown."
+          },
+          "assignee": {
+            "title": "Assignee",
+            "help": "Email address of the person to assign the issue to."
+          },
+          "labels": {
+            "title": "Labels",
+            "help": "Names of existing labels of the team or the workspace."
+          },
+          "priority": {
+            "title": "Priority",
+            "help": "Priority of the issue. Leave empty for the team default."
+          }
+        }
+      },
+      "add_comment": {
+        "title": "Add a comment",
+        "help": "Add a comment to an issue of the connection.",
+        "fields": {
+          "issue": {
+            "title": "Issue",
+            "help": "Identifier of the issue to comment on, such as ENG-12."
+          },
+          "body": {
+            "title": "Body",
+            "help": "Markdown."
+          }
+        }
+      }
+    }
+  },
+  "slack": {
+    "config": {
+      "channels": {
+        "title": "Channels",
+        "help": "The channels to import, chosen from the list the bot can see. The bot must be a member of each of them. Direct messages are never imported."
+      },
+      "restricted_content": {
+        "title": "Private channels",
+        "help": "What to do with private channels. \"Leave them out\" skips them. \"Import them\" brings them in and Syna stores them at its highest confidentiality level, so only people allowed to see that level can read them."
+      },
+      "start_date": {
+        "title": "Import from",
+        "help": "Import only conversations from this date on. Leave empty to import the whole history of each channel."
+      }
+    },
+    "secrets": {
+      "bot_token": {
+        "title": "Bot token",
+        "help": "The Bot User OAuth Token of your Slack app, which starts with xoxb-. Find it under OAuth & Permissions."
+      },
+      "signing_secret": {
+        "title": "Signing secret",
+        "help": "The Signing Secret of your Slack app, under Basic Information. Needed only to receive new messages in real time."
+      }
+    },
+    "actions": {
+      "post_message": {
+        "title": "Post a message",
+        "help": "Post a message to a channel of the connection, or in one of its threads.",
+        "fields": {
+          "channel": {
+            "title": "Channel",
+            "help": "A channel of the connection: its id (such as C0123456789) or its name (#general)."
+          },
+          "text": {
+            "title": "Text",
+            "help": "The message, as plain text. Web addresses become links; mentions and broadcasts such as @channel are not triggered."
+          },
+          "thread_ts": {
+            "title": "Thread",
+            "help": "To reply in a thread, the timestamp of its first message, such as 1772323200.000100."
+          }
+        }
+      }
+    }
+  },
+  "transcripts": {
+    "config": {
+      "provider": {
+        "title": "Provider",
+        "help": "Where the transcripts come from. Fathom and Fireflies read the meetings of an account and receive new ones as they are ready. \"Any other tool\" only receives transcripts that another tool sends to Syna."
+      },
+      "start_date": {
+        "title": "Import from",
+        "help": "Import only meetings held on or after this date. Leave empty to import every meeting of the account. Fathom and Fireflies only."
+      },
+      "authentication": {
+        "title": "Authentication",
+        "help": "How the sender proves who it is, for the \"Any other tool\" provider. With \"Signature\" it signs the body of each request with HMAC-SHA256 using the secret and sends the hexadecimal result in the X-Syna-Signature header. With \"Secret in the header\" it sends the secret in the Authorization header; simpler, but the secret travels with every request."
+      },
+      "max_payload_bytes": {
+        "title": "Size limit",
+        "help": "Largest transcript accepted from a sender, in bytes. \"Any other tool\" provider only."
+      }
+    },
+    "secrets": {
+      "api_key": {
+        "title": "API key",
+        "help": "Fathom: created under Settings, API Access. Fireflies: under Integrations, Fireflies API. Needed to read meetings with Fathom and Fireflies."
+      },
+      "webhook_secret": {
+        "title": "Webhook secret",
+        "help": "Fathom: the secret shown when the webhook is created (it starts with whsec_). Fireflies: the signing secret entered in the webhook settings. Any other tool: a long random value of at least 16 characters shared with the sender. Needed to receive meetings in real time."
+      }
+    },
+    "actions": {}
+  },
+  "webhook": {
+    "config": {
+      "authentication": {
+        "title": "Authentication",
+        "help": "With \"Signature\" the sender signs the body of each request with HMAC-SHA256 using the secret and sends the hexadecimal result in the signature header. With \"Secret in the header\" the sender sends the secret in the Authorization header; simpler, but the secret travels with every request."
+      },
+      "signature_header": {
+        "title": "Signature header",
+        "help": "Header carrying the signature. A leading 'sha256=' is accepted."
+      },
+      "delivery_header": {
+        "title": "Delivery header",
+        "help": "Optional header carrying a unique identifier of the request. A request repeating an identifier already received is ignored."
+      },
+      "max_payload_bytes": {
+        "title": "Size limit",
+        "help": "Largest accepted request body, in bytes."
+      },
+      "mapping": {
+        "title": "Field mapping",
+        "help": "Where to read each field of the item in the JSON payload."
+      },
+      "mapping.title": {
+        "title": "Title",
+        "help": "Short title of the item."
+      },
+      "mapping.body": {
+        "title": "Body",
+        "help": "Main text, in Markdown or plain text."
+      },
+      "mapping.external_id": {
+        "title": "Identifier",
+        "help": "Identifier of the object in the sending system. Sending it again updates the same item; without it, every different payload creates a new item."
+      },
+      "mapping.url": {
+        "title": "Link",
+        "help": "Address to open the original."
+      },
+      "mapping.occurred_at": {
+        "title": "Date",
+        "help": "When it happened: an ISO 8601 date and time, or seconds since 1970."
+      },
+      "mapping.metadata": {
+        "title": "Details",
+        "help": "A JSON object kept with the item."
+      }
+    },
+    "secrets": {
+      "secret": {
+        "title": "Secret",
+        "help": "Shared with the sending system, at least 16 characters. Use a long random value."
+      }
+    },
+    "actions": {}
+  }
+}

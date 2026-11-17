@@ -1,0 +1,34 @@
+import { isAdminRole } from '@/api/hooks'
+import type { Project, Role } from '@/api/hooks'
+import type { Connection, ConnectionScope } from './api'
+
+interface Viewer {
+  role: Role
+  kind: 'company' | 'personal' | string
+  userId: string | undefined
+}
+
+/**
+ * Shared connections are managed by workspace admins; a personal one by its
+ * owner, while they can still edit. Others may see a shared connection (the
+ * editors of its project) but not change it.
+ */
+export function canManage(connection: Connection, viewer: Viewer): boolean {
+  if (connection.scope === 'personal') {
+    return connection.owner_id === viewer.userId && viewer.role !== 'viewer'
+  }
+  return isAdminRole(viewer.role)
+}
+
+/** The kinds of connection this person may create here, the first being the default. */
+export function creatableScopes(viewer: Pick<Viewer, 'role' | 'kind'>): ConnectionScope[] {
+  if (viewer.kind === 'personal') return ['personal']
+  if (isAdminRole(viewer.role)) return ['shared', 'personal']
+  if (viewer.role === 'viewer') return []
+  return ['personal']
+}
+
+/** Projects a connection may import into: those the person edits. */
+export function targetProjects(projects: Project[]): Project[] {
+  return projects.filter((project) => ['owner', 'admin', 'editor'].includes(project.role))
+}

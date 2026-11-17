@@ -1,0 +1,577 @@
+{
+  "confluence": {
+    "config": {
+      "site_url": {
+        "title": "Sito Confluence",
+        "help": "Indirizzo del tuo sito Atlassian Cloud, ad esempio https://acme.atlassian.net."
+      },
+      "spaces": {
+        "title": "Spazi",
+        "help": "Chiavi degli spazi da importare, ad esempio DOCS."
+      },
+      "blog_posts": {
+        "title": "Post del blog",
+        "help": "Importa anche i post del blog degli spazi, oltre alle pagine."
+      },
+      "comments": {
+        "title": "Commenti",
+        "help": "Importa i commenti a piè di pagina e quelli in linea delle pagine importate."
+      },
+      "start_date": {
+        "title": "Importa da",
+        "help": "Importa solo le pagine aggiornate da questa data in poi. Lascia vuoto per importare tutta la cronologia."
+      },
+      "restricted_content": {
+        "title": "Contenuti riservati",
+        "help": "Cosa fare con le pagine che hanno restrizioni di visualizzazione e con i loro commenti. \"Lasciali fuori\" li esclude. \"Importali\" li porta dentro e Syna li conserva al livello di riservatezza più alto, quindi li leggono solo le persone autorizzate a vedere quel livello."
+      }
+    },
+    "secrets": {
+      "email": {
+        "title": "Email dell'account",
+        "help": "Indirizzo email dell'account Atlassian a cui appartiene il token API."
+      },
+      "api_token": {
+        "title": "Token API",
+        "help": "Un token API di quell'account, creato su id.atlassian.com in Sicurezza, Token API. L'account deve poter vedere gli spazi da importare."
+      },
+      "webhook_secret": {
+        "title": "Segreto del webhook",
+        "help": "Un segreto a tua scelta con cui chi invia gli eventi li firma o che invia in un'intestazione. Serve solo per ricevere le modifiche in tempo reale."
+      }
+    },
+    "actions": {
+      "create_page": {
+        "title": "Crea una pagina",
+        "help": "Crea una pagina in uno degli spazi della connessione.",
+        "fields": {
+          "space": {
+            "title": "Spazio",
+            "help": "Chiave di uno spazio della connessione, ad esempio DOCS."
+          },
+          "title": {
+            "title": "Titolo",
+            "help": "Titolo della pagina."
+          },
+          "body": {
+            "title": "Testo",
+            "help": "Testo semplice; una riga vuota inizia un nuovo paragrafo."
+          },
+          "parent": {
+            "title": "Pagina padre",
+            "help": "ID della pagina sotto cui creare la nuova, oppure il suo titolo esatto nello stesso spazio. Lascia vuoto per creare la pagina al livello principale dello spazio."
+          }
+        }
+      },
+      "add_comment": {
+        "title": "Aggiungi un commento",
+        "help": "Aggiunge un commento in fondo a una pagina o a un post del blog della connessione.",
+        "fields": {
+          "page": {
+            "title": "Pagina",
+            "help": "ID della pagina o del post del blog da commentare."
+          },
+          "body": {
+            "title": "Testo",
+            "help": "Testo semplice; una riga vuota inizia un nuovo paragrafo."
+          }
+        }
+      }
+    }
+  },
+  "github": {
+    "config": {
+      "repositories": {
+        "title": "Repository",
+        "help": "Repository da importare, scritti come owner/name."
+      },
+      "start_date": {
+        "title": "Importa da",
+        "help": "Importa solo issue, pull request e commenti aggiornati da questa data in poi. Lascia vuoto per importare tutta la cronologia."
+      },
+      "issues": {
+        "title": "Issue",
+        "help": "Importa le issue."
+      },
+      "pull_requests": {
+        "title": "Pull request",
+        "help": "Importa le pull request."
+      },
+      "comments": {
+        "title": "Commenti",
+        "help": "Importa la discussione delle issue e delle pull request importate."
+      },
+      "api_url": {
+        "title": "Indirizzo API",
+        "help": "Cambialo solo per GitHub Enterprise Server, ad esempio https://github.example.com/api/v3."
+      }
+    },
+    "secrets": {
+      "access_token": {
+        "title": "Token di accesso",
+        "help": "Un personal access token a granularità fine, limitato ai repository da importare, con accesso in lettura a Issues, Pull requests e Metadata. Aggiungi l'accesso in scrittura a Issues per creare issue e commenti da Syna."
+      },
+      "webhook_secret": {
+        "title": "Segreto del webhook",
+        "help": "Il segreto inserito nelle impostazioni del webhook su GitHub. Serve solo per ricevere le modifiche in tempo reale."
+      }
+    },
+    "actions": {
+      "create_issue": {
+        "title": "Crea una issue",
+        "help": "Crea una issue in uno dei repository della connessione.",
+        "fields": {
+          "repository": {
+            "title": "Repository",
+            "help": "Repository della connessione in cui creare la issue, come owner/name."
+          },
+          "title": {
+            "title": "Titolo",
+            "help": ""
+          },
+          "body": {
+            "title": "Testo",
+            "help": "Descrizione della issue, in Markdown."
+          },
+          "labels": {
+            "title": "Etichette",
+            "help": "Nomi di etichette già esistenti."
+          }
+        }
+      },
+      "add_comment": {
+        "title": "Aggiungi un commento",
+        "help": "Aggiunge un commento a una issue o a una pull request.",
+        "fields": {
+          "repository": {
+            "title": "Repository",
+            "help": "Repository della connessione, come owner/name."
+          },
+          "number": {
+            "title": "Numero",
+            "help": "Numero della issue o della pull request da commentare."
+          },
+          "body": {
+            "title": "Testo",
+            "help": "Testo del commento, in Markdown."
+          }
+        }
+      }
+    }
+  },
+  "gmail": {
+    "config": {
+      "auth": {
+        "title": "Metodo di accesso",
+        "help": "\"Account di servizio\" accede con la chiave JSON di un account di servizio Google Cloud, adatto a una connessione condivisa da un team. \"Account Google (OAuth)\" accede come utente Google tramite un client OAuth e un refresh token, adatto a una connessione personale."
+      },
+      "impersonate": {
+        "title": "Agisci come utente",
+        "help": "Solo account di servizio: email di un utente del tuo dominio Google Workspace per conto del quale agisce l'account di servizio, tramite delega a livello di dominio. Lascia vuoto per leggere solo ciò che è condiviso con l'account di servizio stesso."
+      },
+      "client_id": {
+        "title": "ID client OAuth",
+        "help": "Solo OAuth: l'ID del client OAuth creato nella console di Google Cloud, che termina con .apps.googleusercontent.com."
+      },
+      "labels": {
+        "title": "Etichette",
+        "help": "Importa le conversazioni con almeno una di queste etichette di Gmail. Per impostazione predefinita solo l'etichetta 'syna': creala in Gmail e applicala a ciò che Syna deve conoscere."
+      },
+      "query": {
+        "title": "Ricerca",
+        "help": "Una ricerca di Gmail, scritta come nella casella di ricerca di Gmail, ad esempio 'from:board@acme.example after:2026/01/01'. Con le etichette, una conversazione deve soddisfare entrambe le condizioni. Lascia vuote le etichette per usare solo la ricerca."
+      }
+    },
+    "secrets": {
+      "service_account_json": {
+        "title": "Chiave dell'account di servizio",
+        "help": "Solo account di servizio: l'intero contenuto del file della chiave JSON scaricato da Google Cloud (IAM e amministrazione, Account di servizio, Chiavi)."
+      },
+      "client_secret": {
+        "title": "Segreto del client OAuth",
+        "help": "Solo OAuth: il segreto del client OAuth."
+      },
+      "refresh_token": {
+        "title": "Refresh token",
+        "help": "Solo OAuth: il refresh token concesso dall'utente Google quando autorizza Syna."
+      }
+    },
+    "actions": {
+      "create_draft_reply": {
+        "title": "Prepara una risposta",
+        "help": "Salva una bozza di risposta in una conversazione della connessione. La bozza non viene mai inviata: il proprietario della casella la rivede e la invia da Gmail.",
+        "fields": {
+          "thread_id": {
+            "title": "Conversazione",
+            "help": "Identificativo della conversazione in Gmail: l'ID esterno del suo elemento."
+          },
+          "body": {
+            "title": "Testo",
+            "help": "Testo semplice della risposta. Viene salvato come bozza nella conversazione e non viene mai inviato: il proprietario della casella lo rivede e lo invia da Gmail."
+          }
+        }
+      }
+    }
+  },
+  "google_drive": {
+    "config": {
+      "auth": {
+        "title": "Metodo di accesso",
+        "help": "\"Account di servizio\" accede con la chiave JSON di un account di servizio Google Cloud, adatto a una connessione condivisa da un team. \"Account Google (OAuth)\" accede come utente Google tramite un client OAuth e un refresh token, adatto a una connessione personale."
+      },
+      "impersonate": {
+        "title": "Agisci come utente",
+        "help": "Solo account di servizio: email di un utente del tuo dominio Google Workspace per conto del quale agisce l'account di servizio, tramite delega a livello di dominio. Lascia vuoto per leggere solo ciò che è condiviso con l'account di servizio stesso."
+      },
+      "client_id": {
+        "title": "ID client OAuth",
+        "help": "Solo OAuth: l'ID del client OAuth creato nella console di Google Cloud, che termina con .apps.googleusercontent.com."
+      },
+      "folders": {
+        "title": "Cartelle e drive condivisi",
+        "help": "Cartelle e drive condivisi da importare, con tutto il loro contenuto. Incolla l'indirizzo di una cartella o di un drive condiviso così come appare nel browser, oppure il suo ID."
+      },
+      "google_docs": {
+        "title": "Documenti Google",
+        "help": "Importa i Documenti Google come Markdown."
+      },
+      "google_sheets": {
+        "title": "Fogli Google",
+        "help": "Importa il primo foglio di ogni foglio di calcolo come testo CSV."
+      },
+      "google_slides": {
+        "title": "Presentazioni Google",
+        "help": "Importa il testo di ogni presentazione."
+      },
+      "text_files": {
+        "title": "File di testo e Markdown",
+        "help": "Importa i file .txt, .md e .csv caricati."
+      },
+      "other_files": {
+        "title": "File PDF e Office",
+        "help": "Importa i file PDF, Word, Excel e PowerPoint con nome, cartella e link, così si possono trovare. Il loro testo non viene importato."
+      },
+      "restricted_content": {
+        "title": "Contenuti riservati",
+        "help": "Cosa fare con i file all'interno di una cartella il cui accesso è limitato a meno persone rispetto alla cartella o al drive condiviso scelto sopra (cartelle con accesso limitato in Google Drive). \"Lasciali fuori\" li esclude. \"Importali\" li porta dentro e Syna li conserva al livello di riservatezza più alto, quindi li leggono solo le persone autorizzate a vedere quel livello."
+      }
+    },
+    "secrets": {
+      "service_account_json": {
+        "title": "Chiave dell'account di servizio",
+        "help": "Solo account di servizio: l'intero contenuto del file della chiave JSON scaricato da Google Cloud (IAM e amministrazione, Account di servizio, Chiavi)."
+      },
+      "client_secret": {
+        "title": "Segreto del client OAuth",
+        "help": "Solo OAuth: il segreto del client OAuth."
+      },
+      "refresh_token": {
+        "title": "Refresh token",
+        "help": "Solo OAuth: il refresh token concesso dall'utente Google quando autorizza Syna."
+      }
+    },
+    "actions": {}
+  },
+  "jira": {
+    "config": {
+      "site_url": {
+        "title": "Sito Jira",
+        "help": "Indirizzo del tuo sito Jira Cloud, ad esempio https://acme.atlassian.net."
+      },
+      "projects": {
+        "title": "Progetti",
+        "help": "Chiavi dei progetti da importare, ad esempio DOCS."
+      },
+      "start_date": {
+        "title": "Importa da",
+        "help": "Importa solo le issue aggiornate da questa data in poi. Lascia vuoto per importare tutta la cronologia."
+      },
+      "comments": {
+        "title": "Commenti",
+        "help": "Importa i commenti delle issue importate."
+      },
+      "restricted_content": {
+        "title": "Contenuti riservati",
+        "help": "Cosa fare con le issue che hanno un livello di sicurezza e con i commenti limitati a un ruolo o a un gruppo. \"Lasciali fuori\" li esclude. \"Importali\" li porta dentro e Syna li conserva al livello di riservatezza più alto, quindi li leggono solo le persone autorizzate a vedere quel livello."
+      }
+    },
+    "secrets": {
+      "email": {
+        "title": "Email dell'account",
+        "help": "Indirizzo email dell'account Atlassian a cui appartiene il token API."
+      },
+      "api_token": {
+        "title": "Token API",
+        "help": "Un token API di quell'account, creato su id.atlassian.com in Sicurezza, Token API. L'account deve poter sfogliare i progetti da importare."
+      },
+      "webhook_secret": {
+        "title": "Segreto del webhook",
+        "help": "Il segreto inserito nelle impostazioni del webhook in Jira. Serve solo per ricevere le modifiche in tempo reale."
+      }
+    },
+    "actions": {
+      "create_issue": {
+        "title": "Crea una issue",
+        "help": "Crea una issue in uno dei progetti della connessione.",
+        "fields": {
+          "project": {
+            "title": "Progetto",
+            "help": "Chiave di un progetto della connessione, ad esempio DOCS."
+          },
+          "summary": {
+            "title": "Titolo",
+            "help": "Un titolo di una riga."
+          },
+          "description": {
+            "title": "Descrizione",
+            "help": "Testo semplice; una riga vuota inizia un nuovo paragrafo."
+          },
+          "issue_type": {
+            "title": "Tipo di issue",
+            "help": "Nome di un tipo di issue del progetto, ad esempio Task, Bug o Story."
+          },
+          "labels": {
+            "title": "Etichette",
+            "help": "Etichette, senza spazi."
+          }
+        }
+      },
+      "add_comment": {
+        "title": "Aggiungi un commento",
+        "help": "Aggiunge un commento a una issue della connessione.",
+        "fields": {
+          "issue": {
+            "title": "Issue",
+            "help": "Chiave della issue da commentare, ad esempio DOCS-12."
+          },
+          "body": {
+            "title": "Testo",
+            "help": "Testo semplice; una riga vuota inizia un nuovo paragrafo."
+          }
+        }
+      },
+      "transition_issue": {
+        "title": "Sposta una issue",
+        "help": "Sposta una issue della connessione a un altro stato del suo workflow.",
+        "fields": {
+          "issue": {
+            "title": "Issue",
+            "help": "Chiave della issue da spostare, ad esempio DOCS-12."
+          },
+          "transition": {
+            "title": "Transizione",
+            "help": "Nome della transizione come appare sulla issue (Start progress, Done...), nome dello stato a cui porta, oppure ID della transizione."
+          }
+        }
+      }
+    }
+  },
+  "linear": {
+    "config": {
+      "teams": {
+        "title": "Team",
+        "help": "Chiavi dei team da importare, ad esempio ENG (il prefisso delle sue issue)."
+      },
+      "comments": {
+        "title": "Commenti",
+        "help": "Importa i commenti delle issue importate."
+      },
+      "start_date": {
+        "title": "Importa da",
+        "help": "Importa solo le issue aggiornate da questa data in poi. Lascia vuoto per importare tutta la cronologia."
+      },
+      "restricted_content": {
+        "title": "Contenuti riservati",
+        "help": "Cosa fare con le issue dei team privati e con i loro commenti. \"Lasciali fuori\" li esclude. \"Importali\" li porta dentro e Syna li conserva al livello di riservatezza più alto, quindi li leggono solo le persone autorizzate a vedere quel livello."
+      }
+    },
+    "secrets": {
+      "api_key": {
+        "title": "Chiave API",
+        "help": "Una chiave API personale, creata in Linear in Settings, Account, Security & access. Legge ciò che il suo proprietario può leggere, quindi usa un account che sia membro dei team da importare."
+      },
+      "webhook_secret": {
+        "title": "Segreto del webhook",
+        "help": "Il segreto di firma che Linear mostra quando viene creato il webhook. Serve solo per ricevere le modifiche in tempo reale."
+      }
+    },
+    "actions": {
+      "create_issue": {
+        "title": "Crea una issue",
+        "help": "Crea una issue in uno dei team della connessione.",
+        "fields": {
+          "team": {
+            "title": "Team",
+            "help": "Chiave di un team della connessione, ad esempio ENG."
+          },
+          "title": {
+            "title": "Titolo",
+            "help": "Un titolo di una riga."
+          },
+          "description": {
+            "title": "Descrizione",
+            "help": "Markdown."
+          },
+          "assignee": {
+            "title": "Assegnatario",
+            "help": "Indirizzo email della persona a cui assegnare la issue."
+          },
+          "labels": {
+            "title": "Etichette",
+            "help": "Nomi di etichette già esistenti del team o del workspace."
+          },
+          "priority": {
+            "title": "Priorità",
+            "help": "Priorità della issue. Lascia vuoto per usare quella predefinita del team."
+          }
+        }
+      },
+      "add_comment": {
+        "title": "Aggiungi un commento",
+        "help": "Aggiunge un commento a una issue della connessione.",
+        "fields": {
+          "issue": {
+            "title": "Issue",
+            "help": "Identificativo della issue da commentare, ad esempio ENG-12."
+          },
+          "body": {
+            "title": "Testo",
+            "help": "Markdown."
+          }
+        }
+      }
+    }
+  },
+  "slack": {
+    "config": {
+      "channels": {
+        "title": "Canali",
+        "help": "I canali da importare, scelti dall'elenco che il bot può vedere. Il bot deve far parte di ciascuno di essi. I messaggi diretti non vengono mai importati."
+      },
+      "restricted_content": {
+        "title": "Canali privati",
+        "help": "Cosa fare con i canali privati. \"Lasciali fuori\" li esclude. \"Importali\" li porta dentro e Syna li conserva al livello di riservatezza più alto, quindi li leggono solo le persone autorizzate a vedere quel livello."
+      },
+      "start_date": {
+        "title": "Importa da",
+        "help": "Importa solo le conversazioni da questa data in poi. Lascia vuoto per importare tutta la cronologia di ogni canale."
+      }
+    },
+    "secrets": {
+      "bot_token": {
+        "title": "Token del bot",
+        "help": "Il Bot User OAuth Token della tua app Slack, che inizia con xoxb-. Lo trovi in OAuth & Permissions."
+      },
+      "signing_secret": {
+        "title": "Segreto di firma",
+        "help": "Il Signing Secret della tua app Slack, in Basic Information. Serve solo per ricevere i nuovi messaggi in tempo reale."
+      }
+    },
+    "actions": {
+      "post_message": {
+        "title": "Pubblica un messaggio",
+        "help": "Pubblica un messaggio in un canale della connessione, o in uno dei suoi thread.",
+        "fields": {
+          "channel": {
+            "title": "Canale",
+            "help": "Un canale della connessione: il suo ID (ad esempio C0123456789) o il suo nome (#general)."
+          },
+          "text": {
+            "title": "Testo",
+            "help": "Il messaggio, come testo semplice. Gli indirizzi web diventano link; le menzioni e gli avvisi a tutti come @channel non vengono attivati."
+          },
+          "thread_ts": {
+            "title": "Thread",
+            "help": "Per rispondere in un thread, il timestamp del suo primo messaggio, ad esempio 1772323200.000100."
+          }
+        }
+      }
+    }
+  },
+  "transcripts": {
+    "config": {
+      "provider": {
+        "title": "Servizio",
+        "help": "Da dove arrivano le trascrizioni. Fathom e Fireflies leggono le riunioni di un account e ricevono le nuove appena sono pronte. \"Un altro strumento\" riceve soltanto le trascrizioni che un altro strumento invia a Syna."
+      },
+      "start_date": {
+        "title": "Importa da",
+        "help": "Importa solo le riunioni tenute da questa data in poi. Lascia vuoto per importare tutte le riunioni dell'account. Solo Fathom e Fireflies."
+      },
+      "authentication": {
+        "title": "Autenticazione",
+        "help": "Come il mittente dimostra la propria identità, per il servizio \"Un altro strumento\". Con \"Firma\" firma il corpo di ogni richiesta con HMAC-SHA256 usando il segreto e invia il risultato esadecimale nell'intestazione X-Syna-Signature. Con \"Segreto nell'intestazione\" invia il segreto nell'intestazione Authorization; più semplice, ma il segreto viaggia con ogni richiesta."
+      },
+      "max_payload_bytes": {
+        "title": "Limite di dimensione",
+        "help": "La trascrizione più grande accettata da un mittente, in byte. Solo per il servizio \"Un altro strumento\"."
+      }
+    },
+    "secrets": {
+      "api_key": {
+        "title": "Chiave API",
+        "help": "Fathom: si crea in Settings, API Access. Fireflies: in Integrations, Fireflies API. Serve per leggere le riunioni con Fathom e Fireflies."
+      },
+      "webhook_secret": {
+        "title": "Segreto del webhook",
+        "help": "Fathom: il segreto mostrato quando viene creato il webhook (inizia con whsec_). Fireflies: il segreto di firma inserito nelle impostazioni del webhook. Un altro strumento: un valore casuale lungo, di almeno 16 caratteri, condiviso con il mittente. Serve per ricevere le riunioni in tempo reale."
+      }
+    },
+    "actions": {}
+  },
+  "webhook": {
+    "config": {
+      "authentication": {
+        "title": "Autenticazione",
+        "help": "Con \"Firma\" il mittente firma il corpo di ogni richiesta con HMAC-SHA256 usando il segreto e invia il risultato esadecimale nell'intestazione della firma. Con \"Segreto nell'intestazione\" il mittente invia il segreto nell'intestazione Authorization; più semplice, ma il segreto viaggia con ogni richiesta."
+      },
+      "signature_header": {
+        "title": "Intestazione della firma",
+        "help": "Intestazione che contiene la firma. Un 'sha256=' iniziale è accettato."
+      },
+      "delivery_header": {
+        "title": "Intestazione di consegna",
+        "help": "Intestazione facoltativa con un identificativo univoco della richiesta. Una richiesta che ripete un identificativo già ricevuto viene ignorata."
+      },
+      "max_payload_bytes": {
+        "title": "Limite di dimensione",
+        "help": "Il corpo di richiesta più grande accettato, in byte."
+      },
+      "mapping": {
+        "title": "Mappatura dei campi",
+        "help": "Dove leggere ogni campo dell'elemento nel payload JSON."
+      },
+      "mapping.title": {
+        "title": "Titolo",
+        "help": "Titolo breve dell'elemento."
+      },
+      "mapping.body": {
+        "title": "Testo",
+        "help": "Testo principale, in Markdown o testo semplice."
+      },
+      "mapping.external_id": {
+        "title": "Identificativo",
+        "help": "Identificativo dell'oggetto nel sistema che invia. Inviarlo di nuovo aggiorna lo stesso elemento; senza, ogni payload diverso crea un nuovo elemento."
+      },
+      "mapping.url": {
+        "title": "Link",
+        "help": "Indirizzo per aprire l'originale."
+      },
+      "mapping.occurred_at": {
+        "title": "Data",
+        "help": "Quando è successo: una data e ora ISO 8601, oppure i secondi dal 1970."
+      },
+      "mapping.metadata": {
+        "title": "Dettagli",
+        "help": "Un oggetto JSON conservato insieme all'elemento."
+      }
+    },
+    "secrets": {
+      "secret": {
+        "title": "Segreto",
+        "help": "Condiviso con il sistema che invia, di almeno 16 caratteri. Usa un valore casuale lungo."
+      }
+    },
+    "actions": {}
+  }
+}
