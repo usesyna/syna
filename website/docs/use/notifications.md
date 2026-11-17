@@ -42,3 +42,18 @@ Open the account menu at the bottom of the sidebar, then **Notification settings
 To be left alone for a while, open the account menu and choose **Pause notifications**: for 30 minutes, 1 or 2 hours, until tomorrow morning, until next week, or a custom time. While paused, nothing reaches your devices or your inbox: the bell keeps collecting, and e-mails wait until the pause ends. People who mention you see that you paused notifications. **Resume notifications** ends the pause.
 
 Setting a status can pause notifications for the same time: see [Conversations](conversations.md#your-status-away-and-pausing-notifications).
+
+Pausing and resuming, like turning push on and choosing the message text, can only be done in the app, not with an access token.
+
+## What a workspace allows
+
+Owners and admins decide, for the whole workspace, how much of its conversations reaches e-mail, phones and other sites: **Settings**, **General**, **Notifications and link previews**.
+
+| Setting | Choices | Default |
+| --- | --- | --- |
+| **What e-mails and push notifications may show** | **Who and where**: no text of a message or a comment leaves the workspace that way, whatever people choose. **The text too**: people may choose to receive it. | The text too |
+| **What they show unless someone chooses otherwise** | Shown only while the text is allowed. **Who and where**, or **The text too**; each person can still change it under **Message text**. | Who and where |
+| **Show previews of links** | On: the server fetches the title and description of public pages linked in messages. Off: no previews. | On |
+| **Also for links posted by bots and webhooks** | Shown only while previews are on. Off, an integration cannot make the server fetch addresses it chooses. | Off |
+
+Choosing **Who and where** as the most notifications may show also brings the default down with it. Through the API these are the workspace settings `notification_text_limit`, `notification_text`, `link_previews` and `integration_link_previews` (`PATCH /api/v1/workspaces/{workspace_id}/settings`).

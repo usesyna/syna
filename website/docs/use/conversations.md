@@ -32,7 +32,7 @@ Type in the box at the bottom and press Enter to send; Shift+Enter starts a new 
 
 - **Mentions**: type `@` to pick a person, a channel, a page or a memory. `@here` reaches everyone in the conversation who is online, `@everyone` everyone in it. If you mention someone who cannot read the conversation, the box tells you before you send: the mention will not reach them.
 - **Pages and memories** you mention appear as chips. Each reader sees them with their own access: a page they cannot open shows as restricted, without its title.
-- **Links** to public web pages get a preview with the title, description and site name; no image is fetched. Remove a preview from its own **×**.
+- **Links** to public web pages get a preview with the title, description and site name; no image is fetched. Remove a preview from its own **×**. An admin can turn previews off for the workspace; links posted by bots and webhooks get none unless the admin allowed it (see [Notifications](notifications.md#what-a-workspace-allows)).
 - **Commands**: type `/` for the commands you can use here: `/help`, `/shrug`, `/topic` to show or change the topic, `/mute`, `/status`, and the commands of the bots in the conversation.
 - **Emoji**: the emoji button, or `:name:` for the workspace's custom emoji.
 
