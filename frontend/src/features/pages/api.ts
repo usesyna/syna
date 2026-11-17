@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { api, unwrap } from '@/api/client'
+import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 
 export type PageNode = Schemas['PageNode']
@@ -165,18 +165,62 @@ export interface MoveTarget {
   beforeId: string | null
 }
 
+function moveBody(target: MoveTarget) {
+  return {
+    project_id: target.projectId ?? null,
+    parent_id: target.parentId,
+    before_id: target.beforeId,
+  }
+}
+
+/** What moving the page would change, without moving it: who gains access across projects. */
+export function previewMove(pageId: string, target: MoveTarget) {
+  return unwrap(
+    api.POST('/api/v1/pages/{page_id}/move', {
+      params: { path: { page_id: pageId } },
+      body: { ...moveBody(target), dry_run: true },
+    }),
+  )
+}
+
+/** The dry run of a move to another project, shown before the person confirms it. */
+export function useMovePreview(pageId: string, target: MoveTarget | null) {
+  return useQuery({
+    queryKey: ['pages', 'move-preview', pageId, target] as const,
+    queryFn: () => previewMove(pageId, target!),
+    enabled: target !== null,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/** The change a refused move carries (409 `page.widening_confirmation_required`), if any. */
+export function wideningOf(error: unknown): Schemas['ContentMoveChange'] | null {
+  if (!isApiError(error, 409) || !String(error.code).endsWith('.widening_confirmation_required')) {
+    return null
+  }
+  const change = error.params.move_change
+  return change && typeof change === 'object' ? (change as Schemas['ContentMoveChange']) : null
+}
+
 export function useMovePage() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ pageId, target }: { pageId: string; target: MoveTarget }) =>
+    mutationFn: ({
+      pageId,
+      target,
+      confirmWidening = false,
+    }: {
+      pageId: string
+      target: MoveTarget
+      /** Sent only once the person saw who gains access. */
+      confirmWidening?: boolean
+    }) =>
       unwrap(
         api.POST('/api/v1/pages/{page_id}/move', {
           params: { path: { page_id: pageId } },
-          body: {
-            project_id: target.projectId ?? null,
-            parent_id: target.parentId,
-            before_id: target.beforeId,
-          },
+          body: { ...moveBody(target), confirm_widening: confirmWidening },
         }),
       ),
     onMutate: async ({ pageId, target }) => {

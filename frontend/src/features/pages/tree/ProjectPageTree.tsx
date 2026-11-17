@@ -1,3 +1,6 @@
+import type { Schemas } from '@/api/client'
+import { MoveAudience } from '@/components/AudienceGain'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import {
   ArrowDown,
   ArrowUp,
@@ -33,7 +36,7 @@ import { importPaths } from '@/features/imports/paths'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
-import { usePage, usePageChildren, useMovePage, useUpdatePage } from '../api'
+import { usePage, usePageChildren, useMovePage, previewMove, useUpdatePage } from '../api'
 import type { MoveTarget, PageNode } from '../api'
 import { PageIcon } from '../PageIcon'
 import { pagePaths } from '../paths'
@@ -71,6 +74,12 @@ const dropClasses: Record<DropPosition, string> = {
   inside: 'border-secondary bg-secondary-soft',
 }
 
+interface WideningMove {
+  page: { id: string; title: string; has_children?: boolean }
+  target: MoveTarget
+  change: Schemas['ContentMoveChange']
+}
+
 interface TreeContext {
   workspace: Workspace
   project: Project
@@ -80,7 +89,7 @@ interface TreeContext {
   isOpen: (id: string) => boolean
   setOpen: (id: string, open: boolean) => void
   actions: ReturnType<typeof usePageActions>
-  move: (page: { id: string; title: string }, target: MoveTarget) => void
+  move: (page: { id: string; title: string; has_children?: boolean }, target: MoveTarget) => void
   openMoveDialog: (page: PageNode) => void
   /** The project shows other rows, so it is not empty without pages. */
   hasOtherRows: boolean
@@ -118,6 +127,7 @@ export function ProjectPageTree({
   const { t: tImports } = useTranslation('imports')
   const navigate = useNavigate()
   const { t: tDb } = useTranslation('databases')
+  const { t: tCommon } = useTranslation()
   const notify = useToast()
   const databases = useCreateDatabase(workspace)
   const href = paths.project(workspace.slug, project.slug)
@@ -132,6 +142,7 @@ export function ProjectPageTree({
   const [choices, setChoices] = useState<Map<string, boolean>>(() => new Map())
   const [moving, setMoving] = useState<PageNode | null>(null)
   const [dropping, setDropping] = useState(false)
+  const [widening, setWidening] = useState<WideningMove | null>(null)
   // Opening a page of this project opens the project in the tree again.
   const [seenActive, setSeenActive] = useState(activeId)
   if (activeId !== seenActive) {
@@ -149,18 +160,24 @@ export function ProjectPageTree({
     isOpen: (id) => choices.get(id) ?? ancestors.has(id),
     setOpen: (id, open) => setChoices((current) => new Map(current).set(id, open)),
     actions,
-    move: (page, target) =>
-      moveMutation.mutate(
-        { pageId: page.id, target },
-        {
-          onError: (error) =>
-            notify({
-              tone: 'error',
-              title: t('move.failed', { title: page.title || t('untitled') }),
-              description: errorMessage(error),
-            }),
-        },
-      ),
+    move: (page, target) => {
+      const failed = (error: unknown) =>
+        notify({
+          tone: 'error',
+          title: t('move.failed', { title: page.title || t('untitled') }),
+          description: errorMessage(error),
+        })
+      if (!target.projectId) {
+        moveMutation.mutate({ pageId: page.id, target }, { onError: failed })
+        return
+      }
+      // Into another project: when somebody gains access, they are shown before it moves.
+      previewMove(page.id, target).then((preview) => {
+        if (preview.move_change?.widening)
+          setWidening({ page, target, change: preview.move_change })
+        else moveMutation.mutate({ pageId: page.id, target }, { onError: failed })
+      }, failed)
+    },
     openMoveDialog: setMoving,
     hasOtherRows,
     createDatabase: (parentId) => databases.createDatabase(project, parentId),
@@ -274,6 +291,36 @@ export function ProjectPageTree({
           {children}
         </div>
       ) : null}
+      <ConfirmDialog
+        open={widening !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            moveMutation.reset()
+            setWidening(null)
+          }
+        }}
+        title={t('move.title', { title: widening?.page.title || t('untitled') })}
+        confirmLabel={tCommon('widening.confirmMove')}
+        pending={moveMutation.isPending}
+        error={moveMutation.error}
+        onConfirm={() =>
+          widening &&
+          moveMutation.mutate(
+            { pageId: widening.page.id, target: widening.target, confirmWidening: true },
+            { onSuccess: () => setWidening(null) },
+          )
+        }
+      >
+        {widening ? (
+          <MoveAudience
+            workspaceId={workspace.id}
+            change={widening.change}
+            what={tCommon(widening.page.has_children ? 'widening.thesePages' : 'widening.thisPage')}
+            loading={false}
+            error={undefined}
+          />
+        ) : null}
+      </ConfirmDialog>
       {moving ? (
         <MoveDialog
           workspace={workspace}

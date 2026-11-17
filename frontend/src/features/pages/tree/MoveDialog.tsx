@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { errorMessage } from '@/api/errors'
 import { useLevels, useProjects } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
+import { MoveAudience } from '@/components/AudienceGain'
 import { FormAlert } from '@/components/FormAlert'
 import { levelName } from '@/components/LevelTag'
 import { Avatar } from '@/components/ui/Avatar'
@@ -23,7 +24,7 @@ import {
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
-import { usePageChildren, useMovePage } from '../api'
+import { usePageChildren, useMovePage, useMovePreview, wideningOf } from '../api'
 import type { PageNode } from '../api'
 import { PageIcon } from '../PageIcon'
 import { canEditIn } from '../roles'
@@ -43,7 +44,7 @@ interface MoveDialogProps {
   workspace: Workspace
   /** The project the page is in now. */
   project: Project
-  page: Pick<PageNode, 'id' | 'title' | 'parent_id' | 'level_rank'>
+  page: Pick<PageNode, 'id' | 'title' | 'parent_id' | 'level_rank' | 'has_children'>
   onClose: () => void
 }
 
@@ -60,21 +61,32 @@ export function MoveDialog({ workspace, project, page, onClose }: MoveDialogProp
   const title = page.title || t('untitled')
 
   const targets = (projects.data ?? []).filter(canEditIn)
+  const crossing = choice !== null && choice.projectId !== project.id
+  const target = choice
+    ? {
+        projectId: crossing ? choice.projectId : undefined,
+        parentId: choice.parentId,
+        beforeId: null,
+      }
+    : null
+  // Across projects the dry run says who gains access before anything moves.
+  const preview = useMovePreview(page.id, crossing ? target : null)
+  // A refusal at the last moment carries the fresh change: it replaces what was shown.
+  const refused = wideningOf(move.error)
+  const change = refused ?? preview.data?.move_change
   const raisedTo =
     choice?.levelRank != null && choice.levelRank > page.level_rank && workspace.kind !== 'personal'
       ? levels.data?.find((level) => level.rank === choice.levelRank)
       : undefined
 
   function submit() {
-    if (!choice) return
+    if (!choice || !target) return
     move.mutate(
       {
         pageId: page.id,
-        target: {
-          projectId: choice.projectId !== project.id ? choice.projectId : undefined,
-          parentId: choice.parentId,
-          beforeId: null,
-        },
+        target,
+        // The person read who gains access; a change since then asks again.
+        confirmWidening: Boolean(change?.widening),
       },
       {
         onSuccess: () => {
@@ -91,7 +103,9 @@ export function MoveDialog({ workspace, project, page, onClose }: MoveDialogProp
         <DialogHeader title={t('move.title', { title })} />
         <DialogBody className="min-h-0 space-y-4 overflow-y-auto">
           <DialogDescription>{t('move.lead')}</DialogDescription>
-          {move.isError ? <FormAlert>{errorMessage(move.error)}</FormAlert> : null}
+          {move.isError && refused === null ? (
+            <FormAlert>{errorMessage(move.error)}</FormAlert>
+          ) : null}
           {projects.isPending ? (
             <Skeleton className="h-24" />
           ) : (
@@ -129,6 +143,17 @@ export function MoveDialog({ workspace, project, page, onClose }: MoveDialogProp
               })}
             </RadioGroup.Root>
           )}
+          {crossing ? (
+            <MoveAudience
+              workspaceId={workspace.id}
+              change={change}
+              what={t(page.has_children ? 'widening.thesePages' : 'widening.thisPage', {
+                ns: 'common',
+              })}
+              loading={preview.isPending}
+              error={preview.error}
+            />
+          ) : null}
           {raisedTo ? (
             <Callout tone="warning">
               {t('move.raised', { level: levelName(raisedTo, tCommon) })}
@@ -143,9 +168,13 @@ export function MoveDialog({ workspace, project, page, onClose }: MoveDialogProp
             variant="primary"
             onClick={submit}
             loading={move.isPending}
-            disabled={!choice || keyOf(choice.projectId, choice.parentId) === current}
+            disabled={
+              !choice ||
+              keyOf(choice.projectId, choice.parentId) === current ||
+              (crossing && preview.isPending)
+            }
           >
-            {t('move.submit')}
+            {change?.widening ? tCommon('widening.confirmMove') : t('move.submit')}
           </Button>
         </DialogFooter>
       </DialogContent>
