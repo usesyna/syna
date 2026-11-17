@@ -4,6 +4,7 @@
     "label": "Account sections",
     "profile": "Profile",
     "security": "Security",
+    "capture": "Capture",
     "tokens": "Access tokens"
   },
   "profile": {

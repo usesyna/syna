@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { NavLink, Outlet } from 'react-router'
 import { Page } from '@/components/Page'
+import { capturePaths } from '@/features/capture/paths'
 import { navTabClasses } from '@/components/ui/Tabs'
 import { paths } from '@/lib/paths'
 import { TwoStepConfirmProvider } from './confirmation'
@@ -19,6 +20,9 @@ export function AccountLayout() {
         </NavLink>
         <NavLink to={paths.security} className={navTabClasses}>
           {t('tabs.security')}
+        </NavLink>
+        <NavLink to={capturePaths.settings} className={navTabClasses}>
+          {t('tabs.capture')}
         </NavLink>
         <NavLink to={paths.tokens} className={navTabClasses}>
           {t('tabs.tokens')}
