@@ -238,7 +238,7 @@
     "reconfirmationRequired": "Inserisci la tua password per confermare questa modifica.",
     "resetOwnTwoStep": "Qui non puoi reimpostare la tua verifica in due passaggi. Disattivala da Sicurezza nel tuo account, con la password e un codice.",
     "resetAdminNeedsTwoStep": "La verifica in due passaggi di un amministratore può essere azzerata solo da un amministratore che ha la verifica in due passaggi attiva. Attivala sul tuo account, oppure chiedi a un altro amministratore.",
-    "conversionNeedsFullAccess": "Cambiare il tipo di una proprietà riscrive ogni riga, quindi serve qualcuno che possa leggere tutte le righe di questo database, cestino compreso. Chiedi a un proprietario o a un amministratore con accesso completo.",
+    "conversionNeedsFullAccess": "Cambiare il tipo di una proprietà riscrive ogni riga, quindi serve qualcuno che possa leggere tutte le righe di questo database, cestino compreso. Chiedi a chi può farlo, per esempio un proprietario dello spazio di lavoro.",
     "databaseConflict": "Syna era impegnata con un'altra modifica nello stesso momento. Riprova.",
     "crossSite": "Syna ha rifiutato questa modifica perché la pagina non è stata aperta dall'indirizzo di Syna. Apri Syna dal suo indirizzo abituale e riprova; se continua, avvisa chi la gestisce.",
     "withDetail": "Il server ha rifiutato la richiesta: {{detail}}"

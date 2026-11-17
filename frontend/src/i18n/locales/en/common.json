@@ -238,7 +238,7 @@
     "reconfirmationRequired": "Enter your own password to confirm this change.",
     "resetOwnTwoStep": "You can't reset your own two-step verification here. Turn it off from Security in your account, with your password and a code.",
     "resetAdminNeedsTwoStep": "An administrator's two-step verification can only be reset by an administrator who has two-step verification on. Turn it on for your account first, or ask another administrator.",
-    "conversionNeedsFullAccess": "Changing a property type rewrites every row, so it needs someone who can read every row of this database, trash included. Ask an owner or admin with full access.",
+    "conversionNeedsFullAccess": "Changing a property type rewrites every row, so it needs someone who can read every row of this database, trash included. Ask someone who can, such as a workspace owner.",
     "databaseConflict": "Syna was busy with another change at the same moment. Try again.",
     "crossSite": "Syna refused this change because the page wasn't opened from Syna's own address. Open Syna from its usual address and try again; if it keeps happening, tell whoever runs it.",
     "withDetail": "The server refused this: {{detail}}"
