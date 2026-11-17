@@ -50,6 +50,7 @@ from syna.messaging.models import (
 from syna.messaging.references import mentioned_users, parse_mentions
 from syna.messaging.schemas import (
     IntegrationOut,
+    LinkPreviewOut,
     MentionOut,
     MessageAttachmentOut,
     MessageOut,
@@ -101,8 +102,12 @@ def _require_writable(conversation: Conversation) -> None:
 async def _mentions(
     session: AsyncSession, conversation: Conversation, body: str
 ) -> list[dict[str, Any]]:
-    """Parse the references, keeping the people only when they are in the workspace."""
+    """Parse the references, keeping the people only when they are in the workspace. Links
+    to Syna's own pages, memories and conversations are references too."""
+    from syna.messaging.previews import internal_references
+
     mentions = parse_mentions(body)
+    mentions += [found for found in internal_references(body) if found not in mentions]
     people = await permissions.members_with_access(
         session, conversation.workspace_id, mentioned_users(mentions)
     )
@@ -156,6 +161,16 @@ def message_out(
             for emoji, user_ids in (reactions or {}).items()
         ],
         attachments=[MessageAttachmentOut.model_validate(item) for item in attachments],
+        link_previews=[
+            LinkPreviewOut(
+                url=entry["url"],
+                title=entry.get("title"),
+                description=entry.get("description"),
+                site_name=entry.get("site_name"),
+            )
+            for entry in ([] if deleted else message.link_previews)
+            if not entry.get("removed")
+        ],
         created_at=message.created_at,
         edited_at=message.edited_at,
         deleted_at=message.deleted_at,
@@ -366,6 +381,13 @@ async def _publish_message(
 ) -> None:
     data = {"message": await serialize_one(session, message)}
     await _publish(session, conversation, type, data, subject=_subject(message))
+
+
+async def publish_updated(
+    session: AsyncSession, conversation: Conversation, message: Message
+) -> None:
+    """Tell the readers that something derived from a message changed (its previews)."""
+    await _publish_message(session, conversation, "message.updated", message)
 
 
 async def _publish_thread(session: AsyncSession, conversation: Conversation, root: Message) -> None:

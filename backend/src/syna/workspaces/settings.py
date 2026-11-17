@@ -63,6 +63,18 @@ class WorkspaceSettings(BaseModel):
     public_links_show_workspace: bool = Field(
         default=False, description="Whether public pages show the name of the workspace."
     )
+    link_previews: bool = Field(
+        default=True,
+        description="Whether external links in messages get a preview (title and description, "
+        "fetched by the server from public addresses).",
+    )
+    integration_link_previews: bool = Field(
+        default=False,
+        description=(
+            "Whether links posted by bots and incoming webhooks get a preview too. Off: an "
+            "integration cannot make the server fetch the addresses it chooses."
+        ),
+    )
     index_direct_messages: bool = Field(
         default=True,
         description=(

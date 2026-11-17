@@ -227,6 +227,11 @@ class Message(Base):
     )
     # Integrations: {"name", "icon", "source"} shown as the author (``syna.messaging.hooks``).
     integration: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Previews of the external links (``syna.messaging.previews``): [{"url", "title",
+    # "description", "site_name"}], or {"url", "removed": true} once the author removed one.
+    link_previews: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
     # Markdown. Emptied when the message is deleted: the row stays as a tombstone.
     body: Mapped[str] = mapped_column(Text)
     # What the body refers to, as data: [{"type": "user", "id": "..."}, {"type": "everyone"}].

@@ -151,6 +151,15 @@ class IntegrationOut(BaseModel):
     icon: str = Field(description="An emoji, or the `:name:` of a custom one; may be empty.")
 
 
+class LinkPreviewOut(BaseModel):
+    """What an external page says about itself, as plain text. No image."""
+
+    url: str
+    title: str | None
+    description: str | None
+    site_name: str | None
+
+
 class ReactionOut(BaseModel):
     emoji: str
     count: int
@@ -194,6 +203,10 @@ class MessageOut(BaseModel):
     last_reply_at: datetime | None
     reactions: list[ReactionOut]
     attachments: list[MessageAttachmentOut]
+    link_previews: list[LinkPreviewOut] = Field(
+        description="Previews of up to three external links, filled in a few seconds after "
+        "posting or editing (`message.updated`). Links to Syna itself are in `mentions`."
+    )
     created_at: datetime
     edited_at: datetime | None
     deleted_at: datetime | None = Field(

@@ -37,6 +37,7 @@ __all__ = [
     "IncomingWebhook",
     "IncomingWebhookDelivery",
     "IntegrationThread",
+    "LinkPreviewCache",
     "WebhookAuth",
 ]
 
@@ -302,3 +303,23 @@ class AssistantRequest(Base):
     level_rank: Mapped[int | None] = mapped_column(Integer)
     is_private: Mapped[bool | None] = mapped_column()
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LinkPreviewCache(Base):
+    """The preview of an address, for every message of the instance that links to it.
+
+    Nothing here says who posted the link or where. A failed fetch is kept too
+    (``ok`` false), so an address is not fetched again before the cache expires.
+    """
+
+    __tablename__ = "link_preview_cache"
+    __table_args__ = (Index(None, "fetched_at"),)
+
+    # SHA-256 of the address.
+    url_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    url: Mapped[str] = mapped_column(Text)
+    ok: Mapped[bool] = mapped_column()
+    title: Mapped[str | None] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(String(300))
+    site_name: Mapped[str | None] = mapped_column(String(100))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

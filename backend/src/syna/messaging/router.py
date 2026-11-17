@@ -11,6 +11,7 @@ from syna.messaging.routes import (
     hooks,
     messages,
     presence,
+    previews,
     reads,
     search,
 )
@@ -26,3 +27,4 @@ router.include_router(bot_events.router)
 router.include_router(commands.router)
 router.include_router(hooks.router)
 router.include_router(assistant.router)
+router.include_router(previews.router)
