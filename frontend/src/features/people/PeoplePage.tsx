@@ -11,7 +11,7 @@ import { LoadError } from '@/components/LoadError'
 import { Page } from '@/components/Page'
 import { StackedField, StackedItem, StackedList } from '@/components/StackedList'
 import { Avatar } from '@/components/ui/Avatar'
-import { Badge } from '@/components/ui/Badge'
+import { Badge, LevelShield, levelTagClasses } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import {
@@ -22,6 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/Table'
+import { cn } from '@/lib/cn'
 import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { useWorkspaceLabel } from '@/features/shell/workspaceLabel'
 import { SettingsPage } from '@/features/settings/SettingsPage'
@@ -43,8 +44,9 @@ export function PeoplePage() {
   const { t } = useTranslation('people')
   const workspace = useCurrentWorkspace()
   const { t: tSettings } = useTranslation('settings')
-  // In a company workspace People is a section of the settings, for every member.
-  const inSettings = workspace.kind === 'company'
+  // In a company workspace People is a section of the settings for those who manage it;
+  // for every other member it is simply the list of the people they work with.
+  const inSettings = workspace.kind === 'company' && isAdminRole(workspace.role)
   usePageTitle(...(inSettings ? [tSettings('title'), t('title')] : [t('title')]))
 
   if (workspace.kind === 'personal') {
@@ -86,9 +88,9 @@ function CompanyPeople() {
 
   if (!isAdmin) {
     return (
-      <SettingsPage title={t('title')} lead={t('lead', { workspace: label })}>
+      <Page title={t('title')} lead={t('lead', { workspace: label })}>
         {content}
-      </SettingsPage>
+      </Page>
     )
   }
   // For owners and admins, People is where members are invited and managed.
@@ -294,7 +296,14 @@ function MemberClearance({ member }: { member: Member }) {
   const { t } = useTranslation('people')
   const workspace = useCurrentWorkspace()
   const level = useLevels(workspace.id).data?.find((item) => item.rank === member.clearance_rank)
-  if (member.role === 'owner') return <>{t('everything')}</>
+  if (member.role === 'owner') {
+    return (
+      <span className={cn(levelTagClasses, 'bg-muted text-fg-muted')}>
+        <LevelShield fill={3} />
+        {t('everything')}
+      </span>
+    )
+  }
   return level ? <LevelTag level={level} /> : null
 }
 
