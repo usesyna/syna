@@ -6,9 +6,14 @@ import { useRenameWhiteboard } from '../api'
 import type { Whiteboard } from '../api'
 
 const SAVE_AFTER_MS = 600
-const titleClasses = 'font-display text-lg leading-snug font-semibold tracking-heading'
+// Set like the current crumb of the top bar, which it stands in for.
+const titleClasses = 'text-sm leading-6.5 font-semibold'
 
-/** The title of the board: a heading for readers, a field for editors, saved as one types. */
+/**
+ * The title of the board, in the top bar. Readers get it from the breadcrumb and
+ * a heading for assistive technology; editors get a field in place of the
+ * current crumb (see whiteboard.css), saved as they type.
+ */
 export function BoardTitle({
   board,
   editable,
@@ -55,19 +60,16 @@ export function BoardTitle({
     )
   }
 
-  if (!editable) {
-    return (
-      <h1 className={`${titleClasses} min-w-0 truncate`}>
-        {board.title || <span className="text-fg-subtle">{t('untitled')}</span>}
-      </h1>
-    )
-  }
+  if (!editable) return <h1 className="sr-only">{board.title || t('untitled')}</h1>
 
   return (
     <>
       <h1 className="sr-only">{draft.trim() || t('untitled')}</h1>
-      {/* The field is as wide as its text, so the meta line follows the title. */}
-      <span className="-mx-1.5 inline-grid max-w-full min-w-0 [&>*]:col-start-1 [&>*]:row-start-1">
+      {/* The field is as wide as its text, so the level follows the title. */}
+      <span
+        data-board-title
+        className="inline-grid max-w-[min(40ch,45vw)] min-w-0 [&>*]:col-start-1 [&>*]:row-start-1"
+      >
         <span aria-hidden className={`${titleClasses} invisible truncate px-1.5 whitespace-pre`}>
           {draft || t('untitled')}
         </span>
@@ -100,7 +102,7 @@ export function BoardTitle({
               onDone()
             }
           }}
-          className={`${titleClasses} w-full min-w-24 rounded-sm bg-transparent px-1.5 text-fg outline-none placeholder:text-fg-disabled hover:bg-subtle focus-visible:bg-subtle focus-visible:ring-2 focus-visible:ring-focus-soft`}
+          className={`${titleClasses} h-6.5 w-full min-w-24 rounded-sm bg-transparent px-1.5 text-fg transition-colors duration-(--duration-fast) ease-out outline-none placeholder:font-medium placeholder:text-fg-subtle hover:bg-glass-hover focus-visible:bg-glass-control focus-visible:shadow-focus`}
         />
       </span>
     </>
