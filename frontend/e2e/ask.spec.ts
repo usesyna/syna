@@ -334,7 +334,7 @@ test('an answer whose source can no longer be read is withheld, the question sta
 test('the unanswered questions are for admins, never with who asked', async () => {
   await page.goto(`/w/${WORKSPACE}/ask`)
   await page.getByRole('link', { name: 'Unanswered questions' }).click()
-  await expect(page.getByRole('heading', { name: 'Unanswered questions', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Unanswered questions', level: 2 })).toBeVisible()
   await expect(page.getByText(/never records who asked/)).toBeVisible()
   const list = page.getByRole('list', { name: 'Unanswered questions' })
   await expect(list.getByText('When do releases ship to the moon?')).toBeVisible()

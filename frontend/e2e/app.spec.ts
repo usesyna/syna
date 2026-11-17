@@ -315,9 +315,17 @@ test('add a confidentiality level and rename it', async () => {
 })
 
 test('change the settings and the members of a project', async () => {
-  await page.goto('/w/acme-corp/settings/projects')
-  await page.getByRole('table').getByRole('link', { name: 'Atlas' }).click()
-  await expect(page).toHaveURL(/\/settings\/projects\/atlas$/)
+  // Projects are listed under "All projects"; their settings are a tab of their page.
+  await page.goto('/w/acme-corp/projects')
+  await page
+    .getByRole('list', { name: 'All projects' })
+    .getByRole('link', { name: 'Atlas' })
+    .click()
+  await page
+    .getByRole('navigation', { name: 'Sections of Atlas' })
+    .getByRole('link', { name: 'Settings' })
+    .click()
+  await expect(page).toHaveURL(/\/p\/atlas\/settings$/)
 
   // Opening a private project shows who gains access before it happens.
   await page.getByRole('radio', { name: /^Everyone in/ }).check()

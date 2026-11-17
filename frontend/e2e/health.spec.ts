@@ -47,7 +47,7 @@ test('a page nobody touched is listed, and confirming it takes it off the list',
   await page.goto(`/w/${WORKSPACE}`)
   await page.getByRole('link', { name: 'Knowledge health' }).click()
   await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/health$`))
-  await expect(page.getByRole('heading', { name: 'Pages to review', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Pages to review', level: 2 })).toBeVisible()
   await expect(page.getByText('A page is listed after 180 days')).toBeVisible()
 
   const list = page.getByRole('list', { name: 'Pages to review' })
@@ -84,7 +84,7 @@ test('admins set the threshold, and the list follows it', async () => {
   await expect(page.getByText('A page is listed after 1 day')).toBeVisible()
   // The questions the knowledge base could not answer are the other tab.
   await page.getByRole('link', { name: 'Unanswered questions' }).click()
-  await expect(page.getByRole('heading', { name: 'Unanswered questions', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Unanswered questions', level: 2 })).toBeVisible()
 })
 
 test('nothing unexpected was logged', () => {
