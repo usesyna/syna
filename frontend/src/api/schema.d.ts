@@ -17189,6 +17189,11 @@ export interface components {
        */
       clearance_rank: number
       /**
+       * Guests
+       * @description Who may invite guests and add them to channels (the workspace setting `guests`), so that the conversation screens offer it only to them. Null for a guest.
+       */
+      guests: ('off' | 'admins' | 'managers') | null
+      /**
        * Id
        * Format: uuid
        */

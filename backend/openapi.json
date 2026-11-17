@@ -24345,6 +24345,23 @@
             "title": "Clearance Rank",
             "type": "integer"
           },
+          "guests": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "admins",
+                  "managers"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who may invite guests and add them to channels (the workspace setting `guests`), so that the conversation screens offer it only to them. Null for a guest.",
+            "title": "Guests"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -24397,7 +24414,8 @@
           "clearance_rank",
           "is_sample",
           "time_zone",
-          "index_direct_messages"
+          "index_direct_messages",
+          "guests"
         ],
         "title": "WorkspaceOut",
         "type": "object"

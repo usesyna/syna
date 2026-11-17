@@ -229,6 +229,24 @@ async def test_who_invites_guests_follows_the_workspace_setting(
     assert general.status_code == 422
 
 
+async def test_every_member_reads_who_may_bring_guests_in(world: World, guest: Actor) -> None:
+    """The conversation screens offer the invitation only to who may send it."""
+
+    async def setting(actor: Actor) -> str | None:
+        workspace = (await actor.client.get(f"/workspaces/{world.acme}")).json()
+        return workspace["guests"]
+
+    assert await setting(world.editor) == "admins"
+    await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"guests": "managers"}
+    )
+    assert await setting(world.viewer) == "managers"
+    listed = (await world.editor.client.get("/workspaces")).json()
+    assert {w["id"]: w["guests"] for w in listed}[world.acme] == "managers"
+    # A guest brings nobody in.
+    assert await setting(guest) is None
+
+
 async def test_a_guest_is_added_to_channels_only_within_the_rules(
     api: Api, world: World, channel: dict, guest: Actor
 ) -> None:

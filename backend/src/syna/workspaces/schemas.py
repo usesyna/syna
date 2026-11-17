@@ -41,6 +41,10 @@ class WorkspaceOut(BaseModel):
         "the conversation screens tell everyone about (the other settings are for admins: "
         "`/settings`). Null for a guest, who is never in an audience of the memory."
     )
+    guests: Literal["off", "admins", "managers"] | None = Field(
+        description="Who may invite guests and add them to channels (the workspace setting "
+        "`guests`), so that the conversation screens offer it only to them. Null for a guest."
+    )
 
 
 class WorkspaceCreate(BaseModel):
