@@ -1,6 +1,7 @@
 import { ChevronDown, FilePlus2, LayoutTemplate, Settings2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/cn'
 import { Button } from '@/components/ui/Button'
 import {
   DropdownMenu,
@@ -14,7 +15,14 @@ import { useDatabaseContext } from '../context'
 import { TemplatesDialog } from '../templates/TemplatesDialog'
 
 /** The other half of New: start a row from a template, or manage the templates. */
-export function TemplatesMenu({ onPick }: { onPick: (templateId: string) => void }) {
+export function TemplatesMenu({
+  onPick,
+  quiet = false,
+}: {
+  onPick: (templateId: string) => void
+  /** Beside a ghost New, as in a document. */
+  quiet?: boolean
+}) {
   const { t } = useTranslation('databases')
   const { database } = useDatabaseContext()
   const [managing, setManaging] = useState<'list' | 'new' | null>(null)
@@ -25,9 +33,12 @@ export function TemplatesMenu({ onPick }: { onPick: (templateId: string) => void
         <DropdownMenuTrigger asChild>
           <Button
             size="sm"
-            variant="primary"
+            variant={quiet ? 'ghost' : 'primary'}
             aria-label={t('templates.menu')}
-            className="rounded-l-none border-l border-l-on-secondary/20 px-1.5"
+            className={cn(
+              'rounded-l-none px-1.5',
+              quiet ? null : 'border-l border-l-on-secondary/20',
+            )}
           >
             <ChevronDown aria-hidden className="size-3.5" />
           </Button>

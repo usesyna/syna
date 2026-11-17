@@ -468,7 +468,7 @@ export function EmbeddedView({
               </Link>
             </div>
             <ViewTabs view={view} onSelect={selectView} />
-            <Toolbar search={false} />
+            <Toolbar embedded />
             <AdhocBar />
             {ui.noted ? (
               <p className="flex items-center gap-2 pb-1 text-xs text-fg-subtle" role="status">
