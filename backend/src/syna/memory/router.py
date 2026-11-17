@@ -30,6 +30,7 @@ from syna.memory.schemas import (
     IngestItem,
     IngestRequest,
     IngestResult,
+    ItemCan,
     ItemCreate,
     ItemFilters,
     ItemUpdate,
@@ -273,6 +274,7 @@ async def get_memory_item(
         body=item.body,
         body_format=item.body_format,
         parent=parent,
+        can=ItemCan(**await access.abilities(session, principal, item)),
         evidence=[RelatedItem.of_evidence(reference) for reference in evidence],
         facts=[RelatedItem.of(reference) for reference in facts],
     )

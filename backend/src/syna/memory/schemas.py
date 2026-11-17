@@ -199,7 +199,30 @@ class RelatedItem(BaseModel):
         return cls.of(evidence.reference, changed=evidence.changed)
 
 
+class ItemCan(BaseModel):
+    """What the caller may do with the item, by the rules the actions themselves apply."""
+
+    edit: bool = Field(
+        description="Change its text: not an item imported by a connection or a mirror of a page."
+    )
+    change_level: bool = Field(
+        description=(
+            "Change its level: raise it within their clearance, or lower it explicitly. "
+            "Not a mirror of a page."
+        )
+    )
+    trash: bool = Field(description="Move it to the trash. Not a mirror of a page.")
+    restore: bool = Field(description="Take it out of the trash.")
+    purge: bool = Field(
+        description="Delete it for good: not offered to anyone, the trash is emptied after 30 days."
+    )
+    verify: bool = Field(
+        description="Mark it as confirmed (or take the mark back): approved facts."
+    )
+
+
 class MemoryItemDetail(MemoryItemOut):
+    can: ItemCan
     body: str
     body_format: str
     parent: RelatedItem | None = Field(description="The item this one replies to.")
