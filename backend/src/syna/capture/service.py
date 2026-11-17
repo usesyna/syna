@@ -1,0 +1,471 @@
+"""Quick capture: the inbox, reading the page behind a URL, filing, and capture tokens.
+
+Functions flush; the caller commits. Every function takes the owner: a capture
+is reached only by the person who made it.
+"""
+
+import enum
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from urllib.parse import quote, urljoin
+
+import httpx
+from fastapi import status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, jobs, net, permissions
+from syna.auth.models import User
+from syna.capture.extract import MAX_TEXT_CHARS, Readable, readable
+from syna.capture.models import Capture, CaptureToken, FetchState
+from syna.config import get_settings
+from syna.errors import ApiError
+from syna.memory import service as memory
+from syna.pages import document
+from syna.pages import service as pages
+from syna.pages.markdown import page_content, paragraph_block
+from syna.pages.models import PageKind
+from syna.permissions import Principal, Role
+from syna.security import hash_token, new_token
+
+CAPTURE_TOKEN_PREFIX = "syna_cap_"
+CLIENT_NAME = "capture"
+
+MAX_PAGE_BYTES = 2 * 1024 * 1024
+FETCH_TIMEOUT = 10.0
+MAX_REDIRECTS = 5
+# A pending fetch older than this is queued again by the sweeper.
+STALE_FETCH = timedelta(minutes=10)
+_LAST_USED_RESOLUTION = timedelta(minutes=1)
+_HTML_TYPES = ("text/html", "application/xhtml+xml")
+_TEXT_TYPES = ("text/plain",)
+# Captured pages are on the public internet: no operator allowlist applies.
+_PUBLIC_ONLY = net.Allowlist()
+_FETCH_TASK = "capture.fetch_page"
+
+
+class FileAs(enum.StrEnum):
+    NOTE = "note"
+    PAGE = "page"
+
+
+@dataclass(frozen=True, slots=True)
+class Filed:
+    file_as: FileAs
+    project_id: uuid.UUID
+    item_id: uuid.UUID | None = None
+    page_id: uuid.UUID | None = None
+
+
+class FetchFailed(Exception):
+    """The page cannot be read; the message says why, in plain language."""
+
+
+def _not_found() -> ApiError:
+    return ApiError(status.HTTP_404_NOT_FOUND, "capture.not_found", "Capture not found")
+
+
+def display_title(capture: Capture) -> str | None:
+    return capture.title or capture.page_title or capture.url
+
+
+# --- The inbox --------------------------------------------------------------
+
+
+async def _queue_fetch(session: AsyncSession, capture: Capture) -> None:
+    capture.fetch_state = FetchState.PENDING
+    capture.fetch_requested_at = datetime.now(UTC)
+    capture.fetch_error = None
+    await session.flush()
+    await jobs.enqueue(
+        session, _FETCH_TASK, capture_id=capture.id, idempotency_key=f"{_FETCH_TASK}:{capture.id}"
+    )
+
+
+async def create_capture(
+    session: AsyncSession,
+    owner_id: uuid.UUID,
+    *,
+    url: str | None,
+    title: str | None,
+    selection: str | None,
+    note: str | None,
+    client_name: str | None,
+) -> Capture:
+    """Drop something into the owner's inbox. A URL without selected text is read later."""
+    if not (url or title or selection or note):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "capture.empty",
+            "Give at least a link, some text, a title or a note",
+        )
+    capture = Capture(
+        owner_id=owner_id,
+        url=url,
+        title=title,
+        selection=selection,
+        note=note,
+        client_name=client_name,
+    )
+    session.add(capture)
+    await session.flush()
+    if url and not selection:
+        await _queue_fetch(session, capture)
+    return capture
+
+
+async def list_inbox(session: AsyncSession, owner_id: uuid.UUID) -> list[Capture]:
+    rows = await session.scalars(
+        select(Capture)
+        .where(Capture.owner_id == owner_id)
+        .order_by(Capture.created_at.desc(), Capture.id)
+    )
+    return list(rows)
+
+
+async def get_capture(
+    session: AsyncSession, owner_id: uuid.UUID, capture_id: uuid.UUID, *, lock: bool = False
+) -> Capture:
+    stmt = select(Capture).where(Capture.id == capture_id, Capture.owner_id == owner_id)
+    if lock:
+        stmt = stmt.with_for_update()
+    capture = await session.scalar(stmt)
+    if capture is None:
+        raise _not_found()
+    return capture
+
+
+async def update_capture(session: AsyncSession, capture: Capture, changes: dict) -> Capture:
+    for name in ("title", "selection", "note"):
+        if name in changes:
+            setattr(capture, name, changes[name])
+    await session.flush()
+    return capture
+
+
+async def discard(session: AsyncSession, capture: Capture) -> None:
+    await session.delete(capture)
+    await session.flush()
+
+
+async def refetch(session: AsyncSession, capture: Capture) -> Capture:
+    """Read the page again, after a failure."""
+    if capture.url is None:
+        raise ApiError(
+            status.HTTP_409_CONFLICT, "capture.no_url", "This capture has no link to read"
+        )
+    if capture.fetch_state is not FetchState.PENDING:
+        await _queue_fetch(session, capture)
+    return capture
+
+
+# --- Reading the page -------------------------------------------------------
+
+
+def _decode(body: bytes, charset: str | None) -> str:
+    try:
+        return body.decode(charset or "utf-8", errors="replace")
+    except LookupError:
+        return body.decode("utf-8", errors="replace")
+
+
+async def fetch_page(url: str, *, transport: httpx.AsyncBaseTransport | None = None) -> Readable:
+    """Read a public web page through ``syna.net``; raises :class:`FetchFailed`.
+
+    Redirects are followed by hand, at most :data:`MAX_REDIRECTS`, and every
+    address is checked again. Only HTML and plain text up to
+    :data:`MAX_PAGE_BYTES` are read. ``transport`` replaces the guarded one in tests.
+    """
+    async with httpx.AsyncClient(
+        transport=transport or net.guarded_transport(_PUBLIC_ONLY),
+        follow_redirects=False,
+        trust_env=False,
+        timeout=FETCH_TIMEOUT,
+        headers={"Accept": "text/html,application/xhtml+xml,text/plain;q=0.8"},
+    ) as client:
+        current = url
+        for _ in range(MAX_REDIRECTS + 1):
+            try:
+                net.check_url(current, allow=_PUBLIC_ONLY)
+                async with client.stream("GET", current) as response:
+                    if response.is_redirect:
+                        location = response.headers.get("location")
+                        if not location:
+                            raise FetchFailed("The site redirected without saying where")
+                        current = urljoin(current, location)
+                        continue
+                    return await _read(response)
+            except net.BlockedDestination as exc:
+                raise FetchFailed(f"The page cannot be read: {exc}") from exc
+            except httpx.TimeoutException as exc:
+                raise FetchFailed("The site took too long to answer") from exc
+            except httpx.HTTPError as exc:
+                raise FetchFailed("The site could not be reached") from exc
+        raise FetchFailed("The site redirects too many times")
+
+
+async def _read(response: httpx.Response) -> Readable:
+    if response.status_code != 200:
+        raise FetchFailed(f"The site answered with an error ({response.status_code})")
+    content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
+    if content_type not in _HTML_TYPES + _TEXT_TYPES:
+        raise FetchFailed(
+            "The link is not a web page"
+            + (f" ({content_type})" if content_type else "")
+            + ": only the link was kept"
+        )
+    limit_mb = MAX_PAGE_BYTES // 2**20
+    too_large = FetchFailed(f"The page is larger than {limit_mb} MB: only the link was kept")
+    length = response.headers.get("content-length", "")
+    if length.isdigit() and int(length) > MAX_PAGE_BYTES:
+        raise too_large
+    body = bytearray()
+    async for chunk in response.aiter_bytes():
+        body += chunk
+        if len(body) > MAX_PAGE_BYTES:
+            raise too_large
+    text = _decode(bytes(body), response.charset_encoding)
+    if content_type in _TEXT_TYPES:
+        return Readable(title=None, text=text[:MAX_TEXT_CHARS])
+    return readable(text)
+
+
+async def run_fetch(
+    session: AsyncSession,
+    capture_id: uuid.UUID,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> FetchState | None:
+    """Read the page of a pending capture and store its title and text. The caller commits."""
+    capture = await session.get(Capture, capture_id)
+    if capture is None or capture.fetch_state is not FetchState.PENDING or capture.url is None:
+        return None
+    url = capture.url
+    # No transaction stays open while the site answers.
+    await session.rollback()
+    try:
+        page = await fetch_page(url, transport=transport)
+    except FetchFailed as exc:
+        page, error = None, str(exc)
+    else:
+        error = None
+    capture = await session.get(Capture, capture_id, with_for_update=True, populate_existing=True)
+    if capture is None or capture.fetch_state is not FetchState.PENDING:
+        return None
+    if page is None:
+        capture.fetch_state, capture.fetch_error = FetchState.FAILED, error
+    else:
+        capture.fetch_state = FetchState.DONE
+        capture.page_title, capture.page_text = page.title, page.text
+    await session.flush()
+    return capture.fetch_state
+
+
+async def stale_fetches(session: AsyncSession, *, limit: int = 500) -> list[uuid.UUID]:
+    rows = await session.scalars(
+        select(Capture.id)
+        .where(
+            Capture.fetch_state == FetchState.PENDING,
+            Capture.fetch_requested_at < datetime.now(UTC) - STALE_FETCH,
+        )
+        .limit(limit)
+    )
+    return list(rows)
+
+
+async def requeue(session: AsyncSession, capture_ids: Sequence[uuid.UUID]) -> None:
+    for capture_id in capture_ids:
+        await jobs.enqueue(
+            session,
+            _FETCH_TASK,
+            capture_id=capture_id,
+            idempotency_key=f"{_FETCH_TASK}:{capture_id}",
+        )
+
+
+# --- Filing -----------------------------------------------------------------
+
+
+def _paragraphs(capture: Capture) -> list[str]:
+    """What the capture holds, as plain paragraphs: note, link, selection, page text."""
+    parts: list[str] = []
+    if capture.note:
+        parts.extend(capture.note.splitlines())
+    if capture.url:
+        parts.append(f"Source: {capture.url}")
+    text = capture.selection or capture.page_text
+    if text:
+        parts.extend(text.splitlines())
+    return [part for part in parts if part.strip()]
+
+
+def _note_body(capture: Capture) -> str:
+    sections = []
+    if capture.note:
+        sections.append(capture.note.strip())
+    if capture.selection:
+        sections.append("\n".join(f"> {line}" for line in capture.selection.strip().splitlines()))
+    elif capture.page_text:
+        sections.append(capture.page_text.strip())
+    return "\n\n".join(sections)
+
+
+async def file_capture(
+    session: AsyncSession,
+    principal: Principal,
+    capture: Capture,
+    *,
+    project_id: uuid.UUID,
+    file_as: FileAs,
+    level_rank: int | None,
+    parent_page_id: uuid.UUID | None,
+) -> Filed:
+    """Turn a capture into a note of the memory or a page of a project, then remove it.
+
+    The usual rules of the project apply: the editor role, a level within the
+    caller's clearance (the project default when none is given).
+    """
+    title = display_title(capture) or "Captured"
+    if file_as is FileAs.NOTE:
+        item = await memory.create_note(
+            session,
+            principal,
+            project_id=project_id,
+            title=title,
+            body=_note_body(capture),
+            level_rank=level_rank,
+            url=capture.url,
+            client_name=CLIENT_NAME,
+        )
+        filed = Filed(file_as, project_id, item_id=item.id)
+        workspace_id, target_type, target_id = item.workspace_id, "memory_item", item.id
+    else:
+        access = await permissions.require_project_access(
+            session, principal, project_id, Role.EDITOR
+        )
+        page = await pages.create_page(
+            session,
+            principal,
+            access,
+            title=title[:255],
+            kind=PageKind.DOC,
+            icon=None,
+            parent_id=parent_page_id,
+            level_rank=level_rank,
+        )
+        doc = document.load(None)
+        document.replace_content(
+            doc, page_content([paragraph_block(text) for text in _paragraphs(capture)])
+        )
+        text, snapshot = document.derive(doc)
+        await pages.store_content(
+            session,
+            page.id,
+            state=doc.get_update(),
+            text=text,
+            snapshot=snapshot,
+            editor_id=principal.user_id,
+        )
+        filed = Filed(file_as, project_id, page_id=page.id)
+        workspace_id, target_type, target_id = page.workspace_id, "page", page.id
+    await events.emit(
+        session,
+        "capture.file",
+        workspace_id=workspace_id,
+        target_type=target_type,
+        target_id=target_id,
+        metadata={"project_id": project_id, "file_as": file_as},
+    )
+    await session.delete(capture)
+    await session.flush()
+    return filed
+
+
+# --- Capture tokens ---------------------------------------------------------
+
+
+async def list_tokens(session: AsyncSession, user_id: uuid.UUID) -> list[CaptureToken]:
+    rows = await session.scalars(
+        select(CaptureToken)
+        .where(CaptureToken.user_id == user_id)
+        .order_by(CaptureToken.created_at.desc(), CaptureToken.id)
+    )
+    return list(rows)
+
+
+async def create_token(
+    session: AsyncSession, user_id: uuid.UUID, name: str
+) -> tuple[CaptureToken, str]:
+    """A new capture token and its plain value, which is not stored."""
+    value = new_token(CAPTURE_TOKEN_PREFIX)
+    token = CaptureToken(user_id=user_id, name=name, token_hash=hash_token(value))
+    session.add(token)
+    await session.flush()
+    await events.emit(
+        session,
+        "capture_token.create",
+        target_type="capture_token",
+        target_id=token.id,
+        metadata={"name": name},
+    )
+    return token, value
+
+
+async def delete_token(session: AsyncSession, user_id: uuid.UUID, token_id: uuid.UUID) -> None:
+    token = await session.scalar(
+        select(CaptureToken).where(CaptureToken.id == token_id, CaptureToken.user_id == user_id)
+    )
+    if token is None:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "capture_token.not_found", "Token not found")
+    await session.delete(token)
+    await session.flush()
+    await events.emit(
+        session,
+        "capture_token.revoke",
+        target_type="capture_token",
+        target_id=token_id,
+        metadata={"name": token.name},
+    )
+
+
+async def user_for_token(session: AsyncSession, value: str) -> uuid.UUID | None:
+    """The active owner of a capture token, recording its use."""
+    token = await session.scalar(
+        select(CaptureToken)
+        .join(User, User.id == CaptureToken.user_id)
+        .where(CaptureToken.token_hash == hash_token(value), User.is_active)
+    )
+    if token is None:
+        return None
+    now = datetime.now(UTC)
+    if token.last_used_at is None or now - token.last_used_at > _LAST_USED_RESOLUTION:
+        token.last_used_at = now
+        await session.flush()
+    return token.user_id
+
+
+# --- Bookmarklet ------------------------------------------------------------
+
+
+def capture_page_url() -> str:
+    """The page of the web app that receives a capture from the bookmarklet."""
+    return get_settings().public_base_url.rstrip("/") + "/capture/new"
+
+
+def bookmarklet() -> str:
+    """A bookmarklet opening the capture page of this instance with the current page.
+
+    It sends nothing by itself: the capture page, on the instance's own origin,
+    posts with the person's session once they confirm.
+    """
+    target = capture_page_url()
+    script = (
+        "(function(){var d=document,w=window,"
+        "s=String(w.getSelection?w.getSelection():'').slice(0,4000);"
+        f"w.open('{target}?url='+encodeURIComponent(location.href)"
+        "+'&title='+encodeURIComponent(d.title)+'&text='+encodeURIComponent(s),"
+        "'syna_capture','width=520,height=640');})();"
+    )
+    return "javascript:" + quote(script, safe="(){}[];,=+.'!?:/&|_-")
