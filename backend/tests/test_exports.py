@@ -22,8 +22,11 @@ from syna.exports.models import Export
 from syna.memory import service as memory
 
 from .conftest import Actor, Api, World
+from .database_support import add_property, create_database, create_row
 from .test_page_memory import create, mirror_of, note, settle
 from .test_two_step_domains import require_two_step
+from .test_whiteboards import create as create_board
+from .test_whiteboards import label, put_scene
 
 
 @pytest.fixture(autouse=True)
@@ -139,7 +142,14 @@ async def test_an_export_holds_what_the_requester_can_read(
     state = await status_of(world.admin, export)
     assert (state["status"], state["progress"]) == ("ready", 100)
     assert "partial" not in state
-    assert state["counts"] == {"pages": 4, "memory_items": 2, "facts": 1, "attachments": 1}
+    assert state["counts"] == {
+        "pages": 4,
+        "databases": 0,
+        "memory_items": 2,
+        "facts": 1,
+        "whiteboards": 0,
+        "attachments": 1,
+    }
     archive = await download(world.admin, export)
     names = archive.namelist()
 
@@ -333,6 +343,36 @@ async def test_failures_are_explained(
     await build(stopped)
     state = await status_of(world.admin, stopped)
     assert (state["status"], state["error"]["code"]) == ("failed", "no_access")
+
+
+async def test_databases_and_whiteboards_are_exported_as_the_requester_reads_them(
+    db: AsyncSession, world: World
+) -> None:
+    owner = world.owner
+    customers = await create_database(owner, world.general, "Customers", level_rank=0)
+    stage = await add_property(owner, customers, "Stage", "text")
+    await create_row(owner, customers, "Acme Corp", values={stage["id"]: "Signed"})
+    await create_row(owner, customers, "Hidden Corp", level_rank=30, values={stage["id"]: "Lead"})
+    board = await create_board(owner, world.general, "Architecture", level_rank=0)
+    assert (await put_scene(owner, board, [label("t1", "Load balancer")])).status_code == 200
+    hidden_board = await create_board(owner, world.general, "Reorg", level_rank=30)
+    assert (await put_scene(owner, hidden_board, [label("t2", "Who leaves")])).status_code == 200
+
+    export = await build(await request(world.admin, world.acme))
+
+    state = await status_of(world.admin, export)
+    assert (state["counts"]["databases"], state["counts"]["whiteboards"]) == (1, 1)
+    archive = await download(world.admin, export)
+    names = archive.namelist()
+    rows = archive.read("pages/general/Customers.csv").decode().splitlines()
+    assert rows == ["Name,Stage", "Acme Corp,Signed"]
+    assert 'rows_file: "Customers.csv"' in page_file(archive, "general/Customers.md")
+    assert "pages/general/Customers/Acme Corp.md" in names
+    assert not any("Hidden" in name or "Reorg" in name for name in names)
+    scene = json.loads(archive.read("whiteboards/general/Architecture.json"))
+    assert (scene["id"], scene["level"]) == (board["id"], "Public")
+    assert [element["text"] for element in scene["elements"]] == ["Load balancer"]
+    assert "Who leaves" not in json.dumps([archive.read(name).decode() for name in names])
 
 
 async def test_a_workspace_that_requires_two_step_verification(

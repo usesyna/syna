@@ -36,7 +36,9 @@ class ExportOut(BaseModel):
     status: ExportStatus
     stage: str | None = Field(description="While running: pages, memory, attachments, packing.")
     progress: int = Field(description="Percent done.")
-    counts: dict[str, int] = Field(description="pages, memory_items, facts, attachments.")
+    counts: dict[str, int] = Field(
+        description="pages, databases, memory_items, facts, whiteboards, attachments."
+    )
     size_bytes: int | None
     error: ExportError | None
     created_at: datetime

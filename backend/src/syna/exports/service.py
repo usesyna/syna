@@ -22,6 +22,8 @@ from syna import events, jobs, permissions
 from syna.auth.models import User
 from syna.auth.principal import principal_of_user
 from syna.config import get_settings
+from syna.databases import csvio
+from syna.databases.access import get_database
 from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.exports.models import Export, ExportStatus
@@ -30,12 +32,14 @@ from syna.memory import access
 from syna.memory.models import FactEvidence, MemoryItem, MemoryKind
 from syna.pages import document
 from syna.pages.markdown import page_content_to_markdown
-from syna.pages.models import Page
+from syna.pages.models import Page, PageKind
 from syna.pages.service import visible_pages
 from syna.permissions import Principal, Role
 from syna.storage.backend import CHUNK_SIZE, BlobNotFound, get_storage
 from syna.storage.models import Attachment
 from syna.storage.service import safe_file_name
+from syna.whiteboards.models import Whiteboard
+from syna.whiteboards.service import visible_whiteboards
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project, Workspace, WorkspaceMember
 
@@ -57,7 +61,9 @@ ACCESS_NOTE = (
 
 
 class ExportTooLarge(Exception):
-    pass
+    def __init__(self, message: str | None = None) -> None:
+        super().__init__(message)
+        self.message = message
 
 
 def _not_found() -> ApiError:
@@ -329,6 +335,10 @@ class _Content:
     pages: list[Page] = field(default_factory=list)
     paths: dict[uuid.UUID, str] = field(default_factory=dict)
     mirrors: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+    whiteboards: list[Whiteboard] = field(default_factory=list)
+    board_paths: dict[uuid.UUID, str] = field(default_factory=dict)
+    # The memory mirror of a whiteboard, to its whiteboard.
+    board_mirrors: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
 
 
 async def _gather(session: AsyncSession, principal: Principal, export: Export) -> _Content:
@@ -374,16 +384,41 @@ async def _gather(session: AsyncSession, principal: Principal, export: Export) -
     )
     content.pages = [row.Page for row in rows]
     _place_pages(content)
-    content.mirrors = {
-        row.id: uuid.UUID(row.external_id)
-        for row in await session.execute(
-            select(MemoryItem.id, MemoryItem.external_id).where(
-                MemoryItem.kind == MemoryKind.PAGE,
-                MemoryItem.external_id.in_([str(page.id) for page in content.pages]),
-            )
-        )
-    }
+    content.mirrors = await _mirrors(session, [page.id for page in content.pages])
+    boards = await session.execute(
+        visible_whiteboards(principal, project_id=export.project_id)
+        .where(Whiteboard.workspace_id == workspace.id, Whiteboard.trashed_at.is_(None))
+        .order_by(Whiteboard.title, Whiteboard.id)
+    )
+    content.whiteboards = [row.Whiteboard for row in boards]
+    taken: set[str] = set()
+    for board in content.whiteboards:
+        folder = f"whiteboards/{content.projects[board.project_id].slug}"
+        content.board_paths[board.id] = f"{folder}/{_unique(board.title, taken, folder)}.json"
+    content.board_mirrors = await _mirrors(session, [board.id for board in content.whiteboards])
     return content
+
+
+async def _mirrors(session: AsyncSession, ids: list[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
+    """The memory mirrors of pages or whiteboards, to what they mirror."""
+    rows = await session.execute(
+        select(MemoryItem.id, MemoryItem.external_id).where(
+            MemoryItem.kind == MemoryKind.PAGE,
+            MemoryItem.external_id.in_([str(mirrored) for mirrored in ids]),
+        )
+    )
+    return {row.id: uuid.UUID(row.external_id) for row in rows}
+
+
+def _unique(title: str, taken: set[str], folder: str) -> str:
+    """A file name for a title, not yet used in its folder."""
+    stem = safe_file_name(title or "Untitled")[:_NAME_LENGTH].strip() or "Untitled"
+    name, counter = stem, 1
+    while f"{folder}/{name}".lower() in taken:
+        counter += 1
+        name = f"{stem} ({counter})"
+    taken.add(f"{folder}/{name}".lower())
+    return name
 
 
 def _place_pages(content: _Content) -> None:
@@ -399,12 +434,7 @@ def _place_pages(content: _Content) -> None:
         taken: set[str] = set()
         for page in by_parent.get(parent_id, []):
             base = folder or f"pages/{content.projects[page.project_id].slug}"
-            stem = safe_file_name(page.title or "Untitled")[:_NAME_LENGTH].strip() or "Untitled"
-            name, counter = stem, 1
-            while name.lower() in taken:
-                counter += 1
-                name = f"{stem} ({counter})"
-            taken.add(name.lower())
+            name = _unique(page.title, taken, base)
             content.paths[page.id] = f"{base}/{name}.md"
             pending.append((page.id, f"{base}/{name}"))
 
@@ -437,11 +467,32 @@ def _rewrite(content: _Content, page: Page, node: Any) -> Any:
         if page_id in content.paths:
             title = next((p.title for p in content.pages if p.id == page_id), "") or "Untitled"
             return _link(title, posixpath.relpath(content.paths[page_id], here))
+        board_id = content.board_mirrors.get(target) if target else None
+        if board_id in content.board_paths:
+            title = next((b.title for b in content.whiteboards if b.id == board_id), "")
+            return _link(
+                title or "Whiteboard", posixpath.relpath(content.board_paths[board_id], here)
+            )
         return {"type": "text", "text": "(not included in this export)"}
     rewritten = dict(node)
     if "content" in node:
         rewritten["content"] = _rewrite(content, page, node["content"])
     return rewritten
+
+
+async def _write_rows(session: AsyncSession, content: _Content, archive: _Zip, page: Page) -> str:
+    """The rows of a database the requester can read, as CSV next to its page."""
+    found = await get_database(session, content.principal, page.id)
+    try:
+        text, _ = await csvio.rows_csv(session, content.principal, found)
+    except ApiError as exc:
+        raise ExportTooLarge(
+            f"The database {page.title or 'Untitled'} has more than {csvio.EXPORT_LIMIT} rows: "
+            "export its rows from the database itself, a view at a time"
+        ) from exc
+    path = content.paths[page.id].removesuffix(".md") + ".csv"
+    archive.text(path, text)
+    return path
 
 
 async def _write_pages(session: AsyncSession, content: _Content, archive: _Zip, progress) -> int:
@@ -468,6 +519,10 @@ async def _write_pages(session: AsyncSession, content: _Content, archive: _Zip, 
                     if content.mirrors.get(i, i) in content.paths
                 }
             )
+            fields: dict[str, Any] = {}
+            if page.kind is PageKind.DATABASE:
+                rows = await _write_rows(session, content, archive, page)
+                fields["rows_file"] = posixpath.basename(rows)
             header = _front_matter(
                 {
                     "id": page.id,
@@ -485,6 +540,7 @@ async def _write_pages(session: AsyncSession, content: _Content, archive: _Zip, 
                     "updated_at": page.updated_at.isoformat(),
                     "citations": citations,
                     "mentions": mentions,
+                    **fields,
                 }
             )
             body = page_content_to_markdown(_rewrite(content, page, snapshot) if snapshot else None)
@@ -509,6 +565,9 @@ async def _evidence(
             evidence.setdefault(fact_id, []).append({"item_id": str(source_id)})
         elif content.mirrors.get(source_id) in content.paths:
             evidence.setdefault(fact_id, []).append({"page_id": str(content.mirrors[source_id])})
+        elif content.board_mirrors.get(source_id) in content.board_paths:
+            board_id = str(content.board_mirrors[source_id])
+            evidence.setdefault(fact_id, []).append({"whiteboard_id": board_id})
     return evidence
 
 
@@ -628,6 +687,53 @@ async def _write_attachments(
         await progress("attachments", 70 + number * 25 // len(attachments))
 
 
+async def _write_whiteboards(
+    session: AsyncSession, content: _Content, archive: _Zip, files: dict[uuid.UUID, str]
+) -> int:
+    """Each whiteboard as JSON: its Excalidraw elements, and its images as exported files."""
+    for start in range(0, len(content.whiteboards), _BATCH):
+        batch = content.whiteboards[start : start + _BATCH]
+        scenes = dict(
+            (
+                await session.execute(
+                    select(Whiteboard.id, Whiteboard.content_json).where(
+                        Whiteboard.id.in_([board.id for board in batch])
+                    )
+                )
+            ).all()
+        )
+        for board in batch:
+            scene = scenes.get(board.id) or {}
+            images = {}
+            for file_id, reference in (scene.get("files") or {}).items():
+                try:
+                    attachment_id = uuid.UUID(str(reference.get("attachmentId")))
+                except (AttributeError, ValueError):
+                    continue
+                images[file_id] = {
+                    "path": files.get(attachment_id),
+                    "mime_type": reference.get("mimeType"),
+                }
+            record = {
+                "id": board.id,
+                "title": board.title,
+                "project": content.projects[board.project_id].name,
+                "project_id": board.project_id,
+                "level": content.levels.get(board.level_rank),
+                "level_rank": board.level_rank,
+                "author": content.people.get(board.created_by_id) if board.created_by_id else None,
+                "created_at": board.created_at.isoformat(),
+                "updated_at": board.updated_at.isoformat(),
+                "elements": scene.get("elements") or [],
+                "images": images,
+            }
+            archive.text(
+                content.board_paths[board.id],
+                json.dumps(record, ensure_ascii=False, indent=2, default=str),
+            )
+    return len(content.whiteboards)
+
+
 async def _manifest(
     session: AsyncSession, content: _Content, export: Export, counts: dict[str, int]
 ) -> dict[str, Any]:
@@ -684,7 +790,10 @@ async def _manifest(
         "members": people,
         "layout": {
             "pages": "pages/<project>/<page>.md, children in a folder named after the page; "
-            "front matter in YAML. A citation links to memory:<item id>.",
+            "front matter in YAML. A citation links to memory:<item id>. The rows of a "
+            "database are its children, and also <database>.csv next to it (rows_file).",
+            "whiteboards": "whiteboards/<project>/<title>.json: Excalidraw elements, and "
+            "images as paths of attachments/.",
             "memory": "memory/items.jsonl, one item per line; facts list their evidence.",
             "attachments": "attachments/<id>/<file name>, described in attachments/index.jsonl.",
         },
@@ -751,7 +860,13 @@ async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | N
                 if item_id is not None
             }
             counts = {"pages": await _write_pages(session, content, archive, progress)}
+            counts["databases"] = sum(page.kind is PageKind.DATABASE for page in content.pages)
             counts.update(await _write_items(session, content, archive, files, progress))
+            exported = {
+                attachment.id: f"attachments/{attachment.id}/{attachment.file_name}"
+                for attachment, _ in attachments
+            }
+            counts["whiteboards"] = await _write_whiteboards(session, content, archive, exported)
             await _write_attachments(archive, attachments, progress)
             counts["attachments"] = len(attachments)
             manifest = await _manifest(session, content, export, counts)
@@ -760,12 +875,13 @@ async def build(session: AsyncSession, export_id: uuid.UUID) -> ExportStatus | N
             size = archive.finish()
             storage_key = f"exports/{export_id.hex}"
             await get_storage().write(storage_key, archive.chunks())
-        except ExportTooLarge:
+        except ExportTooLarge as exc:
             limit = get_settings().export_max_mb
             await _fail(
                 export_id,
                 "too_large",
-                f"The export would be larger than {limit} MB: export one project at a time, "
+                exc.message
+                or f"The export would be larger than {limit} MB: export one project at a time, "
                 "or ask the operator to raise SYNA_EXPORT_MAX_MB",
             )
             return ExportStatus.FAILED
