@@ -132,7 +132,7 @@ export function ViewTabs({ view, onSelect }: { view: View; onSelect: (id: string
               }}
               onClick={active ? undefined : () => onSelect(item.id)}
               className={cn(
-                'relative inline-flex h-9 max-w-52 shrink-0 cursor-pointer items-center gap-1.5 rounded-t-sm px-2 text-sm font-medium whitespace-nowrap text-fg-subtle transition-colors duration-(--duration-fast)',
+                'relative inline-flex h-9 max-w-52 shrink-0 cursor-pointer focus-visible:outline-offset-[-2px] items-center gap-1.5 rounded-t-sm px-2 text-sm font-medium whitespace-nowrap text-fg-subtle transition-colors duration-(--duration-fast)',
                 'hover:text-fg',
                 active &&
                   'font-semibold text-fg after:absolute after:inset-x-1 after:bottom-0 after:h-0.5 after:rounded-full after:bg-fg',
