@@ -326,29 +326,31 @@ async def _lock_member(
     """Lock the member together with the owners of the workspace.
 
     Returns the member and whether they are the last owner able to act: an owner
-    with an active membership while no other owner has one. Locking the owners
-    makes the last-owner rule hold under concurrent changes.
+    with an active membership and an active account while no other owner has
+    both. Locking the owners makes the last-owner rule hold under concurrent changes.
     """
     rows = (
-        await session.scalars(
-            select(WorkspaceMember)
+        await session.execute(
+            select(WorkspaceMember, User.is_active)
+            .join(User, User.id == WorkspaceMember.user_id)
             .where(
                 WorkspaceMember.workspace_id == workspace_id,
                 or_(WorkspaceMember.role == Role.OWNER, WorkspaceMember.user_id == user_id),
             )
             .order_by(WorkspaceMember.id)
-            .with_for_update()
+            .with_for_update(of=WorkspaceMember)
         )
     ).all()
-    member = next((row for row in rows if row.user_id == user_id), None)
-    if member is None:
+    found = next(((row, active) for row, active in rows if row.user_id == user_id), None)
+    if found is None:
         raise _not_found("Member not found")
 
-    def is_acting_owner(row: WorkspaceMember) -> bool:
-        return row.role is Role.OWNER and row.status is MembershipStatus.ACTIVE
+    def is_acting_owner(row: WorkspaceMember, account_active: bool) -> bool:
+        return row.role is Role.OWNER and row.status is MembershipStatus.ACTIVE and account_active
 
-    is_last_owner = is_acting_owner(member) and not any(
-        is_acting_owner(row) for row in rows if row.user_id != user_id
+    member = found[0]
+    is_last_owner = is_acting_owner(*found) and not any(
+        is_acting_owner(row, active) for row, active in rows if row.user_id != user_id
     )
     return member, is_last_owner
 
