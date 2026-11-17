@@ -18,7 +18,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
-from syna.auth.principal import Principal
+from syna.auth.principal import Principal, principal_of_user
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.files.extract import detect
@@ -402,7 +402,7 @@ async def _store_content(
 async def _execute(session: AsyncSession, row: Import, written: list[str]) -> None:
     if row.created_by_id is None:
         raise _ImportFailed("The person who started the import no longer has an account")
-    principal = Principal(user_id=row.created_by_id)
+    principal = await principal_of_user(session, row.created_by_id)
     access = await permissions.require_project_access(
         session, principal, row.project_id, Role.EDITOR
     )

@@ -11,7 +11,8 @@ picked up by what it contains.
 * ``tasks.py``: its background tasks (``syna.jobs``). Imported by the worker
   and before the first job is enqueued.
 * ``CAPABILITIES`` in ``__init__.py``: a tuple of names reported by
-  ``GET /api/v1/instance``, which the frontend uses to show or hide screens.
+  ``GET /api/v1/instance``, which the frontend uses to show or hide screens; or
+  a ``capabilities()`` function when they depend on the instance settings.
 """
 
 import importlib
@@ -50,8 +51,9 @@ def routers() -> list[APIRouter]:
 
 
 def capabilities() -> list[str]:
-    return sorted(
-        capability
-        for domain in names()
-        for capability in getattr(importlib.import_module(f"syna.{domain}"), "CAPABILITIES", ())
-    )
+    found: list[str] = []
+    for domain in names():
+        module = importlib.import_module(f"syna.{domain}")
+        current = getattr(module, "capabilities", None)
+        found.extend(current() if callable(current) else getattr(module, "CAPABILITIES", ()))
+    return sorted(found)

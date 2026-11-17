@@ -1,0 +1,713 @@
+"""Public links: publishing, judging at every view, suspending and revoking.
+
+A public link is the widest audience there is, so it follows the rules of a
+widening: it is created only after a preview of what becomes public and an
+explicit confirmation, every change is audited, and it never shows more than
+what was confirmed.
+
+Who may publish (and manage the link: see its token, change it, revoke it):
+public links allowed on the instance (``SYNA_PUBLIC_LINKS_ENABLED``) and by
+the workspace setting ``public_links`` for the caller's role in the project
+(``admins`` or ``editors``), with a clearance that covers the page. Workspace
+owners and admins can also list and revoke every link of the workspace.
+
+What is served is decided at every view from the current state, never copied
+(see ``syna.sharing.content``). On top of that, changes that would stop a page
+from being publishable are recorded on the link in their own transaction, so
+that undoing them does not publish again silently:
+
+* the shared page raised above the confirmed level, trashed, or moved to
+  another project: the link is suspended until someone resumes it with a new
+  confirmation;
+* a sub-page raised above the shared page, or trashed: it is withdrawn from the
+  link (with its subtree) until the link is resumed;
+* the workspace setting turned ``off``: every link of the workspace is suspended.
+
+A link also stops serving, without being suspended, when it expires, when the
+instance forbids public links and when the person who confirmed it can no
+longer publish the page.
+
+For other domains: :func:`share_state` (is a page public, and through which
+link) and :func:`has_public_link`, for the level-change preview of pages.
+"""
+
+import secrets
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import status
+from sqlalchemy import CTE, exists, literal, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from syna import crypto, events, permissions
+from syna.auth.models import User
+from syna.config import get_settings
+from syna.errors import ApiError, raise_on_unique
+from syna.memory.access import EDITOR_ROLES
+from syna.pages.models import Page
+from syna.pages.service import PageAccess, visible_pages
+from syna.permissions import Principal, Role
+from syna.security import hash_token
+from syna.sharing import content
+from syna.sharing.content import Publication
+from syna.sharing.models import PublicLink, PublicLinkStatus, SuspendReason
+from syna.sharing.schemas import (
+    LinkStatus,
+    PublicLinkInfo,
+    PublicLinkPerson,
+    PublicLinkPreview,
+    WorkspacePublicLink,
+)
+from syna.workspaces import settings as workspace_settings
+from syna.workspaces.models import Workspace
+
+TOKEN_BYTES = 32
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _forbidden(code: str, detail: str) -> ApiError:
+    return ApiError(status.HTTP_403_FORBIDDEN, code, detail)
+
+
+def _conflict(code: str, detail: str) -> ApiError:
+    return ApiError(status.HTTP_409_CONFLICT, code, detail)
+
+
+def not_found() -> ApiError:
+    return ApiError(status.HTTP_404_NOT_FOUND, "public_link.not_found", "No public link")
+
+
+def url_of(token: str) -> str:
+    return f"{get_settings().public_base_url.rstrip('/')}/share/{token}"
+
+
+# --- Who may publish --------------------------------------------------------
+
+
+def publish_role(workspace: Workspace) -> Role | None:
+    """The role needed to publish in this workspace; None when nobody may."""
+    if not get_settings().public_links_enabled:
+        return None
+    mode = workspace_settings.get_settings(workspace).public_links
+    return {"admins": Role.ADMIN, "editors": Role.EDITOR}.get(mode)
+
+
+def _refusal(found: PageAccess, workspace: Workspace) -> ApiError | None:
+    if not get_settings().public_links_enabled:
+        return _forbidden(
+            "public_link.disabled_on_instance", "Public links are not allowed on this instance"
+        )
+    role = publish_role(workspace)
+    if role is None:
+        return _forbidden("public_link.disabled", "Public links are turned off in this workspace")
+    if not found.access.role.at_least(role):
+        return ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "permission.role_required",
+            f"Publishing a page requires the {role.value} role",
+            params={"role": role.value},
+        )
+    if found.page.level_rank > found.access.clearance_rank:
+        return _forbidden("permission.level_above_clearance", "The page is above your clearance")
+    if found.page.trashed_at is not None:
+        return _conflict("public_link.page_in_trash", "A page in the trash cannot be published")
+    return None
+
+
+async def ensure_can_publish(session: AsyncSession, found: PageAccess) -> Workspace:
+    workspace = await session.get_one(Workspace, found.page.workspace_id)
+    refusal = _refusal(found, workspace)
+    if refusal is not None:
+        raise refusal
+    return workspace
+
+
+async def can_manage(session: AsyncSession, found: PageAccess) -> bool:
+    workspace = await session.get_one(Workspace, found.page.workspace_id)
+    return _refusal(found, workspace) is None
+
+
+async def _could_publish(
+    session: AsyncSession, link: PublicLink | None, workspace_id: uuid.UUID | None
+) -> bool:
+    """Whether who confirmed the link may still edit its project up to its level.
+
+    Run for unknown tokens too, so that every refusal costs about the same.
+    """
+    user_id = link.confirmed_by_id if link else None
+    overview = permissions.workspace_access_overview(workspace_id or uuid.UUID(int=0)).subquery()
+    return bool(
+        await session.scalar(
+            select(
+                exists().where(
+                    overview.c.user_id == (user_id or uuid.UUID(int=0)),
+                    overview.c.project_id == (link.project_id if link else uuid.UUID(int=0)),
+                    overview.c.role.in_(EDITOR_ROLES),
+                    overview.c.clearance_rank >= (link.level_rank if link else 0),
+                )
+            )
+        )
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _PageState:
+    project_id: uuid.UUID
+    level_rank: int
+    trashed_at: datetime | None
+
+
+def _status(
+    link: PublicLink, page: _PageState, workspace: Workspace, could_publish: bool
+) -> LinkStatus:
+    if link.status is PublicLinkStatus.SUSPENDED:
+        return "suspended"
+    if link.expires_at is not None and link.expires_at <= _now():
+        return "expired"
+    if (
+        publish_role(workspace) is None
+        or page.trashed_at is not None
+        or page.project_id != link.project_id
+        or page.level_rank > link.level_rank
+        or not could_publish
+    ):
+        return "unavailable"
+    return "active"
+
+
+async def link_status(session: AsyncSession, link: PublicLink) -> LinkStatus:
+    page = (
+        await session.execute(
+            select(Page.project_id, Page.level_rank, Page.trashed_at).where(Page.id == link.page_id)
+        )
+    ).one()
+    workspace = await session.get_one(Workspace, link.workspace_id)
+    could_publish = await _could_publish(session, link, link.workspace_id)
+    return _status(link, _PageState(*page), workspace, could_publish)
+
+
+# --- Reading links ----------------------------------------------------------
+
+
+async def live_link(
+    session: AsyncSession, page_id: uuid.UUID, *, lock: bool = False
+) -> PublicLink | None:
+    """The link of a page that is not revoked."""
+    stmt = select(PublicLink).where(
+        PublicLink.page_id == page_id, PublicLink.status != PublicLinkStatus.REVOKED
+    )
+    if lock:
+        stmt = stmt.with_for_update()
+    return await session.scalar(stmt.execution_options(populate_existing=True))
+
+
+async def _people(session: AsyncSession, *user_ids: uuid.UUID | None) -> dict:
+    ids = {user_id for user_id in user_ids if user_id is not None}
+    if not ids:
+        return {}
+    rows = await session.execute(select(User.id, User.name).where(User.id.in_(ids)))
+    return {row.id: PublicLinkPerson(id=row.id, name=row.name) for row in rows}
+
+
+async def link_info(session: AsyncSession, link: PublicLink, *, manager: bool) -> PublicLinkInfo:
+    people = await _people(session, link.created_by_id, link.confirmed_by_id)
+    token = None
+    if manager and link.token_encrypted:
+        try:
+            token = crypto.decrypt(link.token_encrypted)
+        except crypto.DecryptionError:
+            token = None
+    return PublicLinkInfo(
+        id=link.id,
+        status=await link_status(session, link),
+        suspended_reason=link.suspended_reason,
+        include_subpages=link.include_subpages,
+        level_rank=link.level_rank,
+        expires_at=link.expires_at,
+        created_at=link.created_at,
+        created_by=people.get(link.created_by_id),
+        confirmed_at=link.confirmed_at,
+        confirmed_by=people.get(link.confirmed_by_id),
+        last_viewed_at=link.last_viewed_at,
+        view_count=link.view_count,
+        token=token,
+        url=url_of(token) if token else None,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ShareState:
+    # The link of the page itself, not revoked.
+    link: PublicLink | None
+    # Whether anyone with a link reads the page now, and through which page's link.
+    published: bool
+    via_page_id: uuid.UUID | None
+
+
+async def _ancestors(session: AsyncSession, page_id: uuid.UUID) -> list[uuid.UUID]:
+    """The page and its ancestors, nearest first."""
+    chain = (
+        select(Page.id, Page.parent_id, literal(0).label("depth"))
+        .where(Page.id == page_id)
+        .cte("chain", recursive=True)
+    )
+    parent = aliased(Page)
+    chain = chain.union_all(
+        select(parent.id, parent.parent_id, chain.c.depth + 1).join(
+            chain, parent.id == chain.c.parent_id
+        )
+    )
+    return list(await session.scalars(select(chain.c.id).order_by(chain.c.depth)))
+
+
+async def share_state(session: AsyncSession, page_id: uuid.UUID) -> ShareState:
+    """Whether a page is public now. Nothing here is checked against a caller."""
+    own = await live_link(session, page_id)
+    chain = await _ancestors(session, page_id)
+    links = {
+        link.page_id: link
+        for link in await session.scalars(
+            select(PublicLink).where(
+                PublicLink.page_id.in_(chain), PublicLink.status == PublicLinkStatus.ACTIVE
+            )
+        )
+    }
+    for candidate in chain:
+        link = links.get(candidate)
+        if link is None or (candidate != page_id and not link.include_subpages):
+            continue
+        served = await _publication(session, link)
+        if served is not None and page_id in served.page_ids:
+            return ShareState(own, True, candidate)
+    return ShareState(own, False, None)
+
+
+async def has_public_link(session: AsyncSession, page_id: uuid.UUID) -> bool:
+    """For the level-change preview of a page: it has a link of its own (even suspended)
+    or is published through the link of an ancestor."""
+    state = await share_state(session, page_id)
+    return state.link is not None or state.published
+
+
+# --- Serving ----------------------------------------------------------------
+
+
+async def _publication(session: AsyncSession, link: PublicLink) -> Publication | None:
+    """What the link serves now, or None when it serves nothing."""
+    row = (
+        await session.execute(
+            select(Page.project_id, Page.level_rank, Page.trashed_at).where(Page.id == link.page_id)
+        )
+    ).one_or_none()
+    workspace = await session.get(Workspace, link.workspace_id)
+    could_publish = await _could_publish(session, link, link.workspace_id)
+    if row is None or workspace is None:
+        return None
+    page = _PageState(*row)
+    if _status(link, page, workspace, could_publish) != "active":
+        return None
+    return await content.publication(
+        session,
+        page_id=link.page_id,
+        project_id=link.project_id,
+        ceiling=page.level_rank,
+        include_subpages=link.include_subpages,
+        excluded=link.excluded_page_ids,
+    )
+
+
+@dataclass(slots=True)
+class Opened:
+    link: PublicLink
+    publication: Publication
+    ceiling: int
+    workspace_name: str | None
+
+
+async def open_link(session: AsyncSession, token: str) -> Opened | None:
+    """The link of a token and what it serves now; None for any token that serves nothing.
+
+    Unknown, expired, revoked and suspended tokens all end here with the same
+    queries, so that they cannot be told apart.
+    """
+    link = await session.scalar(
+        select(PublicLink)
+        .where(PublicLink.token_hash == hash_token(token))
+        .execution_options(populate_existing=True)
+    )
+    if link is None or link.status is PublicLinkStatus.REVOKED:
+        await session.execute(select(Page.level_rank).where(Page.id == uuid.UUID(int=0)))
+        await _could_publish(session, None, None)
+        return None
+    served = await _publication(session, link)
+    if served is None:
+        return None
+    workspace = await session.get_one(Workspace, link.workspace_id)
+    shown = workspace_settings.get_settings(workspace).public_links_show_workspace
+    ceiling = await session.scalar(select(Page.level_rank).where(Page.id == link.page_id))
+    return Opened(link, served, ceiling or 0, workspace.name if shown else None)
+
+
+async def record_view(session: AsyncSession, link: PublicLink) -> None:
+    """Count a view. Nothing about the visitor is kept."""
+    await session.execute(
+        update(PublicLink)
+        .where(PublicLink.id == link.id)
+        .values(view_count=PublicLink.view_count + 1, last_viewed_at=_now())
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def render(
+    session: AsyncSession, opened: Opened, page_ids: set[uuid.UUID], token: str
+) -> dict[uuid.UUID, Any]:
+    return await content.render(
+        session,
+        opened.publication,
+        page_ids,
+        token=token,
+        workspace_id=opened.link.workspace_id,
+        project_id=opened.link.project_id,
+        ceiling=opened.ceiling,
+    )
+
+
+async def served_attachment(
+    session: AsyncSession, opened: Opened, attachment_id: uuid.UUID
+) -> bool:
+    """Whether a page of the link shows this attachment and it may be downloaded."""
+    await render(session, opened, opened.publication.page_ids, "")
+    return attachment_id in opened.publication.attachments
+
+
+# --- Preview, create, change, revoke ---------------------------------------
+
+
+async def preview(
+    session: AsyncSession,
+    found: PageAccess,
+    *,
+    include_subpages: bool,
+    excluded: list[uuid.UUID],
+) -> PublicLinkPreview:
+    """What a link on the page would make public now, computed as the public endpoints do."""
+    workspace = await ensure_can_publish(session, found)
+    page = found.page
+    served = await content.publication(
+        session,
+        page_id=page.id,
+        project_id=page.project_id,
+        ceiling=page.level_rank,
+        include_subpages=include_subpages,
+        excluded=excluded,
+    )
+    if served is None:
+        raise not_found()
+    rendered = await content.render(
+        session,
+        served,
+        served.page_ids,
+        token="",
+        workspace_id=page.workspace_id,
+        project_id=page.project_id,
+        ceiling=page.level_rank,
+    )
+    counts = dict.fromkeys(content.PLACEHOLDERS, 0)
+    for body in rendered.values():
+        for name, count in content.placeholders(body).items():
+            counts[name] += count
+    return PublicLinkPreview(
+        title=served.root.title,
+        level_rank=page.level_rank,
+        include_subpages=include_subpages,
+        subpages=len(served.pages) - 1,
+        attachments=len(served.attachments),
+        citations=counts[content.CITATION_PLACEHOLDER],
+        page_mentions=counts[content.MENTION_PLACEHOLDER],
+        people=counts[content.PERSON_PLACEHOLDER],
+        workspace_name_shown=workspace_settings.get_settings(workspace).public_links_show_workspace,
+    )
+
+
+def _ensure_confirmed(confirm: bool) -> None:
+    if not confirm:
+        raise _conflict(
+            "public_link.confirmation_required",
+            "Publishing shows the page to anyone with the link: preview it, then confirm",
+        )
+
+
+def _ensure_future(expires_at: datetime | None) -> None:
+    if expires_at is not None and expires_at <= _now():
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "public_link.expiry_in_past",
+            "The expiry date must be in the future",
+        )
+
+
+async def _emit(session: AsyncSession, action: str, link: PublicLink, **metadata: Any) -> None:
+    """Audit a change. Never the token, never a title."""
+    await events.emit(
+        session,
+        f"public_link.{action}",
+        workspace_id=link.workspace_id,
+        target_type="public_link",
+        target_id=link.id,
+        metadata={"page_id": link.page_id, "project_id": link.project_id, **metadata},
+    )
+
+
+async def create_link(
+    session: AsyncSession,
+    found: PageAccess,
+    *,
+    include_subpages: bool,
+    expires_at: datetime | None,
+    confirm: bool,
+) -> tuple[PublicLink, PublicLinkPreview]:
+    """Publish the page after an explicit confirmation of the preview."""
+    shown = await preview(session, found, include_subpages=include_subpages, excluded=[])
+    _ensure_confirmed(confirm)
+    _ensure_future(expires_at)
+    if await live_link(session, found.page.id) is not None:
+        raise _conflict("public_link.exists", "This page already has a public link")
+    token = secrets.token_urlsafe(TOKEN_BYTES)
+    page = found.page
+    link = PublicLink(
+        workspace_id=page.workspace_id,
+        page_id=page.id,
+        project_id=page.project_id,
+        level_rank=page.level_rank,
+        include_subpages=include_subpages,
+        excluded_page_ids=[],
+        expires_at=expires_at,
+        token_hash=hash_token(token),
+        token_encrypted=crypto.encrypt(token),
+        created_by_id=found.access.user_id,
+        confirmed_by_id=found.access.user_id,
+        confirmed_at=_now(),
+    )
+    session.add(link)
+    exists_error = {
+        "uq_public_links_page_id_live": lambda: _conflict(
+            "public_link.exists", "This page already has a public link"
+        )
+    }
+    with raise_on_unique(exists_error):
+        await session.flush()
+    await _emit(
+        session,
+        "create",
+        link,
+        level_rank=link.level_rank,
+        include_subpages=include_subpages,
+        expires_at=expires_at,
+        subpages=shown.subpages,
+        attachments=shown.attachments,
+    )
+    return link, shown
+
+
+async def update_link(
+    session: AsyncSession,
+    found: PageAccess,
+    link: PublicLink,
+    changes: dict[str, Any],
+    *,
+    resume: bool,
+    confirm: bool,
+) -> None:
+    """Change a link. Anything that shows more, resuming included, needs ``confirm``."""
+    await ensure_can_publish(session, found)
+    widening = resume
+    if changes.get("include_subpages") and not link.include_subpages:
+        widening = True
+    if "expires_at" in changes:
+        new = changes["expires_at"]
+        _ensure_future(new)
+        if link.expires_at is not None and (new is None or new > link.expires_at):
+            widening = True
+    if widening:
+        _ensure_confirmed(confirm)
+    before = {"include_subpages": link.include_subpages, "expires_at": link.expires_at}
+    for name, value in changes.items():
+        setattr(link, name, value)
+    if resume:
+        page = found.page
+        link.status = PublicLinkStatus.ACTIVE
+        link.suspended_reason = None
+        link.project_id = page.project_id
+        link.level_rank = page.level_rank
+        link.excluded_page_ids = []
+        link.confirmed_by_id = found.access.user_id
+        link.confirmed_at = _now()
+    await session.flush()
+    changed = {
+        name: {"from": before[name], "to": value}
+        for name, value in changes.items()
+        if before[name] != value
+    }
+    if resume:
+        await _emit(session, "resume", link, level_rank=link.level_rank, changes=changed)
+    elif changed:
+        await _emit(session, "update", link, changes=changed)
+
+
+async def revoke(session: AsyncSession, link: PublicLink) -> None:
+    """End a link for good; the page can be published again with a new one."""
+    link.status = PublicLinkStatus.REVOKED
+    link.revoked_at = _now()
+    link.token_encrypted = None
+    await session.flush()
+    await _emit(session, "revoke", link)
+
+
+async def workspace_links(
+    session: AsyncSession, principal: Principal, workspace_id: uuid.UUID
+) -> list[WorkspacePublicLink]:
+    """Every link of the workspace that is not revoked, newest first, for its admins.
+
+    The title of a page is shown only to who can open it.
+    """
+    links = list(
+        await session.scalars(
+            select(PublicLink)
+            .where(
+                PublicLink.workspace_id == workspace_id,
+                PublicLink.status != PublicLinkStatus.REVOKED,
+            )
+            .order_by(PublicLink.created_at.desc(), PublicLink.id)
+        )
+    )
+    page_ids = [link.page_id for link in links]
+    readable = {
+        row.Page.id: row.Page.title
+        for row in await session.execute(visible_pages(principal).where(Page.id.in_(page_ids)))
+    }
+    people = await _people(
+        session, *(user for link in links for user in (link.created_by_id, link.confirmed_by_id))
+    )
+    return [
+        WorkspacePublicLink(
+            id=link.id,
+            page_id=link.page_id,
+            page_title=readable.get(link.page_id),
+            project_id=link.project_id,
+            status=await link_status(session, link),
+            suspended_reason=link.suspended_reason,
+            include_subpages=link.include_subpages,
+            level_rank=link.level_rank,
+            expires_at=link.expires_at,
+            created_at=link.created_at,
+            created_by=people.get(link.created_by_id),
+            confirmed_by=people.get(link.confirmed_by_id),
+            last_viewed_at=link.last_viewed_at,
+            view_count=link.view_count,
+        )
+        for link in links
+    ]
+
+
+# --- Safety rails -----------------------------------------------------------
+
+
+async def _suspend(session: AsyncSession, link: PublicLink, reason: SuspendReason) -> None:
+    link.status = PublicLinkStatus.SUSPENDED
+    link.suspended_reason = reason
+    await session.flush()
+    await _emit(session, "suspend", link, reason=reason)
+
+
+async def _withdraw(
+    session: AsyncSession, link: PublicLink, page_ids: set[uuid.UUID], reason: str
+) -> None:
+    added = sorted(page_ids - set(link.excluded_page_ids))
+    if not added:
+        return
+    link.excluded_page_ids = [*link.excluded_page_ids, *added]
+    await session.flush()
+    await _emit(session, "update", link, withdrawn_page_ids=added, reason=reason)
+
+
+def _subtree(root_id: uuid.UUID) -> CTE:
+    tree = select(Page.id).where(Page.id == root_id).cte("link_subtree", recursive=True)
+    return tree.union_all(select(Page.id).join(tree, Page.parent_id == tree.c.id))
+
+
+async def _active_links(session: AsyncSession, workspace_id: uuid.UUID | None) -> list[PublicLink]:
+    return list(
+        await session.scalars(
+            select(PublicLink)
+            .where(
+                PublicLink.workspace_id == workspace_id,
+                PublicLink.status == PublicLinkStatus.ACTIVE,
+            )
+            .with_for_update()
+        )
+    )
+
+
+async def _on_page_change(session: AsyncSession, event: events.Event) -> None:
+    if event.target_type != "page":
+        return
+    await session.flush()
+    links = await _active_links(session, event.workspace_id)
+    if not links:
+        return
+    if event.action == "page.move":
+        moved = event.metadata
+        if moved["from"]["project_id"] == moved["to"]["project_id"]:
+            return
+        tree = _subtree(uuid.UUID(str(event.target_id)))
+        moved_ids = set(await session.scalars(select(tree.c.id)))
+        for link in links:
+            if link.page_id in moved_ids:
+                await _suspend(session, link, SuspendReason.MOVED)
+        return
+    page_ids = {uuid.UUID(str(page_id)) for page_id in event.payload.get("page_ids") or []}
+    levels = dict(
+        (
+            await session.execute(
+                select(Page.id, Page.level_rank).where(
+                    Page.id.in_(page_ids | {link.page_id for link in links})
+                )
+            )
+        ).all()
+    )
+    trashed = event.action == "page.trash"
+    for link in links:
+        if link.page_id in page_ids:
+            if trashed:
+                await _suspend(session, link, SuspendReason.TRASHED)
+                continue
+            if levels.get(link.page_id, 0) > link.level_rank:
+                await _suspend(session, link, SuspendReason.LEVEL_RAISED)
+                continue
+        if not link.include_subpages:
+            continue
+        tree = _subtree(link.page_id)
+        inside = set(await session.scalars(select(tree.c.id).where(tree.c.id.in_(page_ids)))) - {
+            link.page_id
+        }
+        ceiling = min(levels.get(link.page_id, 0), link.level_rank)
+        hit = inside if trashed else {page for page in inside if levels.get(page, 0) > ceiling}
+        await _withdraw(session, link, hit, "trashed" if trashed else "level_raised")
+
+
+async def _on_settings_change(session: AsyncSession, event: events.Event) -> None:
+    change = (event.metadata.get("changes") or {}).get("public_links")
+    if change is None or change.get("to") != "off":
+        return
+    for link in await _active_links(session, event.workspace_id):
+        await _suspend(session, link, SuspendReason.SETTING_OFF)
+
+
+events.subscribe(_on_page_change, actions=["page.change_level", "page.trash", "page.move"])
+events.subscribe(_on_settings_change, actions=["workspace.change_settings"])

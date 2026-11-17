@@ -9,6 +9,7 @@ dependencies = [
     "argon2-cffi",
     "cryptography",
     "fastapi",
+    "httpx",
     "markdown-it-py",
     "openai",
     # Its schema is applied by an Alembic revision: a new minor needs a new revision.
@@ -17,6 +18,7 @@ dependencies = [
     "pycrdt",
     "pydantic[email]",
     "pydantic-settings",
+    "pyjwt[crypto]",
     "pypdf",
     "python-docx",
     "python-multipart",
