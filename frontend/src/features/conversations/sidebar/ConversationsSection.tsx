@@ -45,7 +45,7 @@ import { useSidebarArrangement } from '@/features/sidebar/context'
 import { FavouriteMenuItem } from '@/features/sidebar/FavouriteControls'
 import { useArrangeSlot } from '@/features/sidebar/slot'
 import { useSortable } from '@/features/sidebar/sortable'
-import { useConversations } from '../api'
+import { useBrowseChannels, useConversations } from '../api'
 import type { Conversation } from '../api'
 import { draftKey, useDrafts } from '../composer/drafts'
 import { isGuest } from '@/features/guests/access'
@@ -101,6 +101,11 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
   }, [conversations.data, projects, arranging])
   const total = (conversations.data ?? []).filter((item) => !item.archived_at).length
   const allHidden = Boolean(arranging) && total > 0 && groups.length === 0
+  // Someone in no conversation is offered the channels they can join before a new one.
+  const lonely = !conversations.isPending && total === 0 && !guest
+  const joinable = useBrowseChannels(workspace.id, lonely && canCreate)
+  const offerFirst =
+    canCreate && joinable.isSuccess && !joinable.data.some((item) => !item.archived_at)
 
   const currentId = /\/c\/([0-9a-f-]{36})/.exec(pathname)?.[1]
   const prefetch = (id: string) => prefetchTimeline(queryClient, id)
@@ -331,15 +336,15 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
         {!conversations.isPending && total === 0 && guest ? (
           <p className="px-2 py-2 text-sm text-fg-subtle">{tGuests('waiting.body')}</p>
         ) : null}
-        {!conversations.isPending && total === 0 && !guest ? (
+        {lonely && !(canCreate && joinable.isPending) ? (
           <button
             type="button"
-            onClick={() => dialogs.open(canCreate ? 'channel' : 'browse')}
+            onClick={() => dialogs.open(offerFirst ? 'channel' : 'browse')}
             className={cn(rowClasses, 'w-full cursor-pointer text-left')}
           >
             <Plus aria-hidden />
             <span className="min-w-0 flex-1 truncate">
-              {canCreate ? t('sidebar.firstChannel') : t('sidebar.browse')}
+              {offerFirst ? t('sidebar.firstChannel') : t('sidebar.browse')}
             </span>
           </button>
         ) : null}
