@@ -2,14 +2,16 @@
 
 Recreates the ``syna_e2e`` database (or ``SYNA_E2E_DATABASE``) on the
 PostgreSQL server of ``SYNA_DATABASE_URL``, applies the migrations and serves
-the API on port 8020 (or ``SYNA_E2E_API_PORT``) with a known setup token. Run
-it from the backend environment, after syncing its dependencies
+the API on port 8020 (or ``SYNA_E2E_API_PORT``) with a known setup token, next
+to the worker that runs the background jobs (reading uploaded files, imports).
+Run it from the backend environment, after syncing its dependencies
 (playwright.config.ts does both):
 
     uv sync && uv run --directory ../backend python ../frontend/e2e/stack.py
 """
 
 import os
+import signal
 import subprocess
 import sys
 
@@ -40,12 +42,32 @@ def main() -> None:
         "SYNA_CORS_ORIGINS": "",
     }
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], env=env, check=True)
-    # Replace this process, so stopping it stops the API.
-    os.execve(
-        sys.executable,
-        [sys.executable, "-m", "uvicorn", "syna.main:app", "--port", API_PORT],
-        env,
-    )
+    # The worker and the API live and die with this process, which Playwright stops.
+    children = [
+        subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                "import sys; from syna.cli import main; sys.exit(main(['worker']))",
+            ],
+            env=env,
+        ),
+        subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "syna.main:app", "--port", API_PORT], env=env
+        ),
+    ]
+
+    def stop(*_: object) -> None:
+        for child in children:
+            child.terminate()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    # The API leaving ends the stack; the worker follows.
+    children[1].wait()
+    stop()
+    for child in children:
+        child.wait()
 
 
 if __name__ == "__main__":
