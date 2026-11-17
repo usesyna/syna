@@ -19,7 +19,8 @@ import { Input, Select } from '@/components/ui/Input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useMembers } from '@/features/people/api'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { SourcesFrame, gutter } from '@/features/sources/parts'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import type { Rule } from './api'
@@ -221,7 +222,7 @@ function Editor({
         })
 
   return (
-    <Page
+    <SourcesFrame
       title={rule ? ruleName(rule, t) : t('editor.newTitle')}
       lead={rule ? undefined : t('editor.lead')}
       eyebrow={
@@ -230,8 +231,25 @@ function Editor({
         </Link>
       }
     >
+      <TopBarSlot slot="actions">
+        <Button asChild size="sm" variant="ghost">
+          <Link
+            to={
+              rule
+                ? automationPaths.rule(workspace.slug, rule.id)
+                : automationPaths.home(workspace.slug)
+            }
+          >
+            {t('editor.cancel')}
+          </Link>
+        </Button>
+        <Button type="submit" form="rule-form" size="sm" variant="primary" loading={pending}>
+          {rule ? t('editor.save') : t('editor.create')}
+        </Button>
+      </TopBarSlot>
       <form
-        className="grid gap-8"
+        id="rule-form"
+        className={cn(gutter, 'grid max-w-200 gap-8')}
         onSubmit={(event) => {
           event.preventDefault()
           save()
@@ -333,31 +351,13 @@ function Editor({
           <FormAlert>{errorMessage(create.error)}</FormAlert>
         ) : null}
 
-        <div className="sticky bottom-0 -mx-5 flex flex-wrap items-center gap-3 border-t border-border bg-surface px-5 py-3 sm:-mx-10 sm:px-10">
-          <Switch
-            label={<span className="text-sm">{t('editor.enabled')}</span>}
-            checked={draft.enabled}
-            onCheckedChange={(enabled) => change({ ...draft, enabled })}
-          />
-          <div className="ml-auto flex gap-2">
-            <Button asChild variant="ghost">
-              <Link
-                to={
-                  rule
-                    ? automationPaths.rule(workspace.slug, rule.id)
-                    : automationPaths.home(workspace.slug)
-                }
-              >
-                {t('editor.cancel')}
-              </Link>
-            </Button>
-            <Button type="submit" variant="primary" loading={pending}>
-              {rule ? t('editor.save') : t('editor.create')}
-            </Button>
-          </div>
-        </div>
+        <Switch
+          label={<span className="text-sm">{t('editor.enabled')}</span>}
+          checked={draft.enabled}
+          onCheckedChange={(enabled) => change({ ...draft, enabled })}
+        />
       </form>
-    </Page>
+    </SourcesFrame>
   )
 }
 
