@@ -63,6 +63,11 @@ class AskTurn(Base):
         CheckConstraint("mode IN ('answer', 'sources_only')", name="mode"),
         CheckConstraint("feedback IN ('up', 'down')", name="feedback"),
         Index(None, "conversation_id", "created_at"),
+        # The turns that depend on an item, found when the item is purged.
+        Index(None, "item_ids", postgresql_using="gin"),
+        Index(
+            None, "sources", postgresql_using="gin", postgresql_ops={"sources": "jsonb_path_ops"}
+        ),
     )
 
     conversation_id: Mapped[uuid.UUID] = mapped_column(
