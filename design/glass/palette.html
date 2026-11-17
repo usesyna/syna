@@ -29,6 +29,7 @@
 .fig-box--key { stroke: var(--color-secondary-text); stroke-width: 1.6; fill: var(--color-secondary-soft); }
 .fig-text { fill: var(--color-fg-muted); font-weight: 500; }
 .fig-text--key { fill: var(--color-fg); font-weight: 650; font-size: 13px; }
+@media (max-width: 760px) { .figure__img { display: block; overflow-x: auto; } .fig { min-width: 500px; } }
 .scope { font-weight: var(--weight-medium); gap: 3px; padding: 0 6px; }
 .access-note { display: flex; gap: var(--space-1-5); margin-top: var(--space-3); font-size: var(--text-xs); line-height: var(--leading-snug); color: var(--color-fg-subtle); }
 .block--empty { min-height: 28px; }
@@ -72,6 +73,7 @@
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
     <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
     <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m10 7 5 5-5 5"/></symbol>
+    <symbol id="i-updown" viewBox="0 0 24 24"><path d="m8 9.5 4-4 4 4"/><path d="m8 14.5 4 4 4-4"/></symbol>
     <symbol id="i-page" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="M13.5 3.5V8H18M8.5 12.5h7M8.5 16h5"/></symbol>
     <symbol id="i-db" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></symbol>
     <symbol id="i-wb" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="13" rx="2.5"/><path d="M8 21l2-4M16 21l-2-4"/><path d="M7.5 12.5c1.5-3 3-3 4 0s2.5 3 4.5-2"/></symbol>
@@ -233,10 +235,10 @@
       <button class="level level--internal" aria-label="Confidentiality level: Internal. Change who can open this page"><svg class="icon"><use href="#i-lvl-1"/></svg>Internal<svg class="icon chev"><use href="#i-chev-d"/></svg></button>
       <span class="topbar__spacer"></span>
       <span class="saved not-phone"><svg class="icon icon--sm"><use href="#i-check"/></svg>Saved</span>
-      <span class="avatar-stack not-phone" role="img" aria-label="Luca Bianchi and Sara Conti are editing, Jonas Weber is viewing" style="margin: 0 6px 0 8px">
-        <span class="avatar avatar--sm id-4 is-live">LB</span>
-        <span class="avatar avatar--sm id-5 is-live" style="margin-left:6px">SC</span>
-        <span class="avatar avatar--sm id-6">JW</span>
+      <span class="avatar-stack not-phone" role="img" aria-label="Luca Bianchi and Sara Conti are editing, Jonas Weber is viewing" style="margin: 0 8px 0 10px">
+        <span class="avatar avatar--sm id-4">LB</span>
+        <span class="avatar avatar--sm id-5">SC</span>
+        <span class="avatar avatar--sm id-6 is-idle">JW</span>
       </span>
       <button class="btn btn--secondary btn--sm share"><svg class="icon icon--sm"><use href="#i-share"/></svg><span>Share</span></button>
       <span class="sep not-phone"></span>
@@ -351,8 +353,8 @@
     <p class="ask-q">Why did we move the SSO deadline?</p>
 
     <div class="ask-a paper">
-      <p>The deadline moved from November 14 to November 28 because enterprise pilot users were stuck in a redirect loop at sign-in <a class="cite-n" href="#s1" aria-label="Source 1">1</a>.</p>
-      <p>Instead of patching the old flow, the team chose to ship the new OIDC provider alongside local login, which added two weeks of session work <a class="cite-n" href="#s2" aria-label="Source 2">2</a>.</p>
+      <p>The deadline moved from November 14 to November 28 because enterprise pilot users were stuck in a redirect loop at <span style="white-space:nowrap">sign-in <a class="cite-n" href="#s1" aria-label="Source 1">1</a>.</span></p>
+      <p>Instead of patching the old flow, the team chose to ship the new OIDC provider alongside local login, which added two weeks of session <span style="white-space:nowrap">work <a class="cite-n" href="#s2" aria-label="Source 2">2</a>.</span></p>
       <div class="ask-trust">
         <span>Built from 2 memories you can open</span>
         <span class="topbar__spacer"></span>
