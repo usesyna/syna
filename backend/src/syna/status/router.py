@@ -5,7 +5,7 @@ from typing import Annotated, Any
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +14,7 @@ from syna import events
 from syna import status as status_sections
 from syna.config import ROOT_DIR
 from syna.db import SessionDep
+from syna.errors import ApiError, responses
 from syna.jobs import overview
 from syna.jobs.overview import FailedJob, QueueDepth, WorkerHeartbeat
 from syna.permissions import Principal, require_instance_admin
@@ -86,10 +87,12 @@ async def get_instance_status(_: InstanceAdmin, session: SessionDep) -> Instance
     )
 
 
-@router.post("/jobs/{job_id}/retry", status_code=status.HTTP_204_NO_CONTENT)
+@router.post(
+    "/jobs/{job_id}/retry", status_code=status.HTTP_204_NO_CONTENT, responses=responses(404)
+)
 async def retry_failed_job(job_id: int, _: InstanceAdmin, session: SessionDep) -> None:
     """Put a failed job back in the queue."""
     if not await overview.retry_failed_job(session, job_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No failed job has this id")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "job.not_found", "No failed job has this id")
     await events.emit(session, "job.retry", target_type="job", target_id=str(job_id))
     await session.commit()

@@ -83,7 +83,7 @@ These rules hold for every feature, including background jobs, chat and MCP.
 
 - Local accounts (email and password, argon2) and OIDC single sign-on.
 - Two-step verification for local accounts: time-based codes from an authenticator app plus recovery codes. A workspace can require it from its members.
-- The first account created on a fresh instance becomes the instance admin; setup is protected by a one-time setup token. After that, accounts are created by invitation (a link that can be copied, emailed only when SMTP is configured) or by OIDC just-in-time provisioning for allowed domains, which maps to a default workspace, role and clearance.
+- The first account created on a fresh instance becomes the instance admin; setup is protected by a one-time setup token. After that, accounts are created by invitation (a link `<SYNA_PUBLIC_BASE_URL>/invite/<token>` that can be copied, emailed only when SMTP is configured) or by OIDC just-in-time provisioning for allowed domains, which maps to a default workspace, role and clearance.
 - The instance admin is an operator: users, identity providers, instance defaults, jobs and backups. The role gives no access to workspace content; content is reached only through workspace membership.
 - Browser sessions use an httpOnly cookie backed by a server-side session row.
 - Personal access tokens (PAT) authenticate API and MCP clients. A token is scoped to one workspace or to all workspaces of its owner, and is either read-only or read-write. Tokens inherit the role and clearance of their owner, and may also be limited to some projects and to a maximum level.
@@ -274,6 +274,7 @@ A schema change is a new revision: `uv run --directory backend alembic revision 
 - Everything in English: code, comments, documentation, commit messages.
 - Backend: `ruff format` and `ruff check` must pass; tests run with `pytest` against a real PostgreSQL.
 - Every endpoint goes through `syna.permissions`. Queries returning content always apply the access scope.
+- API errors are raised as `syna.errors.ApiError(status, "<target>.<reason>", "Plain sentence", params={...})` and answered as `{"detail", "code", "params"}`; clients match on `code`, which never changes once published, while `detail` may be reworded. Routes declare their own errors with `responses=errors.responses(404, 409)` (authentication, permission and validation errors are declared automatically), and a write that a concurrent request can make violate a unique constraint is wrapped in `errors.raise_on_unique(...)`.
 - One Alembic revision per schema change. Applied revisions are never edited.
 - A backend domain is a package `backend/src/syna/<domain>/` and registers nothing by hand (see `syna.domains`): its tables live in `models.py`, its endpoints in `router.py` as an `APIRouter` named `router`, and the capabilities it adds in `CAPABILITIES` of its `__init__.py`. Shared modules (`permissions`, `events`, `extensions`) are changed only when a domain needs a new seam.
 - Every change worth recording calls `syna.events.emit()` in the transaction of the change, with an action named `<target>.<verb>` (for example `page.restore`) and the `workspace_id` it belongs to.

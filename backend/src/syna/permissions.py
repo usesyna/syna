@@ -72,8 +72,9 @@ Lookups (return ``None`` or an empty list when there is no access):
 * :func:`list_project_access`, :func:`get_project_access`
 * :func:`is_instance_admin`
 
-Checks (raise ``HTTPException``: 404 when the target is not reachable, so its
-existence is not revealed, 403 when the role or clearance is insufficient):
+Checks (raise ``HTTPException``, as ``syna.errors.ApiError`` with a code: 404
+when the target is not reachable, so its existence is not revealed, 403 when the
+role or clearance is insufficient):
 
 * :func:`require_workspace_access`, :func:`require_project_access`: return the
   :class:`WorkspaceAccess` / :class:`ProjectAccess` of the caller.
@@ -110,7 +111,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from fastapi import HTTPException, status
+from fastapi import status
 from sqlalchemy import CTE, ColumnElement, Select, and_, case, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -118,6 +119,7 @@ from syna.audiences.models import AudienceMember
 from syna.auth.models import User
 from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
+from syna.errors import ApiError, declares
 from syna.extensions import registry
 from syna.instance import settings as instance_settings
 from syna.workspaces.models import (
@@ -421,13 +423,17 @@ async def is_instance_admin(session: AsyncSession, principal: Principal) -> bool
 # --- Checks -----------------------------------------------------------------
 
 
-def _forbidden(detail: str) -> HTTPException:
-    return HTTPException(status.HTTP_403_FORBIDDEN, detail)
+def _forbidden(code: str, detail: str, **params: object) -> ApiError:
+    return ApiError(status.HTTP_403_FORBIDDEN, code, detail, params=params)
 
 
 def ensure_role(access: WorkspaceAccess | ProjectAccess, minimum: Role) -> None:
     if not access.role.at_least(minimum):
-        raise _forbidden(f"This action requires the {minimum.value} role")
+        raise _forbidden(
+            "permission.role_required",
+            f"This action requires the {minimum.value} role",
+            role=minimum.value,
+        )
 
 
 async def require_workspace_access(
@@ -438,7 +444,7 @@ async def require_workspace_access(
 ) -> WorkspaceAccess:
     access = await get_workspace_access(session, principal, workspace_id)
     if access is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workspace not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "workspace.not_found", "Workspace not found")
     ensure_role(access, minimum)
     return access
 
@@ -451,14 +457,18 @@ async def require_project_access(
 ) -> ProjectAccess:
     access = await get_project_access(session, principal, project_id)
     if access is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "project.not_found", "Project not found")
     ensure_role(access, minimum)
     return access
 
 
 def ensure_can_assign_level(access: WorkspaceAccess | ProjectAccess, level_rank: int) -> None:
     if level_rank > access.clearance_rank:
-        raise _forbidden("You cannot assign a confidentiality level above your own clearance")
+        raise _forbidden(
+            "permission.level_above_clearance",
+            "You cannot assign a confidentiality level above your own clearance",
+            level_rank=level_rank,
+        )
 
 
 def ensure_can_grant(
@@ -471,26 +481,39 @@ def ensure_can_grant(
     """
     if role is Role.OWNER:
         if access.role is not Role.OWNER:
-            raise _forbidden("Only an owner can grant the owner role")
+            raise _forbidden("permission.owner_only", "Only an owner can grant the owner role")
         if access.clearance_rank < UNLIMITED_CLEARANCE:
-            raise _forbidden("You cannot grant the owner role: its clearance is above your own")
+            raise _forbidden(
+                "permission.clearance_above_own",
+                "You cannot grant the owner role: its clearance is above your own",
+            )
     if clearance_rank is not None and clearance_rank > access.clearance_rank:
-        raise _forbidden("You cannot grant a clearance above your own")
+        raise _forbidden(
+            "permission.clearance_above_own",
+            "You cannot grant a clearance above your own",
+            clearance_rank=clearance_rank,
+        )
 
 
 def ensure_can_modify_member(access: WorkspaceAccess, target_role: Role) -> None:
     if target_role is Role.OWNER and access.role is not Role.OWNER:
-        raise _forbidden("Only an owner can modify an owner")
+        raise _forbidden("permission.owner_only", "Only an owner can modify an owner")
 
 
 async def ensure_can_create_workspace(session: AsyncSession, principal: Principal) -> None:
     if principal.workspace_id is not None or principal.project_ids is not None:
-        raise _forbidden("A token limited to a workspace or to projects cannot create workspaces")
+        raise _forbidden(
+            "permission.token_limited",
+            "A token limited to a workspace or to projects cannot create workspaces",
+        )
     settings = await instance_settings.get_settings(session)
     if settings.workspace_creation == "instance_admins" and not await is_instance_admin(
         session, principal
     ):
-        raise _forbidden("Only instance admins can create workspaces on this instance")
+        raise _forbidden(
+            "workspace.creation_restricted",
+            "Only instance admins can create workspaces on this instance",
+        )
 
 
 # --- FastAPI dependencies ---------------------------------------------------
@@ -501,6 +524,7 @@ def require_workspace_role(
 ) -> Callable[..., Awaitable[WorkspaceAccess]]:
     """Dependency for routes with a ``workspace_id`` path parameter."""
 
+    @declares(403, 404)
     async def dependency(
         workspace_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
     ) -> WorkspaceAccess:
@@ -512,6 +536,7 @@ def require_workspace_role(
 def require_project_role(minimum: Role = Role.VIEWER) -> Callable[..., Awaitable[ProjectAccess]]:
     """Dependency for routes with a ``project_id`` path parameter."""
 
+    @declares(403, 404)
     async def dependency(
         project_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
     ) -> ProjectAccess:
@@ -520,8 +545,11 @@ def require_project_role(minimum: Role = Role.VIEWER) -> Callable[..., Awaitable
     return dependency
 
 
+@declares(403)
 async def require_instance_admin(principal: SessionPrincipalDep, session: SessionDep) -> Principal:
     """Dependency for operator endpoints. A token is not enough: it needs a browser session."""
     if not await is_instance_admin(session, principal):
-        raise _forbidden("This action requires an instance admin")
+        raise _forbidden(
+            "permission.instance_admin_required", "This action requires an instance admin"
+        )
     return principal

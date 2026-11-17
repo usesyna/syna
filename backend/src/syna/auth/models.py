@@ -29,6 +29,8 @@ class User(UpdatedAtMixin, Base):
     is_instance_admin: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # A deactivated account cannot sign in and is left out of every access scope.
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # Language of the interface ("en", "it"); NULL follows the browser.
+    language: Mapped[str | None] = mapped_column(String(8))
 
 
 class UserSession(Base):

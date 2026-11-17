@@ -124,6 +124,7 @@ class InviteOut(BaseModel):
 
 class InviteCreated(InviteOut):
     token: str = Field(description="Shown only once: it is stored hashed.")
+    link: str = Field(description="Invitation link, `<public base URL>/invite/<token>`.")
 
 
 class InviteSkipped(BaseModel):

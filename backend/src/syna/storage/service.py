@@ -8,13 +8,14 @@ from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Protocol
 
-from fastapi import HTTPException, status
+from fastapi import status
 from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
 from syna.config import get_settings
+from syna.errors import ApiError
 from syna.permissions import Principal, ProjectAccess, Role
 from syna.storage.backend import CHUNK_SIZE, get_storage
 from syna.storage.models import Attachment
@@ -63,10 +64,13 @@ def safe_content_type(value: str | None) -> str:
     return value if _CONTENT_TYPE.fullmatch(value) and len(value) <= 127 else DEFAULT_CONTENT_TYPE
 
 
-def too_large_error() -> HTTPException:
-    return HTTPException(
+def too_large_error() -> ApiError:
+    limit = get_settings().upload_max_mb
+    return ApiError(
         status.HTTP_413_CONTENT_TOO_LARGE,
-        f"The file is larger than the limit of {get_settings().upload_max_mb} MB",
+        "attachment.too_large",
+        f"The file is larger than the limit of {limit} MB",
+        params={"limit_mb": limit},
     )
 
 
@@ -141,7 +145,7 @@ async def get_visible(
         )
     ).one_or_none()
     if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Attachment not found")
+        raise ApiError(status.HTTP_404_NOT_FOUND, "attachment.not_found", "Attachment not found")
     return row[0], Role(row[1])
 
 
@@ -165,7 +169,12 @@ async def list_visible(
 
 async def trash(session: AsyncSession, attachment: Attachment, role: Role) -> None:
     if not role.at_least(Role.EDITOR):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "This action requires the editor role")
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "permission.role_required",
+            "This action requires the editor role",
+            params={"role": Role.EDITOR.value},
+        )
     attachment.trashed_at = func.now()
     await session.flush()
     await events.emit(

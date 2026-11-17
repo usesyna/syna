@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, status
 
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
+from syna.errors import responses
 from syna.permissions import (
     ProjectAccess,
     WorkspaceAccess,
@@ -40,7 +41,11 @@ async def list_projects(
     return await service.list_projects(session, principal, access.workspace_id)
 
 
-@router.post("/workspaces/{workspace_id}/projects", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/workspaces/{workspace_id}/projects",
+    status_code=status.HTTP_201_CREATED,
+    responses=responses(409),
+)
 async def create_project(
     payload: ProjectCreate, access: AsWorkspaceAdmin, session: SessionDep
 ) -> ProjectOut:
@@ -90,7 +95,9 @@ async def list_project_members(
     return await service.list_project_members(session, access.project_id)
 
 
-@router.post("/projects/{project_id}/members", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/projects/{project_id}/members", status_code=status.HTTP_201_CREATED, responses=responses(409)
+)
 async def add_project_member(
     payload: ProjectMemberAdd, access: AsProjectAdmin, session: SessionDep
 ) -> ProjectMemberOut:

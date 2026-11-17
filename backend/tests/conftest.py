@@ -20,7 +20,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from argon2 import PasswordHasher
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response
 from psycopg import sql
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import make_url, text
@@ -236,13 +236,28 @@ class Api:
         return self.client(headers={"Authorization": f"Bearer {created['token']}"}), created
 
 
+async def check_error_body(response: Response) -> None:
+    """Every error response of the suite has a stable code (see ``syna.errors``)."""
+    if response.status_code < 400:
+        return
+    await response.aread()
+    body = response.json()
+    assert isinstance(body.get("code"), str), (response.url, body)
+    assert body["code"], (response.url, body)
+    assert isinstance(body.get("detail"), str), (response.url, body)
+    assert isinstance(body.get("params"), dict), (response.url, body)
+
+
 @pytest.fixture
 async def api() -> AsyncIterator[Api]:
     clients: list[AsyncClient] = []
 
     def make_client(**kwargs) -> AsyncClient:
         client = AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test/api/v1", **kwargs
+            transport=ASGITransport(app=app),
+            base_url="http://test/api/v1",
+            event_hooks={"response": [check_error_body]},
+            **kwargs,
         )
         clients.append(client)
         return client
