@@ -4,7 +4,7 @@
   },
   "firstRun": {
     "title": "Parlate accanto al lavoro",
-    "body": "Le conversazioni sono i canali di un progetto e i messaggi diretti tra persone, proprio accanto alle pagine e alle memorie. Quello che scrivete qui diventa conoscenza ricercabile, così le risposte date in un thread non vanno perse.",
+    "body": "Le conversazioni sono i canali di un progetto e i messaggi diretti tra persone, proprio accanto alle pagine e ai ricordi. Quello che scrivete qui diventa conoscenza ricercabile, così le risposte date in un thread non vanno perse.",
     "audience": "I messaggi li trova solo chi può leggere la conversazione."
   },
   "sidebar": {
@@ -216,7 +216,7 @@
     "emoji": "Emoji",
     "people": "Persone",
     "pages": "Pagine",
-    "memories": "Memorie",
+    "memories": "Ricordi",
     "untitled": "Senza titolo",
     "you": "{{name}} (tu)",
     "hereHelp": "Chi è online nella conversazione",
@@ -352,7 +352,7 @@
     "apply": "Applica",
     "changed": "Accesso modificato",
     "memory": "Conserva i messaggi come conoscenza ricercabile",
-    "memoryOnHelp": "I messaggi diventano memorie che la ricerca e Chiedi a Syna trovano, per le stesse persone che leggono il canale.",
+    "memoryOnHelp": "I messaggi diventano ricordi che la ricerca e Chiedi a Syna trovano, per le stesse persone che leggono il canale.",
     "memoryOffHelp": "I messaggi restano solo in questo canale: la ricerca e Chiedi a Syna non li vedono mai.",
     "memoryOn": "I messaggi verranno conservati come conoscenza",
     "memoryOffDone": "I messaggi restano fuori dalla memoria"

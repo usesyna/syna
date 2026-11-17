@@ -1,4 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
+import { useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
 import { api, isApiError, unwrap } from './client'
 import type { Schemas } from './client'
 
@@ -59,7 +61,22 @@ export function personalWorkspace(workspaces: Workspace[]): Workspace | undefine
   return workspaces.find((workspace) => workspace.kind === 'personal')
 }
 
+/** The name every workspace's first project is created with. */
+const DEFAULT_PROJECT_NAME = 'General'
+
 export function useProjects(workspaceId: string | undefined) {
+  const { t } = useTranslation('projects')
+  // The first project keeps the name it was created with until someone renames it;
+  // until then it reads in the person's language.
+  const select = useCallback(
+    (projects: Project[]) =>
+      projects.map((project) =>
+        project.is_default && project.name === DEFAULT_PROJECT_NAME
+          ? { ...project, name: t('defaultName') }
+          : project,
+      ),
+    [t],
+  )
   return useQuery({
     queryKey: queryKeys.projects(workspaceId ?? ''),
     queryFn: () =>
@@ -68,6 +85,7 @@ export function useProjects(workspaceId: string | undefined) {
           params: { path: { workspace_id: workspaceId! } },
         }),
       ),
+    select,
     enabled: Boolean(workspaceId),
   })
 }

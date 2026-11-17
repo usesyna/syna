@@ -1,4 +1,5 @@
 {
+  "defaultName": "General",
   "create": {
     "title": "New project",
     "lead": "A project groups the pages and sources of one topic, team or client.",
