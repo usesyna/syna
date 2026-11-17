@@ -11,12 +11,14 @@ from sqlalchemy import select
 from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import llm as llm_module
 from syna.audiences import service as audiences
-from syna.automations import living
+from syna.automations import actions, living
 from syna.automations.models import AutomationPageBlock, AutomationRule, RunStatus
 from syna.db import SessionLocal
 from syna.llm import middleware
 from syna.llm.types import LlmCall
+from syna.memory import service as memory_service
 from syna.memory.models import MemoryItem
 from syna.pages import document
 from syna.pages.models import Page
@@ -35,7 +37,7 @@ from .automation_support import (
 )
 from .conftest import Actor, Api, World, wait_for_waiters
 from .database_support import create_database, create_row
-from .search_support import imported, note
+from .search_support import imported, note, search
 from .test_database_view_block import view_block
 from .test_pages import create, write
 from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
@@ -251,6 +253,46 @@ async def test_a_living_block_is_written_live_without_touching_the_rest_of_the_p
     await bob.leave()
     stored = (await content(world.editor, page))["text"].split("\n")
     assert stored == ["Intro", "Now at risk.", "Typed live", "After the merge"]
+
+
+async def test_the_state_of_a_living_block_is_the_servers(
+    world: World,
+    model: FakeModel,
+    db: AsyncSession,
+    server: Server,  # noqa: F811
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Status")
+    await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract")
+    rule = await add_block(world.editor, page)
+    await run_due()
+    # The next refresh fails for good: the block keeps its text and says so.
+    model.status = 400
+    await world.editor.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    alice = await Collaborator.join(server, world.editor, page)
+    bob = await Collaborator.join(server, world.admin, page)
+
+    def states(doc: Doc) -> list[str]:
+        return [block.attributes["state"] for block in document.living_block_elements(doc)]
+
+    await eventually(lambda: states(bob.doc) == ["failed"])
+
+    def forge(doc: Doc) -> None:
+        with doc.transaction():
+            document.living_block_elements(doc)[0].attributes["state"] = "ready"
+
+    await alice.edit(forge)
+    await rooms.flush(uuid.UUID(page["id"]))
+
+    # Put back for everyone, and never believed.
+    await eventually(lambda: states(alice.doc) == states(bob.doc) == ["failed"])
+    listed = await world.admin.client.get(f"/pages/{page['id']}/living-blocks")
+    assert [block["content_state"] for block in listed.json()] == ["failed"]
+    [block] = living_blocks((await content(world.admin, page))["content"])
+    assert block["state"] == "failed"
+    await alice.leave()
+    await bob.leave()
 
 
 async def test_detaching_turns_the_block_into_ordinary_content(
@@ -531,6 +573,117 @@ async def test_generated_text_does_not_outlive_the_access_of_its_sources(
     stored = await content(world.editor, page)
     assert "Everything is on track." in stored["text"]
     assert citations(stored["content"]) == {str(kept.id)}
+
+
+async def test_blanked_text_leaves_the_memory_of_its_page_at_once(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    raised = await note(db, world.owner, world.general, "Supplier", f"{INSTRUCTION}: supplier")
+    await add_block(world.owner, page)
+    await run_due()
+    mirror = await db.scalar(select(MemoryItem).where(MemoryItem.external_id == page["id"]))
+    assert mirror is not None
+    assert "on track" in mirror.body
+    # A summary written from the mirror, then indexed with it.
+    await memory_service.set_summary(db, mirror.id, "The supplier is on track.")
+    await db.commit()
+    await run_due()
+    assert (await search(world.editor.client, "track"))["hits"]
+
+    change = await world.owner.client.put(
+        f"/memory/items/{raised.id}/level", json={"level_rank": 20}
+    )
+    assert change.status_code == 200, change.text
+
+    # At once, before any job runs: neither the mirror, its summary nor its index serve it.
+    assert (await search(world.editor.client, "track"))["hits"] == []
+    item = await world.editor.client.get(f"/memory/items/{mirror.id}")
+    assert "on track" not in item.text
+    db.expire_all()
+    left = await db.scalars(select(MemoryItem).where(MemoryItem.external_id == page["id"]))
+    assert all("on track" not in f"{row.body} {row.summary}" for row in left), (
+        "the mirror keeps the blanked text"
+    )
+
+    # The mirror comes back with what the page holds now, without the old summary.
+    await run_due()
+    db.expire_all()
+    mirror = await db.scalar(select(MemoryItem).where(MemoryItem.external_id == page["id"]))
+    assert mirror is not None
+    assert mirror.summary is None
+
+
+async def test_a_source_raised_after_retrieval_is_not_sent_at_its_old_level(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await only_defaults(world.acme)
+    ceiling = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert ceiling.status_code == 200, ceiling.text
+    page = await create(world.owner, world.general, "Board risks", level_rank=20)
+    raised = await note(
+        db, world.owner, world.general, "Merger", f"{INSTRUCTION}: merger talks", level_rank=10
+    )
+    rule = await add_block(world.owner, page)
+    await run_due()
+    model.bodies.clear()
+    original, done = actions.reserve_model_call, []
+
+    # Right before the provider call: what was retrieved and loaded is about to be sent.
+    async def reserve_model_call(*args, **kwargs):
+        if not done:
+            done.append(True)
+            async with SessionLocal() as session:
+                await memory_service.raise_level(session, world.owner.principal, raised.id, 20)
+                await session.commit()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(actions, "reserve_model_call", reserve_model_call)
+    refresh = await world.owner.client.post(f"/automation-rules/{rule['id']}/run")
+    assert refresh.status_code in (200, 202), refresh.text
+    await run_due()
+
+    assert done
+    assert "merger talks" not in json.dumps(model.bodies)
+
+
+@pytest.mark.parametrize("change", ["raise", "private"])
+async def test_a_source_withdrawn_during_the_first_generation_is_not_written(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.owner, world.general, "Risks")
+    source = await imported(
+        db, world.general, "Supplier", f"{INSTRUCTION}: supplier", level_rank=10
+    )
+    original, done = llm_module.complete, []
+
+    async def complete(*args, **kwargs):
+        if kwargs.get("feature") == "automation.living_block" and not done:
+            done.append(True)
+            async with SessionLocal() as session:
+                if change == "raise":
+                    await memory_service.raise_level(session, world.owner.principal, source.id, 20)
+                else:
+                    dm = await audiences.create_audience(
+                        session, uuid.UUID(world.acme), [world.owner.id]
+                    )
+                    await memory_service.set_audience(session, [source.id], dm.id)
+                await session.commit()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(llm_module, "complete", complete)
+    await add_block(world.owner, page)
+    await run_due()
+
+    assert done
+    stored = await content(world.owner, page)
+    assert "on track" not in json.dumps(stored)
+    [block] = living_blocks(stored["content"])
+    assert json.loads(block["sources"]) == []
 
 
 @pytest.mark.parametrize("change", ["raise", "trash", "move"])

@@ -20,7 +20,7 @@ from typing import Any
 
 from fastapi import status
 from pydantic import ValidationError
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, permissions
@@ -52,7 +52,7 @@ from syna.messaging.models import Conversation, ConversationKind
 from syna.pages import service as pages
 from syna.pages.models import PageKind
 from syna.permissions import Principal, Role, WorkspaceAccess
-from syna.workspaces.models import ConfidentialityLevel, Workspace, WorkspaceMember
+from syna.workspaces.models import Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
 
 
@@ -664,39 +664,45 @@ async def run_now(session: AsyncSession, principal: Principal, rule_id: uuid.UUI
     return job is not None
 
 
-async def _reads_all_of(
-    session: AsyncSession, caller: WorkspaceAccess, rule: AutomationRule
-) -> bool:
-    """Whether the caller is cleared for all a run of the rule may read: its owner's level.
-
-    A rule reads with its owner's access, so its runs as a whole (and their
-    counts) are only for people cleared at least as high as the owner.
-    """
-    owner = None
-    if rule.owner_id is not None:
-        owner = await permissions.get_workspace_access(
-            session,
-            Principal(user_id=rule.owner_id, workspace_id=rule.workspace_id),
-            rule.workspace_id,
-        )
-    needed = owner.clearance_rank if owner is not None else permissions.UNLIMITED_CLEARANCE
-    return caller.clearance_rank >= needed
-
-
 async def _runs_visible(
-    session: AsyncSession, principal: Principal, runs: list[AutomationRun]
+    session: AsyncSession,
+    principal: Principal,
+    runs: list[AutomationRun],
+    item_rules: Collection[uuid.UUID],
 ) -> list[AutomationRun]:
-    """The runs of an item action on one target each that the caller can read: about it only."""
-    items = {run.target_id for run in runs if run.target_id and run.target_type != "page"}
+    """The runs the caller may know of, by what they can read now.
+
+    A run of an item rule (``item_rules``) on one target is about that target only.
+    Any other run read several items: it is known only to who reads every item it
+    recorded (``input_ids``), and its target if it has one; a run that recorded
+    nothing it read (from before they were recorded) to nobody. Clearance alone
+    never stands for reading: private audiences and token options count too.
+    """
+    items: set[uuid.UUID] = set()
+    for run in runs:
+        if run.target_id is not None and run.target_type != "page":
+            items.add(run.target_id)
+        if not (run.rule_id in item_rules and run.target_id is not None):
+            items.update(run.input_ids or ())
     references = await resolve_references(session, principal, items) if items else {}
+    readable = {
+        item_id
+        for item_id, reference in references.items()
+        if reference.state is ReferenceState.AVAILABLE
+    }
+    pages_read: dict[uuid.UUID, bool] = {}
     visible = []
     for run in runs:
-        if run.target_id is None:
+        single = run.rule_id in item_rules and run.target_id is not None
+        if not single and (run.input_ids is None or not set(run.input_ids) <= readable):
             continue
-        if run.target_type == "page":
-            if await pages.find_page(session, principal, run.target_id) is None:
+        if run.target_type == "page" and run.target_id is not None:
+            if run.target_id not in pages_read:
+                found = await pages.find_page(session, principal, run.target_id)
+                pages_read[run.target_id] = found is not None
+            if not pages_read[run.target_id]:
                 continue
-        elif references[run.target_id].state is not ReferenceState.AVAILABLE:
+        elif run.target_id is not None and run.target_id not in readable:
             continue
         visible.append(run)
     return visible
@@ -740,23 +746,19 @@ async def list_runs(
 ) -> tuple[list[AutomationRun], bool]:
     """A page of the runs of a rule the caller may know of, newest first, and whether more follow.
 
-    All of them, or those on what the caller can read. A caller who may know of some
-    only gets the next cursor from the last run they are shown, never from one they
-    are not: a stretch of more than ``HISTORY_SCAN`` hidden runs ends their history.
+    Only those on what the caller reads now (:func:`_runs_visible`). The next cursor
+    comes from the last run they are shown, never from one they are not: a stretch
+    of more than ``HISTORY_SCAN`` hidden runs ends their history.
     """
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     stmt = select(AutomationRun).where(AutomationRun.rule_id == rule.id)
     if outcome is not None:
         stmt = stmt.where(AutomationRun.status == OUTCOMES[outcome])
-    caller = await permissions.require_workspace_access(session, principal, rule.workspace_id)
-    full = await _reads_all_of(session, caller, rule)
-    if not full and rule.action["type"] not in ITEM_ACTIONS:
-        return [], False
+    item_rules = {rule.id} if rule.action["type"] in ITEM_ACTIONS else set()
     position = _decode_cursor(cursor) if cursor is not None else None
     found: list[AutomationRun] = []
     scanned = 0
     while len(found) <= limit and scanned < HISTORY_SCAN:
-        chunk_size = limit + 1 if full else HISTORY_CHUNK
         chunk_stmt = stmt
         if position is not None:
             chunk_stmt = chunk_stmt.where(
@@ -765,13 +767,13 @@ async def list_runs(
         chunk = list(
             await session.scalars(
                 chunk_stmt.order_by(AutomationRun.created_at.desc(), AutomationRun.id.desc()).limit(
-                    chunk_size
+                    HISTORY_CHUNK
                 )
             )
         )
         scanned += len(chunk)
-        found += chunk if full else await _runs_visible(session, principal, chunk)
-        if len(chunk) < chunk_size:
+        found += await _runs_visible(session, principal, chunk, item_rules)
+        if len(chunk) < HISTORY_CHUNK:
             break
         position = (chunk[-1].created_at, chunk[-1].id)
     return found[:limit], len(found) > limit
@@ -783,55 +785,55 @@ async def overview(
     visible = await list_rules(session, principal, workspace_id)
     ready = await model_configured(session, workspace_id)
     since = datetime.now(UTC) - timedelta(days=1)
-    caller = await permissions.require_workspace_access(session, principal, workspace_id)
-    # Activity is counted over everything a rule reads: only for who is cleared for all of it.
-    ids = [found.rule.id for found in visible if await _reads_all_of(session, caller, found.rule)]
-    stats: dict[uuid.UUID, Any] = {}
+    await permissions.require_workspace_access(session, principal, workspace_id)
+    # Activity is counted over the runs the caller may know of, as in the history: a run
+    # they cannot know of is left out of every number, totals included.
+    ids = [found.rule.id for found in visible]
+    item_rules = {found.rule.id for found in visible if found.rule.action["type"] in ITEM_ACTIONS}
+    recent: list[AutomationRun] = []
     if ids:
-        rows = await session.execute(
-            select(
-                AutomationRun.rule_id,
-                func.count().label("runs"),
-                func.count().filter(AutomationRun.status == RunStatus.FAILED).label("failures"),
-            )
-            .where(AutomationRun.rule_id.in_(ids), AutomationRun.created_at >= since)
-            .group_by(AutomationRun.rule_id)
+        recent = await _runs_visible(
+            session,
+            principal,
+            list(
+                await session.scalars(
+                    select(AutomationRun).where(
+                        AutomationRun.rule_id.in_(ids), AutomationRun.created_at >= since
+                    )
+                )
+            ),
+            item_rules,
         )
-        stats = {row.rule_id: row for row in rows}
+    stats: dict[uuid.UUID, dict[str, int]] = {}
     last: dict[uuid.UUID, AutomationRun] = {}
-    if ids:
-        newest = (
-            select(AutomationRun.rule_id, func.max(AutomationRun.created_at).label("at"))
-            .where(AutomationRun.rule_id.in_(ids))
-            .group_by(AutomationRun.rule_id)
-            .subquery()
+    for run in recent:
+        counted = stats.setdefault(run.rule_id, {"runs": 0, "failures": 0})
+        counted["runs"] += 1
+        counted["failures"] += run.status is RunStatus.FAILED
+        if run.rule_id not in last or run.created_at > last[run.rule_id].created_at:
+            last[run.rule_id] = run
+    for rule_id in set(ids) - last.keys():
+        # The latest run the caller may know of, older than a day.
+        older = select(AutomationRun).where(
+            AutomationRun.rule_id == rule_id, AutomationRun.created_at < since
         )
-        latest = select(AutomationRun).join(
-            newest,
-            (newest.c.rule_id == AutomationRun.rule_id) & (newest.c.at == AutomationRun.created_at),
-        )
-        last = {run.rule_id: run for run in await session.scalars(latest)}
-    calls: int | None = None
-    cost: Decimal | None = None
-    # The totals mix every rule of the workspace: for admins cleared for every level.
-    top = await session.scalar(
-        select(func.max(ConfidentialityLevel.rank)).where(
-            ConfidentialityLevel.workspace_id == workspace_id
-        )
-    )
-    if caller.role.at_least(Role.ADMIN) and caller.clearance_rank >= (top or 0):
-        totals = (
-            await session.execute(
-                select(
-                    func.coalesce(func.sum(AutomationRun.model_calls), 0),
-                    func.sum(AutomationRun.cost_usd),
-                ).where(
-                    AutomationRun.workspace_id == workspace_id, AutomationRun.created_at >= since
+        chunk = list(
+            await session.scalars(
+                older.order_by(AutomationRun.created_at.desc(), AutomationRun.id.desc()).limit(
+                    HISTORY_CHUNK
                 )
             )
-        ).one()
-        calls = int(totals[0])
-        cost = Decimal(totals[1]) if totals[1] is not None else None
+        )
+        shown = await _runs_visible(session, principal, chunk, item_rules)
+        if shown:
+            last[rule_id] = shown[0]
+    calls: int | None = None
+    cost: Decimal | None = None
+    caller = await permissions.require_workspace_access(session, principal, workspace_id)
+    if caller.role.at_least(Role.ADMIN):
+        calls = sum(run.model_calls for run in recent)
+        costs = [run.cost_usd for run in recent if run.cost_usd is not None]
+        cost = sum(costs, Decimal(0)) if costs else None
     return AutomationOverview(
         model_configured=ready,
         model_calls_24h=calls,
@@ -848,16 +850,8 @@ async def overview(
                 is_default=found.rule.default_key is not None,
                 last_run_at=last[found.rule.id].created_at if found.rule.id in last else None,
                 last_status=last[found.rule.id].status.value if found.rule.id in last else None,
-                failures_24h=(
-                    (stats[found.rule.id].failures if found.rule.id in stats else 0)
-                    if found.rule.id in ids
-                    else None
-                ),
-                runs_24h=(
-                    (stats[found.rule.id].runs if found.rule.id in stats else 0)
-                    if found.rule.id in ids
-                    else None
-                ),
+                failures_24h=stats.get(found.rule.id, {}).get("failures", 0),
+                runs_24h=stats.get(found.rule.id, {}).get("runs", 0),
             )
             for found in visible
         ],

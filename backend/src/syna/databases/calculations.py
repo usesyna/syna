@@ -35,6 +35,7 @@ and rollups take all of them: one that does not fit the values the property
 gives is an ``error`` with the code ``not_applicable``.
 """
 
+import asyncio
 import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -54,6 +55,8 @@ from syna.permissions import Principal
 
 T = PropertyType
 CALCULATION_ROW_LIMIT = 20_000
+# Rows looked at between two chances for other requests to run.
+YIELD_EVERY = 500
 NOT_APPLICABLE = "not_applicable"
 GENERIC = (
     "count",
@@ -254,6 +257,53 @@ def _group_keys(prop: Property, row: RowData) -> set[str | None]:
     return set(stored or []) or {None}
 
 
+async def _breathe(index: int) -> None:
+    """Let other requests run every so often: a calculation is plain Python work."""
+    if index % YIELD_EVERY == YIELD_EVERY - 1:
+        await asyncio.sleep(0)
+
+
+async def _memberships(
+    computer: Computer, prop: Property, groups: Sequence[Mapping[str, Any]], loaded: list[RowData]
+) -> list[list[int]] | None:
+    """For each group, the positions in ``loaded`` of its rows; None when it is too much.
+
+    Each row's groups are read once, and every membership is charged to the budget
+    of the computer, like the cells it computes.
+    """
+    index = {group["key"]: number for number, group in enumerate(groups)}
+    positions: list[list[int]] = [[] for _ in groups]
+    try:
+        for position, row in enumerate(loaded):
+            keys = _group_keys(prop, row)
+            computer.charge(len(keys))
+            for key in keys:
+                number = index.get(key)
+                if number is not None:
+                    positions[number].append(position)
+            await _breathe(position)
+    except FormulaError:
+        return None
+    return positions
+
+
+async def _group_values(
+    computer: Computer, values: list[Any] | None, positions: list[int]
+) -> list[Any] | None:
+    """The values of a group's rows, charged to the budget; None when it is too much."""
+    if values is None:
+        return None
+    try:
+        computer.charge(len(positions) + 1)
+    except FormulaError:
+        return None
+    picked = []
+    for count, position in enumerate(positions):
+        picked.append(values[position])
+        await _breathe(count)
+    return picked
+
+
 async def calculate(
     session: AsyncSession,
     principal: Principal,
@@ -293,21 +343,28 @@ async def calculate(
         loaded = [row_from(record) for record in records]
         computer.remember(loaded)
         await computer.prepare(loaded, schema)
-    # For each group, the positions in ``loaded`` of its rows.
-    positions = [
-        [i for i, row in enumerate(loaded) if group["key"] in _group_keys(compiled.group_prop, row)]
-        for group in groups or []
-    ]
+    # For each group, the positions in ``loaded`` of its rows (None: too much to group).
+    positions: list[list[int]] | None = [[] for _ in groups or []]
+    if groups and compiled.group_prop is not None and not too_many:
+        positions = await _memberships(computer, compiled.group_prop, groups, loaded)
     for prop in props:
         values: list[Any] | None = None
         if not too_many:
             try:
-                values = [await _value(computer, schema, row, prop) for row in loaded]
+                values = []
+                for count, row in enumerate(loaded):
+                    values.append(await _value(computer, schema, row, prop))
+                    await _breathe(count)
             except _Failed:
                 values = None
         function = chosen[prop.id]
         results.append(_result(function, prop, values))
-        for group, rows_of_group in zip(groups or [], positions, strict=True):
-            picked = None if values is None else [values[i] for i in rows_of_group]
+        await asyncio.sleep(0)
+        for number, group in enumerate(groups or []):
+            picked = (
+                None
+                if positions is None
+                else await _group_values(computer, values, positions[number])
+            )
             group["results"].append(_result(function, prop, picked))
     return CalculationResult(total or 0, results, groups)
