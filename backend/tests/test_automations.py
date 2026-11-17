@@ -1,5 +1,6 @@
 """Automation rules: defaults, triggers, actions, the trust model, limits and the API."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -8,10 +9,12 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
+from syna.audit.models import AuditEvent
 from syna.automations import engine, schedule, triggers
 from syna.automations.models import AutomationRule, RunStatus
 from syna.automations.schemas import RuleScheduleTrigger
 from syna.connections import engine as connections_engine
+from syna.connections import service as connections_service
 from syna.connections import tasks as connections_tasks
 from syna.db import SessionLocal
 from syna.jobs import app as jobs_app
@@ -485,6 +488,55 @@ async def test_a_connection_action_skips_what_its_owner_cannot_reach(
         None,
     )
     assert (await load_rule(paused["id"])).paused_at is None
+
+
+async def test_a_connection_action_whose_source_does_not_answer_fails_the_run_once(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The action goes through the connections service: its time limit applies, nothing retries."""
+    from .connection_fakes import item
+    from .test_connections_api import activate
+    from .test_connections_api import create as create_connection
+
+    scenario = install(monkeypatch, Scenario(pages=[[item(1)]]))
+    scenario.action_release = asyncio.Event()  # Never set: the source does not answer.
+    monkeypatch.setattr(connections_service, "ACTION_TIMEOUT_SECONDS", 0.2)
+    await only_defaults(world.acme)
+    connection = await activate(world.admin, await create_connection(world.admin, world.acme))
+    await connections_engine.run_sync(uuid.UUID(connection["id"]), force=True)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Comment",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        conditions={"text_contains": "please follow up"},
+        action={
+            "type": "connection_action",
+            "connection_id": connection["id"],
+            "action": "comment",
+            "inputs": {"item": "1", "text": "{{item.title}}"},
+        },
+    )
+    await note(db, world.admin, world.general, "Call Dana", "Please follow up.")
+    await run_due()
+    await run_due()
+
+    assert scenario.action_started.is_set()
+    assert scenario.actions_run == []
+    [run] = await runs_of(rule["id"])
+    assert (run.status, run.attempts) == (RunStatus.FAILED, 1)
+    assert run.error == (
+        "The connection refused the action: The source did not answer in time. "
+        "Check in the source whether the change was made before trying again."
+    )
+    assert await waiting_jobs() == []
+    audited = await db.scalar(
+        select(AuditEvent).where(
+            AuditEvent.action == "connection.run_action", AuditEvent.outcome == "failure"
+        )
+    )
+    assert audited.details["error_code"] == "source_unavailable"
 
 
 # --- Trust: the owner's access ----------------------------------------------------
