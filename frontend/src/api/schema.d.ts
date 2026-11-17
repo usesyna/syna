@@ -305,6 +305,93 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/imports/{import_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Import
+     * @description The analysis, the progress while it runs, and the report once done.
+     */
+    get: operations['get_import']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /**
+     * Update Import Target
+     * @description Choose another parent page or level before confirming; the audience is computed again.
+     */
+    patch: operations['update_import_target']
+    trace?: never
+  }
+  '/api/v1/imports/{import_id}/cancel': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Cancel Import
+     * @description Drop an import that was not run, with its uploaded archive.
+     */
+    post: operations['cancel_import']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/imports/{import_id}/confirm': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Confirm Import
+     * @description Run the import in the background. A failed import can be confirmed again.
+     */
+    post: operations['confirm_import']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/imports/{import_id}/undo': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Undo Import
+     * @description Move everything the import created to the trash (restorable from there for 30 days).
+     *
+     *     Possible for 7 days after the import finished. Pages created under the
+     *     imported pages since then go with them.
+     */
+    post: operations['undo_import']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/ingest': {
     parameters: {
       query?: never
@@ -589,6 +676,66 @@ export interface paths {
     patch: operations['update_memory_item']
     trace?: never
   }
+  '/api/v1/memory/items/{item_id}/backlinks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Memory Item Backlinks
+     * @description The pages that cite a memory item and that the caller can open.
+     */
+    get: operations['list_memory_item_backlinks']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/items/{item_id}/file': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Memory File
+     * @description The file behind a memory item and the state of its text extraction.
+     */
+    get: operations['get_memory_file']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/memory/items/{item_id}/file/extraction': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Retry Memory File Extraction
+     * @description Extract the text again (editors), for example after a failure or a change of limits.
+     */
+    post: operations['retry_memory_file_extraction']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/memory/items/{item_id}/level': {
     parameters: {
       query?: never
@@ -821,6 +968,26 @@ export interface paths {
     patch: operations['update_page']
     trace?: never
   }
+  '/api/v1/pages/{page_id}/backlinks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Page Backlinks
+     * @description The pages that link to this one and that the caller can open.
+     */
+    get: operations['list_page_backlinks']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/pages/{page_id}/children': {
     parameters: {
       query?: never
@@ -929,6 +1096,31 @@ export interface paths {
      * @description Delete a trashed page and its subtree for good.
      */
     post: operations['purge_page']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/references': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Page References
+     * @description What the page cites and links to, as the caller may see it.
+     *
+     *     A cited item the caller cannot read is a placeholder without title or
+     *     excerpt, and so is a page they cannot open. Editors of the page also get
+     *     how many of the page's readers can read each cited item. References follow
+     *     the content with a delay of a few seconds.
+     */
+    get: operations['get_page_references']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -1060,6 +1252,62 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/projects/{project_id}/files': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Memory Files
+     * @description Files of the project the caller can read, newest first.
+     */
+    get: operations['list_memory_files']
+    put?: never
+    /**
+     * Upload Memory Files
+     * @description Upload files into the memory of a project; their text is extracted in the background.
+     *
+     *     Every file becomes a memory item at the chosen level (within the caller's
+     *     clearance). Files of any type are stored and findable by name; text is
+     *     extracted from PDF, Word, Markdown, plain text, HTML and CSV.
+     */
+    post: operations['upload_memory_files']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/projects/{project_id}/imports': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Imports
+     * @description The caller's imports into the project, newest first.
+     */
+    get: operations['list_imports']
+    put?: never
+    /**
+     * Create Import
+     * @description Upload a Notion export or a zipped Obsidian vault and analyze it. Nothing is created yet.
+     *
+     *     The answer is the dry run: how many pages and attachments, what will be
+     *     skipped or degraded, who will be able to read the result, and earlier
+     *     imports of the same archive. Confirm to run it.
+     */
+    post: operations['create_import']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/projects/{project_id}/members': {
     parameters: {
       query?: never
@@ -1138,6 +1386,52 @@ export interface paths {
      * @description Trashed pages of the project, newest first: one entry per subtree trashed together.
      */
     get: operations['list_trashed_pages']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/references/lookup': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Lookup Reference Targets
+     * @description Memory items and pages whose title contains the text, to insert a citation or a mention.
+     *
+     *     Only what the caller can read, titles starting with the text first. Without
+     *     `workspace_id` or `project_id` it spans every workspace of the caller.
+     */
+    get: operations['lookup_reference_targets']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/search': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Search Memory
+     * @description Search everything the caller can read, in every workspace or the ones given.
+     *
+     *     `mode` is `text` when no embedding model could be used: results then match
+     *     words only. Results depend on the caller's access.
+     */
+    get: operations['search_memory']
     put?: never
     post?: never
     delete?: never
@@ -1450,6 +1744,68 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/search': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Search Workspace
+     * @description Search one workspace. Results depend on the caller's access.
+     */
+    get: operations['search_workspace']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/search/reindex': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Reindex Workspace
+     * @description Rebuild the search index of the workspace in the background.
+     */
+    post: operations['reindex_workspace']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/search/status': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Search Status
+     * @description Whether search understands meaning in this workspace, and how far indexing is.
+     *
+     *     Counts cover the items the caller can read.
+     */
+    get: operations['get_search_status']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/settings': {
     parameters: {
       query?: never
@@ -1709,10 +2065,37 @@ export interface components {
        */
       user_id: string | null
     }
+    /** Body_create_import */
+    Body_create_import: {
+      /** File */
+      file: string
+      /** @description Recognized from the archive when left out. */
+      format?: components['schemas']['ImportFormat'] | null
+      /**
+       * Level Rank
+       * @description Defaults to the parent's level, or the project's.
+       */
+      level_rank?: number | null
+      /**
+       * Parent Page Id
+       * @description A doc page of the project; the root when left out.
+       */
+      parent_page_id?: string | null
+    }
     /** Body_upload_attachment */
     Body_upload_attachment: {
       /** File */
       file: string
+      /**
+       * Level Rank
+       * @description Defaults to the project's default level.
+       */
+      level_rank?: number | null
+    }
+    /** Body_upload_memory_files */
+    Body_upload_memory_files: {
+      /** Files */
+      files: string[]
       /**
        * Level Rank
        * @description Defaults to the project's default level.
@@ -1761,6 +2144,23 @@ export interface components {
       }
     }
     /**
+     * ExtractionState
+     * @enum {string}
+     */
+    ExtractionState: 'queued' | 'done' | 'no_text' | 'unsupported' | 'too_large' | 'failed'
+    /** FacetOut */
+    FacetOut: {
+      /** Count */
+      count: number
+      /**
+       * Label
+       * @description Name of the project or workspace.
+       */
+      label: string | null
+      /** Value */
+      value: string
+    }
+    /**
      * FactOrigin
      * @enum {string}
      */
@@ -1800,6 +2200,30 @@ export interface components {
       /** Unpriced Calls */
       unpriced_calls: number
     }
+    /** FileExtraction */
+    FileExtraction: {
+      /**
+       * Detail
+       * @description Why there is no text, in plain language.
+       */
+      detail: string | null
+      /** Finished At */
+      finished_at: string | null
+      /** Page Count */
+      page_count: number | null
+      /**
+       * Requested At
+       * Format: date-time
+       */
+      requested_at: string
+      /** @description queued, done, no_text (a scan or an empty file), unsupported, too_large or failed. */
+      state: components['schemas']['ExtractionState']
+      /**
+       * Truncated
+       * @description The text was cut at the character limit.
+       */
+      truncated: boolean
+    }
     /** Health */
     Health: {
       /**
@@ -1807,6 +2231,209 @@ export interface components {
        * @constant
        */
       status: 'ok'
+    }
+    /** ImportAnalysis */
+    ImportAnalysis: {
+      /** Attachment Bytes */
+      attachment_bytes: number
+      /**
+       * Attachments
+       * @description Images and files that will be stored.
+       */
+      attachments: number
+      /**
+       * Databases
+       * @description Notion databases, imported as pages holding a table.
+       */
+      databases: number
+      /**
+       * Degraded
+       * @description What will be imported with a loss (a link kept as text, an embed shown as a link).
+       */
+      degraded: components['schemas']['ImportIssue'][]
+      /**
+       * Pages
+       * @description Pages that will be created, the root page included.
+       */
+      pages: number
+      /**
+       * Skipped
+       * @description What will not be imported, and why.
+       */
+      skipped: components['schemas']['ImportIssue'][]
+    }
+    /** ImportCreatedPage */
+    ImportCreatedPage: {
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /** Parent Id */
+      parent_id: string | null
+      /** Title */
+      title: string
+    }
+    /** ImportDuplicate */
+    ImportDuplicate: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Import Id
+       * Format: uuid
+       */
+      import_id: string
+      state: components['schemas']['ImportState']
+    }
+    /**
+     * ImportFormat
+     * @enum {string}
+     */
+    ImportFormat: 'notion' | 'obsidian'
+    /** ImportIssue */
+    ImportIssue: {
+      /**
+       * Path
+       * @description Path of the element inside the archive.
+       */
+      path: string
+      /**
+       * Reason
+       * @description What happened to it, in plain language.
+       */
+      reason: string
+    }
+    /** ImportOut */
+    ImportOut: {
+      analysis: components['schemas']['ImportAnalysis']
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Duplicates
+       * @description Earlier imports of the same archive into this project: importing again creates the pages a second time.
+       */
+      duplicates: components['schemas']['ImportDuplicate'][]
+      /**
+       * Error
+       * @description Why the import failed, in plain language.
+       */
+      error: string | null
+      /** File Name */
+      file_name: string
+      /** Finished At */
+      finished_at: string | null
+      format: components['schemas']['ImportFormat']
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      progress: components['schemas']['ImportProgress'] | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      report: components['schemas']['ImportReport'] | null
+      /** Root Page Id */
+      root_page_id: string | null
+      /** Size Bytes */
+      size_bytes: number
+      /** @description analyzed (waiting for confirmation), queued, running, done, failed, undone or cancelled. */
+      state: components['schemas']['ImportState']
+      target: components['schemas']['ImportTarget']
+      /**
+       * Undo Until
+       * @description Set while the import can be undone.
+       */
+      undo_until: string | null
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /** ImportProgress */
+    ImportProgress: {
+      /** Done */
+      done: number
+      /**
+       * Step
+       * @description queued, reading, pages, attachments or content.
+       */
+      step: string
+      /** Total */
+      total: number
+    }
+    /** ImportReport */
+    ImportReport: {
+      /** Attachment Bytes */
+      attachment_bytes: number
+      /**
+       * Attachments
+       * @description Images and files that will be stored.
+       */
+      attachments: number
+      /** Created */
+      created: components['schemas']['ImportCreatedPage'][]
+      /**
+       * Databases
+       * @description Notion databases, imported as pages holding a table.
+       */
+      databases: number
+      /**
+       * Degraded
+       * @description What will be imported with a loss (a link kept as text, an embed shown as a link).
+       */
+      degraded: components['schemas']['ImportIssue'][]
+      /**
+       * Pages
+       * @description Pages that will be created, the root page included.
+       */
+      pages: number
+      /**
+       * Root Page Id
+       * Format: uuid
+       */
+      root_page_id: string
+      /**
+       * Skipped
+       * @description What will not be imported, and why.
+       */
+      skipped: components['schemas']['ImportIssue'][]
+    }
+    /**
+     * ImportState
+     * @enum {string}
+     */
+    ImportState: 'analyzed' | 'queued' | 'running' | 'done' | 'failed' | 'undone' | 'cancelled'
+    /** ImportTarget */
+    ImportTarget: {
+      /**
+       * Audience
+       * @description How many people will be able to read the imported pages.
+       */
+      audience: number
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Parent Page Id
+       * @description Null: at the root of the project.
+       */
+      parent_page_id: string | null
+    }
+    /** ImportTargetUpdate */
+    ImportTargetUpdate: {
+      /** Level Rank */
+      level_rank?: number | null
+      /** Parent Page Id */
+      parent_page_id?: string | null
     }
     /** IngestBatch */
     IngestBatch: {
@@ -2381,6 +3008,30 @@ export interface components {
      * @enum {string}
      */
     MembershipStatus: 'active' | 'suspended'
+    /** MemoryFileOut */
+    MemoryFileOut: {
+      /**
+       * Attachment Id
+       * @description Download at /attachments/{id}/content; null when the original is gone.
+       */
+      attachment_id: string | null
+      /**
+       * Content Type
+       * @description Recognized from the content.
+       */
+      content_type: string | null
+      extraction: components['schemas']['FileExtraction']
+      /** File Name */
+      file_name: string | null
+      /**
+       * File Type
+       * @description pdf, docx, markdown, html, csv, text, image, archive or other.
+       */
+      file_type: string
+      item: components['schemas']['MemoryItemOut']
+      /** Size Bytes */
+      size_bytes: number | null
+    }
     /** MemoryItemDetail */
     MemoryItemDetail: {
       /**
@@ -2749,6 +3400,37 @@ export interface components {
        */
       user_id: string
     }
+    /**
+     * PageBacklink
+     * @description A page that points at something, among the ones the caller can open.
+     */
+    PageBacklink: {
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      kind: components['schemas']['PageKind']
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /**
+       * Title
+       * @description May be empty: the page is untitled.
+       */
+      title: string
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+    }
     /** PageBreadcrumb */
     PageBreadcrumb: {
       /** Icon */
@@ -2760,6 +3442,34 @@ export interface components {
       id: string
       /** Title */
       title: string
+    }
+    /**
+     * PageCitation
+     * @description A memory item cited by a page, as the caller may see it.
+     *
+     *     ``item`` has no title, excerpt or any other field unless its state is
+     *     ``available``: ``restricted`` stands for an item the caller cannot read
+     *     (render "restricted reference"), ``removed`` for one that no longer exists
+     *     or is in the trash.
+     */
+    PageCitation: {
+      item: components['schemas']['RelatedItem']
+      /**
+       * Item Id
+       * Format: uuid
+       * @description The id written in the document.
+       */
+      item_id: string
+      /**
+       * Page Id
+       * @description Set when the cited item is the mirror of a page: open that page.
+       */
+      page_id: string | null
+      /**
+       * Readers
+       * @description Editors only, available items only: how many of the people who can read this page can also read the item. Fewer than `page_readers` means that some readers of the page will see a restricted reference.
+       */
+      readers: number | null
     }
     /**
      * PageContent
@@ -2856,6 +3566,28 @@ export interface components {
       dry_run?: boolean
       /** Level Rank */
       level_rank: number
+    }
+    /**
+     * PageMention
+     * @description A page linked from a page. Only an ``available`` mention has fields.
+     */
+    PageMention: {
+      /** Icon */
+      icon: string | null
+      kind: components['schemas']['PageKind'] | null
+      /** Level Rank */
+      level_rank: number | null
+      /**
+       * Page Id
+       * Format: uuid
+       * @description The id written in the document.
+       */
+      page_id: string
+      /** Project Id */
+      project_id: string | null
+      state: components['schemas']['ReferenceState']
+      /** Title */
+      title: string | null
     }
     /** PageMove */
     PageMove: {
@@ -2975,6 +3707,18 @@ export interface components {
        * Format: uuid
        */
       workspace_id: string
+    }
+    /** PageReferences */
+    PageReferences: {
+      /** Citations */
+      citations: components['schemas']['PageCitation'][]
+      /** Mentions */
+      mentions: components['schemas']['PageMention'][]
+      /**
+       * Page Readers
+       * @description Editors only: how many people can read this page.
+       */
+      page_readers: number | null
     }
     /** PageRevisionCreate */
     PageRevisionCreate: {
@@ -3190,10 +3934,51 @@ export interface components {
       waiting: number
     }
     /**
+     * ReferenceCandidate
+     * @description A memory item or a page the caller may cite or mention, found by its title.
+     */
+    ReferenceCandidate: {
+      /** Icon */
+      icon: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** @description Memory items only. */
+      item_kind: components['schemas']['MemoryKind'] | null
+      /** Level Rank */
+      level_rank: number
+      /** @description Pages only. */
+      page_kind: components['schemas']['PageKind'] | null
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** @description `memory_item` is inserted as a citation, `page` as a page mention. */
+      target: components['schemas']['ReferenceTarget']
+      /** Title */
+      title: string
+    }
+    /**
      * ReferenceState
      * @enum {string}
      */
     ReferenceState: 'available' | 'restricted' | 'removed'
+    /**
+     * ReferenceTarget
+     * @enum {string}
+     */
+    ReferenceTarget: 'memory_item' | 'page'
+    /** ReindexRequest */
+    ReindexRequest: {
+      /**
+       * Embeddings
+       * @description Also compute every embedding again (costs model usage).
+       */
+      embeddings?: boolean
+    }
     /**
      * RelatedItem
      * @description An item referenced by another one.
@@ -3382,6 +4167,140 @@ export interface components {
      * @enum {string}
      */
     Role: 'owner' | 'admin' | 'editor' | 'viewer'
+    /**
+     * SearchFacetsOut
+     * @description Results per kind, source, project and workspace, over all pages.
+     */
+    SearchFacetsOut: {
+      /** Kinds */
+      kinds: components['schemas']['FacetOut'][]
+      /** Projects */
+      projects: components['schemas']['FacetOut'][]
+      /** Source Types */
+      source_types: components['schemas']['FacetOut'][]
+      /** Workspaces */
+      workspaces: components['schemas']['FacetOut'][]
+    }
+    /** SearchHitOut */
+    SearchHitOut: {
+      /** Author Name */
+      author_name: string | null
+      /**
+       * Chunk Id
+       * Format: uuid
+       */
+      chunk_id: string
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string
+      /** Item Type */
+      item_type: string
+      kind: components['schemas']['MemoryKind']
+      /** Level Rank */
+      level_rank: number
+      /**
+       * Occurred At
+       * Format: date-time
+       */
+      occurred_at: string
+      /** @description Facts only: auto-extracted or written by hand. */
+      origin: components['schemas']['FactOrigin'] | null
+      /**
+       * Page Id
+       * @description Set when the item mirrors a page: open it.
+       */
+      page_id: string | null
+      /**
+       * Private
+       * @description Only the participants of a conversation the caller is part of can read it.
+       */
+      private: boolean
+      /**
+       * Project Id
+       * Format: uuid
+       */
+      project_id: string
+      /** Project Name */
+      project_name: string
+      /** Score */
+      score: number
+      /**
+       * Snippet
+       * @description The best matching passage.
+       */
+      snippet: components['schemas']['SnippetPartOut'][]
+      /** Source Type */
+      source_type: string
+      /** Title */
+      title: string | null
+      /**
+       * Url
+       * @description Link to the item in its source.
+       */
+      url: string | null
+      /** Verified */
+      verified: boolean
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+      /** Workspace Name */
+      workspace_name: string
+    }
+    /**
+     * SearchIndexStatus
+     * @description Indexing of what the caller can read in a workspace.
+     */
+    SearchIndexStatus: {
+      /**
+       * Above Ceiling
+       * @description Above the external processing ceiling: words only.
+       */
+      above_ceiling: number
+      /** Embedded */
+      embedded: number
+      /** Failed */
+      failed: number
+      /**
+       * Last Error
+       * @description Last provider error, for an administrator.
+       */
+      last_error: string | null
+      /** Model */
+      model: string | null
+      /** Not Configured */
+      not_configured: number
+      /** Pending */
+      pending: number
+      /**
+       * Semantic
+       * @description Whether an embedding model is configured for the workspace.
+       * @enum {string}
+       */
+      semantic: 'available' | 'not_configured'
+    }
+    /** SearchPage */
+    SearchPage: {
+      facets: components['schemas']['SearchFacetsOut']
+      /** Hits */
+      hits: components['schemas']['SearchHitOut'][]
+      /**
+       * Mode
+       * @description hybrid: words and meaning; text: words only (no embedding model available).
+       * @enum {string}
+       */
+      mode: 'hybrid' | 'text'
+      /** Next Cursor */
+      next_cursor: string | null
+      /**
+       * Notice
+       * @description Why the search used words only: no_model or provider_error.
+       */
+      notice: ('no_model' | 'provider_error') | null
+    }
     /** SessionOut */
     SessionOut: {
       /**
@@ -3422,6 +4341,16 @@ export interface components {
        * @description From SYNA_SETUP_TOKEN, the API log at startup or `syna admin setup-token`.
        */
       setup_token: string
+    }
+    /**
+     * SnippetPartOut
+     * @description Plain text: render it as text, emphasising the parts that match.
+     */
+    SnippetPartOut: {
+      /** Match */
+      match: boolean
+      /** Text */
+      text: string
     }
     /** StorageUsage */
     StorageUsage: {
@@ -4594,6 +5523,246 @@ export interface operations {
       }
     }
   }
+  get_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_import_target: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ImportTargetUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  cancel_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  confirm_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  undo_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        import_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   ingest_item: {
     parameters: {
       query?: never
@@ -5443,6 +6612,135 @@ export interface operations {
       }
     }
   }
+  list_memory_item_backlinks: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageBacklink'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_memory_file: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MemoryFileOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  retry_memory_file_extraction: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        item_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MemoryFileOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   change_memory_item_level: {
     parameters: {
       query?: never
@@ -6076,6 +7374,46 @@ export interface operations {
       }
     }
   }
+  list_page_backlinks: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageBacklink'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_page_children: {
     parameters: {
       query?: never
@@ -6344,6 +7682,46 @@ export interface operations {
       }
       /** @description The caller is not allowed to do this. */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_page_references: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PageReferences']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
         headers: {
           [name: string]: unknown
         }
@@ -6844,6 +8222,248 @@ export interface operations {
       }
     }
   }
+  list_memory_files: {
+    parameters: {
+      query?: {
+        limit?: number
+      }
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MemoryFileOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  upload_memory_files: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['Body_upload_memory_files']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['MemoryFileOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_imports: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ImportOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_import: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        project_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['Body_create_import']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ImportOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   list_project_members: {
     parameters: {
       query?: never
@@ -7253,6 +8873,111 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  lookup_reference_targets: {
+    parameters: {
+      query: {
+        /** @description Part of a title. */
+        q: string
+        workspace_id?: string | null
+        project_id?: string | null
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReferenceCandidate'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  search_memory: {
+    parameters: {
+      query: {
+        /** @description What to look for. Quotes, -word and or work as on the web. */
+        q: string
+        /** @description Only these projects. */
+        project_id?: string[] | null
+        /** @description Only these kinds. */
+        kind?: components['schemas']['MemoryKind'][]
+        /** @description Only these sources (github, jira, manual, page...). */
+        source_type?: string[]
+        connection_id?: string | null
+        /** @description Author name in the source, any case. */
+        author?: string | null
+        author_user_id?: string | null
+        /** @description Happened at or after. */
+        since?: string | null
+        /** @description Happened before. */
+        until?: string | null
+        /** @description Only facts confirmed by a person. */
+        verified?: boolean
+        cursor?: string | null
+        limit?: number
+        /** @description Only these workspaces; by default every workspace of the caller. */
+        workspace_id?: string[] | null
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SearchPage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
         headers: {
           [name: string]: unknown
         }
@@ -8620,6 +10345,205 @@ export interface operations {
       }
       /** @description The request conflicts with the current state. */
       409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  search_workspace: {
+    parameters: {
+      query: {
+        /** @description What to look for. Quotes, -word and or work as on the web. */
+        q: string
+        /** @description Only these projects. */
+        project_id?: string[] | null
+        /** @description Only these kinds. */
+        kind?: components['schemas']['MemoryKind'][]
+        /** @description Only these sources (github, jira, manual, page...). */
+        source_type?: string[]
+        connection_id?: string | null
+        /** @description Author name in the source, any case. */
+        author?: string | null
+        author_user_id?: string | null
+        /** @description Happened at or after. */
+        since?: string | null
+        /** @description Happened before. */
+        until?: string | null
+        /** @description Only facts confirmed by a person. */
+        verified?: boolean
+        cursor?: string | null
+        limit?: number
+      }
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SearchPage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  reindex_workspace: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReindexRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': unknown
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_search_status: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SearchIndexStatus']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
         headers: {
           [name: string]: unknown
         }
