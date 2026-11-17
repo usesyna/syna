@@ -28,7 +28,7 @@ import contextlib
 import logging
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from urllib.parse import urlsplit
 
 from fastapi import WebSocket, status
@@ -88,6 +88,10 @@ class _Denied(Exception):
         self.code = code
 
 
+# What an ``authorize`` function raises to refuse a connection with a close code.
+Denied = _Denied
+
+
 class Connection:
     """A client of a room."""
 
@@ -99,6 +103,7 @@ class Connection:
         # Awareness client ids announced through this connection, removed when it closes.
         self.awareness_clients: set[int] = set()
         self.close_code: int | None = None
+        self.close_reason: str | None = None
         # Wakes the watcher: to close the connection, or to check access again now.
         self.wake = asyncio.Event()
 
@@ -111,14 +116,19 @@ class Connection:
             # The client reconnects and synchronizes again from its own state.
             self.close(status.WS_1013_TRY_AGAIN_LATER)
 
-    def close(self, code: int) -> None:
+    def close(self, code: int, reason: str | None = None) -> None:
         if self.close_code is None:
             self.close_code = code
+            self.close_reason = reason
         self.wake.set()
 
 
 class Room:
-    """The live document of a page and the clients connected to it."""
+    """The live document of a page and the clients connected to it.
+
+    Other kinds of content (see ``syna.whiteboards``) subclass it and override
+    :meth:`persist`; the manager that owns the room is set when it opens.
+    """
 
     def __init__(self, page_id: uuid.UUID, kind: PageKind, state: bytes | None, version: int):
         self.page_id = page_id
@@ -135,6 +145,7 @@ class Room:
         self._changed_at = 0.0
         self._dirty_since = 0.0
         self._autosave: asyncio.Task[None] | None = None
+        self.manager: RoomManager = rooms
         self.awareness = Awareness(self.doc)
         # The server is not a participant.
         self.awareness.set_local_state(None)
@@ -238,7 +249,7 @@ class Room:
             await asyncio.sleep(wait - time.monotonic())
         self._autosave = None
         await self.save()
-        await rooms.evict_if_idle(self)
+        await self.manager.evict_if_idle(self)
 
     async def save(self) -> None:
         """Store the pending changes. A failure is logged and tried again later."""
@@ -256,21 +267,8 @@ class Room:
         if not self.dirty and restored_from_id is None:
             return self.version
         self.dirty = False
-        state = self.doc.get_update()
-        # Other kinds of page lay out their document on their own: nothing to derive yet.
-        text, snapshot = document.derive(self.doc) if self.kind is PageKind.DOC else ("", None)
         try:
-            async with SessionLocal() as session:
-                version = await service.store_content(
-                    session,
-                    self.page_id,
-                    state=state,
-                    text=text,
-                    snapshot=snapshot,
-                    editor_id=self.last_editor_id,
-                    restored_from_id=restored_from_id,
-                )
-                await session.commit()
+            version = await self.persist(self.doc.get_update(), restored_from_id)
         except BaseException:
             self.dirty = True
             raise
@@ -278,6 +276,23 @@ class Room:
             self.disconnect(CLOSE_FORBIDDEN)
             raise PageGone(self.page_id)
         self.version = version
+        return version
+
+    async def persist(self, state: bytes, restored_from_id: uuid.UUID | None) -> int | None:
+        """Write the document to the database; returns its new version, None when it is gone."""
+        # Other kinds of page lay out their document on their own: nothing to derive yet.
+        text, snapshot = document.derive(self.doc) if self.kind is PageKind.DOC else ("", None)
+        async with SessionLocal() as session:
+            version = await service.store_content(
+                session,
+                self.page_id,
+                state=state,
+                text=text,
+                snapshot=snapshot,
+                editor_id=self.last_editor_id,
+                restored_from_id=restored_from_id,
+            )
+            await session.commit()
         return version
 
     async def settle(self) -> None:
@@ -289,7 +304,7 @@ class Room:
 
 
 class RoomManager:
-    """The rooms of this process."""
+    """The rooms of this process. Subclasses override :meth:`_load` for other content."""
 
     def __init__(self) -> None:
         self._rooms: dict[uuid.UUID, Room] = {}
@@ -306,6 +321,7 @@ class RoomManager:
             room = self._rooms.get(page_id)
             if room is None:
                 room = self._rooms[page_id] = await self._load(page_id)
+                room.manager = self
             room.users += 1
         try:
             yield room
@@ -408,6 +424,9 @@ def _origin_allowed(websocket: WebSocket) -> bool:
     return origin in allowed or urlsplit(origin).netloc == websocket.headers.get("host")
 
 
+type Authorize = Callable[[str | None, uuid.UUID], Awaitable[tuple[uuid.UUID, bool]]]
+
+
 async def _authorize(token: str | None, page_id: uuid.UUID) -> tuple[uuid.UUID, bool]:
     """The user behind the session cookie and whether they may edit the page."""
     async with SessionLocal() as session:
@@ -441,7 +460,9 @@ async def _send(connection: Connection) -> None:
         await connection.websocket.send_bytes(await connection.outbox.get())
 
 
-async def _watch(connection: Connection, token: str | None, page_id: uuid.UUID) -> None:
+async def _watch(
+    connection: Connection, token: str | None, page_id: uuid.UUID, authorize: Authorize
+) -> None:
     """Return when the connection must be closed: asked to, or the access is gone."""
     while connection.close_code is None:
         with contextlib.suppress(TimeoutError):
@@ -450,7 +471,7 @@ async def _watch(connection: Connection, token: str | None, page_id: uuid.UUID) 
         if connection.close_code is not None:
             return
         try:
-            _, connection.can_write = await _authorize(token, page_id)
+            _, connection.can_write = await authorize(token, page_id)
         except _Denied as denied:
             connection.close_code = denied.code
         except (SQLAlchemyError, OSError):
@@ -459,8 +480,21 @@ async def _watch(connection: Connection, token: str | None, page_id: uuid.UUID) 
             connection.close_code = status.WS_1011_INTERNAL_ERROR
 
 
-async def serve(websocket: WebSocket, page_id: uuid.UUID) -> None:
-    """Run the collaboration session of one client on one page."""
+async def serve(
+    websocket: WebSocket,
+    page_id: uuid.UUID,
+    *,
+    manager: RoomManager | None = None,
+    authorize: Authorize | None = None,
+) -> None:
+    """Run the collaboration session of one client on one page.
+
+    Another kind of content passes its own room ``manager`` and ``authorize``
+    (session token and content id to the user and whether they may edit; it
+    raises :class:`Denied` with the close code).
+    """
+    manager = manager or rooms
+    authorize = authorize or _authorize
     if not _origin_allowed(websocket):
         await websocket.close(status.WS_1008_POLICY_VIOLATION)
         return
@@ -468,18 +502,18 @@ async def serve(websocket: WebSocket, page_id: uuid.UUID) -> None:
     await websocket.accept()
     token = websocket.cookies.get(SESSION_COOKIE)
     try:
-        user_id, can_write = await _authorize(token, page_id)
+        user_id, can_write = await authorize(token, page_id)
     except _Denied as denied:
         await websocket.close(denied.code)
         return
     connection = Connection(websocket, user_id, can_write)
     try:
-        async with rooms.open(page_id) as room:
+        async with manager.open(page_id) as room:
             room.join(connection)
             tasks = [
                 asyncio.create_task(_receive(connection, room)),
                 asyncio.create_task(_send(connection)),
-                asyncio.create_task(_watch(connection, token, page_id)),
+                asyncio.create_task(_watch(connection, token, page_id, authorize)),
             ]
             try:
                 await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -493,4 +527,6 @@ async def serve(websocket: WebSocket, page_id: uuid.UUID) -> None:
     connected = WebSocketState.CONNECTED
     if websocket.application_state is connected and websocket.client_state is connected:
         with contextlib.suppress(RuntimeError, OSError):
-            await websocket.close(connection.close_code or status.WS_1000_NORMAL_CLOSURE)
+            await websocket.close(
+                connection.close_code or status.WS_1000_NORMAL_CLOSURE, connection.close_reason
+            )
