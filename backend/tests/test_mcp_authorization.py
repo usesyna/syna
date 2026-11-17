@@ -6,13 +6,14 @@ the person's membership, clearance or projects, the level of what was read)
 stops it: nothing is written, stored, broadcast or returned.
 """
 
+import asyncio
 import dataclasses
 import uuid
 from collections.abc import Awaitable, Callable
 
 import pytest
 from mcp.shared.exceptions import MCPError
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import PersonalAccessToken
@@ -227,3 +228,69 @@ async def test_a_resource_read_returns_nothing_to_a_token_revoked_while_it_ran(
         with pytest.raises(MCPError) as raised:
             await client.read_resource(f"syna://page/{page['id']}")
     assert SECRET not in str(raised.value)
+
+
+# --- Time ------------------------------------------------------------------------
+
+
+async def _expire_now(token_id: str) -> None:
+    """The token reaches its expiry now, by the clock: later than the call's transaction began."""
+    await _set(
+        PersonalAccessToken,
+        PersonalAccessToken.id == uuid.UUID(token_id),
+        expires_at=func.clock_timestamp(),
+    )
+
+
+async def test_a_token_expiring_while_a_read_runs_gets_nothing(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The transaction of the call began before the expiry: the clock, not that start,
+    tells whether the token still authenticates."""
+    page = await _page(api, world, level_rank=0)
+    _, created = await api.token(world.editor)
+    spec = tools.TOOLS["get_page"]
+
+    async def then_expired(call, args):
+        outcome = await spec.handler(call, args)
+        await _expire_now(created["id"])
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, "get_page", dataclasses.replace(spec, handler=then_expired))
+    async with connect(created["token"]) as client:
+        # The client knows the tools before the token goes.
+        await client.list_tools()
+        late = await call(client, "get_page", id=page["id"])
+
+    assert late.error["code"] == "auth.token_revoked"
+    assert SECRET not in late.dump()
+
+
+async def test_a_token_expiring_while_a_write_waits_for_its_room_stores_nothing(
+    api: Api, world: World, db: AsyncSession
+) -> None:
+    """Someone's edits hold the page's room while the agent's write waits for it; the
+    token expires during the wait: the write is checked again once it has the room."""
+    page = await _page(api, world, level_rank=0)
+    page_id = uuid.UUID(page["id"])
+    _, created = await api.token(world.editor)
+    async with connect(created["token"]) as client:
+        await client.list_tools()
+        async with rooms.open(page_id) as room, room.lock:
+            write = asyncio.create_task(
+                call(client, "update_page", id=page["id"], markdown="Late", mode="append")
+            )
+            for _ in range(500):
+                if write.done() or room.lock._waiters:
+                    break
+                await asyncio.sleep(0.01)
+            assert not write.done()
+            await _expire_now(created["id"])
+        late = await write
+
+    assert late.error["code"] == "auth.token_revoked"
+    await rooms.flush(page_id)
+    text, version = (
+        await db.execute(select(Page.content_text, Page.version).where(Page.id == page_id))
+    ).one()
+    assert (text, version) == (f"The {SECRET} plan.", page["version"])

@@ -186,7 +186,10 @@ async def principal_of_user(session: AsyncSession, user_id: uuid.UUID) -> Princi
 
 
 def _valid_token() -> Select:
-    """The tokens that authenticate now, with what their principal needs of the owner."""
+    """The tokens that authenticate now, with what their principal needs of the owner.
+
+    Expiry is compared with the clock at the moment of the check, never with the start of
+    the transaction (``now()``): a call that waited must not outlive its token."""
     return (
         select(
             PersonalAccessToken,
@@ -197,7 +200,7 @@ def _valid_token() -> Select:
         .where(
             or_(
                 PersonalAccessToken.expires_at.is_(None),
-                PersonalAccessToken.expires_at > func.now(),
+                PersonalAccessToken.expires_at > func.clock_timestamp(),
             ),
             User.is_active,
         )
@@ -259,7 +262,7 @@ async def still_valid(session: AsyncSession, principal: Principal) -> bool:
 
     For work that outlasts the moment its request was authenticated (a model
     answering): a revoked token, an ended session or a deactivated account
-    stops it before it hands anything further out.
+    stops it before it hands anything further out. Expiry is compared with the clock.
     """
     if principal.token_id is not None:
         stmt = (
@@ -270,7 +273,7 @@ async def still_valid(session: AsyncSession, principal: Principal) -> bool:
                 PersonalAccessToken.user_id == principal.user_id,
                 or_(
                     PersonalAccessToken.expires_at.is_(None),
-                    PersonalAccessToken.expires_at > func.now(),
+                    PersonalAccessToken.expires_at > func.clock_timestamp(),
                 ),
             )
         )
@@ -281,7 +284,7 @@ async def still_valid(session: AsyncSession, principal: Principal) -> bool:
             .where(
                 UserSession.id == principal.session_id,
                 UserSession.user_id == principal.user_id,
-                UserSession.expires_at > func.now(),
+                UserSession.expires_at > func.clock_timestamp(),
             )
         )
     else:
