@@ -3,11 +3,14 @@
 import uuid
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audiences import service as audiences
+from syna.messaging.integration_models import Bot
 from syna.messaging.models import Conversation
 
+from .bot_support import install_bot
 from .conftest import Actor, Api, Streams, World
 from .messaging import create_channel, history, join, my_conversations, open_direct, post
 from .test_guests import invite_guest
@@ -236,3 +239,32 @@ async def test_a_guest_adds_only_people_they_share_a_conversation_with(
         f"/conversations/{group['id']}/members/{world.admin.id}", json={"confirm_widening": True}
     )
     assert allowed.status_code == 200, allowed.text
+
+
+async def test_a_guest_joins_a_group_by_the_rule_of_guests_and_a_bot_never(
+    api: Api, world: World, peer: Actor, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.admin, world.general, "project-x")
+    await join(world.editor, channel)
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    group = await group_of(world, peer)
+
+    # What was said goes to someone outside the company: only who may bring guests in adds one.
+    refused = await add(world.editor, group, guest, expect=403)
+    assert refused["code"] == "guest.not_allowed_for_you"
+    client, _ = await api.token(world.admin, include_conversations=True)
+    by_token = await client.put(
+        f"/conversations/{group['id']}/members/{guest.id}", json={"confirm_widening": True}
+    )
+    assert (by_token.status_code, by_token.json()["code"]) == (403, "auth.session_required")
+    await add(world.admin, group, guest)
+
+    bot = await install_bot(world.admin, world.acme)
+    account = await db.scalar(select(Bot.user_id).where(Bot.id == uuid.UUID(bot["id"])))
+    as_person = await world.admin.client.put(
+        f"/conversations/{group['id']}/members/{account}", json={"confirm_widening": True}
+    )
+    assert (as_person.status_code, as_person.json()["code"]) == (
+        404,
+        "conversation.participant_not_found",
+    )

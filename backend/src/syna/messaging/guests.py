@@ -180,6 +180,15 @@ async def ensure_can_add(
     )
 
 
+async def ensure_can_bring_to_group(session: AsyncSession, access: ConversationAccess) -> None:
+    """A guest joins a group conversation as one joins a channel: brought in by someone the
+    workspace setting ``guests`` allows (a group has no managers). Everything already said
+    goes to someone outside the company; the caller has checked the browser session."""
+    await _ensure_can_bring_guests(
+        session, access.conversation.workspace_id, access.user_id, manages=False
+    )
+
+
 # --- Invitations -------------------------------------------------------------
 
 

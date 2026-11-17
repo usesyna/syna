@@ -1112,6 +1112,8 @@ async def _add_participant(
             "conversation.participant_not_found",
             "Someone is not an active member of this workspace",
         )
+    if await guests.is_guest(session, conversation.workspace_id, user_id):
+        await guests.ensure_can_bring_to_group(session, access)
     if len(people | {user_id}) > MAX_DIRECT_PARTICIPANTS:
         raise _unprocessable(
             "too_many_participants",
