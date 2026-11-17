@@ -37,7 +37,7 @@ export function MyCommentsPage() {
   const workspace = useCurrentWorkspace()
   usePageTitle(t('mine.title'))
   const mine = useMyThreads(workspace.id)
-  const threads = (mine.data ?? []).filter((thread) => thread.target_type === 'page')
+  const threads = (mine.data?.items ?? []).filter((thread) => thread.target_type === 'page')
 
   return (
     <Page title={t('mine.title')} lead={t('mine.lead')}>
