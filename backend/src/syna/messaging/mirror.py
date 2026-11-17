@@ -56,8 +56,8 @@ from syna.memory.content import Author, SourceItem
 from syna.memory.errors import RuleViolation
 from syna.memory.models import MemoryItem
 from syna.messaging.models import Conversation, ConversationKind, Message
-from syna.messaging.references import mentioned_users, parse_mentions, with_names
-from syna.workspaces.models import Project, Workspace
+from syna.messaging.references import mentioned_users, with_names
+from syna.workspaces.models import Project, Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
 
 __all__ = ["MIRROR_DELAY", "SOURCE_TYPE", "SYNC_TASK", "enqueue", "sync_step"]
@@ -215,29 +215,55 @@ class _Line:
     author_id: uuid.UUID | None
     body: str
     created_at: datetime
+    # The references the message kept when it was written (``Message.mentions``).
+    mentions: list[dict]
 
 
-async def _transcript(session: AsyncSession, lines: list[_Line]) -> str:
+async def _transcript(session: AsyncSession, conversation: Conversation, lines: list[_Line]) -> str:
     """The messages as Markdown, with the names of their authors and of the people
     mentioned. Other references stay as written: a title is never copied here."""
-    people = {line.author_id for line in lines if line.author_id is not None}
-    for line in lines:
-        people |= mentioned_users(parse_mentions(line.body))
+    authors = {line.author_id for line in lines if line.author_id is not None}
     names = dict(
-        (await session.execute(select(User.id, User.name).where(User.id.in_(people)))).all()
+        (await session.execute(select(User.id, User.name).where(User.id.in_(authors)))).all()
     )
+    mentioned = await _mentioned_names(
+        session, conversation, set().union(*(mentioned_users(line.mentions) for line in lines))
+    )
+
+    def text(line: _Line) -> str:
+        # Only the people the message mentioned in its workspace are named: any other
+        # reference to a person reads the same, whether that person exists or not.
+        kept = mentioned_users(line.mentions)
+        return with_names(line.body, {k: v for k, v in mentioned.items() if k in kept})
 
     return "\n\n".join(
         f"**{names.get(line.author_id, 'Someone')}** "
-        f"({line.created_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC):\n{with_names(line.body, names)}"
+        f"({line.created_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC):\n{text(line)}"
         for line in lines
     )
+
+
+async def _mentioned_names(
+    session: AsyncSession, conversation: Conversation, user_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """The names of these people, among the members of the workspace of the conversation."""
+    if not user_ids:
+        return {}
+    rows = await session.execute(
+        select(User.id, User.name)
+        .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+        .where(
+            WorkspaceMember.workspace_id == conversation.workspace_id,
+            User.id.in_(user_ids),
+        )
+    )
+    return dict(rows.all())
 
 
 def _live(conversation_id: uuid.UUID):
     """The messages of a conversation that have text to mirror."""
     return (
-        select(Message.id, Message.author_id, Message.body, Message.created_at)
+        select(Message.id, Message.author_id, Message.body, Message.created_at, Message.mentions)
         .where(
             Message.conversation_id == conversation_id,
             Message.deleted_at.is_(None),
@@ -282,7 +308,7 @@ async def _write(
             external_id=external_id,
             type="thread" if author else "messages",
             title=title,
-            body=await _transcript(session, lines),
+            body=await _transcript(session, conversation, lines),
             author=Author(name=name, external_id=str(first.author_id)) if name else None,
             created_at=first.created_at,
             metadata={"conversation_id": str(conversation.id), "message_id": str(first.id)},

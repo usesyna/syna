@@ -177,6 +177,24 @@ async def test_a_thread_is_one_item_and_the_rest_of_a_day_another(
     )
 
 
+async def test_only_people_the_message_mentioned_in_its_workspace_are_named(
+    world: World, peer: Actor, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.editor, world.general, "Launch")
+    stranger, nobody = world.outsider.id, uuid.uuid4()
+    await post(
+        world.editor,
+        channel,
+        f"for {mention(peer)}, [[user:{stranger}]] and [[user:{nobody}]] [[channel:{nobody}]]",
+    )
+
+    await mirror_now(channel)
+
+    body = (await items(db, channel))["day"].body
+    assert f"for @Peer, @someone and @someone [[channel:{nobody}]]" in body
+    assert "Outsider" not in body
+
+
 async def test_a_mirrored_item_follows_its_conversation_only(
     world: World, db: AsyncSession
 ) -> None:
