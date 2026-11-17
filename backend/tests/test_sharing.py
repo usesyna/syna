@@ -21,6 +21,7 @@ from syna.audit.models import AuditEvent
 from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.pages import document, service
+from syna.pages.models import Page
 from syna.sharing import service as sharing
 from syna.sharing.limits import public_limiter
 from syna.sharing.models import PublicLink
@@ -755,6 +756,123 @@ async def test_a_confirmation_publishes_only_the_preview_it_sends_back(
     taken = await change(world.editor, root["id"], resume=True, confirm=True)
     assert taken["link"]["confirmed_by"]["id"] == str(world.editor.id)
     assert (await read(anonymous, token)).status_code == 200
+
+
+def page_titles(response: Response) -> list[str]:
+    return [p["title"] for p in response.json()["pages"]]
+
+
+def file_urls(response: Response) -> list[str]:
+    blocks = response.json()["content"]["content"][0]["content"]
+    return [b["content"][0]["attrs"]["url"] for b in blocks if b["content"][0]["type"] == "image"]
+
+
+async def move(actor: Actor, page_id: str, **body) -> None:
+    response = await actor.client.post(f"/pages/{page_id}/move", json=body)
+    assert response.status_code == 200, response.text
+
+
+async def test_confirmed_pages_that_leave_the_link_need_a_new_confirmation(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Root", level_rank=10)
+    children = {
+        name: await page(world.owner, world.general, name, parent_id=root["id"], level_rank=10)
+        for name in ("Moved", "Raised", "Trashed")
+    }
+    token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
+    assert page_titles(await read(anonymous, token)) == ["Root", "Moved", "Raised", "Trashed"]
+
+    # Out of the shared subtree within the project, edited privately, then back.
+    await move(world.owner, children["Moved"]["id"], parent_id=None)
+    await store(children["Moved"]["id"], paragraph(t("Private draft")))
+    await move(world.owner, children["Moved"]["id"], parent_id=root["id"])
+    # Above the shared page, then down again.
+    await level(world.owner, children["Raised"]["id"], 20)
+    await level(world.owner, children["Raised"]["id"], 10)
+    # Trashed, then restored.
+    assert (
+        await world.owner.client.delete(f"/pages/{children['Trashed']['id']}")
+    ).status_code == 204
+    restored = await world.owner.client.post(f"/pages/{children['Trashed']['id']}/restore")
+    assert restored.status_code == 200, restored.text
+
+    assert page_titles(await read(anonymous, token)) == ["Root"]
+    for child in children.values():
+        await assert_gone(anonymous, token, f"/pages/{child['id']}")
+    link = (await state(world.editor, root["id"]))["link"]
+    assert (link["status"], link["pending_subpages"]) == ("active", 3)
+
+    # Confirmed again; then the shared page goes below its sub-pages and back up.
+    await change(world.editor, root["id"], resume=True, confirm=True)
+    assert len(page_titles(await read(anonymous, token))) == 4
+    await level(world.owner, root["id"], 0)
+    await level(world.owner, root["id"], 10)
+    assert page_titles(await read(anonymous, token)) == ["Root"]
+
+
+async def test_confirmed_files_that_leave_the_link_need_a_new_confirmation(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    root = await page(world.owner, world.general, "Root", level_rank=10)
+    uploaded = await world.owner.client.post(
+        f"/projects/{world.general}/files",
+        files=[("files", ("notes.png", b"\x89PNG notes", "image/png"))],
+        data={"level_rank": "10"},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    [memory_file] = uploaded.json()
+    item_id, raised = memory_file["item"]["id"], memory_file["attachment_id"]
+    kept = await upload(world.owner, world.general, 10, "kept.png")
+    removed = await upload(world.owner, world.general, 10, "removed.png")
+    files = (raised, kept, removed)
+    await store(root["id"], *(image(attachment_url(file)) for file in files))
+    token = (await publish(world.editor, root["id"]))["link"]["token"]
+    for file in files:
+        assert (await read(anonymous, token, f"/attachments/{file}")).status_code == 200
+
+    # The file of a memory item raised above the link, then lowered again.
+    item_level = f"/memory/items/{item_id}/level"
+    up = await world.owner.client.put(item_level, json={"level_rank": 20})
+    assert up.status_code == 200, up.text
+    down = await world.owner.client.put(item_level, json={"level_rank": 10, "lowering": True})
+    assert down.status_code == 200, down.text
+    # A file taken out of the page, then put back.
+    await store(root["id"], image(attachment_url(raised)), image(attachment_url(kept)))
+    await store(root["id"], *(image(attachment_url(file)) for file in files))
+
+    assert (await read(anonymous, token, f"/attachments/{kept}")).status_code == 200
+    await assert_gone(anonymous, token, f"/attachments/{raised}")
+    await assert_gone(anonymous, token, f"/attachments/{removed}")
+    assert file_urls(await read(anonymous, token)) == [
+        "",
+        f"/api/v1/public/shares/{token}/attachments/{kept}",
+        "",
+    ]
+    assert (await state(world.editor, root["id"]))["link"]["pending_attachments"] == 2
+
+
+async def test_a_view_withdraws_what_it_finds_no_longer_qualifying(
+    db: AsyncSession, world: World, anonymous: AsyncClient
+) -> None:
+    """The safety net for a change that reached no event."""
+    await allow(world)
+    root = await page(world.owner, world.general, "Root", level_rank=10)
+    child = await page(world.owner, world.general, "Child", parent_id=root["id"], level_rank=10)
+    token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
+    child_id = uuid.UUID(child["id"])
+
+    await db.execute(update(Page).where(Page.id == child_id).values(parent_id=None))
+    await db.commit()
+    assert page_titles(await read(anonymous, token)) == ["Root"]
+    await db.execute(
+        update(Page).where(Page.id == child_id).values(parent_id=uuid.UUID(root["id"]))
+    )
+    await db.commit()
+    assert page_titles(await read(anonymous, token)) == ["Root"]
+    assert (await state(world.editor, root["id"]))["link"]["pending_subpages"] == 1
 
 
 @pytest.mark.parametrize("how", ["raise", "trash", "move", "setting"])
