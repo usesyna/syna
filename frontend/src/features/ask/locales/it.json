@@ -8,6 +8,7 @@
     "shortcut": "Premi {{keys}} ovunque in Syna per tornare qui."
   },
   "composer": {
+    "stopShort": "Ferma",
     "label": "La tua domanda",
     "placeholder": "Fai una domanda…",
     "followUp": "Fai un'altra domanda…",
@@ -124,6 +125,10 @@
     "minutes_other": "{{count}} minuti"
   },
   "list": {
+    "today": "Oggi",
+    "yesterday": "Ieri",
+    "show": "Conversazioni",
+    "hide": "Nascondi le conversazioni",
     "title": "Conversazioni",
     "new": "Nuova domanda",
     "search": "Cerca per titolo",

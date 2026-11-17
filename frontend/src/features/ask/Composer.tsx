@@ -24,7 +24,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
-import { Kbd } from '@/components/ui/Kbd'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
@@ -73,21 +72,24 @@ export function Composer({
   return (
     <div>
       {notice ? (
-        <p role="alert" className="mb-2 flex items-start gap-2 px-1 text-sm text-warning-text">
+        <p
+          role="alert"
+          className="glass mb-2 flex items-start gap-2 rounded-lg px-3 py-2 text-sm text-warning-text"
+        >
           {notice.kind === 'rate'
             ? t('rate.body', { time: formatWait(waiting ?? 0, t) })
             : errorMessage(notice.error)}
         </p>
       ) : null}
+      {/* A floating glass bar: the thread scrolls under it. */}
       <form
         onSubmit={(event) => {
           event.preventDefault()
           if (!busy && !empty && !blocked) onSubmit()
         }}
         className={cn(
-          'rounded-md border border-border-control bg-surface shadow-control',
-          'transition-[border-color,box-shadow] duration-(--duration-fast) ease-out',
-          'focus-within:border-focus focus-within:ring-3 focus-within:ring-focus-soft',
+          'glass rounded-xl p-1.5',
+          'transition-[border-color] duration-(--duration-fast) ease-out focus-within:border-focus',
         )}
       >
         <label htmlFor="ask-question" className="sr-only">
@@ -116,9 +118,9 @@ export function Composer({
               onStop()
             }
           }}
-          className="block max-h-60 min-h-13 w-full resize-none bg-transparent px-3.5 pt-3 text-md leading-normal caret-accent outline-none field-sizing-content placeholder:text-fg-subtle"
+          className="block max-h-60 min-h-11 w-full resize-none bg-transparent px-2.5 pt-2.5 text-md leading-normal outline-none field-sizing-content placeholder:text-fg-subtle"
         />
-        <div className="flex items-center gap-1.5 p-1.5 pl-2">
+        <div className="flex items-center gap-1.5 pt-1">
           {scope}
           <Tooltip content={t('composer.sourcesOnlyHelp')}>
             <Chip
@@ -133,15 +135,30 @@ export function Composer({
               {t('composer.sourcesOnly')}
             </Chip>
           </Tooltip>
+          <p
+            id="ask-composer-help"
+            className="ml-auto min-w-0 truncate px-1 text-xs text-fg-subtle max-md:sr-only"
+          >
+            {sourcesOnly ? t('composer.sourcesOnlyOn') : t('composer.honest')}
+            <span className="sr-only">
+              {' '}
+              ↵ {t('composer.keySend')}, ⇧↵ {t('composer.keyNewline')}
+              {onEditLast ? `, ↑ ${t('composer.keyEdit')}` : null}
+            </span>
+          </p>
           {busy ? (
-            <IconButton
-              label={t('composer.stop')}
-              shortcut="esc"
-              variant="secondary"
-              icon={<Square aria-hidden className="size-3 fill-current" />}
-              onClick={onStop}
-              className="ml-auto"
-            />
+            // Quiet on purpose: the answer is what matters while it is written.
+            <Tooltip content={t('composer.stop')} shortcut="esc">
+              <button
+                type="button"
+                aria-label={t('composer.stop')}
+                onClick={onStop}
+                className="press inline-flex h-(--control-sm) shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-2 text-xs font-medium text-fg-muted transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover hover:text-fg focus-visible:shadow-focus focus-visible:outline-none max-md:ml-auto"
+              >
+                <Square aria-hidden className="size-2.5 fill-current" />
+                {t('composer.stopShort')}
+              </button>
+            </Tooltip>
           ) : (
             <IconButton
               type="submit"
@@ -150,26 +167,11 @@ export function Composer({
               shortcut="↵"
               icon={<ArrowUp aria-hidden />}
               disabled={empty || blocked}
-              className="ml-auto"
+              className="shrink-0 max-md:ml-auto"
             />
           )}
         </div>
       </form>
-      <div
-        id="ask-composer-help"
-        className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-xs text-fg-subtle"
-      >
-        <span>{sourcesOnly ? t('composer.sourcesOnlyOn') : t('composer.honest')}</span>
-        <span className="hidden items-center gap-1.5 sm:inline-flex">
-          <Kbd>↵</Kbd> {t('composer.keySend')}
-          <Kbd className="ml-1.5">⇧↵</Kbd> {t('composer.keyNewline')}
-          {onEditLast ? (
-            <>
-              <Kbd className="ml-1.5">↑</Kbd> {t('composer.keyEdit')}
-            </>
-          ) : null}
-        </span>
-      </div>
     </div>
   )
 }
