@@ -94,6 +94,10 @@ Emitted through ``syna.events.emit`` in the transaction of the change, with
 
 An indexer subscribes to create, update, restore, approve and to trash, purge,
 reject; it must still read through ``readable``.
+
+The events of what a connection does to its own items outside a request (sync
+runs, webhooks) skip the audit log: the connections domain records one audit
+event per run with its totals.
 """
 
 CAPABILITIES = ("fact_review", "ingest", "memory")

@@ -86,7 +86,12 @@ EDITABLE_FIELDS = frozenset({"title", "body", "url", "labels"})
 
 
 async def _emit(session: AsyncSession, verb: str, item: MemoryItem, **metadata: Any) -> None:
-    """Announce a change to an item. The metadata never carries content."""
+    """Announce a change to an item. The metadata never carries content.
+
+    What a connection does to its own items outside a request (a sync, a webhook,
+    the purge of a removed connection) reaches the subscribers but not the audit
+    log: the connections domain audits each run once, with its totals.
+    """
     await events.emit(
         session,
         f"memory_item.{verb}",
@@ -101,6 +106,7 @@ async def _emit(session: AsyncSession, verb: str, item: MemoryItem, **metadata: 
             "audience_id": item.audience_id,
             **metadata,
         },
+        audit=item.connection_id is None or events.request_context().user_id is not None,
     )
 
 
