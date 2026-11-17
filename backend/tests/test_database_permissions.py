@@ -224,6 +224,40 @@ async def test_strangers_get_not_found(world: World, api: Api, anonymous: AsyncC
     ).status_code == 404
 
 
+async def test_a_view_or_template_out_of_reach_answers_like_one_that_does_not_exist(
+    world: World, api: Api
+) -> None:
+    """Addressed by their own id, they say nothing about the database they belong to."""
+    secret_db = await create_database(world.owner, world.secret, "Board minutes", level_rank=0)
+    view = secret_db["views"][0]
+    created = await world.owner.client.post(
+        f"/databases/{secret_db['id']}/templates", json={"name": "Minutes"}
+    )
+    assert created.status_code == 201, created.text
+    template = created.json()
+    limited, _ = await api.token(world.owner, project_ids=[world.general])
+
+    def calls(client: AsyncClient, view_id: str, template_id: str) -> list:
+        return [
+            client.patch(f"/database-views/{view_id}", json={"name": "x"}),
+            client.post(f"/database-views/{view_id}/move", json={"before_id": None}),
+            client.delete(f"/database-views/{view_id}"),
+            client.patch(f"/database-templates/{template_id}", json={"name": "x"}),
+            client.delete(f"/database-templates/{template_id}"),
+        ]
+
+    for client in (world.outsider.client, world.editor.client, limited):
+        hidden = [await request for request in calls(client, view["id"], template["id"])]
+        missing = [await request for request in calls(client, str(uuid.uuid4()), str(uuid.uuid4()))]
+        for unreachable, unknown in zip(hidden, missing, strict=True):
+            assert unreachable.status_code == unknown.status_code == 404, unreachable.text
+            assert unreachable.json() == unknown.json(), unreachable.request.url
+    # Nothing was changed, and who reaches the database keeps the precise answers.
+    detail = (await world.owner.client.get(f"/databases/{secret_db['id']}")).json()
+    assert [item["name"] for item in detail["views"]] == [view["name"]]
+    assert [item["name"] for item in detail["templates"]] == ["Minutes"]
+
+
 async def test_read_only_tokens_read_but_never_write(world: World, api: Api) -> None:
     database = await create_database(world.editor, world.general)
     row = await create_row(world.editor, database, "Row")
