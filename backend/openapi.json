@@ -15413,7 +15413,7 @@
         "type": "object"
       },
       "PageBacklink": {
-        "description": "A page that points at something, among the ones the caller can open.",
+        "description": "A page that points at something, or a whiteboard that shows it as a card, among the\nones the caller can open.",
         "properties": {
           "icon": {
             "anyOf": [
@@ -15432,7 +15432,8 @@
             "type": "string"
           },
           "kind": {
-            "$ref": "#/components/schemas/PageKind"
+            "$ref": "#/components/schemas/PageKind",
+            "description": "``whiteboard`` for a whiteboard that shows the target as a card (its ``icon`` is null); the kind of the page otherwise."
           },
           "level_rank": {
             "title": "Level Rank",
@@ -22135,6 +22136,161 @@
           "name"
         ],
         "title": "WhiteboardAudienceMember",
+        "type": "object"
+      },
+      "WhiteboardCard": {
+        "description": "What a card of the whiteboard stands for, as the caller may see it.\n\n``available``: the caller can open the target; ``removed``: it is in a trash\nthe caller can read (same fields, ``can_restore`` when the caller may take it\nout); ``restricted``: anything else, the caller cannot open it, it is in\nanother workspace or it does not exist, with nothing but the kind and id the\ncard itself holds.",
+        "properties": {
+          "breadcrumbs": {
+            "description": "The parent page and its ancestors the caller can open, from the root down.",
+            "items": {
+              "$ref": "#/components/schemas/PageBreadcrumb"
+            },
+            "title": "Breadcrumbs",
+            "type": "array"
+          },
+          "can_restore": {
+            "default": false,
+            "title": "Can Restore",
+            "type": "boolean"
+          },
+          "excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first words of a page's text; null for other kinds.",
+            "title": "Excerpt"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The real kind of a target the caller can read; for a restricted one, the kind written on the card.",
+            "enum": [
+              "page",
+              "database",
+              "whiteboard"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Rank"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReferenceState"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "state",
+          "title",
+          "icon",
+          "level_rank",
+          "project_id",
+          "project_name",
+          "breadcrumbs",
+          "excerpt",
+          "updated_at",
+          "can_restore"
+        ],
+        "title": "WhiteboardCard",
+        "type": "object"
+      },
+      "WhiteboardCards": {
+        "properties": {
+          "cards": {
+            "description": "Each target once, in the order of its first card from back to front.",
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardCard"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "truncated": {
+            "description": "The scene shows more targets than are resolved in one call; the ones beyond the limit are left out.",
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cards",
+          "truncated"
+        ],
+        "title": "WhiteboardCards",
         "type": "object"
       },
       "WhiteboardCreate": {
@@ -44263,7 +44419,7 @@
     },
     "/api/v1/pages/{page_id}/backlinks": {
       "get": {
-        "description": "The pages that link to this one and that the caller can open.",
+        "description": "The pages that link to this one and the whiteboards that show it as a card, among the\nones the caller can open, most recently changed first.",
         "operationId": "list_page_backlinks",
         "parameters": [
           {
@@ -49833,7 +49989,7 @@
     },
     "/api/v1/whiteboards/{whiteboard_id}/backlinks": {
       "get": {
-        "description": "The pages that embed the whiteboard (or cite its memory mirror) and that the caller\ncan open, most recently changed first. Empty while the whiteboard is in the trash.",
+        "description": "The pages that embed the whiteboard (or cite its memory mirror) and the whiteboards\nthat show it as a card, among the ones the caller can open, most recently changed first.\nEmpty while the whiteboard is in the trash.",
         "operationId": "list_whiteboard_backlinks",
         "parameters": [
           {
@@ -49892,6 +50048,68 @@
           }
         ],
         "summary": "List Whiteboard Backlinks",
+        "tags": [
+          "whiteboards"
+        ]
+      }
+    },
+    "/api/v1/whiteboards/{whiteboard_id}/cards": {
+      "get": {
+        "description": "What each card of the whiteboard stands for, as the caller may see it.\n\nEach target once, from the scene as stored, including what connected editors\ndrew until now. A target the caller cannot open, of another workspace or that\ndoes not exist answers ``restricted`` with nothing but the kind and id the card\nholds; one in a trash the caller can read answers ``removed``. At most\n``limits.WHITEBOARD_CARDS_RESOLVED`` targets are resolved (``truncated``).",
+        "operationId": "list_whiteboard_cards",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "whiteboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Whiteboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhiteboardCards"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Whiteboard Cards",
         "tags": [
           "whiteboards"
         ]
