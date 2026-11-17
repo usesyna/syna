@@ -82,7 +82,7 @@ export function IconPicker({ value, onChange, children }: IconPickerProps) {
               aria-label={icon}
               aria-pressed={icon === value}
               onClick={() => pick(icon)}
-              className="grid size-8 cursor-pointer place-items-center rounded-sm text-lg transition-colors duration-(--duration-fast) ease-out hover:bg-muted aria-pressed:bg-secondary-soft"
+              className="grid size-8 cursor-pointer place-items-center rounded-sm text-lg transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover aria-pressed:bg-glass-accent"
             >
               {icon}
             </button>

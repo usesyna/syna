@@ -21,6 +21,8 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm } from '@/components/ui/icon'
 import { Input } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { overlaySheetClasses, veilClasses } from '@/features/shell/DockedPanel'
+import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { useRestoreRevision, useRevision, useRevisions, useSaveVersion } from '../api'
 import type { PageRevision } from '../api'
@@ -43,12 +45,12 @@ export function VersionsPanel({ pageId, canEdit, open, onOpenChange }: VersionsP
     <>
       <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
         <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-overlay xl:bg-transparent" />
+          <DialogPrimitive.Overlay className={veilClasses} />
           <DialogPrimitive.Content
             aria-describedby={undefined}
-            className="fixed inset-y-0 right-0 z-40 flex w-(--panel-width) max-w-full flex-col border-l border-border bg-panel shadow-dialog outline-none"
+            className={cn(overlaySheetClasses, 'overflow-hidden')}
           >
-            <header className="flex h-(--topbar-height) shrink-0 items-center gap-2 border-b border-border pr-2 pl-4">
+            <header className="flex h-(--topbar-height) shrink-0 items-center gap-2 border-b border-glass-divider pr-2 pl-4">
               <History aria-hidden className="text-fg-subtle" />
               <DialogPrimitive.Title className="mr-auto font-display text-lg font-semibold tracking-heading">
                 {t('versions.title')}
@@ -131,7 +133,7 @@ function VersionRow({ revision, onPreview }: { revision: PageRevision; onPreview
     <button
       type="button"
       onClick={onPreview}
-      className="grid w-full cursor-pointer gap-0.5 rounded-sm px-2 py-2 text-left transition-colors duration-(--duration-fast) ease-out hover:bg-muted"
+      className="grid w-full cursor-pointer gap-0.5 rounded-md px-2 py-2 text-left transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover active:bg-glass-active"
     >
       <span className="truncate text-md font-semibold text-fg">{name}</span>
       <span className="text-xs text-fg-subtle" title={fullDate(revision.created_at, i18n.language)}>
@@ -171,7 +173,7 @@ function SaveVersionForm({ pageId }: { pageId: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-2 border-b border-border px-4 py-4">
+    <form onSubmit={submit} className="grid gap-2 border-b border-glass-divider px-4 py-4">
       <label htmlFor="version-label" className="text-sm font-semibold">
         {t('versions.saveTitle')}
       </label>
@@ -224,7 +226,7 @@ function VersionPreview({
               : t('versions.kept', { when })}
           </p>
           {restore.isError ? <FormAlert>{errorMessage(restore.error)}</FormAlert> : null}
-          <div className="rounded-md border border-border bg-surface px-5 py-4 text-fg">
+          <div className="paper rounded-lg px-5 py-4 text-fg">
             {revision.title ? (
               <p className="mb-3 font-display text-2xl leading-tight font-bold tracking-display">
                 {revision.title}

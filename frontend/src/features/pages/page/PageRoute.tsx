@@ -273,7 +273,7 @@ function PageView({
         ) : null}
       </TopBarSlot>
 
-      <article className="mx-auto max-w-[calc(var(--measure)+var(--space-12)*2)] px-5 pt-8 pb-24 text-lg leading-relaxed sm:px-12 sm:pt-12">
+      <article className="mx-auto max-w-[calc(var(--measure)+var(--space-16)*2)] px-5 pt-6 pb-40 text-lg leading-relaxed sm:px-16 sm:pt-12">
         <div className="group/header relative">
           {page.icon ? (
             canEdit && !closed ? (
@@ -419,7 +419,7 @@ function PageSkeleton() {
   return (
     <div
       aria-busy
-      className="mx-auto grid max-w-[calc(var(--measure)+var(--space-12)*2)] gap-4 px-5 pt-8 sm:px-12 sm:pt-12"
+      className="mx-auto grid max-w-[calc(var(--measure)+var(--space-16)*2)] gap-4 px-5 pt-6 sm:px-16 sm:pt-12"
     >
       <span className="sr-only">{t('page.loading')}</span>
       <Skeleton className="h-9 w-2/3" />
