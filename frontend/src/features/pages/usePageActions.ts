@@ -5,7 +5,7 @@ import { errorMessage } from '@/api/errors'
 import type { Project, Workspace } from '@/api/hooks'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
-import { pageKeys, useCreatePage, useRestorePage, useTrashPage } from './api'
+import { fetchChildren, pageKeys, useCreatePage, useRestorePage, useTrashPage } from './api'
 import type { PageOut } from './api'
 import { pagePaths } from './paths'
 
@@ -48,7 +48,26 @@ export function usePageActions(workspace: Workspace, project: Project) {
     return Boolean(openPage?.breadcrumbs.some((crumb) => crumb.id === pageId))
   }
 
-  function trashPage(page: { id: string; title: string }) {
+  /** How many whiteboards are nested right under the page: they go to the trash with it. */
+  async function boardsUnder(page: { id: string; has_children?: boolean }): Promise<number> {
+    if (page.has_children === false) return 0
+    try {
+      const children = await queryClient.fetchQuery({
+        queryKey: pageKeys.children(project.id, page.id),
+        queryFn: () => fetchChildren(project.id, page.id),
+        staleTime: 30_000,
+      })
+      return children.filter((node) => node.node === 'whiteboard').length
+    } catch {
+      return 0
+    }
+  }
+
+  function trashPage(page: { id: string; title: string; has_children?: boolean }) {
+    void boardsUnder(page).then((boards) => moveToTrash(page, boards))
+  }
+
+  function moveToTrash(page: { id: string; title: string }, boards: number) {
     const leaving = isShowing(page.id)
     const title = page.title || t('untitled')
     trash.mutate(page.id, {
@@ -56,7 +75,8 @@ export function usePageActions(workspace: Workspace, project: Project) {
         if (leaving) void navigate(paths.project(workspace.slug, project.slug))
         notify({
           title: t('trash.moved', { title }),
-          description: t('trash.movedHelp'),
+          description:
+            boards > 0 ? t('trash.movedWithBoards', { count: boards }) : t('trash.movedHelp'),
           action: {
             label: t('trash.undo'),
             // The page that asked may be gone by now: wait on the promise, not on callbacks.

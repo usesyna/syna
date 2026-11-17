@@ -1,0 +1,545 @@
+/*
+ * A database shown in a page (layout in backend pages/document.py): a
+ * `databaseView` block that keeps the database's id and one of its views. It
+ * draws the same view components as the database's own page, with the view's
+ * unsaved filter and the open row kept per block instead of in the address.
+ */
+import { createReactBlockSpec } from '@blocknote/react'
+import { ArrowUpRight, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router'
+import { api, unwrap } from '@/api/client'
+import { errorMessage } from '@/api/errors'
+import { useMe, useProjects } from '@/api/hooks'
+import type { Project, Workspace } from '@/api/hooks'
+import { IconButton } from '@/components/ui/Button'
+import { iconSm } from '@/components/ui/icon'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { databaseKeys } from '@/features/databases/api'
+import { Announcer } from '@/features/databases/components/Announcer'
+import { DatabaseContext } from '@/features/databases/context'
+import type { DatabaseContextValue } from '@/features/databases/context'
+import { defaultLeaf, toApiFilter } from '@/features/databases/model/filters'
+import { viewConfig } from '@/features/databases/model/types'
+import type {
+  Database,
+  FilterNode,
+  Layout,
+  Property,
+  Row,
+  Sort,
+  ViewConfig,
+} from '@/features/databases/model/types'
+import type { PasteContext } from '@/features/databases/model/values'
+import {
+  decodeAdhoc,
+  effectiveConfig,
+  encodeAdhoc,
+  isAdhocEmpty,
+  normalizeAdhoc,
+  querySpec,
+  visibleProperties,
+} from '@/features/databases/model/viewState'
+import type { Adhoc } from '@/features/databases/model/viewState'
+import { RowPeek } from '@/features/databases/row/RowPeek'
+import { useDatabaseActions } from '@/features/databases/useDatabaseActions'
+import { ViewControlsContext } from '@/features/databases/viewContext'
+import type { ViewControls } from '@/features/databases/viewContext'
+import { AdhocBar } from '@/features/databases/view/AdhocBar'
+import { LayoutBody } from '@/features/databases/view/LayoutBody'
+import { Toolbar } from '@/features/databases/view/Toolbar'
+import { ViewTabs } from '@/features/databases/view/ViewTabs'
+import { pagePaths } from '@/features/pages/paths'
+import { canEdit as roleCanEdit } from '@/features/pages/roles'
+import { PageIcon } from '@/features/pages/PageIcon'
+import { useMembers } from '@/features/people/api'
+import { useRestorePage } from '@/features/pages/api'
+import { cn } from '@/lib/cn'
+import { useToast } from '@/lib/toast'
+import { useMediaQuery } from '@/lib/useMediaQuery'
+import { embedState } from './embedState'
+import { failureOf, LoadFailed, Removed, Restricted, useHost, useNear, useTarget } from './parts'
+import { useBlockUi } from './state'
+
+const NOTE_SEEN = 'syna.embeds.viewNoteSeen'
+
+export const databaseViewBlockSpec = createReactBlockSpec(
+  {
+    type: 'databaseView',
+    propSchema: {
+      databaseId: { default: '' },
+      viewId: { default: '' },
+    },
+    content: 'none',
+  },
+  {
+    render: function DatabaseViewRender({ block, editor }) {
+      return (
+        <DatabaseEmbed
+          blockId={block.id}
+          databaseId={block.props.databaseId}
+          viewId={block.props.viewId}
+          editable={editor.isEditable}
+          onViewChange={(viewId) => editor.updateBlock(block, { props: { viewId } })}
+          onRemove={() => editor.removeBlocks([block])}
+        />
+      )
+    },
+    toExternalHTML: function DatabaseViewExternal({ block }) {
+      return (
+        <p>
+          <a href={`/pages/${block.props.databaseId}`}>Database</a>
+        </p>
+      )
+    },
+  },
+)
+
+export function fetchDatabase(databaseId: string): Promise<Database> {
+  return unwrap(
+    api.GET('/api/v1/databases/{database_id}', {
+      params: { path: { database_id: databaseId } },
+    }),
+  )
+}
+
+interface EmbedProps {
+  blockId: string
+  databaseId: string
+  viewId: string
+  editable: boolean
+  onViewChange: (viewId: string) => void
+  onRemove: () => void
+}
+
+function DatabaseEmbed(props: EmbedProps) {
+  const { t } = useTranslation('embeds')
+  const host = useHost()
+  const notify = useToast()
+  const restore = useRestorePage()
+  const projects = useProjects(host.workspace?.id)
+  const [ref, near] = useNear<HTMLDivElement>()
+  const { databaseId, editable } = props
+  const database = useTarget(databaseKeys.detail(databaseId), () => fetchDatabase(databaseId), near)
+  const listed = host.references?.data?.mentions.find(
+    (mention) => mention.page_id === databaseId,
+  )?.state
+  const state = embedState({
+    listed,
+    target: database.data ? { trashed: database.data.trashed_at !== null } : undefined,
+    failure: database.isPending ? null : failureOf(database.error),
+  })
+  const project = projects.data?.find((item) => item.id === database.data?.project_id)
+
+  let body
+  // Not read before it comes near: many blocks on a page don't load all at once.
+  if (!near || state === 'loading' || (state === 'available' && !project)) {
+    body = <EmbedSkeleton />
+  } else if (state === 'restricted') {
+    body = <Restricted />
+  } else if (state === 'error') {
+    body = <LoadFailed onRetry={() => void database.refetch()} />
+  } else if (state === 'removed') {
+    const mayRestore = database.data !== undefined && roleCanEdit(database.data.role)
+    body = (
+      <Removed
+        title={t('database.removed')}
+        restoring={restore.isPending}
+        onRestore={
+          mayRestore
+            ? () =>
+                restore.mutate(databaseId, {
+                  onSuccess: () => void database.refetch(),
+                  onError: (error) =>
+                    notify({
+                      tone: 'error',
+                      title: t('database.restoreFailed'),
+                      description: errorMessage(error),
+                    }),
+                })
+            : undefined
+        }
+        onRemoveBlock={editable ? props.onRemove : undefined}
+      />
+    )
+  } else {
+    body = (
+      <EmbeddedView
+        {...props}
+        workspace={host.workspace!}
+        project={project!}
+        database={database.data!}
+        canEditPage={host.canEditPage && editable}
+      />
+    )
+  }
+
+  return (
+    <div
+      ref={ref}
+      className="syna-embed w-full py-1"
+      data-embed="database"
+      contentEditable={false}
+      suppressContentEditableWarning
+    >
+      {body}
+    </div>
+  )
+}
+
+function EmbedSkeleton() {
+  const { t } = useTranslation('embeds')
+  return (
+    <div aria-busy className="grid gap-3 py-1">
+      <span className="sr-only">{t('database.loading')}</span>
+      <Skeleton className="h-5 w-1/4" />
+      <div className="flex gap-3">
+        <Skeleton className="w-16" />
+        <Skeleton className="w-16" />
+      </div>
+      <Skeleton className="h-32 rounded-lg" />
+    </div>
+  )
+}
+
+function noteSeen(): boolean {
+  try {
+    return window.localStorage.getItem(NOTE_SEEN) === '1'
+  } catch {
+    return true
+  }
+}
+
+function EmbeddedView({
+  blockId,
+  viewId: savedViewId,
+  workspace,
+  project,
+  database,
+  canEditPage,
+  onViewChange,
+}: EmbedProps & {
+  workspace: Workspace
+  project: Project
+  database: Database
+  canEditPage: boolean
+}) {
+  const { t, i18n } = useTranslation('embeds')
+  const { t: tDb } = useTranslation('databases')
+  const navigate = useNavigate()
+  const me = useMe().data!.user
+  const members = useMembers(workspace.id, workspace.kind !== 'personal')
+  const baseActions = useDatabaseActions(database)
+  const phone = !useMediaQuery('(min-width: 40rem)')
+  const [ui, setUi] = useBlockUi(blockId)
+  const canEdit = roleCanEdit(database.role) && database.trashed_at === null
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
+  const [filterOpen, setFilterOpen] = useState(false)
+
+  // The first change to a view's settings from a page says it is the same view everywhere.
+  const noteChange = useCallback(() => {
+    if (noteSeen()) return
+    try {
+      window.localStorage.setItem(NOTE_SEEN, '1')
+    } catch {
+      // Without storage the note shows once per block instead.
+    }
+    setUi({ noted: true })
+  }, [setUi])
+  const actions = useMemo(
+    () => ({
+      ...baseActions,
+      updateView: (...args: Parameters<typeof baseActions.updateView>) => {
+        noteChange()
+        return baseActions.updateView(...args)
+      },
+    }),
+    [baseActions, noteChange],
+  )
+
+  // --- People, as the database's page knows them ----------------------------------
+
+  const [learned, setLearned] = useState<Map<string, string>>(() => new Map())
+  const learnUsers = useCallback((users: { id: string; name: string }[]) => {
+    setLearned((current) => {
+      if (users.every((user) => current.get(user.id) === user.name)) return current
+      const next = new Map(current)
+      for (const user of users) next.set(user.id, user.name)
+      return next
+    })
+  }, [])
+  const memberList = useMemo(() => members.data ?? [], [members.data])
+  const cells = useMemo<PasteContext>(() => {
+    const names = new Map<string, string>(learned)
+    for (const member of memberList) names.set(member.user_id, member.name)
+    names.set(me.id, me.name)
+    return {
+      locale: i18n.language,
+      userName: (id) => names.get(id),
+      userIdByName: (name) => {
+        const folded = name.trim().toLocaleLowerCase()
+        for (const [id, value] of names) if (value.toLocaleLowerCase() === folded) return id
+        return undefined
+      },
+    }
+  }, [learned, memberList, me.id, me.name, i18n.language])
+
+  // --- The view shown and its unsaved changes, kept per block ----------------------
+
+  const views = database.views
+  const wanted = ui.viewId ?? savedViewId
+  const view = views.find((item) => item.id === wanted) ?? views[0]!
+  const saved = useMemo(() => viewConfig(view), [view])
+  const adhoc = useMemo(
+    () => normalizeAdhoc(saved, decodeAdhoc(ui.adhoc || null)),
+    [saved, ui.adhoc],
+  )
+  const config = useMemo(() => effectiveConfig(saved, adhoc), [saved, adhoc])
+  const search = ui.search
+  const spec = useMemo(
+    () => querySpec(config, database.properties, search),
+    [config, database.properties, search],
+  )
+  const visible = useMemo(
+    () => visibleProperties(database.properties, config),
+    [database.properties, config],
+  )
+  const latest = useRef(ui.adhoc)
+  useEffect(() => {
+    latest.current = ui.adhoc
+  }, [ui.adhoc])
+
+  const controls = useMemo<ViewControls>(() => {
+    const setAdhoc = (patch: Adhoc) => {
+      const current = normalizeAdhoc(saved, decodeAdhoc(latest.current || null))
+      const merged = normalizeAdhoc(saved, { ...current, ...patch })
+      latest.current = encodeAdhoc(merged) ?? ''
+      setUi({ adhoc: latest.current })
+    }
+    return {
+      view,
+      saved,
+      config,
+      adhoc,
+      spec,
+      visible,
+      search,
+      setAdhoc,
+      saveConfig: (patch: Partial<ViewConfig>) => {
+        if (!canEdit) return
+        void actions.updateView(view.id, { config: patch })
+      },
+      setSorts: (sorts: Sort[]) => setAdhoc({ sorts }),
+      setFilter: (filter: FilterNode | null) => setAdhoc({ filter }),
+      addFilter: (propertyId: string) => {
+        const prop = database.properties.find((item) => item.id === propertyId)
+        if (!prop) return
+        const leaf = defaultLeaf(prop)
+        const current = config.filter
+        setAdhoc({
+          filter: !current
+            ? { and: [leaf] }
+            : 'and' in current
+              ? { and: [...current.and, leaf] }
+              : { and: [current, leaf] },
+        })
+        setFilterOpen(true)
+      },
+      filterOpen,
+      setFilterOpen,
+      saveAdhoc: () => {
+        const current = normalizeAdhoc(saved, decodeAdhoc(latest.current || null))
+        if (isAdhocEmpty(current)) return
+        void actions.updateView(view.id, {
+          config: {
+            ...(current.filter !== undefined ? { filter: toApiFilter(current.filter) } : {}),
+            ...(current.sorts !== undefined ? { sorts: current.sorts } : {}),
+            ...(current.group_by !== undefined ? { group_by: current.group_by } : {}),
+          },
+        })
+        setAdhoc({ filter: undefined, sorts: undefined, group_by: undefined })
+      },
+    }
+  }, [
+    view,
+    saved,
+    config,
+    adhoc,
+    spec,
+    visible,
+    search,
+    canEdit,
+    actions,
+    database.properties,
+    filterOpen,
+    setUi,
+  ])
+
+  const openRow = useCallback(
+    (row: Pick<Row, 'id'>, mode: 'peek' | 'page' = 'peek') => {
+      if (mode === 'page' || phone) {
+        void navigate(pagePaths.page(workspace.slug, project.slug, row.id))
+        return
+      }
+      setUi({ rowId: row.id })
+    },
+    [navigate, workspace.slug, project.slug, phone, setUi],
+  )
+
+  const propertyMap = useMemo(
+    () => new Map(database.properties.map((prop) => [prop.id, prop])),
+    [database.properties],
+  )
+  const context = useMemo<DatabaseContextValue>(
+    () => ({
+      workspace,
+      project,
+      database,
+      canEdit,
+      actions,
+      me: { id: me.id, name: me.name },
+      members: memberList,
+      cells,
+      openRow,
+      learnUsers,
+      propertyById: (id: string): Property | undefined => propertyMap.get(id),
+    }),
+    [
+      workspace,
+      project,
+      database,
+      canEdit,
+      actions,
+      me.id,
+      me.name,
+      memberList,
+      cells,
+      openRow,
+      learnUsers,
+      propertyMap,
+    ],
+  )
+
+  // Choosing a view saves it in the page for everyone who may change the page.
+  const selectView = (id: string) => {
+    setUi({ adhoc: '', search: '' })
+    latest.current = ''
+    if (canEditPage) {
+      setUi({ viewId: null })
+      onViewChange(id)
+    } else {
+      setUi({ viewId: id })
+    }
+  }
+
+  const href = pagePaths.page(workspace.slug, project.slug, database.id)
+  const title = database.title || tDb('untitled')
+
+  return (
+    <DatabaseContext.Provider value={context}>
+      <ViewControlsContext.Provider value={controls}>
+        <Announcer>
+          <section aria-label={title} className="group/embed grid min-w-0">
+            <div className="flex min-h-8 items-center gap-2">
+              <PageIcon kind="database" icon={database.icon} className="text-fg-subtle" />
+              {canEdit ? (
+                <EmbedTitle
+                  database={database}
+                  onSave={(next) => void actions.update({ title: next })}
+                />
+              ) : (
+                <Link
+                  to={href}
+                  className="min-w-0 truncate rounded-xs text-lg font-semibold text-fg decoration-border-strong underline-offset-4 hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+                >
+                  {database.title || <span className="text-fg-subtle">{title}</span>}
+                </Link>
+              )}
+              <span className="flex-1" />
+              <Link
+                to={href}
+                aria-label={t('database.openFull', { title })}
+                title={t('database.openFullShort')}
+                className="grid size-6 place-items-center rounded-xs text-fg-subtle opacity-0 transition-opacity duration-(--duration-fast) group-focus-within/embed:opacity-100 group-hover/embed:opacity-100 hover:bg-muted hover:text-fg focus-visible:shadow-focus focus-visible:outline-none pointer-coarse:opacity-100"
+              >
+                <ArrowUpRight aria-hidden className={iconSm} />
+              </Link>
+            </div>
+            <ViewTabs view={view} onSelect={selectView} />
+            <Toolbar search={false} />
+            <AdhocBar />
+            {ui.noted ? (
+              <p className="flex items-center gap-2 pb-1 text-xs text-fg-subtle" role="status">
+                <span className="min-w-0 flex-1">{t('database.sameView')}</span>
+                <IconButton
+                  size="xs"
+                  label={t('database.dismissNote')}
+                  icon={<X aria-hidden className={iconSm} />}
+                  onClick={() => setUi({ noted: false })}
+                />
+              </p>
+            ) : null}
+            <div
+              ref={setScroller}
+              className={cn('relative min-w-0 overscroll-x-contain', scrollClasses(view.layout))}
+              data-embed-scroller=""
+            >
+              <LayoutBody scroller={scroller} layout={view.layout} />
+            </div>
+          </section>
+          {ui.rowId ? (
+            <RowPeek key={ui.rowId} rowId={ui.rowId} onClose={() => setUi({ rowId: null })} />
+          ) : null}
+        </Announcer>
+      </ViewControlsContext.Provider>
+    </DatabaseContext.Provider>
+  )
+}
+
+/** The database's title, renamed in place by those who may change it. */
+function EmbedTitle({ database, onSave }: { database: Database; onSave: (title: string) => void }) {
+  const { t } = useTranslation('databases')
+  const [value, setValue] = useState(database.title)
+  const [seen, setSeen] = useState(database.title)
+  if (seen !== database.title) {
+    setSeen(database.title)
+    setValue(database.title)
+  }
+  const save = () => {
+    const next = value.trim()
+    if (next !== database.title) onSave(next)
+  }
+  return (
+    <input
+      value={value}
+      maxLength={255}
+      aria-label={t('database.title')}
+      placeholder={t('untitled')}
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+        else if (event.key === 'Escape') {
+          setValue(database.title)
+          event.currentTarget.blur()
+        }
+      }}
+      className="field-sizing-content min-w-24 max-w-full truncate rounded-xs bg-transparent text-lg font-semibold text-fg outline-none placeholder:text-fg-subtle focus-visible:shadow-focus"
+    />
+  )
+}
+
+/** Long tables and lists scroll inside the block; wide boards and timelines scroll sideways. */
+function scrollClasses(layout: Layout): string {
+  switch (layout) {
+    case 'table':
+    case 'list':
+      return 'max-h-[30rem] overflow-auto'
+    case 'board':
+    case 'timeline':
+      return 'overflow-x-auto overflow-y-hidden'
+    default:
+      return 'overflow-x-auto'
+  }
+}

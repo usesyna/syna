@@ -51,7 +51,14 @@
     "comments": "I commenti restano sempre privati.",
     "headingTakeOver": "Prendendo in carico il link pubblichi questo, com’è adesso, a tuo nome:",
     "headingPending": "Pubblicandoli diventa pubblico questo:",
-    "newOnes": "Nuovi nel link: {{what}}."
+    "newOnes": "Nuovi nel link: {{what}}.",
+    "whiteboards_one": "{{count}} lavagna mostrata nella pagina",
+    "whiteboards_other": "{{count}} lavagne mostrate nella pagina",
+    "databases_one": "{{count}} vista di database mostrata nella pagina",
+    "databases_other": "{{count}} viste di database mostrate nella pagina",
+    "inlineDatabases_one": "Il database che sta dentro questa pagina è una delle sue sottopagine, quindi viene pubblicato con loro: chiunque abbia il link può leggerne le righe.",
+    "inlineDatabases_other": "I {{count}} database che stanno dentro questa pagina sono tra le sue sottopagine, quindi vengono pubblicati con loro: chiunque abbia il link può leggerne le righe.",
+    "leftOut": "Esclusi dalla pagina pubblica, senza traccia di quello che mostrano:"
   },
   "create": {
     "lead": "Pubblica sul web una copia in sola lettura di questa pagina. Segue le tue modifiche; le sottopagine e i file aggiunti dopo restano privati finché non li controlli e li pubblichi. Puoi smettere di condividerla quando vuoi.",

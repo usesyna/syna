@@ -13,6 +13,8 @@ import { useTranslation } from 'react-i18next'
 import { identityFor } from '@/components/ui/Avatar'
 import { CommentsInEditor } from '@/features/comments/CommentsInEditor'
 import { LivingBlockHost } from '@/features/automations/living/LivingBlockHost'
+import { EmbedHost } from '@/features/embeds/EmbedHost'
+import { WhiteboardOverlay } from '@/features/embeds/WhiteboardOverlay'
 import { watchSync } from '../page/watchSync'
 import './editor.css'
 import { BlockSideMenu } from './BlockMenu'
@@ -60,6 +62,7 @@ export default function CollaborativeEditor(props: CollaborativeEditorProps) {
 
 function BoundEditor({
   session,
+  pageId,
   user,
   canEdit,
   editable,
@@ -150,10 +153,14 @@ function BoundEditor({
         <CommentsInEditor />
         <SuggestionMenuController
           triggerCharacter="/"
-          getItems={async (query) => filterSuggestionItems(slashMenuItems(editor, t), query)}
+          getItems={async (query) =>
+            filterSuggestionItems(slashMenuItems(editor, t, pageId), query)
+          }
         />
         <ReferenceMenu />
         <LivingBlockHost />
+        <EmbedHost />
+        <WhiteboardOverlay />
         {suggestionMenus.map((menu) => (
           <SuggestionMenuController
             key={menu.triggerCharacter}

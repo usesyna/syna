@@ -43,8 +43,11 @@ import { TemplatesMenu } from './TemplatesMenu'
 const toolClasses =
   'text-fg-subtle aria-expanded:bg-muted aria-expanded:text-fg data-[active=true]:text-secondary-text'
 
-/** Filter, sort, group, search, properties and layout options of the open view, and New. */
-export function Toolbar() {
+/**
+ * Filter, sort, group, search, properties and layout options of the open view, and New.
+ * `search` is false where the view is not the page's own, as in a block of a document.
+ */
+export function Toolbar({ search = true }: { search?: boolean } = {}) {
   const { t } = useTranslation('databases')
   const { canEdit } = useDatabaseContext()
   const controls = useViewControls()
@@ -61,7 +64,7 @@ export function Toolbar() {
       role="toolbar"
       aria-label={t('toolbar.label')}
     >
-      <SearchBox />
+      {search ? <SearchBox /> : null}
       <Popover open={filterOpen} onOpenChange={setFilterOpen}>
         <PopoverTrigger asChild>
           <Button size="sm" variant="ghost" className={toolClasses} data-active={filters > 0}>

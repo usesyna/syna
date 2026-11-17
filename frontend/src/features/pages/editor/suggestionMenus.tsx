@@ -4,6 +4,7 @@ import type { DefaultReactSuggestionItem } from '@blocknote/react'
 import type { TFunction } from 'i18next'
 import { FileSymlink, Flag, Quote } from 'lucide-react'
 import { livingBlockSlashItem } from '@/features/automations/living/slash'
+import { embedSlashItems } from '@/features/embeds/slash'
 import { openReferencePicker } from './ReferenceMenu'
 import type { PageEditor } from './schema'
 
@@ -24,6 +25,8 @@ export const suggestionMenus: SuggestionMenu[] = []
 export function slashMenuItems(
   editor: PageEditor,
   t: TFunction<'pages'>,
+  /** The page the editor shows, to make whiteboards and databases under it. */
+  pageId: string,
 ): DefaultReactSuggestionItem[] {
   const items = getDefaultReactSlashMenuItems(editor)
   const quoteTitle = editor.dictionary.slash_menu.quote.title
@@ -57,5 +60,5 @@ export function slashMenuItems(
       onItemClick: () => openReferencePicker(editor, 'page'),
     },
   ]
-  return [...items, ...references, livingBlockSlashItem(editor)]
+  return [...items, ...references, livingBlockSlashItem(editor), ...embedSlashItems(editor, pageId)]
 }

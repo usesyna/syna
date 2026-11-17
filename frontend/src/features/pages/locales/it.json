@@ -13,7 +13,7 @@
     "collapse": "Comprimi {{name}}",
     "newPageIn": "Nuova pagina in {{name}}",
     "addTo": "Aggiungi a {{name}}",
-    "newSubpage": "Nuova pagina dentro {{title}}",
+    "newSubpage": "Aggiungi dentro {{title}}",
     "actions": "Azioni per {{title}}",
     "addSubpage": "Nuova pagina dentro",
     "rename": "Rinomina",
@@ -139,7 +139,7 @@
   },
   "trash": {
     "title": "Cestino",
-    "lead": "Le pagine e le lavagne spostate nel cestino restano qui per 30 giorni, poi vengono eliminate definitivamente. Ripristinando una pagina tornano anche le pagine che conteneva.",
+    "lead": "Le pagine e le lavagne spostate nel cestino restano qui per 30 giorni, poi vengono eliminate definitivamente. Ripristinando una pagina tornano anche le pagine e le lavagne che conteneva.",
     "listLabel": "Pagine e lavagne nel cestino, dalla più recente",
     "loading": "Caricamento del cestino",
     "emptyTitle": "Il cestino è vuoto",
@@ -159,7 +159,9 @@
     "undo": "Annulla",
     "restored": "“{{title}}” ripristinata",
     "failed": "Non è stato possibile spostare la pagina nel cestino",
-    "restoreFailed": "Non è stato possibile ripristinare la pagina"
+    "restoreFailed": "Non è stato possibile ripristinare la pagina",
+    "movedWithBoards_one": "Con lei è andata anche la lavagna che conteneva. Ripristinando la pagina entro 30 giorni tornano entrambe.",
+    "movedWithBoards_other": "Con lei sono andate anche le {{count}} lavagne che conteneva. Ripristinando la pagina entro 30 giorni tornano tutte."
   },
   "purge": {
     "title": "Eliminare definitivamente “{{title}}”?",

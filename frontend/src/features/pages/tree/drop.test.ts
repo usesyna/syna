@@ -19,6 +19,39 @@ describe('dropPosition', () => {
 })
 
 describe('dropTarget', () => {
+  const board = { ...row('w', 'a', null, ['a']), kind: 'whiteboard' as const }
+  const db = { ...row('d', null, null), kind: 'database' as const }
+
+  it('never drops anything inside a whiteboard or a database', () => {
+    expect(dropTarget(c, board, 'inside')).toBeNull()
+    expect(dropTarget(c, db, 'inside')).toBeNull()
+    expect(dropTarget(board, db, 'inside')).toBeNull()
+  })
+
+  it('moves a whiteboard inside a page, or around a row under a page', () => {
+    expect(dropTarget(board, b, 'inside')).toEqual({ parentId: 'b', beforeId: null })
+    expect(dropTarget(board, a1, 'before')).toEqual({ parentId: 'a', beforeId: 'a1' })
+    expect(dropTarget(c, board, 'before')).toEqual({ parentId: 'a', beforeId: 'w' })
+  })
+
+  it('keeps whiteboards out of the top level of the page list', () => {
+    expect(dropTarget(board, b, 'before')).toBeNull()
+    expect(dropTarget(board, c, 'after')).toBeNull()
+  })
+
+  it('does not move a whiteboard into the page it is already in', () => {
+    expect(dropTarget(board, a, 'inside')).toBeNull()
+  })
+
+  it('moves a whiteboard to a page of another project', () => {
+    const other = { ...row('x', null, null), projectId: 'q' }
+    expect(dropTarget(board, other, 'inside')).toEqual({
+      projectId: 'q',
+      parentId: 'x',
+      beforeId: null,
+    })
+  })
+
   it('places a page before, after or inside another one', () => {
     expect(dropTarget(c, a, 'before')).toEqual({ parentId: null, beforeId: 'a' })
     expect(dropTarget(a, b, 'after')).toEqual({ parentId: null, beforeId: 'c' })

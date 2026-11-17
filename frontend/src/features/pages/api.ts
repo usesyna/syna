@@ -81,10 +81,10 @@ function childLists(queryClient: QueryClient): ChildLists {
   return queryClient.getQueriesData<TreeNode[]>({ queryKey: ['pages', 'children'] })
 }
 
-function findNode(queryClient: QueryClient, pageId: string): PageNode | undefined {
+function findNode(queryClient: QueryClient, nodeId: string): TreeNode | undefined {
   for (const [, list] of childLists(queryClient)) {
-    const found = list?.find((node) => node.id === pageId)
-    if (found && isPageNode(found)) return found
+    const found = list?.find((node) => node.id === nodeId)
+    if (found) return found
   }
   return undefined
 }
@@ -108,15 +108,19 @@ function patchNode(queryClient: QueryClient, pageId: string, patch: Partial<Page
   )
 }
 
-/** Moves a node between the cached lists, as the server will. */
-function moveNode(queryClient: QueryClient, pageId: string, target: MoveTarget): void {
-  const node = findNode(queryClient, pageId)
+/** Moves a page or a nested whiteboard between the cached lists, as the server will. */
+export function moveTreeNode(queryClient: QueryClient, nodeId: string, target: MoveTarget): void {
+  const node = findNode(queryClient, nodeId)
   if (!node) return
   const projectId = target.projectId ?? node.project_id
-  const moved = { ...node, project_id: projectId, parent_id: target.parentId }
+  const moved = { ...node, project_id: projectId, parent_id: target.parentId } as TreeNode
   updateLists(queryClient, (list, key) => {
-    const without = list.filter((item) => item.id !== pageId)
-    const isTarget = key[2] === projectId && key[3] === (target.parentId ?? 'root')
+    const without = list.filter((item) => item.id !== nodeId)
+    // Whiteboards at the top level of a project are listed on their own, not with the pages.
+    const isTarget =
+      key[2] === projectId &&
+      key[3] === (target.parentId ?? 'root') &&
+      (isPageNode(node) || target.parentId !== null)
     if (!isTarget) {
       // The new parent shows its chevron even if its children are not loaded.
       return without.map((item) =>
@@ -189,10 +193,20 @@ export function previewMove(pageId: string, target: MoveTarget) {
 }
 
 /** The dry run of a move to another project, shown before the person confirms it. */
-export function useMovePreview(pageId: string, target: MoveTarget | null) {
+export function useMovePreview(
+  pageId: string,
+  target: MoveTarget | null,
+  /** The same preview for a whiteboard, nested or not. */
+  previewOf: (
+    id: string,
+    target: MoveTarget,
+  ) => Promise<{
+    move_change?: Schemas['ContentMoveChange'] | null
+  }> = previewMove,
+) {
   return useQuery({
     queryKey: ['pages', 'move-preview', pageId, target] as const,
-    queryFn: () => previewMove(pageId, target!),
+    queryFn: () => previewOf(pageId, target!),
     enabled: target !== null,
     staleTime: 0,
     gcTime: 0,
@@ -230,7 +244,7 @@ export function useMovePage() {
       ),
     onMutate: async ({ pageId, target }) => {
       await queryClient.cancelQueries({ queryKey: pageKeys.all })
-      moveNode(queryClient, pageId, target)
+      moveTreeNode(queryClient, pageId, target)
     },
     onSettled: () => invalidatePages(queryClient),
   })

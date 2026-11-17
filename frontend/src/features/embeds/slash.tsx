@@ -1,0 +1,49 @@
+import type { DefaultReactSuggestionItem } from '@blocknote/react'
+import { Kanban, Link2, Table2 } from 'lucide-react'
+import i18n from '@/i18n'
+import type { PageEditor } from '@/features/pages/editor/schema'
+import { BoardIcon } from '@/features/whiteboards/BoardIcon'
+import { requestEmbed } from './state'
+import type { EmbedRequest } from './state'
+
+/** The "/" entries that put a whiteboard or a database in the page, where the menu opened. */
+export function embedSlashItems(editor: PageEditor, hostId: string): DefaultReactSuggestionItem[] {
+  const t = i18n.getFixedT(null, 'embeds')
+  const group = t('slash.group')
+  const ask = (kind: EmbedRequest['kind']) => () =>
+    requestEmbed({ kind, hostId, anchorId: editor.getTextCursorPosition().block.id })
+  return [
+    {
+      title: t('slash.newWhiteboard'),
+      subtext: t('slash.newWhiteboardHelp'),
+      aliases: ['whiteboard', 'board', 'draw', 'sketch', 'lavagna', 'disegno', 'schizzo'],
+      group,
+      icon: <BoardIcon className="size-4.5" />,
+      onItemClick: ask('newWhiteboard'),
+    },
+    {
+      title: t('slash.existingWhiteboard'),
+      subtext: t('slash.existingWhiteboardHelp'),
+      aliases: ['whiteboard', 'embed', 'lavagna', 'esistente'],
+      group,
+      icon: <Link2 size={18} aria-hidden />,
+      onItemClick: ask('pickWhiteboard'),
+    },
+    {
+      title: t('slash.inlineDatabase'),
+      subtext: t('slash.inlineDatabaseHelp'),
+      aliases: ['database', 'table', 'inline', 'tabella', 'database in linea'],
+      group,
+      icon: <Table2 size={18} aria-hidden />,
+      onItemClick: ask('newDatabase'),
+    },
+    {
+      title: t('slash.linkedView'),
+      subtext: t('slash.linkedViewHelp'),
+      aliases: ['linked', 'view', 'database', 'board', 'kanban', 'calendar', 'vista', 'collegata'],
+      group,
+      icon: <Kanban size={18} aria-hidden />,
+      onItemClick: ask('pickDatabase'),
+    },
+  ]
+}

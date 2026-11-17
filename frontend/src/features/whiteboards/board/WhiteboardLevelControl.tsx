@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Level, Workspace } from '@/api/hooks'
+import { usePage } from '@/features/pages/api'
 import { LevelButton, LevelForm } from '@/features/pages/page/LevelControl'
 import { useChangeWhiteboardLevel, useWhiteboardLevelPreview } from '../api'
 import type { Whiteboard } from '../api'
@@ -15,12 +16,31 @@ export function WhiteboardLevelControl({
   board: Whiteboard
   canChange: boolean
 }) {
+  const { t } = useTranslation('whiteboards')
+  const parent = usePage(board.parent_page_id ?? undefined)
+  // Nested under a page, it is never less confidential: at the page's level it follows the page.
+  const follows = parent.data !== undefined && parent.data.level_rank === board.level_rank
   return (
-    <LevelButton workspace={workspace} levelRank={board.level_rank} canChange={canChange}>
-      {(levels, onDone) => (
-        <BoardLevelForm workspace={workspace} board={board} levels={levels} onDone={onDone} />
-      )}
-    </LevelButton>
+    <span className="inline-flex min-w-0 items-center gap-2">
+      <LevelButton workspace={workspace} levelRank={board.level_rank} canChange={canChange}>
+        {(levels, onDone) => (
+          <BoardLevelForm
+            workspace={workspace}
+            board={board}
+            levels={levels}
+            onDone={onDone}
+            floorRank={parent.data?.level_rank ?? -Infinity}
+            floorKnown={!board.parent_page_id || parent.data !== undefined}
+            loading={Boolean(board.parent_page_id) && parent.isPending}
+          />
+        )}
+      </LevelButton>
+      {follows ? (
+        <span className="hidden truncate text-xs text-fg-subtle sm:inline">
+          {t('level.followsPage')}
+        </span>
+      ) : null}
+    </span>
   )
 }
 
@@ -29,11 +49,18 @@ function BoardLevelForm({
   board,
   levels,
   onDone,
+  floorRank,
+  floorKnown,
+  loading,
 }: {
   workspace: Workspace
   board: Whiteboard
   levels: Level[]
   onDone: () => void
+  /** The level of the page it is nested under: it can't go lower. */
+  floorRank: number
+  floorKnown: boolean
+  loading: boolean
 }) {
   const { t } = useTranslation('whiteboards')
   const [rank, setRank] = useState(board.level_rank)
@@ -46,9 +73,9 @@ function BoardLevelForm({
       workspace={workspace}
       levels={levels}
       currentRank={board.level_rank}
-      floorRank={-Infinity}
-      floorKnown={false}
-      loading={false}
+      floorRank={floorRank}
+      floorKnown={floorKnown}
+      loading={loading}
       rank={rank}
       onRankChange={setRank}
       preview={preview}

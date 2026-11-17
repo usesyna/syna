@@ -13,9 +13,9 @@ export function useWhiteboardCreator(workspace: Workspace | undefined) {
   const navigate = useNavigate()
   const notify = useToast()
   const create = useCreateWhiteboard()
-  const start = (project: Project) =>
+  const start = (project: Project, parentPageId: string | null = null) =>
     create.mutate(
-      { projectId: project.id },
+      { projectId: project.id, parentPageId },
       {
         onSuccess: (board) => {
           if (!workspace) return
@@ -43,7 +43,9 @@ export function useWhiteboardActions(workspace: Workspace, project: Project) {
   const open = (whiteboardId: string, state?: { created: boolean }) =>
     navigate(whiteboardPaths.board(workspace.slug, project.slug, whiteboardId), { state })
 
-  const createWhiteboard = () => creator.start(project)
+  /** A whiteboard at the top level of the project, or nested under a page. */
+  const createWhiteboard = (parentPageId: string | null = null) =>
+    creator.start(project, parentPageId)
 
   function trashWhiteboard(board: { id: string; title: string }) {
     const leaving = whiteboardIdIn(pathname) === board.id
