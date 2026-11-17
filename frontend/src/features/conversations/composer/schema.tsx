@@ -60,6 +60,18 @@ export const broadcastMention = createReactInlineContentSpec(
   },
 )
 
+// Asks Syna: the server answers this node, never the same words typed as text.
+export const synaMention = createReactInlineContentSpec(
+  { type: 'synaMention', propSchema: {}, content: 'none' },
+  {
+    render: () => (
+      <span className="syna-reference">
+        <Mention>@Syna</Mention>
+      </span>
+    ),
+  },
+)
+
 const { paragraph, quote, bulletListItem, numberedListItem, codeBlock } = defaultBlockSpecs
 
 /*
@@ -74,6 +86,7 @@ export const messageSchema = BlockNoteSchema.create({
     userMention,
     channelMention,
     broadcastMention,
+    synaMention,
     pageMention,
     whiteboardMention,
     memoryCitation,

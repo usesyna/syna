@@ -43,6 +43,8 @@ import { PersonName } from '@/features/account/status/PersonStatus'
 import { formatTime, fullMoment } from '../time'
 import type { TimelineMessage } from '../timeline'
 import { GuestTag } from '@/features/guests/GuestTag'
+import { AssistantBody } from '../assistant/AssistantBody'
+import { QuestionLine } from '../assistant/AnsweringRow'
 import { Attachments } from './Attachments'
 import { AuthorAvatar, AuthorTag, authorOf } from './author'
 import { LinkPreviews } from './LinkPreviews'
@@ -346,12 +348,21 @@ export const MessageRow = memo(function MessageRow({
           <>
             {message.body ? (
               <div className="flex flex-wrap items-baseline gap-x-1.5">
-                <MessageBody
-                  body={message.body}
-                  withheld={message.withheld}
-                  me={people.me}
-                  className={cn('max-w-[68ch] min-w-0', compact && 'text-md')}
-                />
+                {writer.kind === 'assistant' ? (
+                  <AssistantBody
+                    body={message.body}
+                    withheld={message.withheld}
+                    me={people.me}
+                    className={cn('max-w-[68ch] min-w-0', compact && 'text-md')}
+                  />
+                ) : (
+                  <MessageBody
+                    body={message.body}
+                    withheld={message.withheld}
+                    me={people.me}
+                    className={cn('max-w-[68ch] min-w-0', compact && 'text-md')}
+                  />
+                )}
                 {message.edited_at ? <EditedMark message={message} /> : null}
               </div>
             ) : null}
@@ -383,6 +394,15 @@ export const MessageRow = memo(function MessageRow({
         ) : null}
         {!compact && message.reply_count > 0 && context.openThread ? (
           <ThreadLink message={message} context={context} />
+        ) : null}
+        {!compact && !message.thread_root_id && context.openThread ? (
+          <QuestionLine
+            messageId={message.id}
+            openThread={context.openThread}
+            onAskAgain={(body) =>
+              actions.send({ body, attachments: [], broadcast: false, previews: {} }, message.id)
+            }
+          />
         ) : null}
       </div>
       {tools}

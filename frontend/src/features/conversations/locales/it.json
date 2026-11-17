@@ -225,7 +225,9 @@
     "noChannel": "Nessun canale con questo nome",
     "searching": "Ricerca in corso",
     "insert": "per inserire",
-    "pausedHint": "{{name}} ha sospeso le notifiche. Vedrà il tuo messaggio al rientro."
+    "pausedHint": "{{name}} ha sospeso le notifiche. Vedrà il tuo messaggio al rientro.",
+    "synaHelp": "Risponde con ciò che tutti qui possono leggere",
+    "placeholderSyna": "{{placeholder}}, o chiedi a @Syna"
   },
   "references": {
     "privateChannel": "canale privato"
@@ -622,5 +624,29 @@
     "integrationPreviews": "Anche per i link pubblicati da bot e webhook",
     "integrationPreviewsHelp": "Se disattivato, un'integrazione non può far leggere al server gli indirizzi che sceglie.",
     "saved": "Impostazioni salvate"
+  },
+  "assistant": {
+    "answering": "Syna sta rispondendo…",
+    "late": "Da Syna non è arrivata nessuna risposta.",
+    "limited_one": "Syna ha ricevuto molte domande qui in poco tempo. Riprova tra un minuto.",
+    "limited_other": "Syna ha ricevuto molte domande qui in poco tempo. Riprova tra {{count}} minuti.",
+    "askAgain": "Chiedi di nuovo",
+    "dismiss": "Chiudi",
+    "sources": "Fonti",
+    "source": "Fonte {{number}}",
+    "sourceNamed": "Fonte {{number}}: {{title}}",
+    "askPrivately": "Chiedi a Syna per conto tuo per cercare in tutto ciò che puoi leggere.",
+    "openModels": "Apri Modelli",
+    "reply": {
+      "not_covered": "Niente di ciò che tutti qui possono leggere risponde a questa domanda, quindi preferisco non tirare a indovinare.",
+      "sources_only": "Non è stato possibile scrivere una risposta, ma queste fonti sembrano pertinenti:",
+      "no_model": "Non posso ancora rispondere: in questo spazio di lavoro non c'è un modello linguistico. Può aggiungerlo chi amministra lo spazio di lavoro, in Impostazioni, alla voce Modelli.",
+      "provider_error": "Al momento il modello linguistico non risponde. Riprova tra poco.",
+      "over_budget": "Per oggi ho già risposto a tutte le domande che questo spazio di lavoro consente. Riprova domani.",
+      "no_responder": "Su questo server le risposte non sono ancora disponibili.",
+      "empty": "Che cosa vuoi sapere? Menzionami insieme alla tua domanda.",
+      "above_ceiling": "In questa conversazione non posso rispondere: il suo livello di riservatezza è più alto di quanto questo spazio di lavoro permette di inviare a un modello linguistico.",
+      "sources_changed": "In questa conversazione non posso rispondere: mentre scrivevo la risposta sono cambiate le persone che la leggono, o ciò che possono leggere. Riprova."
+    }
   }
 }

@@ -19,6 +19,7 @@ import { Checkbox } from '@/components/ui/Checkbox'
 import { iconSm } from '@/components/ui/icon'
 import { Kbd } from '@/components/ui/Kbd'
 import '@/features/pages/editor/editor.css'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { editorTheme } from '@/features/pages/editor/theme'
 import { useToast } from '@/lib/toast'
 import { cn } from '@/lib/cn'
@@ -36,6 +37,7 @@ import { useSlashCommands } from '../commands/useSlashCommands'
 import { ScheduleMenu } from '../scheduled/ScheduleMenu'
 import { useScheduleSender } from '../scheduled/useScheduleSender'
 import { messageSchema } from './schema'
+import { mayAskSyna, withTypedSyna } from './syna'
 import type { MessageEditor } from './schema'
 import { useAttachments } from './useAttachments'
 import type { Refused } from './useAttachments'
@@ -124,6 +126,9 @@ function ComposerEditor({
   const notify = useToast()
   const sendRealtime = useRealtimeSend()
   const language = i18n.resolvedLanguage === 'it' ? 'it' : 'en'
+  const askable = mayAskSyna(useCurrentWorkspace(), Boolean(editing))
+  // Said once, where a conversation starts: a reply in a thread has its own placeholder.
+  const hint = askable && !rootId ? t('composer.placeholderSyna', { placeholder }) : placeholder
   const [saved] = useState(() => (draft ? readDraft(draft) : null))
   const attachments = useAttachments(conversation.id, saved?.attachments ?? [])
   // What a restored draft or the edited message holds, before any typing.
@@ -147,9 +152,9 @@ function ComposerEditor({
     const base = language === 'it' ? it : en
     return {
       ...base,
-      placeholders: { ...base.placeholders, default: placeholder, emptyDocument: placeholder },
+      placeholders: { ...base.placeholders, default: hint, emptyDocument: hint },
     }
-  }, [language, placeholder])
+  }, [language, hint])
 
   const reportRefused = useCallback(
     (refused: Refused[]) => {
@@ -178,7 +183,7 @@ function ComposerEditor({
       trailingBlock: false,
       animations: false,
       // The placeholder is drawn by CSS: the text box is named for assistive technology.
-      domAttributes: { editor: { 'aria-label': placeholder, 'aria-multiline': 'true' } },
+      domAttributes: { editor: { 'aria-label': hint, 'aria-multiline': 'true' } },
       initialContent: initialContent as never,
       pasteHandler: ({ event, defaultPasteHandler }) => {
         const files = Array.from(event.clipboardData?.files ?? [])
@@ -189,7 +194,7 @@ function ComposerEditor({
         return defaultPasteHandler()
       },
     },
-    [dictionary, placeholder],
+    [dictionary, hint],
   ) as unknown as MessageEditor
 
   const document = () => editor.document as unknown as Block[]
@@ -251,7 +256,8 @@ function ComposerEditor({
       notify({ tone: 'error', title: t('composer.stillUploading') })
       return null
     }
-    const body = blocksToMarkdown(document())
+    // "@Syna" typed in full asks Syna, as if it had been chosen from the menu.
+    const body = blocksToMarkdown(askable ? withTypedSyna(document()) : document())
     if (!body && !attachments.ready.length) return null
     const previews: Record<string, string> = {}
     for (const file of attachments.files) {
@@ -397,6 +403,7 @@ function ComposerEditor({
             conversation={conversation}
             channels={channels}
             commands={editing ? [] : slash.commands}
+            assistant={askable}
             onCount={(count) => {
               menuCount.current = count
             }}
