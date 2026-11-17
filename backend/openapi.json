@@ -161,6 +161,37 @@
         "title": "ActionRunRequest",
         "type": "object"
       },
+      "AdminConfirmation": {
+        "description": "The acting admin proves again who they are.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With two-step verification on for the caller: a code from their authenticator app or a recovery code. Can be left out within ten minutes of `POST /auth/two-step/confirm`.",
+            "title": "Code"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The caller's own password. An account without one needs a sign-in in the last ten minutes instead.",
+            "title": "Password"
+          }
+        },
+        "title": "AdminConfirmation",
+        "type": "object"
+      },
       "AskConversationDetail": {
         "properties": {
           "created_at": {
@@ -1156,6 +1187,29 @@
           "count"
         ],
         "title": "AudienceClearanceCount",
+        "type": "object"
+      },
+      "AudienceGain": {
+        "properties": {
+          "clearance_rank": {
+            "title": "Clearance Rank",
+            "type": "integer"
+          },
+          "count": {
+            "description": "Members with this role and clearance who gain access.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "required": [
+          "role",
+          "clearance_rank",
+          "count"
+        ],
+        "title": "AudienceGain",
         "type": "object"
       },
       "AudienceOut": {
@@ -2493,7 +2547,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "Reason to count: confidentiality (above the external processing ceiling), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable.",
+            "description": "Reason to count: confidentiality (above the external processing ceiling), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable, connection_paused.",
             "title": "Skipped",
             "type": "object"
           },
@@ -2689,6 +2743,20 @@
         "title": "Body_upload_memory_files",
         "type": "object"
       },
+      "Body_upload_message_attachment": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_message_attachment",
+        "type": "object"
+      },
       "Body_upload_whiteboard_image": {
         "properties": {
           "file": {
@@ -2701,6 +2769,52 @@
           "file"
         ],
         "title": "Body_upload_whiteboard_image",
+        "type": "object"
+      },
+      "ChannelCreate": {
+        "properties": {
+          "description": {
+            "maxLength": 4000,
+            "title": "Description",
+            "type": "string"
+          },
+          "exclude_from_memory": {
+            "title": "Exclude From Memory",
+            "type": "boolean"
+          },
+          "is_private": {
+            "title": "Is Private",
+            "type": "boolean"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to the default level of the project.",
+            "title": "Level Rank"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "topic": {
+            "maxLength": 250,
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ChannelCreate",
         "type": "object"
       },
       "CommentAnchor": {
@@ -3783,7 +3897,7 @@
             "type": "integer"
           },
           "item_count": {
-            "description": "Items imported, trash excluded.",
+            "description": "Items imported that the caller can read, trash excluded.",
             "title": "Item Count",
             "type": "integer"
           },
@@ -4028,14 +4142,31 @@
         "type": "object"
       },
       "ConnectionRunOut": {
+        "description": "A sync run. Totals, item errors and the summary that counts items are given only to\ncallers who read everything the connection may import; others get its outcome.",
         "properties": {
           "created": {
-            "title": "Created",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when the caller cannot read everything the connection may import (its items at the top level of the workspace included).",
+            "title": "Created"
           },
           "deleted": {
-            "title": "Deleted",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when the caller cannot read everything the connection may import (its items at the top level of the workspace included).",
+            "title": "Deleted"
           },
           "error_code": {
             "anyOf": [
@@ -4049,7 +4180,7 @@
             "title": "Error Code"
           },
           "errors": {
-            "description": "The first items that could not be stored.",
+            "description": "The first items that could not be stored; empty for those callers.",
             "items": {
               "$ref": "#/components/schemas/RunProblem"
             },
@@ -4057,8 +4188,16 @@
             "type": "array"
           },
           "failed": {
-            "title": "Failed",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when the caller cannot read everything the connection may import (its items at the top level of the workspace included).",
+            "title": "Failed"
           },
           "finished_at": {
             "anyOf": [
@@ -4093,12 +4232,28 @@
             "title": "Message"
           },
           "seen": {
-            "title": "Seen",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when the caller cannot read everything the connection may import (its items at the top level of the workspace included).",
+            "title": "Seen"
           },
           "skipped": {
-            "title": "Skipped",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when the caller cannot read everything the connection may import (its items at the top level of the workspace included).",
+            "title": "Skipped"
           },
           "started_at": {
             "format": "date-time",
@@ -4112,8 +4267,16 @@
             "$ref": "#/components/schemas/RunTrigger"
           },
           "updated": {
-            "title": "Updated",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when the caller cannot read everything the connection may import (its items at the top level of the workspace included).",
+            "title": "Updated"
           }
         },
         "required": [
@@ -4481,6 +4644,344 @@
           "required"
         ],
         "title": "ConnectorSecretField",
+        "type": "object"
+      },
+      "ConversationAudiencePreview": {
+        "description": "Who could read a channel with another level or visibility, before changing it.",
+        "properties": {
+          "current_readers": {
+            "title": "Current Readers",
+            "type": "integer"
+          },
+          "gained_readers": {
+            "description": "People who would start reading the channel.",
+            "title": "Gained Readers",
+            "type": "integer"
+          },
+          "lost_readers": {
+            "description": "People who would stop reading the channel.",
+            "title": "Lost Readers",
+            "type": "integer"
+          },
+          "messages": {
+            "description": "Messages of the history they would gain or lose.",
+            "title": "Messages",
+            "type": "integer"
+          },
+          "new_readers": {
+            "title": "New Readers",
+            "type": "integer"
+          },
+          "widening": {
+            "description": "True when the change needs `confirm_widening`.",
+            "title": "Widening",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "current_readers",
+          "new_readers",
+          "gained_readers",
+          "lost_readers",
+          "messages",
+          "widening"
+        ],
+        "title": "ConversationAudiencePreview",
+        "type": "object"
+      },
+      "ConversationKind": {
+        "enum": [
+          "channel",
+          "direct",
+          "group"
+        ],
+        "title": "ConversationKind",
+        "type": "string"
+      },
+      "ConversationMemberOut": {
+        "properties": {
+          "is_manager": {
+            "title": "Is Manager",
+            "type": "boolean"
+          },
+          "joined_at": {
+            "format": "date-time",
+            "title": "Joined At",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "is_manager",
+          "joined_at"
+        ],
+        "title": "ConversationMemberOut",
+        "type": "object"
+      },
+      "ConversationOut": {
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "can_manage": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the caller can manage the channel. Null in events.",
+            "title": "Can Manage"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "exclude_from_memory": {
+            "description": "True when the messages of the conversation are kept out of memory.",
+            "title": "Exclude From Memory",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_private": {
+            "description": "A private channel is readable only by its members. Direct and group conversations are always private.",
+            "title": "Is Private",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConversationKind"
+          },
+          "last_message_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Message At"
+          },
+          "last_seq": {
+            "description": "`seq` of the newest message.",
+            "title": "Last Seq",
+            "type": "integer"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The confidentiality level of a channel.",
+            "title": "Level Rank"
+          },
+          "membership": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MembershipOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the caller is not a member, and in realtime events."
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Channels only.",
+            "title": "Name"
+          },
+          "participant_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Direct and group conversations: the people it is between.",
+            "title": "Participant Ids"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project of a channel.",
+            "title": "Project Id"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "kind",
+          "is_private",
+          "project_id",
+          "level_rank",
+          "name",
+          "topic",
+          "description",
+          "exclude_from_memory",
+          "participant_ids",
+          "created_by_id",
+          "created_at",
+          "archived_at",
+          "last_seq",
+          "last_message_at",
+          "membership",
+          "can_manage"
+        ],
+        "title": "ConversationOut",
+        "type": "object"
+      },
+      "ConversationUpdate": {
+        "properties": {
+          "confirm_widening": {
+            "description": "Required to lower the level or to make a private channel public: both let more people read the history (see the audience preview).",
+            "title": "Confirm Widening",
+            "type": "boolean"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "exclude_from_memory": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclude From Memory"
+          },
+          "is_private": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Private"
+          },
+          "level_rank": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Rank"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "maxLength": 250,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
+          }
+        },
+        "title": "ConversationUpdate",
         "type": "object"
       },
       "DatabaseBulkOutcome": {
@@ -5647,7 +6148,7 @@
         "type": "object"
       },
       "DatabaseRowOut": {
-        "description": "A row with its cells, keyed by property id.\n\nCells: ``title``, ``text``, ``url``, ``email``, ``phone``: string or null;\n``number``: number or null; ``select``, ``status``: option id or null;\n``multi_select``: option ids; ``date``: ``{start, end}`` or null;\n``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,\ncontent_type, size_bytes}]``; ``relation``: ``[{id, title, icon}]``;\n``formula``: ``{type, value}`` or ``{error}``; ``rollup``: ``{type, value,\npartial}`` or ``{error}``; ``created_time``, ``last_edited_time``: ISO\ninstant; ``created_by``, ``last_edited_by``: user id; ``unique_id``: number.\nRelation and files cells only list what the caller can read.",
+        "description": "A row with its cells, keyed by property id.\n\nCells: ``title``, ``text``, ``url``, ``email``, ``phone``: string or null;\n``number``: number or null; ``select``, ``status``: option id or null;\n``multi_select``: option ids; ``date``: ``{start, end}`` or null;\n``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,\ncontent_type, size_bytes}]``; ``relation``: ``[{id, title, icon}]``;\n``formula``, ``rollup``: ``{type, value}`` or ``{error}``, the error with\n``code: \"too_large\"`` when computing it would take too much; ``created_time``,\n``last_edited_time``: ISO instant; ``created_by``, ``last_edited_by``: user\nid; ``unique_id``: number. Relation and files cells only list what the\ncaller can read, and rollups only use it: a related row the caller cannot\nread counts as absent.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -6342,6 +6843,25 @@
         ],
         "title": "DeliveryStatus",
         "type": "string"
+      },
+      "DirectOpen": {
+        "properties": {
+          "user_ids": {
+            "description": "The other people. One opens the direct conversation with that person, several a group conversation, none the caller's own notes.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "title": "DirectOpen",
+        "type": "object"
       },
       "DiscoveredResource": {
         "properties": {
@@ -7177,12 +7697,25 @@
       "ImportOut": {
         "properties": {
           "analysis": {
-            "$ref": "#/components/schemas/ImportAnalysis"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportAnalysis"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when details_hidden: the caller cannot read everything it created."
           },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "details_hidden": {
+            "description": "True when some page the import created is out of the caller's reach: the analysis, the report and the root page are then left out.",
+            "title": "Details Hidden",
+            "type": "boolean"
           },
           "duplicates": {
             "description": "Earlier imports of the same archive into this project: importing again creates the pages a second time.",
@@ -7251,7 +7784,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Set once done, unless details_hidden."
           },
           "root_page_id": {
             "anyOf": [
@@ -7263,6 +7797,7 @@
                 "type": "null"
               }
             ],
+            "description": "Set once done, unless details_hidden.",
             "title": "Root Page Id"
           },
           "size_bytes": {
@@ -7310,6 +7845,7 @@
           "progress",
           "report",
           "root_page_id",
+          "details_hidden",
           "error",
           "finished_at",
           "undo_until"
@@ -8855,6 +9391,16 @@
         "title": "Me",
         "type": "object"
       },
+      "MemberAdd": {
+        "properties": {
+          "is_manager": {
+            "title": "Is Manager",
+            "type": "boolean"
+          }
+        },
+        "title": "MemberAdd",
+        "type": "object"
+      },
       "MemberOut": {
         "properties": {
           "account_active": {
@@ -9007,6 +9553,53 @@
           "name"
         ],
         "title": "MemberUsage",
+        "type": "object"
+      },
+      "MembershipOut": {
+        "description": "What the caller is and keeps in a conversation they are a member of.",
+        "properties": {
+          "is_manager": {
+            "title": "Is Manager",
+            "type": "boolean"
+          },
+          "joined_at": {
+            "format": "date-time",
+            "title": "Joined At",
+            "type": "string"
+          },
+          "last_read_seq": {
+            "description": "`seq` of the last message the caller has read.",
+            "title": "Last Read Seq",
+            "type": "integer"
+          },
+          "mention_count": {
+            "description": "Unread notifications that mention the caller.",
+            "title": "Mention Count",
+            "type": "integer"
+          },
+          "muted": {
+            "title": "Muted",
+            "type": "boolean"
+          },
+          "notify": {
+            "$ref": "#/components/schemas/NotifyLevel"
+          },
+          "unread_count": {
+            "description": "Messages of the main timeline after the read position, written by others. Counted up to 1000.",
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "is_manager",
+          "last_read_seq",
+          "unread_count",
+          "mention_count",
+          "notify",
+          "muted",
+          "joined_at"
+        ],
+        "title": "MembershipOut",
         "type": "object"
       },
       "MembershipStatus": {
@@ -9805,6 +10398,355 @@
         "title": "MemoryPage",
         "type": "object"
       },
+      "MentionOut": {
+        "description": "Something the body refers to. Ids only: names and titles are resolved by whoever\nrenders the message, with their own access.",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "type": {
+            "enum": [
+              "user",
+              "everyone",
+              "here",
+              "channel",
+              "page",
+              "memory"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "title": "MentionOut",
+        "type": "object"
+      },
+      "MessageAttachmentOut": {
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "file_name",
+          "content_type",
+          "size_bytes"
+        ],
+        "title": "MessageAttachmentOut",
+        "type": "object"
+      },
+      "MessageCreate": {
+        "properties": {
+          "attachment_ids": {
+            "description": "Files the caller uploaded to this conversation and has not posted yet.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Attachment Ids",
+            "type": "array"
+          },
+          "body": {
+            "maxLength": 40000,
+            "title": "Body",
+            "type": "string"
+          },
+          "broadcast": {
+            "description": "Also send the reply to the conversation.",
+            "title": "Broadcast",
+            "type": "boolean"
+          },
+          "thread_root_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reply in the thread of this message.",
+            "title": "Thread Root Id"
+          }
+        },
+        "title": "MessageCreate",
+        "type": "object"
+      },
+      "MessageOut": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/MessageAttachmentOut"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
+          "author_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Id"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Markdown. References are written `[[user:<id>]]`, `[[everyone]]`, `[[here]]`, `[[channel:<id>]]`, `[[page:<id>]]` and `[[memory:<id>]]`. Null once the message is deleted.",
+            "title": "Body"
+          },
+          "broadcast": {
+            "description": "A reply also sent to the conversation.",
+            "title": "Broadcast",
+            "type": "boolean"
+          },
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A deleted message is a placeholder kept where a thread hangs from it.",
+            "title": "Deleted At"
+          },
+          "edited_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_reply_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reply At"
+          },
+          "mentions": {
+            "items": {
+              "$ref": "#/components/schemas/MentionOut"
+            },
+            "title": "Mentions",
+            "type": "array"
+          },
+          "pinned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned At"
+          },
+          "pinned_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned By Id"
+          },
+          "reactions": {
+            "items": {
+              "$ref": "#/components/schemas/ReactionOut"
+            },
+            "title": "Reactions",
+            "type": "array"
+          },
+          "reply_count": {
+            "title": "Reply Count",
+            "type": "integer"
+          },
+          "reply_user_ids": {
+            "description": "Who replied in the thread.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Reply User Ids",
+            "type": "array"
+          },
+          "seq": {
+            "description": "Position in the conversation: the cursor of the history.",
+            "title": "Seq",
+            "type": "integer"
+          },
+          "thread_root_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on a reply.",
+            "title": "Thread Root Id"
+          }
+        },
+        "required": [
+          "id",
+          "conversation_id",
+          "seq",
+          "author_id",
+          "body",
+          "mentions",
+          "thread_root_id",
+          "broadcast",
+          "reply_count",
+          "reply_user_ids",
+          "last_reply_at",
+          "reactions",
+          "attachments",
+          "created_at",
+          "edited_at",
+          "deleted_at",
+          "pinned_at",
+          "pinned_by_id"
+        ],
+        "title": "MessageOut",
+        "type": "object"
+      },
+      "MessagePage": {
+        "properties": {
+          "has_newer": {
+            "title": "Has Newer",
+            "type": "boolean"
+          },
+          "has_older": {
+            "title": "Has Older",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "Oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/MessageOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "has_older",
+          "has_newer"
+        ],
+        "title": "MessagePage",
+        "type": "object"
+      },
+      "MessageSearchPage": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/MessageOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "title": "MessageSearchPage",
+        "type": "object"
+      },
+      "MessageUpdate": {
+        "properties": {
+          "body": {
+            "maxLength": 40000,
+            "title": "Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "MessageUpdate",
+        "type": "object"
+      },
       "MigrationStatus": {
         "properties": {
           "current": {
@@ -10153,6 +11095,215 @@
         ],
         "title": "MyCommentThread",
         "type": "object"
+      },
+      "NotificationKind": {
+        "enum": [
+          "mention",
+          "direct_message",
+          "thread_reply",
+          "message"
+        ],
+        "title": "NotificationKind",
+        "type": "string"
+      },
+      "NotificationOut": {
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NotificationKind"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The message it is about. Left out of realtime events."
+          },
+          "message_id": {
+            "format": "uuid",
+            "title": "Message Id",
+            "type": "string"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "kind",
+          "conversation_id",
+          "message_id",
+          "actor_id",
+          "created_at",
+          "read_at",
+          "message"
+        ],
+        "title": "NotificationOut",
+        "type": "object"
+      },
+      "NotificationPage": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/NotificationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "unread_count": {
+            "description": "Unread notifications the caller can still open.",
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "has_more",
+          "unread_count"
+        ],
+        "title": "NotificationPage",
+        "type": "object"
+      },
+      "NotificationUpdate": {
+        "properties": {
+          "read": {
+            "title": "Read",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "read"
+        ],
+        "title": "NotificationUpdate",
+        "type": "object"
+      },
+      "NotificationsMarked": {
+        "properties": {
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updated"
+        ],
+        "title": "NotificationsMarked",
+        "type": "object"
+      },
+      "NotificationsRead": {
+        "description": "Which unread notifications to mark as read: all of them without any filter.",
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
+          "thread_root_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The ones about a thread, for when the person opens it.",
+            "title": "Thread Root Id"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          }
+        },
+        "title": "NotificationsRead",
+        "type": "object"
+      },
+      "NotifyLevel": {
+        "enum": [
+          "all",
+          "mentions",
+          "nothing"
+        ],
+        "title": "NotifyLevel",
+        "type": "string"
       },
       "PageAudienceMember": {
         "properties": {
@@ -11149,6 +12300,68 @@
         "title": "PasswordChange",
         "type": "object"
       },
+      "PreferencesUpdate": {
+        "properties": {
+          "muted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muted"
+          },
+          "notify": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotifyLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "PreferencesUpdate",
+        "type": "object"
+      },
+      "PresenceOut": {
+        "properties": {
+          "presence": {
+            "enum": [
+              "online",
+              "away",
+              "offline"
+            ],
+            "title": "Presence",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "presence",
+          "status"
+        ],
+        "title": "PresenceOut",
+        "type": "object"
+      },
       "ProblemCode": {
         "enum": [
           "authentication_failed",
@@ -11391,6 +12604,11 @@
       },
       "ProjectUpdate": {
         "properties": {
+          "confirm_widening": {
+            "description": "Required to change the visibility from `private` to `workspace`: it gives every member of the workspace access. Preview it first with `dry_run`.",
+            "title": "Confirm Widening",
+            "type": "boolean"
+          },
           "default_level_rank": {
             "anyOf": [
               {
@@ -11401,6 +12619,11 @@
               }
             ],
             "title": "Default Level Rank"
+          },
+          "dry_run": {
+            "description": "Change nothing; return what the visibility change would do.",
+            "title": "Dry Run",
+            "type": "boolean"
           },
           "fact_review_mode": {
             "anyOf": [
@@ -11439,6 +12662,78 @@
         "title": "ProjectUpdate",
         "type": "object"
       },
+      "ProjectUpdated": {
+        "description": "The project after the change, or as it is for a ``dry_run``.",
+        "properties": {
+          "applied": {
+            "description": "False for a dry run: nothing changed.",
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "default_level_rank": {
+            "title": "Default Level Rank",
+            "type": "integer"
+          },
+          "fact_review_mode": {
+            "$ref": "#/components/schemas/FactReviewMode"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "Role of the caller in the project."
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/ProjectVisibility"
+          },
+          "visibility_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectVisibilityChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present when the body changes the visibility."
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "name",
+          "slug",
+          "visibility",
+          "default_level_rank",
+          "fact_review_mode",
+          "is_default",
+          "role",
+          "applied",
+          "visibility_change"
+        ],
+        "title": "ProjectUpdated",
+        "type": "object"
+      },
       "ProjectVisibility": {
         "enum": [
           "workspace",
@@ -11446,6 +12741,37 @@
         ],
         "title": "ProjectVisibility",
         "type": "string"
+      },
+      "ProjectVisibilityChange": {
+        "description": "Who gains access to the project with a visibility change (nobody when narrowing).",
+        "properties": {
+          "from_visibility": {
+            "$ref": "#/components/schemas/ProjectVisibility"
+          },
+          "gained_access": {
+            "description": "Members who reach the project only after the change, counted by their role and clearance, without names. They read its content up to their clearance.",
+            "items": {
+              "$ref": "#/components/schemas/AudienceGain"
+            },
+            "title": "Gained Access",
+            "type": "array"
+          },
+          "gained_total": {
+            "title": "Gained Total",
+            "type": "integer"
+          },
+          "to_visibility": {
+            "$ref": "#/components/schemas/ProjectVisibility"
+          }
+        },
+        "required": [
+          "from_visibility",
+          "to_visibility",
+          "gained_total",
+          "gained_access"
+        ],
+        "title": "ProjectVisibilityChange",
+        "type": "object"
       },
       "PropertyType": {
         "enum": [
@@ -11524,6 +12850,22 @@
       },
       "PublicLinkCreate": {
         "properties": {
+          "attachment_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `attachment_ids` of the preview being confirmed; same rule.",
+            "title": "Attachment Ids"
+          },
           "confirm": {
             "description": "Must be true: the caller saw the preview of what becomes public.",
             "title": "Confirm",
@@ -11544,6 +12886,22 @@
           "include_subpages": {
             "title": "Include Subpages",
             "type": "boolean"
+          },
+          "page_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `page_ids` of the preview being confirmed: pages not in it stay unpublished. Omitted: every page that qualifies at the time of the call.",
+            "title": "Page Ids"
           }
         },
         "title": "PublicLinkCreate",
@@ -11619,8 +12977,32 @@
             "title": "Level Rank",
             "type": "integer"
           },
+          "pending_attachments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Files shown in the pages that are not public because nobody confirmed them yet; same rule as `pending_subpages`. Confirm both with a preview, then `PATCH` with `resume` and `confirm`.",
+            "title": "Pending Attachments"
+          },
+          "pending_subpages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sub-pages that would qualify but are not public because nobody confirmed them yet (created, moved or restored under the shared page after the confirmation). Only for people who can manage the link, and only while it is active; else null.",
+            "title": "Pending Subpages"
+          },
           "status": {
-            "description": "`active`: anyone with the link reads the page now. `suspended`: stopped by a level raise, the trash, a move or the workspace setting; resuming needs a new confirmation. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance, or whoever confirmed the link can no longer publish the page).",
+            "description": "`active`: anyone with the link reads the page now. `suspended`: not served, see `suspended_reason`: stopped by a level raise, the trash, a move or the workspace setting, or (`cannot_publish`) whoever confirmed the link could not create it now (role, workspace rule, clearance, membership); someone who may publish resumes it with a new confirmation and becomes who confirmed it. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance).",
             "enum": [
               "active",
               "suspended",
@@ -11683,6 +13065,8 @@
           "last_viewed_at",
           "view_count",
           "token",
+          "pending_subpages",
+          "pending_attachments",
           "url"
         ],
         "title": "PublicLinkInfo",
@@ -11708,8 +13092,17 @@
         "type": "object"
       },
       "PublicLinkPreview": {
-        "description": "Exactly what would become public, as of now.",
+        "description": "Exactly what would become public, as of now, if the caller confirmed it.",
         "properties": {
+          "attachment_ids": {
+            "description": "The files confirming makes downloadable; send them back the same way.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Attachment Ids",
+            "type": "array"
+          },
           "attachments": {
             "description": "Files shown in those pages that would be downloadable.",
             "title": "Attachments",
@@ -11727,6 +13120,44 @@
           "level_rank": {
             "title": "Level Rank",
             "type": "integer"
+          },
+          "living_blocks": {
+            "description": "Living blocks in those pages: they are never public and are left out.",
+            "title": "Living Blocks",
+            "type": "integer"
+          },
+          "new_attachments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the page already has a link: files of this preview that it does not serve yet. Null without a link.",
+            "title": "New Attachments"
+          },
+          "new_subpages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the page already has a link: sub-pages of this preview that it does not serve yet. Null without a link.",
+            "title": "New Subpages"
+          },
+          "page_ids": {
+            "description": "The pages confirming publishes, the shared page first: send them back with the confirmation so that nothing else is published.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Page Ids",
+            "type": "array"
           },
           "page_mentions": {
             "description": "Mentions of pages outside the link, as placeholders.",
@@ -11761,7 +13192,12 @@
           "citations",
           "page_mentions",
           "people",
-          "workspace_name_shown"
+          "living_blocks",
+          "workspace_name_shown",
+          "page_ids",
+          "attachment_ids",
+          "new_subpages",
+          "new_attachments"
         ],
         "title": "PublicLinkPreview",
         "type": "object"
@@ -11773,7 +13209,7 @@
             "type": "boolean"
           },
           "resume": {
-            "description": "Preview resuming the existing link: withdrawn sub-pages are counted again.",
+            "description": "Ignored: the preview always shows what confirming now would publish.",
             "title": "Resume",
             "type": "boolean"
           }
@@ -11835,8 +13271,24 @@
         "type": "object"
       },
       "PublicLinkUpdate": {
-        "description": "Fields absent keep their value. A change that shows more needs ``confirm``.",
+        "description": "Fields absent keep their value. A change that shows more needs ``confirm``.\n\nResuming and turning sub-pages on confirm again what is published: the pages\nand files of the preview (``page_ids``, ``attachment_ids``), and nothing else.",
         "properties": {
+          "attachment_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `attachment_ids` of the preview being confirmed; same rule.",
+            "title": "Attachment Ids"
+          },
           "confirm": {
             "title": "Confirm",
             "type": "boolean"
@@ -11864,8 +13316,24 @@
             ],
             "title": "Include Subpages"
           },
+          "page_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `page_ids` of the preview being confirmed: pages not in it stay unpublished. Omitted: every page that qualifies at the time of the call.",
+            "title": "Page Ids"
+          },
           "resume": {
-            "description": "Serve a suspended link again, for the page as it is now (new confirmation).",
+            "description": "Confirm the link again for the page as it is now: a suspended link serves again, pending sub-pages and files become public, and the caller becomes who confirmed it. Needs `confirm`.",
             "title": "Resume",
             "type": "boolean"
           }
@@ -11886,7 +13354,7 @@
                 "type": "null"
               }
             ],
-            "description": "ProseMirror JSON. Memory citations read `citationPlaceholder`, pages outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text; files point at /public/shares/{token}/attachments/{id}.",
+            "description": "ProseMirror JSON, limited to the node types and marks of the editor. Memory citations read `citationPlaceholder`, pages outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text (never an id); files point at /public/shares/{token}/attachments/{id}. A file the link does not serve (not confirmed, above the level, elsewhere) keeps its block with an empty `url`: show a neutral placeholder. Links and media addresses are http, https or mailto; a link mark carries only `href`.",
             "title": "Content"
           },
           "id": {
@@ -12000,6 +13468,81 @@
           "failed"
         ],
         "title": "QueueDepth",
+        "type": "object"
+      },
+      "ReactionOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "emoji": {
+            "title": "Emoji",
+            "type": "string"
+          },
+          "user_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "emoji",
+          "count",
+          "user_ids"
+        ],
+        "title": "ReactionOut",
+        "type": "object"
+      },
+      "ReadPosition": {
+        "properties": {
+          "message_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mark as read up to this message; the newest one when omitted.",
+            "title": "Message Id"
+          }
+        },
+        "title": "ReadPosition",
+        "type": "object"
+      },
+      "ReadStateOut": {
+        "properties": {
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "last_read_seq": {
+            "title": "Last Read Seq",
+            "type": "integer"
+          },
+          "mention_count": {
+            "title": "Mention Count",
+            "type": "integer"
+          },
+          "unread_count": {
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "last_read_seq",
+          "unread_count",
+          "mention_count"
+        ],
+        "title": "ReadStateOut",
         "type": "object"
       },
       "RecoveryCodes": {
@@ -12663,6 +14206,25 @@
         ],
         "title": "ReviewStatus",
         "type": "string"
+      },
+      "RevisionOut": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "written_at": {
+            "format": "date-time",
+            "title": "Written At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "written_at"
+        ],
+        "title": "RevisionOut",
+        "type": "object"
       },
       "Role": {
         "enum": [
@@ -13864,6 +15426,24 @@
         "title": "SampleWorkspaceStatus",
         "type": "object"
       },
+      "SavedMessageOut": {
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/MessageOut"
+          },
+          "saved_at": {
+            "format": "date-time",
+            "title": "Saved At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "saved_at"
+        ],
+        "title": "SavedMessageOut",
+        "type": "object"
+      },
       "SearchFacetsOut": {
         "description": "Results per kind, source, project and workspace, over all pages.",
         "properties": {
@@ -14318,6 +15898,67 @@
         "title": "SnippetPartOut",
         "type": "object"
       },
+      "StatusOut": {
+        "properties": {
+          "emoji": {
+            "title": "Emoji",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "emoji",
+          "expires_at"
+        ],
+        "title": "StatusOut",
+        "type": "object"
+      },
+      "StatusUpdate": {
+        "properties": {
+          "emoji": {
+            "maxLength": 64,
+            "pattern": "^\\S*$",
+            "title": "Emoji",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the status clears itself. Null: until cleared.",
+            "title": "Expires At"
+          },
+          "text": {
+            "maxLength": 100,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "title": "StatusUpdate",
+        "type": "object"
+      },
       "StorageUsage": {
         "properties": {
           "attachments": {
@@ -14483,10 +16124,48 @@
           "level_raised",
           "trashed",
           "moved",
-          "setting_off"
+          "setting_off",
+          "cannot_publish"
         ],
         "title": "SuspendReason",
         "type": "string"
+      },
+      "ThreadOut": {
+        "properties": {
+          "following": {
+            "description": "Whether the caller is notified of new replies.",
+            "title": "Following",
+            "type": "boolean"
+          },
+          "has_newer": {
+            "title": "Has Newer",
+            "type": "boolean"
+          },
+          "has_older": {
+            "title": "Has Older",
+            "type": "boolean"
+          },
+          "replies": {
+            "description": "Oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/MessageOut"
+            },
+            "title": "Replies",
+            "type": "array"
+          },
+          "root": {
+            "$ref": "#/components/schemas/MessageOut"
+          }
+        },
+        "required": [
+          "root",
+          "replies",
+          "has_older",
+          "has_newer",
+          "following"
+        ],
+        "title": "ThreadOut",
+        "type": "object"
       },
       "TokenCreate": {
         "properties": {
@@ -14994,6 +16673,39 @@
         "title": "TwoStepStatus",
         "type": "object"
       },
+      "TypingIn": {
+        "properties": {
+          "thread_root_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Root Id"
+          }
+        },
+        "title": "TypingIn",
+        "type": "object"
+      },
+      "UnreadFrom": {
+        "properties": {
+          "message_id": {
+            "description": "This message and the later ones become unread.",
+            "format": "uuid",
+            "title": "Message Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id"
+        ],
+        "title": "UnreadFrom",
+        "type": "object"
+      },
       "UnrestrictedItemOut": {
         "description": "An item kept at the top level although its source no longer restricts it.",
         "properties": {
@@ -15205,8 +16917,16 @@
             "title": "Delivery Id"
           },
           "event_count": {
-            "title": "Event Count",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when the caller cannot read everything the connection may import (its items at the top level of the workspace included).",
+            "title": "Event Count"
           },
           "id": {
             "format": "uuid",
@@ -15910,7 +17630,7 @@
             "type": "string"
           },
           "status": {
-            "description": "`active`: anyone with the link reads the page now. `suspended`: stopped by a level raise, the trash, a move or the workspace setting; resuming needs a new confirmation. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance, or whoever confirmed the link can no longer publish the page).",
+            "description": "`active`: anyone with the link reads the page now. `suspended`: not served, see `suspended_reason`: stopped by a level raise, the trash, a move or the workspace setting, or (`cannot_publish`) whoever confirmed the link could not create it now (role, workspace rule, clearance, membership); someone who may publish resumes it with a new confirmation and becomes who confirmed it. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance).",
             "enum": [
               "active",
               "suspended",
@@ -15969,6 +17689,12 @@
             "description": "Highest confidentiality level that may be sent to an external model provider. Null: no ceiling.",
             "title": "External Processing Max Rank"
           },
+          "index_direct_messages": {
+            "default": true,
+            "description": "Whether direct and group conversations are mirrored into the memory, where only their participants find them. Turning it off removes what was mirrored.",
+            "title": "Index Direct Messages",
+            "type": "boolean"
+          },
           "models": {
             "additionalProperties": {
               "$ref": "#/components/schemas/ModelOverride"
@@ -16021,7 +17747,8 @@
           "time_zone",
           "models",
           "public_links",
-          "public_links_show_workspace"
+          "public_links_show_workspace",
+          "index_direct_messages"
         ],
         "title": "WorkspaceSettings",
         "type": "object"
@@ -16040,6 +17767,11 @@
             ],
             "description": "Highest confidentiality level that may be sent to an external model provider. Null: no ceiling.",
             "title": "External Processing Max Rank"
+          },
+          "index_direct_messages": {
+            "description": "Whether direct and group conversations are mirrored into the memory, where only their participants find them. Turning it off removes what was mirrored.",
+            "title": "Index Direct Messages",
+            "type": "boolean"
           },
           "models": {
             "additionalProperties": {
@@ -21279,7 +23011,7 @@
     },
     "/api/v1/connections/{connection_id}/deliveries": {
       "get": {
-        "description": "The most recent webhook requests received, with their status only.",
+        "description": "The most recent webhook requests received, with their status only.\n\nHow many items each carried, and what applying it did, only for callers who can read\neverything the connection may import.",
         "operationId": "list_webhook_deliveries",
         "parameters": [
           {
@@ -21703,7 +23435,7 @@
     },
     "/api/v1/connections/{connection_id}/runs": {
       "get": {
-        "description": "Sync runs, most recent first.",
+        "description": "Sync runs, most recent first.\n\nTotals, item errors and summaries that count items are given only to callers who can\nread everything the connection may import; others get when each run happened and\nits outcome.",
         "operationId": "list_connection_runs",
         "parameters": [
           {
@@ -22130,6 +23862,1856 @@
         "summary": "List Connectors",
         "tags": [
           "connections"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}": {
+      "get": {
+        "operationId": "get_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Conversation",
+        "tags": [
+          "messaging"
+        ]
+      },
+      "patch": {
+        "description": "Change the settings of a channel (managers). Lowering the level or making it public\nneeds `confirm_widening`.",
+        "operationId": "update_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Conversation",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/archive": {
+      "post": {
+        "operationId": "archive_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Archive Conversation",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/attachments": {
+      "post": {
+        "description": "Upload a file to attach to the next message: pass its id in `attachment_ids`.",
+        "operationId": "upload_message_attachment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_message_attachment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageAttachmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The content is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Upload Message Attachment",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/attachments/{attachment_id}/content": {
+      "get": {
+        "description": "The content of a file of a conversation, for whoever can read the conversation.",
+        "operationId": "download_message_attachment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attachment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attachment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Download Message Attachment",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/audience-preview": {
+      "get": {
+        "description": "Who would gain or lose the channel with another level or visibility (managers).",
+        "operationId": "preview_conversation_audience",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "level_rank",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Level Rank"
+            }
+          },
+          {
+            "in": "query",
+            "name": "is_private",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Private"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationAudiencePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Preview Conversation Audience",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/join": {
+      "post": {
+        "description": "Join a channel the caller can read.",
+        "operationId": "join_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Join Conversation",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/leave": {
+      "post": {
+        "operationId": "leave_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Leave Conversation",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/members": {
+      "get": {
+        "operationId": "list_conversation_members",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationMemberOut"
+                  },
+                  "title": "Response List Conversation Members",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Conversation Members",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/members/{user_id}": {
+      "delete": {
+        "operationId": "remove_conversation_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Remove Conversation Member",
+        "tags": [
+          "messaging"
+        ]
+      },
+      "put": {
+        "description": "Add a person to a channel, or change whether they manage it.",
+        "operationId": "set_conversation_member",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberAdd"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationMemberOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set Conversation Member",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/messages": {
+      "get": {
+        "description": "A page of the history of a conversation: the newest messages by default.",
+        "operationId": "list_messages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Messages older than this one.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Messages older than this one.",
+              "title": "Before"
+            }
+          },
+          {
+            "description": "Messages newer than this one.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Messages newer than this one.",
+              "title": "After"
+            }
+          },
+          {
+            "description": "This message with what surrounds it.",
+            "in": "query",
+            "name": "around",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "This message with what surrounds it.",
+              "title": "Around"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Messages",
+        "tags": [
+          "messaging"
+        ]
+      },
+      "post": {
+        "description": "Post a message. Everyone who can read the conversation can; posting in a public\nchannel joins it.",
+        "operationId": "post_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Post Message",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/pins": {
+      "get": {
+        "operationId": "list_pinned_messages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MessageOut"
+                  },
+                  "title": "Response List Pinned Messages",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Pinned Messages",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/preferences": {
+      "patch": {
+        "description": "What the caller is notified of in this conversation, and whether it is muted.",
+        "operationId": "update_conversation_preferences",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferencesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Conversation Preferences",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/read": {
+      "post": {
+        "description": "Mark the conversation as read up to a message, the newest one by default.",
+        "operationId": "mark_conversation_read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadPosition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Mark Conversation Read",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/typing": {
+      "post": {
+        "description": "Tell the readers of the conversation that the caller is typing (also possible on\nthe realtime stream).",
+        "operationId": "send_typing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TypingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Send Typing",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/unarchive": {
+      "post": {
+        "operationId": "unarchive_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Unarchive Conversation",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/conversations/{conversation_id}/unread": {
+      "post": {
+        "description": "Mark a message and everything after it as unread.",
+        "operationId": "mark_conversation_unread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnreadFrom"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Mark Conversation Unread",
+        "tags": [
+          "messaging"
         ]
       }
     },
@@ -25504,7 +29086,7 @@
         ]
       },
       "post": {
-        "description": "Add an OpenID Connect provider. Register its ``redirect_uri`` at the provider.",
+        "description": "Add an OpenID Connect provider. Register its ``redirect_uri`` at the provider.\n\nA provider can sign people in: with two-step verification on, the admin must\nhave confirmed a second step recently (``POST /auth/two-step/confirm``).",
         "operationId": "create_identity_provider",
         "requestBody": {
           "content": {
@@ -25647,7 +29229,7 @@
         ]
       },
       "patch": {
-        "description": "Change the fields present in the body. A new ``client_secret`` replaces the stored one.",
+        "description": "Change the fields present in the body. A new ``client_secret`` replaces the stored one.\n\nNeeds a recent second step, like creating a provider.",
         "operationId": "update_identity_provider",
         "parameters": [
           {
@@ -26322,7 +29904,7 @@
     },
     "/api/v1/instance/users/{user_id}/two-step/reset": {
       "post": {
-        "description": "Turn off two-step verification of a locked-out person, who then sets it up again.\n\nNothing is revealed: no secret, no recovery code. Recorded in the audit log.",
+        "description": "Turn off two-step verification of a locked-out person, who then sets it up again.\n\nThe admin confirms with their own password, and their own code when they\nhave two-step verification on (403 ``auth.reconfirmation_required``,\n``auth.two_step_confirmation_required``). The person's sessions end. An\nadmin cannot reset their own (403 ``two_step.reset_own_account``): they turn\nit off from their account with their password and a code, or, locked out,\nwith ``syna admin reset-two-step``. Nothing is revealed: no secret, no\nrecovery code. Recorded in the audit log.",
         "operationId": "reset_user_two_step",
         "parameters": [
           {
@@ -26336,6 +29918,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -26379,6 +29971,16 @@
               }
             },
             "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many attempts: retry after `params.retry_after` seconds."
           }
         },
         "security": [
@@ -28049,6 +31651,1552 @@
         ]
       }
     },
+    "/api/v1/messages/{message_id}": {
+      "delete": {
+        "operationId": "delete_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Delete Message",
+        "tags": [
+          "messaging"
+        ]
+      },
+      "get": {
+        "operationId": "get_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Message",
+        "tags": [
+          "messaging"
+        ]
+      },
+      "patch": {
+        "description": "Edit the caller's own message; the previous text stays in its history.",
+        "operationId": "edit_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Edit Message",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messages/{message_id}/follow": {
+      "delete": {
+        "operationId": "unfollow_thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Unfollow Thread",
+        "tags": [
+          "messaging"
+        ]
+      },
+      "put": {
+        "description": "Be notified of the replies in the thread of this message.",
+        "operationId": "follow_thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Follow Thread",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messages/{message_id}/pin": {
+      "delete": {
+        "operationId": "unpin_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Unpin Message",
+        "tags": [
+          "messaging"
+        ]
+      },
+      "put": {
+        "operationId": "pin_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Pin Message",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messages/{message_id}/reactions/{emoji}": {
+      "delete": {
+        "operationId": "remove_reaction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "emoji",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Emoji",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Remove Reaction",
+        "tags": [
+          "messaging"
+        ]
+      },
+      "put": {
+        "operationId": "add_reaction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "emoji",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "title": "Emoji",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Add Reaction",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messages/{message_id}/revisions": {
+      "get": {
+        "description": "The previous texts of an edited message, oldest first.",
+        "operationId": "list_message_revisions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RevisionOut"
+                  },
+                  "title": "Response List Message Revisions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Message Revisions",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messages/{message_id}/saved": {
+      "delete": {
+        "operationId": "unsave_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Unsave Message",
+        "tags": [
+          "messaging"
+        ]
+      },
+      "put": {
+        "operationId": "save_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Save Message",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messages/{message_id}/thread": {
+      "get": {
+        "description": "The thread of a message: its first message and a page of the replies.",
+        "operationId": "get_thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get Thread",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messaging/notifications": {
+      "get": {
+        "description": "Mentions, direct messages and replies in followed threads, newest first.",
+        "operationId": "list_notifications",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "description": "Only the unread ones.",
+            "in": "query",
+            "name": "unread",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only the unread ones.",
+              "title": "Unread",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Notifications older than this one.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Notifications older than this one.",
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Notifications",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messaging/notifications/read": {
+      "post": {
+        "operationId": "mark_notifications_read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationsRead"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsMarked"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Mark Notifications Read",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messaging/notifications/{notification_id}": {
+      "patch": {
+        "description": "Mark one notification as read or unread.",
+        "operationId": "update_notification",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "notification_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Notification Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Update Notification",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messaging/status": {
+      "delete": {
+        "operationId": "clear_my_status",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Clear My Status",
+        "tags": [
+          "messaging"
+        ]
+      },
+      "get": {
+        "operationId": "get_my_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/StatusOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get My Status"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Get My Status",
+        "tags": [
+          "messaging"
+        ]
+      },
+      "put": {
+        "description": "Set the status shown next to the caller's name; an empty one clears it.",
+        "operationId": "set_my_status",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/StatusOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Set My Status"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Set My Status",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/pages/{page_id}": {
       "delete": {
         "description": "Move the page and its subtree to the trash, where they stay for 30 days.",
@@ -29077,7 +34225,7 @@
         ]
       },
       "patch": {
-        "description": "Change or resume the link. Including sub-pages, extending or removing the expiry and\nresuming need ``confirm: true``.",
+        "description": "Change or confirm again the link. Including sub-pages, extending or removing the expiry\nand resuming need ``confirm: true``; resuming also publishes what is pending.",
         "operationId": "update_public_link",
         "parameters": [
           {
@@ -29279,7 +34427,7 @@
     },
     "/api/v1/pages/{page_id}/public-link/preview": {
       "post": {
-        "description": "Exactly what a link would make public now: show it before creating or resuming.",
+        "description": "Exactly what confirming a link would make public now: show it before creating,\nresuming or turning sub-pages on, and send its ``page_ids`` and ``attachment_ids`` back\nwith the confirmation. With a link, also what it does not serve yet.",
         "operationId": "preview_public_link",
         "parameters": [
           {
@@ -29958,6 +35106,7 @@
         ]
       },
       "patch": {
+        "description": "Change the fields present in the body.\n\nChanging the visibility from ``private`` to ``workspace`` gives every member\nof the workspace access: preview it with ``dry_run`` (who gains access, by\nrole and clearance), then send ``confirm_widening: true``. Without it the\nanswer is 409 ``project.widening_confirmation_required`` with the preview in\n``params.visibility_change``. Narrowing needs no confirmation. Widening needs a\nbrowser session.",
         "operationId": "update_project",
         "parameters": [
           {
@@ -29986,7 +35135,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectOut"
+                  "$ref": "#/components/schemas/ProjectUpdated"
                 }
               }
             },
@@ -30021,6 +35170,16 @@
               }
             },
             "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
           },
           "422": {
             "content": {
@@ -30312,6 +35471,108 @@
         "summary": "Upload Attachment",
         "tags": [
           "attachments"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/channels": {
+      "post": {
+        "description": "Create a channel in a project, at a level within the caller's clearance.",
+        "operationId": "create_channel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Create Channel",
+        "tags": [
+          "messaging"
         ]
       }
     },
@@ -30861,7 +36122,7 @@
         ]
       },
       "post": {
-        "description": "Add a workspace member to the project, optionally with a role that replaces theirs.",
+        "description": "Add a workspace member to the project, optionally with a role that replaces theirs.\n\nMaking them an admin of the project needs a browser session.",
         "operationId": "add_project_member",
         "parameters": [
           {
@@ -31045,6 +36306,7 @@
         ]
       },
       "patch": {
+        "description": "Change the role of a project member; making them an admin needs a browser session.",
         "operationId": "update_project_member",
         "parameters": [
           {
@@ -34410,6 +39672,151 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/channels": {
+      "get": {
+        "description": "The channels the caller can read, joined or not: public channels of their projects\nup to their clearance, and the private channels they are a member of.",
+        "operationId": "browse_channels",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Part of the name.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Part of the name.",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationOut"
+                  },
+                  "title": "Response Browse Channels",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Browse Channels",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/connections": {
       "get": {
         "description": "Shared connections for admins and for the editors of their project; the caller's own\npersonal connections.",
@@ -34618,6 +40025,102 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/conversations": {
+      "get": {
+        "description": "The channels the caller joined and their direct conversations, with unread counts.",
+        "operationId": "list_conversations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationOut"
+                  },
+                  "title": "Response List Conversations",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Conversations",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/databases": {
       "get": {
         "description": "Databases of the workspace the caller can open: the targets a relation can choose from.",
@@ -34701,6 +40204,98 @@
         "summary": "List Workspace Databases",
         "tags": [
           "databases"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/direct-conversations": {
+      "post": {
+        "description": "Open the direct or group conversation with these people: 201 when it is new.",
+        "operationId": "open_direct_conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectOpen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Open Direct Conversation",
+        "tags": [
+          "messaging"
         ]
       }
     },
@@ -34790,7 +40385,7 @@
         ]
       },
       "post": {
-        "description": "Invite an email to the workspace. The response carries the invitation link, shown once.",
+        "description": "Invite an email to the workspace. The response carries the invitation link, shown once.\n\nInviting an admin or owner, or above the lowest clearance, needs a browser session.",
         "operationId": "create_invite",
         "parameters": [
           {
@@ -35644,7 +41239,7 @@
         ]
       },
       "patch": {
-        "description": "Change the role, the clearance or the status (active or suspended) of a member.",
+        "description": "Change the role, the clearance or the status (active or suspended) of a member.\n\nMaking someone an admin or owner, or raising their clearance, needs a browser session.",
         "operationId": "update_member",
         "parameters": [
           {
@@ -35751,6 +41346,213 @@
         "summary": "Update Member",
         "tags": [
           "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/messages/search": {
+      "get": {
+        "description": "Full-text search of the messages the caller can read, newest first.",
+        "operationId": "search_messages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Words to look for.",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "Words to look for.",
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "conversation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author Id"
+            }
+          },
+          {
+            "description": "Sent at or after.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sent at or after.",
+              "title": "After"
+            }
+          },
+          {
+            "description": "Sent before.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sent before.",
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_attachment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Attachment"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 1000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageSearchPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Search Messages",
+        "tags": [
+          "messaging"
         ]
       }
     },
@@ -36144,6 +41946,92 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/presence": {
+      "get": {
+        "description": "Who is online or away in the workspace, with their status.",
+        "operationId": "list_presence",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PresenceOut"
+                  },
+                  "title": "Response List Presence",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Presence",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/projects": {
       "get": {
         "description": "Projects of the workspace the caller can access.",
@@ -36331,7 +42219,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/public-links": {
       "get": {
-        "description": "Every link of the workspace that is not revoked, with who created it and when.\n\nPage titles are shown only for pages the caller can open.",
+        "description": "The links of the workspace that are not revoked, with who created it and when.\n\nOnly links of pages the caller can open (project and level) are listed.",
         "operationId": "list_workspace_public_links",
         "parameters": [
           {
@@ -36417,7 +42305,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/public-links/{link_id}": {
       "delete": {
-        "description": "Revoke any link of the workspace, also of a page above the admin's clearance.",
+        "description": "Revoke a link of the workspace listing: only of a page the caller can open.",
         "operationId": "revoke_workspace_public_link",
         "parameters": [
           {
@@ -36582,6 +42470,115 @@
         "summary": "Remove Sample Workspace",
         "tags": [
           "sample"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/saved-messages": {
+      "get": {
+        "description": "The messages the caller saved, the most recently saved first.",
+        "operationId": "list_saved_messages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SavedMessageOut"
+                  },
+                  "title": "Response List Saved Messages",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The caller is not allowed to do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "List Saved Messages",
+        "tags": [
+          "messaging"
         ]
       }
     },
@@ -37113,7 +43110,7 @@
         ]
       },
       "patch": {
-        "description": "Change the settings present in the body; the others keep their value.",
+        "description": "Change the settings present in the body; the others keep their value.\n\nTurning ``require_two_step`` off needs a browser session and, with two-step\nverification on for the caller, a second step confirmed recently\n(``POST /auth/two-step/confirm``). Widening ``public_links`` or raising\n``external_processing_max_rank`` needs a browser session too.",
         "operationId": "update_workspace_settings",
         "parameters": [
           {
