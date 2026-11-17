@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  itemLabel,
-  matchesText,
-  plainText,
-  provenanceKind,
-  retentionDays,
-  sourceInfo,
-} from './describe'
+import { itemLabel, plainText, provenanceKind, retentionDays, sourceInfo } from './describe'
 
 describe('plainText', () => {
   it('drops Markdown marks, links and tags but keeps the words', () => {
@@ -21,16 +14,6 @@ describe('itemLabel', () => {
     expect(itemLabel({ title: '  Plan ', excerpt: 'body' })).toBe('Plan')
     expect(itemLabel({ title: null, excerpt: '# Hello *world*' })).toBe('Hello world')
     expect(itemLabel({ title: null, excerpt: 'a'.repeat(120) })).toHaveLength(80)
-  })
-})
-
-describe('matchesText', () => {
-  it('matches the title or the text, ignoring case', () => {
-    const item = { title: 'Support hours', excerpt: 'From **December** on' }
-    expect(matchesText(item, 'SUPPORT')).toBe(true)
-    expect(matchesText(item, 'december')).toBe(true)
-    expect(matchesText(item, 'okta')).toBe(false)
-    expect(matchesText(item, '  ')).toBe(true)
   })
 })
 

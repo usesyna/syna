@@ -44,8 +44,8 @@
   },
   "filters": {
     "label": "Filters",
-    "text": "Filter by title or text",
-    "textPlaceholder": "Filter by title or text",
+    "text": "Search memory",
+    "textPlaceholder": "Search memory",
     "any": "Any",
     "project": "Project",
     "kind": "Kind",
@@ -93,8 +93,7 @@
   "noMatch": {
     "title": "Nothing matches",
     "body": "No memory you can read fits these filters. Loosen one or clear them all.",
-    "bodyMore": "Nothing loaded so far fits. Older memories may still match.",
-    "searchOlder": "Look further back"
+    "bodySearch": "Nothing you can read matches these words. Try fewer or different words, or clear the filters."
   },
   "markdown": {
     "image": "Image not loaded",
@@ -255,5 +254,8 @@
     "verify": "Verify a fact",
     "level": "Change the level",
     "upload": "Upload files"
+  },
+  "search": {
+    "needsApproved": "Search reads approved memory only. Switch to approved items to search."
   }
 }

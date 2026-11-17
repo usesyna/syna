@@ -3,7 +3,7 @@ import { Keyboard, PenLine, Plug, Trash2, Upload } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
-import { api, unwrap } from '@/api/client'
+import { api, isApiError, unwrap } from '@/api/client'
 import { useMe } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -16,6 +16,7 @@ import type { Arrival } from '@/features/files/UploadDialog'
 import { DockedPanel } from '@/features/shell/DockedPanel'
 import { useShell } from '@/features/shell/ShellContext'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { cn } from '@/lib/cn'
 import { formatNumber } from '@/lib/format'
 import { paths } from '@/lib/paths'
 import { useInvalidateMemory, useMemoryItems, useWritableProjects } from './api'
@@ -247,9 +248,21 @@ export function MemoriesPage() {
         {list.isPending ? (
           <MemoryListSkeleton />
         ) : list.isError ? (
-          <LoadError error={list.error} onRetry={() => void list.refetch()} />
+          isApiError(list.error, 422) && list.error.code === 'memory.search_needs_approved' ? (
+            <p className="px-4 py-12 text-center text-fg-muted sm:px-8">
+              {t('search.needsApproved')}
+            </p>
+          ) : (
+            <LoadError error={list.error} onRetry={() => void list.refetch()} />
+          )
         ) : list.items.length ? (
-          <>
+          <div
+            aria-busy={list.refining || undefined}
+            className={cn(
+              'transition-opacity duration-(--duration-fast)',
+              list.refining && 'opacity-60',
+            )}
+          >
             <MemoryList
               items={list.items}
               selectedId={selectedId}
@@ -276,14 +289,9 @@ export function MemoriesPage() {
                 t('list.access')
               )}
             </footer>
-          </>
+          </div>
         ) : hasFilters(filters) ? (
-          <NoMatches
-            onClear={() => setFilters({})}
-            more={hasNextPage}
-            onLoadMore={loadMore}
-            loading={isFetchingNextPage}
-          />
+          <NoMatches onClear={() => setFilters({})} searching={Boolean(filters.q)} />
         ) : (
           <FirstRun
             canWrite={writable.length > 0}
@@ -382,35 +390,18 @@ function FirstRun({
   )
 }
 
-function NoMatches({
-  onClear,
-  more,
-  onLoadMore,
-  loading,
-}: {
-  onClear: () => void
-  more: boolean
-  onLoadMore: () => void
-  loading: boolean
-}) {
+function NoMatches({ onClear, searching }: { onClear: () => void; searching: boolean }) {
   const { t } = useTranslation('memories')
   return (
     <div className="border-t border-border px-4 py-12 sm:px-8">
       <EmptyState
         titleAs="h2"
         title={t('noMatch.title')}
-        description={more ? t('noMatch.bodyMore') : t('noMatch.body')}
+        description={searching ? t('noMatch.bodySearch') : t('noMatch.body')}
         actions={
-          <>
-            <Button variant="primary" onClick={onClear}>
-              {t('filters.clear')}
-            </Button>
-            {more ? (
-              <Button loading={loading} onClick={onLoadMore}>
-                {t('noMatch.searchOlder')}
-              </Button>
-            ) : null}
-          </>
+          <Button variant="primary" onClick={onClear}>
+            {t('filters.clear')}
+          </Button>
         }
       />
     </div>
