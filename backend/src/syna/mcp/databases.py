@@ -19,17 +19,31 @@ from collections.abc import Mapping
 from typing import Annotated, Any, Literal
 
 from pydantic import Field, StringConstraints
+from sqlalchemy import select
 
 from syna import permissions
-from syna.databases import calculations, service, views
+from syna.databases import calculations, rows, service, views
 from syna.databases.access import DatabaseAccess, get_database, load_database
 from syna.databases.access import get_row as get_row_access
 from syna.databases.models import DatabaseView
 from syna.databases.properties import OPTION_TYPES, Property, PropertyType, Schema
 from syna.databases.query import MAX_FILTER_DEPTH, MAX_SORTS, QuerySpec, query
-from syna.databases.rows import read_row
+from syna.db import after_outer_commit
 from syna.mcp import content
-from syna.mcp.tools import Arguments, Call, Id, Names, Outcome, _lines, tool
+from syna.mcp.tools import (
+    Arguments,
+    Call,
+    Id,
+    Names,
+    Outcome,
+    _audit_write,
+    _lines,
+    _new_state,
+    tool,
+)
+from syna.pages import service as pages
+from syna.pages.models import Page
+from syna.pages.realtime import rooms
 from syna.permissions import Role
 
 type Json = dict[str, Any]
@@ -39,6 +53,9 @@ T = PropertyType
 MAX_ROWS = 100
 MAX_GROUPS = 100
 MAX_DATABASES = 200
+# Rows created, trashed or restored in one call.
+MAX_BATCH = 100
+BODY_MAX_CHARS = 20_000
 # A value in a list of rows is shortened past these: get_row reads it whole.
 CLIP_TEXT = 1_000
 CLIP_ITEMS = 50
@@ -290,6 +307,16 @@ def _group_label(group: Json) -> str:
     return "(no value)" if group["key"] is None else group["name"] or group["key"]
 
 
+async def _read_row(call: Call, row_id: uuid.UUID) -> Json:
+    """A row as the API returns it after reading or changing it, for an agent."""
+    found = await get_row_access(call.session, call.principal, row_id, in_trash=None)
+    row, users = await rows.read_row(call.session, call.principal, found)
+    schema = Schema((await load_database(call.session, found.database_id)).properties)
+    workspace_id = found.page.workspace_id
+    names = await Names.load(call.session, [workspace_id])
+    return _row(row, schema, users, names, workspace_id)
+
+
 async def _database(call: Call, found: DatabaseAccess) -> Outcome:
     """A database with its properties and views, as an agent reads it."""
     page = found.page
@@ -538,11 +565,9 @@ class GetRow(Arguments):
 )
 async def get_row(call: Call, args: GetRow) -> Outcome:
     found = await get_row_access(call.session, call.principal, args.row_id, in_trash=None)
-    row, users = await read_row(call.session, call.principal, found)
-    schema = Schema((await load_database(call.session, found.database_id)).properties)
+    out = await _read_row(call, found.id)
     workspace_id = found.page.workspace_id
     names = await Names.load(call.session, [workspace_id], [found.page.project_id])
-    out = _row(row, schema, users, names, workspace_id)
     lines = [
         f"# {out['title'] or '(untitled)'}",
         f"[row of database {out['database_id']}, "
@@ -647,3 +672,227 @@ async def calculate_database(call: Call, args: CalculateDatabase) -> Outcome:
             f"No calculation to make over {result.total} rows: give calculations.",
         ),
     )
+
+
+# --- Rows -------------------------------------------------------------------
+
+VALUES_HELP = (
+    "{property id or name: value}. Text, url, email, phone: a string; number: a number; "
+    "checkbox: true or false; select and status: an option name or id; multi_select: a list "
+    "of them; date: an ISO date or date-time, or {start, end}; person: a list of user ids; "
+    "relation: a list of row ids of the related database. null empties a value. The title "
+    "is the property named in get_database (type title)."
+)
+
+
+class NewRow(Arguments):
+    title: str = Field(default="", max_length=255)
+    values: dict[str, Any] = Field(default_factory=dict, max_length=100, description=VALUES_HELP)
+    body: str = Field(
+        default="",
+        max_length=BODY_MAX_CHARS,
+        description="The row's page, in Markdown (as create_page takes it).",
+    )
+
+
+class CreateRows(Arguments):
+    database_id: Id
+    rows: list[NewRow] = Field(min_length=1, max_length=MAX_BATCH)
+
+
+@tool(
+    "create_rows",
+    CreateRows,
+    target="database",
+    writes=True,
+    description=(
+        f"Add from 1 to {MAX_BATCH} rows at the end of a database where you can write, with "
+        "their values and, if you like, a body in Markdown. Rows take the database's "
+        "confidentiality level. Nothing is created when one row is not valid: the error "
+        "names the property and why."
+    ),
+)
+async def create_rows(call: Call, args: CreateRows) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    schema = Schema(found.database.properties)
+    entries = [(entry.title, _values(schema, entry.values)) for entry in args.rows]
+    row_ids = await rows.create_rows(call.session, call.principal, found, entries)
+    for row_id, entry in zip(row_ids, args.rows, strict=True):
+        if entry.body.strip():
+            # A row nobody could open yet: its body is stored with it, in one transaction.
+            state, text, snapshot = _new_state(content.from_markdown(entry.body))
+            await pages.store_content(
+                call.session,
+                row_id,
+                state=state,
+                text=text,
+                snapshot=snapshot,
+                editor_id=found.access.user_id,
+            )
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database",
+        target_id=found.id,
+        row_ids=[str(row_id) for row_id in row_ids],
+    )
+    titles = dict(
+        (await call.session.execute(select(Page.id, Page.title).where(Page.id.in_(row_ids)))).all()
+    )
+    created = [
+        {"id": row_id, "uri": content.page_uri(row_id), "title": titles.get(row_id)}
+        for row_id in row_ids
+    ]
+    return Outcome(
+        {"database_id": found.id, "rows": created},
+        "\n".join(
+            [
+                f"Created {len(created)} rows:",
+                *(f"- {row['title'] or '(untitled)'} id={row['id']}" for row in created),
+            ]
+        ),
+    )
+
+
+class UpdateRow(Arguments):
+    row_id: Id
+    base_version: int = Field(
+        ge=0,
+        description="The version get_row or query_database returned: if the row changed "
+        "since, nothing is written.",
+    )
+    title: str | None = Field(default=None, max_length=255)
+    values: dict[str, Any] = Field(default_factory=dict, max_length=100, description=VALUES_HELP)
+
+
+@tool(
+    "update_row",
+    UpdateRow,
+    target="database_row",
+    writes=True,
+    description=(
+        "Change values or the title of a row you can edit. Only the values given change. It "
+        "needs the base_version you read and fails with database.conflict when someone changed "
+        "the row since: read it again with get_row and retry. Its body is changed with "
+        "update_page."
+    ),
+)
+async def update_row(call: Call, args: UpdateRow) -> Outcome:
+    found = await get_row_access(call.session, call.principal, args.row_id, Role.EDITOR)
+    schema = Schema((await load_database(call.session, found.database_id)).properties)
+    values = _values(schema, args.values)
+    await rows.update_row(
+        call.session,
+        call.principal,
+        found,
+        values=values,
+        title=args.title,
+        base_version=args.base_version,
+    )
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database_row",
+        target_id=found.id,
+        property_ids=sorted(str(key) for key in values),
+    )
+    row = await _read_row(call, found.id)
+    return Outcome(
+        {"row": row}, f"Updated the row (now version {row['version']}):\n" + _row_line(row)
+    )
+
+
+class RowBatch(Arguments):
+    database_id: Id
+    row_ids: list[uuid.UUID] = Field(
+        min_length=1, max_length=MAX_BATCH, description="Ids of rows of this database."
+    )
+
+
+@tool(
+    "trash_rows",
+    RowBatch,
+    target="database_row",
+    writes=True,
+    description=(
+        f"Move from 1 to {MAX_BATCH} rows of a database to the trash, with what is inside "
+        "them; restore_rows takes them out for 30 days. Nothing is trashed unless you can "
+        "edit every one of them."
+    ),
+)
+async def trash_rows(call: Call, args: RowBatch) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    trashed = await rows.bulk_trash(call.session, call.principal, found, args.row_ids)
+    # People who have one of these pages open are checked again once the trash is committed.
+    after_outer_commit(
+        call.session, f"mcp-trash-rows:{uuid.uuid4()}", lambda: rooms.recheck(trashed)
+    )
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database",
+        target_id=found.id,
+        row_ids=[str(row_id) for row_id in dict.fromkeys(args.row_ids)],
+    )
+    row_ids = list(dict.fromkeys(args.row_ids))
+    return Outcome(
+        {"database_id": found.id, "row_ids": row_ids},
+        f"Moved {len(row_ids)} rows to the trash.",
+    )
+
+
+@tool(
+    "restore_rows",
+    RowBatch,
+    target="database_row",
+    writes=True,
+    description=(
+        f"Take from 1 to {MAX_BATCH} rows of a database out of the trash. Nothing is "
+        "restored unless every one of them is in the trash and you can edit it."
+    ),
+)
+async def restore_rows(call: Call, args: RowBatch) -> Outcome:
+    found = await get_database(call.session, call.principal, args.database_id, Role.EDITOR)
+    await rows.bulk_restore(call.session, call.principal, found, args.row_ids)
+    row_ids = list(dict.fromkeys(args.row_ids))
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database",
+        target_id=found.id,
+        row_ids=[str(row_id) for row_id in row_ids],
+    )
+    return Outcome(
+        {"database_id": found.id, "row_ids": row_ids},
+        f"Took {len(row_ids)} rows out of the trash.",
+    )
+
+
+class DuplicateRow(Arguments):
+    row_id: Id
+
+
+@tool(
+    "duplicate_row",
+    DuplicateRow,
+    target="database_row",
+    writes=True,
+    description=(
+        "Copy a row right after it, as you see it: title, values and body (links you cannot "
+        "read are left out). Returns the new row."
+    ),
+)
+async def duplicate_row(call: Call, args: DuplicateRow) -> Outcome:
+    found = await get_row_access(call.session, call.principal, args.row_id, Role.EDITOR)
+    await rooms.flush(found.id)
+    database = await get_database(call.session, call.principal, found.database_id, Role.EDITOR)
+    row_id = await rows.duplicate_row(call.session, call.principal, found, database)
+    await _audit_write(
+        call,
+        workspace_id=found.page.workspace_id,
+        target_type="database_row",
+        target_id=row_id,
+        source_row_id=str(found.id),
+    )
+    row = await _read_row(call, row_id)
+    return Outcome({"row": row}, "Copied the row:\n" + _row_line(row))

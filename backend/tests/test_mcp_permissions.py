@@ -274,6 +274,11 @@ INTERNAL_TOOLS = {
     "query_database",
     "get_row",
     "calculate_database",
+    "create_rows",
+    "update_row",
+    "trash_rows",
+    "restore_rows",
+    "duplicate_row",
     # Syna's own team conversations, with the conversations option.
     "list_conversations",
     "read_conversation",
