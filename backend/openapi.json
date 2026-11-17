@@ -19122,6 +19122,20 @@
         "title": "ReviewBatchResult",
         "type": "object"
       },
+      "ReviewCount": {
+        "properties": {
+          "count": {
+            "description": "Entries waiting in the inbox, at most 1000.",
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "ReviewCount",
+        "type": "object"
+      },
       "ReviewDecision": {
         "enum": [
           "approve",
@@ -42567,7 +42581,7 @@
     },
     "/api/v1/memory/review": {
       "get": {
-        "description": "The review inbox of the projects the caller can edit, newest first.\n\nIt holds the facts waiting for approval, with an excerpt of their evidence,\nand the items somebody reported as wrong or outdated.",
+        "description": "The review inbox of the projects the caller can edit, newest first.\n\nIt holds the facts waiting for approval, with an excerpt of their evidence,\nand the items somebody reported as wrong or outdated. With `project_id`,\nonly that project's: a project the caller cannot edit gives an empty inbox.",
         "operationId": "list_memory_review",
         "parameters": [
           {
@@ -42674,6 +42688,92 @@
           }
         ],
         "summary": "List Memory Review",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/review/count": {
+      "get": {
+        "description": "How many entries wait in the caller's review inbox, as the inbox lists them.\n\nOnly what the caller manages is counted, so the number says nothing about\nwhat they cannot see. It stops at the cap.",
+        "operationId": "count_memory_review",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewCount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Count Memory Review",
         "tags": [
           "memory"
         ]
@@ -52831,7 +52931,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/automation-overview": {
       "get": {
-        "description": "Rules the caller can see with their last run and failures, and the model budget.",
+        "description": "Rules the caller can see with their last run and failures, and the model budget.\n\nWith `project_id`, only the rules that act in that project, as in the list.",
         "operationId": "get_automation_overview",
         "parameters": [
           {
@@ -52842,6 +52942,23 @@
               "format": "uuid",
               "title": "Workspace Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
             }
           }
         ],
@@ -52865,6 +52982,16 @@
               }
             },
             "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
           },
           "422": {
             "content": {
@@ -52893,7 +53020,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/automation-rules": {
       "get": {
-        "description": "The rules on content the caller can read; default rules first.\n\nThe default rules of a workspace created before automations existed are\ncreated on first use.",
+        "description": "The rules on content the caller can read; default rules first.\n\nWith `project_id`, the rules that act in that project: its own, and the\nworkspace-wide rules not limited to other projects. A project the caller\ncannot reach is not found. The default rules of a workspace created before\nautomations existed are created on first use.",
         "operationId": "list_automation_rules",
         "parameters": [
           {
@@ -52904,6 +53031,23 @@
               "format": "uuid",
               "title": "Workspace Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
             }
           }
         ],
@@ -52931,6 +53075,16 @@
               }
             },
             "description": "Not signed in, or the credential is invalid or expired."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found, or out of the caller's reach."
           },
           "422": {
             "content": {
