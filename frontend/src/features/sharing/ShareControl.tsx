@@ -45,6 +45,9 @@ import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import {
+  previewScope,
+  scopeMissing,
+  stalePreview,
   usePublicLink,
   usePublicLinkPreview,
   useCreatePublicLink,
@@ -160,8 +163,7 @@ function CreateLink({
         include_subpages: includeSubpages,
         expires_at: expiresAt ?? null,
         // Exactly what the preview showed: nothing added since is published.
-        page_ids: preview.data.page_ids,
-        attachment_ids: preview.data.attachment_ids,
+        ...previewScope(preview.data),
       },
       {
         onSuccess: (state) => {
@@ -191,7 +193,7 @@ function CreateLink({
           error={preview.error}
           expiresAt={expiresAt}
         />
-        {create.isError ? <FormAlert>{errorMessage(create.error)}</FormAlert> : null}
+        <ConfirmFailure error={create.error} />
       </DialogBody>
       <DialogFooter>
         <Button onClick={onClose}>{t('cancel')}</Button>
@@ -207,6 +209,23 @@ function CreateLink({
       </DialogFooter>
     </>
   )
+}
+
+/**
+ * Why a confirmation did not go through. When what would be public changed meanwhile the list
+ * above already shows the fresh version: the person reads it and confirms again.
+ */
+function ConfirmFailure({ error }: { error: unknown }) {
+  const { t } = useTranslation('sharing')
+  if (!error) return null
+  if (stalePreview(error) || scopeMissing(error)) {
+    return (
+      <Callout tone="warning" label={t('stale.label')}>
+        {t('stale.body')}
+      </Callout>
+    )
+  }
+  return <FormAlert>{errorMessage(error)}</FormAlert>
 }
 
 function LinkOptions({
@@ -445,10 +464,7 @@ function ManageLink({
     if (subpagesChanged) change.include_subpages = includeSubpages
     if (expiryChanged && expiresAt !== undefined) change.expires_at = expiresAt
     if (resuming) change.resume = true
-    if (widening && preview.data) {
-      change.page_ids = preview.data.page_ids
-      change.attachment_ids = preview.data.attachment_ids
-    }
+    if (widening && preview.data) Object.assign(change, previewScope(preview.data))
     update.mutate(change, {
       onSuccess: () => {
         setReviewing(false)
@@ -553,7 +569,7 @@ function ManageLink({
             }
           />
         ) : null}
-        {update.isError ? <FormAlert>{errorMessage(update.error)}</FormAlert> : null}
+        <ConfirmFailure error={update.error} />
       </DialogBody>
       <DialogFooter className="justify-between">
         <Button variant="ghost" className="text-danger-text" onClick={() => setConfirmStop(true)}>

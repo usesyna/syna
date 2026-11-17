@@ -23,6 +23,10 @@
       "date": "Until a date…"
     }
   },
+  "stale": {
+    "label": "This changed while you looked.",
+    "body": "What the link would make public is different now. The list above is up to date: check it, then confirm again."
+  },
   "preview": {
     "heading": "Anyone with the link can read this page without signing in.",
     "headingChange": "With this change, anyone with the link can read:",

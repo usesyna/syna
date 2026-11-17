@@ -23,6 +23,10 @@
       "date": "Fino a una data…"
     }
   },
+  "stale": {
+    "label": "Nel frattempo è cambiato qualcosa.",
+    "body": "Ciò che il link renderebbe pubblico ora è diverso. L'elenco qui sopra è aggiornato: controllalo, poi conferma di nuovo."
+  },
   "preview": {
     "heading": "Chiunque abbia il link può leggere questa pagina senza accedere.",
     "headingChange": "Con questa modifica, chiunque abbia il link può leggere:",
