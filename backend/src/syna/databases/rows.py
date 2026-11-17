@@ -505,7 +505,7 @@ async def update_row(
     await session.flush()
     await _sync_two_way(session, schema, row.id, before, after)
     if page_changes:
-        await pages.update_page(session, PageAccess(found.page, found.access, False), page_changes)
+        await pages.update_page(session, found.page_access, page_changes)
     await _touch(session, [row.id], found.access.user_id)
     version = await session.scalar(select(DatabaseRow.version).where(DatabaseRow.id == row.id))
     await events.emit(
@@ -695,7 +695,9 @@ async def bulk_trash(
     rows_ = await _readable_rows(session, principal, database, row_ids)
     trashed: list[uuid.UUID] = []
     for page in rows_:
-        trashed.extend(await pages.trash_page(session, PageAccess(page, database.access, False)))
+        trashed.extend(
+            await pages.trash_page(session, PageAccess(page, database.access, False, principal))
+        )
     await events.emit(
         session,
         "database_row.bulk_trash",
@@ -710,7 +712,7 @@ async def bulk_trash(
 
 async def trash_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
     permissions.ensure_role(found.access, Role.EDITOR)
-    return await pages.trash_page(session, PageAccess(found.page, found.access, False))
+    return await pages.trash_page(session, found.page_access)
 
 
 async def restore_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
@@ -721,12 +723,12 @@ async def restore_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID
     )
     if database_trashed is not None:
         raise conflict("The database of this row is in the trash: restore the database first")
-    return await pages.restore_page(session, PageAccess(found.page, found.access, False))
+    return await pages.restore_page(session, found.page_access)
 
 
 async def purge_row(session: AsyncSession, found: RowAccess) -> list[uuid.UUID]:
     permissions.ensure_role(found.access, Role.ADMIN)
-    return await pages.purge_page(session, PageAccess(found.page, found.access, False))
+    return await pages.purge_page(session, found.page_access)
 
 
 # --- Reading ----------------------------------------------------------------

@@ -18,6 +18,7 @@ from syna.databases.models import Database, DatabaseRow
 from syna.databases.properties import default_schema
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
+from syna.pages.service import PageAccess
 from syna.permissions import Principal, ProjectAccess
 from syna.workspaces.models import Role
 
@@ -60,10 +61,16 @@ class DatabaseAccess:
     page: Page
     access: ProjectAccess
     database: Database
+    principal: Principal
 
     @property
     def id(self) -> uuid.UUID:
         return self.page.id
+
+    @property
+    def page_access(self) -> PageAccess:
+        """For the page service, which locks the tree and checks access again itself."""
+        return PageAccess(self.page, self.access, False, self.principal)
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,10 +78,16 @@ class RowAccess:
     page: Page
     access: ProjectAccess
     row: DatabaseRow | None
+    principal: Principal
 
     @property
     def id(self) -> uuid.UUID:
         return self.page.id
+
+    @property
+    def page_access(self) -> PageAccess:
+        """For the page service, which locks the tree and checks access again itself."""
+        return PageAccess(self.page, self.access, False, self.principal)
 
     @property
     def database_id(self) -> uuid.UUID:
@@ -145,7 +158,7 @@ async def get_database(
     permissions.ensure_role(found.access, minimum)
     _check_trash(found.page, in_trash, "database")
     database = await load_database(session, database_id, for_update=for_update)
-    return DatabaseAccess(found.page, found.access, database)
+    return DatabaseAccess(found.page, found.access, database, principal)
 
 
 async def get_row(
@@ -170,4 +183,4 @@ async def get_row(
     if for_update:
         stmt = stmt.with_for_update()
     row = await session.scalar(stmt.execution_options(populate_existing=True))
-    return RowAccess(found.page, found.access, row)
+    return RowAccess(found.page, found.access, row, principal)

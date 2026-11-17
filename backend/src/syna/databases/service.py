@@ -51,7 +51,6 @@ from syna.databases.properties import (
 )
 from syna.pages import service as pages
 from syna.pages.models import Page, PageKind
-from syna.pages.service import PageAccess
 from syna.permissions import Principal, ProjectAccess
 from syna.workspaces.models import Role, WorkspaceMember
 
@@ -114,7 +113,7 @@ async def create_database(
         metadata={"project_id": page.project_id, "level_rank": page.level_rank},
         payload={"title": title},
     )
-    found = DatabaseAccess(page, access, database)
+    found = DatabaseAccess(page, access, database, principal)
     for spec in properties or []:
         await add_property(
             session,
@@ -133,7 +132,7 @@ async def update_database(
     """Rename, change the icon or the description. ``changes`` holds only what changes."""
     page_changes = {key: changes[key] for key in ("title", "icon") if key in changes}
     if page_changes:
-        await pages.update_page(session, PageAccess(found.page, found.access, False), page_changes)
+        await pages.update_page(session, found.page_access, page_changes)
     description = changes.get("description")
     if description is not None and description != found.database.description:
         database = await load_database(session, found.id, for_update=True)
