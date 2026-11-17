@@ -1,6 +1,9 @@
 """Files in memory: upload, permissions, extraction of each type, limits, retries and lifecycle."""
 
 import io
+import json
+import os
+import sys
 import uuid
 import zipfile
 from datetime import UTC, datetime, timedelta
@@ -12,7 +15,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
-from syna.files import extract, service, tasks
+from syna.files import extract, isolation, service, tasks
 from syna.files.extract import ExtractionState, FileType, extract_text, html_to_text
 from syna.files.models import MemoryFile
 from syna.memory import service as memory
@@ -376,6 +379,72 @@ async def test_an_extraction_that_takes_too_long_is_stopped(
     await extract_all(db)
     found = await file_of(world.editor, created["item"]["id"])
     assert found["extraction"]["state"] == "done"
+
+
+TOO_MUCH_MEMORY = "Extracting the text needs too much memory: the file is too complex"
+
+
+async def extract_in_child(data: bytes, file_name: str, *, memory_bytes: int):
+    return await isolation.extract_isolated(
+        data,
+        file_name=file_name,
+        file_type=FileType.TEXT,
+        max_bytes=2**20,
+        max_pages=10,
+        max_chars=10_000,
+        timeout_seconds=30,
+        memory_bytes=memory_bytes,
+    )
+
+
+async def test_an_extraction_over_the_memory_limit_is_stopped_on_this_system() -> None:
+    small = await extract_in_child(b"Hello there", "note.txt", memory_bytes=2**20)
+
+    assert small.state is ExtractionState.TOO_LARGE
+    assert small.detail == TOO_MUCH_MEMORY
+    within = await extract_in_child(b"Hello there", "note.txt", memory_bytes=1024 * 2**20)
+    assert (within.state, within.text) == (ExtractionState.DONE, "Hello there")
+
+
+async def test_a_child_allocating_past_the_limit_is_killed_by_the_parent() -> None:
+    # A stand-in for a parser: it sets no limit of its own, allocates, then waits.
+    allocate = "import sys, time; sys.stdin.buffer.read(); x = b'x' * 2**28; time.sleep(30)"
+
+    result = await isolation.run_child(
+        [sys.executable, "-I", "-c", allocate],
+        b"",
+        file_type=FileType.TEXT,
+        timeout_seconds=20,
+        memory_bytes=64 * 2**20,
+    )
+
+    assert (result.state, result.detail) == (ExtractionState.TOO_LARGE, TOO_MUCH_MEMORY)
+
+
+async def test_the_child_inherits_no_secrets_and_works_in_a_directory_of_its_own() -> None:
+    report = (
+        "import json, os, sys; sys.stdin.buffer.read(); "
+        "json.dump({'state': 'done', 'file_type': 'text', "
+        "'text': json.dumps({'env': sorted(os.environ), 'cwd': os.getcwd()})}, sys.stdout)"
+    )
+
+    result = await isolation.run_child(
+        [sys.executable, "-I", "-c", report],
+        b"",
+        file_type=FileType.TEXT,
+        timeout_seconds=20,
+        memory_bytes=1024 * 2**20,
+    )
+
+    seen = json.loads(result.text)
+    assert "SYNA_DATABASE_URL" in os.environ
+    assert not [name for name in seen["env"] if name.startswith("SYNA_")]
+    assert seen["cwd"] != os.getcwd()
+    assert removed(seen["cwd"])
+
+
+def removed(directory: str) -> bool:
+    return not Path(directory).exists()
 
 
 async def test_types_without_text_are_stored_and_found_by_name(
