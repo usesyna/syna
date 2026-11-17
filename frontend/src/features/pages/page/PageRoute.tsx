@@ -25,6 +25,7 @@ import { CommentRail, CommentsColumn } from '@/features/comments/CommentRail'
 import { CommentsButton } from '@/features/comments/CommentsButton'
 import { CommentsProvider } from '@/features/comments/CommentsContext'
 import { CommentsPanel } from '@/features/comments/CommentsPanel'
+import { FavouriteMenuItem } from '@/features/sidebar/FavouriteControls'
 import { ShowInGraphItem } from '@/features/graph/ShowInGraph'
 import { PageReviewLine } from '@/features/health/PageReviewLine'
 import { useMembers } from '@/features/people/api'
@@ -310,6 +311,12 @@ function PageView({
               <IconButton label={tCommon('page.actions')} icon={<Ellipsis aria-hidden />} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {phone ? (
+                <FavouriteMenuItem
+                  target={{ kind: 'page', target_id: page.id }}
+                  name={page.title || t('untitled')}
+                />
+              ) : null}
               <ShowInGraphItem type="page" id={page.id} />
               {phone && !canEdit ? (
                 <DropdownMenuItem
