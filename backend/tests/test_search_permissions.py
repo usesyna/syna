@@ -249,6 +249,38 @@ async def test_access_lost_during_the_query_embedding_leaves_no_trace(
     assert response.json() == fresh
 
 
+async def test_access_lost_at_the_last_lookup_leaves_no_count_label_or_cursor(
+    db: AsyncSession,
+    world: World,
+    corpus: dict[str, uuid.UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hits, totals, labels and the cursor all come from what the caller reads at the end."""
+    revoked = False
+    async with SessionLocal() as session:
+        execute = session.execute
+
+        async def raise_before_project_names(statement, *args, **kwargs):
+            # The project names are the last thing read before the results are put together.
+            nonlocal revoked
+            if not revoked and "projects.name" in str(statement):
+                revoked = True
+                await memory.raise_level(db, world.owner.principal, corpus["internal"], 20)
+                await db.commit()
+            return await execute(statement, *args, **kwargs)
+
+        monkeypatch.setattr(session, "execute", raise_before_project_names)
+        raced = await search_service.search(session, world.editor.principal, "falcon", limit=3)
+    async with SessionLocal() as session:
+        fresh = await search_service.search(session, world.editor.principal, "falcon", limit=3)
+
+    assert revoked
+    assert {_code(hit.title) for hit in fresh.hits} == {"public", "dm", "other"}
+    assert {_code(hit.title) for hit in raced.hits} == {"public", "dm", "other"}
+    assert raced.facets == fresh.facets
+    assert raced.next_cursor is fresh.next_cursor is None
+
+
 @pytest.mark.parametrize("change", ["raise", "trash", "membership", "ceiling"])
 async def test_passages_follow_access_lost_during_the_query_embedding(
     db: AsyncSession,
