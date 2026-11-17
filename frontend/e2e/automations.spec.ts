@@ -215,16 +215,22 @@ test('a labelling rule written as a sentence, tested, saved and seen at work', a
   await page.getByRole('textbox', { name: 'Name' }).fill('Security or billing')
 
   // Try it before saving: nothing is written.
-  const test = page.getByRole('region', { name: 'Test this rule' })
+  const test = page.getByRole('region', { name: 'Try it' })
   await expect(test.getByText('Most recent item it would act on')).toBeVisible()
   await test.getByRole('button', { name: 'Run the test' }).click()
   await expect(test.getByText('It would add these labels')).toBeVisible()
   await expect(test.getByRole('list', { name: 'Labels it would add' })).toContainText('security')
+  // Examples while writing the conditions, and no temporary copy of the rule anywhere.
+  await expect(page.getByText(/of the latest items would match/)).toBeVisible()
+  const listed = await json<{ name: string }[]>(
+    await context.request.get(`/api/v1/workspaces/${ids.workspace}/automation-rules`),
+  )
+  expect(listed.some((rule) => rule.name.startsWith('Test of'))).toBe(false)
 
   await page.getByRole('button', { name: 'Create rule' }).click()
   await expect(page.getByRole('heading', { name: 'Security or billing', level: 1 })).toBeVisible()
   await expect(page.getByText('Runs as', { exact: true })).toBeVisible()
-  await expect(page.getByText('No runs yet.')).toBeVisible()
+  await expect(page.getByText('No runs you can see yet.')).toBeVisible()
 
   // A note about billing arrives; the rule labels it.
   const note = await json(
@@ -272,6 +278,11 @@ test('the run history comes a page at a time, with older runs on request', async
   await page.getByRole('button', { name: 'Show older runs' }).click()
   await expect(runs.getByRole('listitem')).toHaveCount(2)
   await expect(page.getByRole('button', { name: 'Show older runs' })).toBeHidden()
+
+  // The outcome is asked of the server, so every page of the history is of that kind.
+  const filtered = page.waitForRequest((request) => request.url().includes('outcome=failed'))
+  await page.getByRole('radio', { name: 'Failed' }).click()
+  await filtered
   await page.unroute(runsUrl)
 })
 
