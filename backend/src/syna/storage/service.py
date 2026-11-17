@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Protocol
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +23,9 @@ from syna.workspaces.models import Project
 
 TRASH_RETENTION = timedelta(days=30)
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
+
+# Room for the multipart envelope around the file.
+_MULTIPART_OVERHEAD = 64 * 1024
 
 _CONTENT_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*")
 _UNSAFE_NAME_CHARS = re.compile(r'[\x00-\x1f\x7f/\\:*?"<>|]')
@@ -42,6 +45,13 @@ class StorageUsage(BaseModel):
 
 def upload_limit_bytes() -> int:
     return get_settings().upload_max_mb * 1024 * 1024
+
+
+def reject_oversized_body(request: Request) -> None:
+    """Dependency of upload routes: refuse early a body announced larger than the limit."""
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > upload_limit_bytes() + _MULTIPART_OVERHEAD:
+        raise too_large_error()
 
 
 def safe_file_name(name: str | None) -> str:
@@ -70,20 +80,18 @@ def too_large_error() -> HTTPException:
     )
 
 
-async def create_attachment(
+async def _store(
     session: AsyncSession,
-    access: ProjectAccess,
     upload: Readable,
     *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    project_id: uuid.UUID | None,
+    level_rank: int | None,
     file_name: str | None,
     content_type: str | None,
-    level_rank: int | None,
 ) -> Attachment:
-    project = await session.get_one(Project, access.project_id)
-    level = project.default_level_rank if level_rank is None else level_rank
-    permissions.ensure_can_assign_level(access, level)
-    await workspaces.ensure_level_exists(session, access.workspace_id, level)
-
+    """Stream an upload into the blob store, within the size limit, and add its row."""
     limit = upload_limit_bytes()
     digest = hashlib.sha256()
     size = 0
@@ -97,30 +105,88 @@ async def create_attachment(
             digest.update(chunk)
             yield chunk
 
-    storage_key = f"{access.workspace_id}/{uuid.uuid4().hex}"
+    storage_key = f"{workspace_id}/{uuid.uuid4().hex}"
     await get_storage().write(storage_key, chunks())
     attachment = Attachment(
-        workspace_id=access.workspace_id,
-        project_id=access.project_id,
-        level_rank=level,
+        workspace_id=workspace_id,
+        project_id=project_id,
+        level_rank=level_rank,
         file_name=safe_file_name(file_name),
         content_type=safe_content_type(content_type),
         size_bytes=size,
         sha256=digest.hexdigest(),
         storage_key=storage_key,
-        created_by_id=access.user_id,
+        created_by_id=user_id,
     )
     session.add(attachment)
     await session.flush()
+    return attachment
+
+
+async def create_attachment(
+    session: AsyncSession,
+    access: ProjectAccess,
+    upload: Readable,
+    *,
+    file_name: str | None,
+    content_type: str | None,
+    level_rank: int | None,
+) -> Attachment:
+    project = await session.get_one(Project, access.project_id)
+    level = project.default_level_rank if level_rank is None else level_rank
+    permissions.ensure_can_assign_level(access, level)
+    await workspaces.ensure_level_exists(session, access.workspace_id, level)
+    attachment = await _store(
+        session,
+        upload,
+        workspace_id=access.workspace_id,
+        user_id=access.user_id,
+        project_id=access.project_id,
+        level_rank=level,
+        file_name=file_name,
+        content_type=content_type,
+    )
     await events.emit(
         session,
         "attachment.create",
         workspace_id=access.workspace_id,
         target_type="attachment",
         target_id=attachment.id,
-        metadata={"project_id": access.project_id, "level_rank": level, "size_bytes": size},
+        metadata={
+            "project_id": access.project_id,
+            "level_rank": level,
+            "size_bytes": attachment.size_bytes,
+        },
     )
     return attachment
+
+
+async def create_owned_attachment(
+    session: AsyncSession,
+    upload: Readable,
+    *,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    file_name: str | None,
+    content_type: str | None,
+) -> Attachment:
+    """Store a file that belongs to an object of another domain instead of a project.
+
+    It has no project and no level, so nothing that goes through the access
+    scope (``get_visible``, ``list_visible``, the attachment endpoints) returns
+    it. The calling domain keeps the link to its object, authorizes every read
+    and serves the content with :func:`syna.storage.download.content_response`.
+    """
+    return await _store(
+        session,
+        upload,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        project_id=None,
+        level_rank=None,
+        file_name=file_name,
+        content_type=content_type,
+    )
 
 
 async def get_visible(

@@ -15,6 +15,11 @@ Public API
   ``get_visible`` / ``list_visible`` (through the access scope), ``trash``,
   ``usage``. Trashed attachments are purged after 30 days by the
   ``storage.purge_trash`` job.
+* ``service.create_owned_attachment``: a file that belongs to an object of
+  another domain (a message of a conversation) rather than to a project. It
+  has no project and no level, so it is out of reach of the access scope and
+  of the attachment endpoints: the owning domain authorizes every read and
+  serves the file with :func:`syna.storage.download.content_response`.
 
 Uploads are limited to ``SYNA_UPLOAD_MAX_MB``. File names are sanitized for
 display and never used as paths: storage keys are generated.

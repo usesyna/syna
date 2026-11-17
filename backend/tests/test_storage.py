@@ -1,6 +1,7 @@
 """Attachments: upload and download through the access scope, limits, trash and purge."""
 
 import hashlib
+import uuid
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from syna.config import get_settings
 from syna.storage import service, tasks
 from syna.storage.backend import BlobNotFound, LocalStorage
+from syna.storage.download import content_response
 from syna.storage.models import Attachment
 
 from .conftest import Actor, Api, World
@@ -142,6 +144,41 @@ async def test_attachments_are_visible_only_within_project_access_and_clearance(
             f"/attachments/{attachment['id']}/content",
         ):
             assert (await actor.client.get(path)).status_code == 404
+
+
+async def test_attachment_owned_by_another_domain_is_out_of_reach_of_the_access_scope(
+    world: World, db: AsyncSession, storage_dir: Path
+) -> None:
+    class Upload:
+        def __init__(self, content: bytes) -> None:
+            self.content = content
+
+        async def read(self, size: int = -1) -> bytes:
+            content, self.content = self.content, b""
+            return content
+
+    owned = await service.create_owned_attachment(
+        db,
+        Upload(b"between two people"),
+        workspace_id=uuid.UUID(world.acme),
+        user_id=world.editor.id,
+        file_name="private.txt",
+        content_type="text/plain",
+    )
+    await db.commit()
+
+    assert (owned.project_id, owned.level_rank, owned.size_bytes) == (None, None, 18)
+    assert len(_files(storage_dir)) == 1
+    # Not even its uploader or the owner of the workspace reaches it as project content.
+    for actor in (world.editor, world.owner, world.admin):
+        for path in (f"/attachments/{owned.id}", f"/attachments/{owned.id}/content"):
+            assert (await actor.client.get(path)).status_code == 404
+        assert (await actor.client.delete(f"/attachments/{owned.id}")).status_code == 404
+        listed = await actor.client.get(f"/projects/{world.general}/attachments")
+        assert listed.json() == []
+    assert (await service.usage(db)).bytes == 18
+    response = await content_response(owned)
+    assert b"".join([chunk async for chunk in response.body_iterator]) == b"between two people"
 
 
 async def test_uploads_above_the_size_limit_are_refused_without_leftovers(
