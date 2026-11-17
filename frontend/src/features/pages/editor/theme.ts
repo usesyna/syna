@@ -10,7 +10,7 @@ export const editorTheme: Theme = {
     menu: { text: 'var(--color-fg)', background: 'var(--color-raised)' },
     tooltip: { text: 'var(--color-fg-inverse)', background: 'var(--color-inverse)' },
     hovered: { text: 'var(--color-fg)', background: 'var(--color-muted)' },
-    selected: { text: 'var(--color-on-secondary)', background: 'var(--color-secondary)' },
+    selected: { text: 'var(--color-secondary-text)', background: 'var(--color-secondary-soft)' },
     disabled: { text: 'var(--color-fg-disabled)', background: 'var(--color-muted)' },
     shadow: 'var(--color-overlay)',
     border: 'var(--color-border-strong)',
