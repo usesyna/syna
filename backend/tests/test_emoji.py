@@ -75,7 +75,8 @@ async def test_names_and_images_are_checked(world: World) -> None:
     big = png() + b"\x00" * (300 * 1024)
     assert (await add(world.editor, world.acme, "fat", big)).status_code == 413
     assert (await add(world.editor, world.acme, "ok")).status_code == 422  # standard alias
-    assert (await add(world.editor, world.acme, "shipit")).status_code == 201
+    created = await add(world.editor, world.acme, "shipit")
+    assert created.status_code == 201
     assert (await add(world.admin, world.acme, "shipit")).status_code == 409
 
 
@@ -154,3 +155,26 @@ async def test_guests_use_custom_emoji_but_do_not_add_them(api: Api, world: Worl
     reacted = await guest.client.put(f"/messages/{message['id']}/reactions/:shipit:")
     assert reacted.status_code == 204
     assert uuid.UUID(created["id"])
+
+
+async def test_a_bot_uses_the_custom_emoji_of_its_workspace_without_listing_them(
+    api: Api, world: World
+) -> None:
+    from .bot_support import add_bot, bot_post, bot_token, install_bot
+
+    created = await add(world.editor, world.acme, "shipit")
+    assert created.status_code == 201
+    bot = await install_bot(world.admin, world.acme)
+    client, _ = await bot_token(api, world.admin, bot)
+    channel = await create_channel(world.editor, world.general, "deploys")
+    assert (await add_bot(world.editor, channel, bot)).status_code == 200
+    said = await bot_post(client, channel, "deployed :shipit:")
+    reacted = await client.put(f"/messages/{said['id']}/reactions/:shipit:")
+    assert reacted.status_code == 204, reacted.text
+    message = (await client.get(f"/messages/{said['id']}")).json()
+    assert [(r["emoji"], r["custom_emoji_id"]) for r in message["reactions"]] == [
+        (":shipit:", created.json()["id"])
+    ]
+    # Listing and managing them is for people.
+    listed = await client.get(f"/workspaces/{world.acme}/emoji")
+    assert listed.json()["code"] == "bot.not_allowed"
