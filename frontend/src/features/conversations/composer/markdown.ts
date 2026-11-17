@@ -9,7 +9,7 @@
  */
 
 export type ReferenceKind =
-  'user' | 'channel' | 'page' | 'whiteboard' | 'memory' | 'everyone' | 'here'
+  'user' | 'channel' | 'page' | 'whiteboard' | 'memory' | 'everyone' | 'here' | 'syna'
 
 export interface Styles {
   bold?: boolean
@@ -24,6 +24,7 @@ export type Inline =
   | { type: 'userMention'; props: { userId: string } }
   | { type: 'channelMention'; props: { conversationId: string } }
   | { type: 'broadcastMention'; props: { kind: 'everyone' | 'here' } }
+  | { type: 'synaMention'; props: Record<string, never> }
   | { type: 'pageMention'; props: { pageId: string } }
   | { type: 'whiteboardMention'; props: { whiteboardId: string } }
   | { type: 'memoryCitation'; props: { itemId: string } }
@@ -85,6 +86,8 @@ export function inlineToMarkdown(content: Inline[]): string {
           return `[[channel:${item.props.conversationId}]]`
         case 'broadcastMention':
           return `[[${item.props.kind}]]`
+        case 'synaMention':
+          return '[[syna]]'
         case 'pageMention':
           return `[[page:${item.props.pageId}]]`
         case 'whiteboardMention':
@@ -160,7 +163,7 @@ export function blocksToMarkdown(blocks: Block[]): string {
 // --- Reading ----------------------------------------------------------------
 
 const REFERENCE =
-  /^\[\[(?:(user|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here))\]\]/
+  /^\[\[(?:(user|channel|page|whiteboard|memory):([0-9a-fA-F-]{36})|(everyone|here|syna))\]\]/
 
 function referenceInline(kind: string, id: string): Inline {
   switch (kind) {
@@ -209,9 +212,11 @@ export function markdownToInline(source: string, base: Styles = {}): Inline[] {
       flush()
       const [whole, kind, id, broadcast] = reference
       out.push(
-        broadcast
-          ? { type: 'broadcastMention', props: { kind: broadcast as 'everyone' | 'here' } }
-          : referenceInline(kind!, id!),
+        broadcast === 'syna'
+          ? { type: 'synaMention', props: {} }
+          : broadcast
+            ? { type: 'broadcastMention', props: { kind: broadcast as 'everyone' | 'here' } }
+            : referenceInline(kind!, id!),
       )
       index += whole.length
       continue

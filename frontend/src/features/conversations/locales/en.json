@@ -225,7 +225,9 @@
     "noChannel": "No channel by that name",
     "searching": "Searching",
     "insert": "to insert",
-    "pausedHint": "{{name}} has paused notifications. They'll see your message when they're back."
+    "pausedHint": "{{name}} has paused notifications. They'll see your message when they're back.",
+    "synaHelp": "Answers from what everyone here can read",
+    "placeholderSyna": "{{placeholder}}, or ask @Syna"
   },
   "references": {
     "privateChannel": "private channel"

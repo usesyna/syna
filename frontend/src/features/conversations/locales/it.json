@@ -225,7 +225,9 @@
     "noChannel": "Nessun canale con questo nome",
     "searching": "Ricerca in corso",
     "insert": "per inserire",
-    "pausedHint": "{{name}} ha sospeso le notifiche. Vedrà il tuo messaggio al rientro."
+    "pausedHint": "{{name}} ha sospeso le notifiche. Vedrà il tuo messaggio al rientro.",
+    "synaHelp": "Risponde con ciò che tutti qui possono leggere",
+    "placeholderSyna": "{{placeholder}}, o chiedi a @Syna"
   },
   "references": {
     "privateChannel": "canale privato"
