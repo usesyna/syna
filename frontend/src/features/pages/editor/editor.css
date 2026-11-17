@@ -328,6 +328,14 @@
   width: 3px;
   background: var(--color-focus);
 }
+/* A whiteboard in a narrow column is never taller than it is wide: its
+   preview scales down with the column instead of floating in a tall frame. */
+.syna-editor .bn-block-column [data-content-type='whiteboard'] figure {
+  container-type: inline-size;
+}
+.syna-editor .bn-block-column [data-content-type='whiteboard'] [data-embed-open] {
+  max-height: 100cqw;
+}
 @media (prefers-reduced-motion: reduce) {
   .syna-editor .bn-block-column::after {
     transition: none;
