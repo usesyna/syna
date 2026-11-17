@@ -73,8 +73,10 @@ ALLOWED = {
 }
 
 
-# Under those prefixes, but what bots, webhooks and commands are managed with.
+# Under those prefixes, but what bots, webhooks and commands are managed with, and the people
+# of the workspace a guest does not see.
 NOT_FOR_GUESTS = {
+    ("POST", "/conversations/{conversation_id}/can-read"),
     ("PUT", "/conversations/{conversation_id}/bots/{bot_id}"),
     ("DELETE", "/conversations/{conversation_id}/bots/{bot_id}"),
     ("GET", "/conversations/{conversation_id}/webhooks"),
