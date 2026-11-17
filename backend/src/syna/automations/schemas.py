@@ -429,6 +429,23 @@ class AutomationDryRunRequest(BaseModel):
     )
 
 
+class AutomationRuleDraft(BaseModel):
+    """A rule that is not saved: what creating it would take."""
+
+    project_id: uuid.UUID | None = Field(
+        default=None, description="Null: a workspace-wide rule (admins only)."
+    )
+    trigger: RuleTrigger
+    conditions: RuleConditions = Field(default_factory=RuleConditions)
+    action: RuleAction
+
+
+class AutomationRuleDryRunRequest(AutomationRuleDraft):
+    item_id: uuid.UUID | None = Field(
+        default=None, description="The item to try an item rule on; page rules ignore it."
+    )
+
+
 class AutomationDryRunFact(BaseModel):
     statement: str
     evidence_ids: list[uuid.UUID]

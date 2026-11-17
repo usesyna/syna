@@ -15,6 +15,7 @@ from syna.automations.schemas import (
     AutomationLivingBlockOut,
     AutomationOverview,
     AutomationRuleCreate,
+    AutomationRuleDryRunRequest,
     AutomationRuleOut,
     AutomationRuleUpdate,
     AutomationRunOut,
@@ -71,6 +72,27 @@ async def create_automation_rule(
     rule = await service.create_rule(session, principal, workspace_id, payload)
     await session.commit()
     return await _out(session, principal, rule.id)
+
+
+@router.post(
+    "/workspaces/{workspace_id}/automation-rules/dry-run",
+    responses=errors.responses(404, 409, 422),
+)
+async def dry_run_unsaved_automation_rule(
+    workspace_id: uuid.UUID,
+    payload: AutomationRuleDryRunRequest,
+    principal: PrincipalDep,
+    session: SessionDep,
+) -> AutomationDryRun:
+    """Show what a rule that is not saved yet would write, like the dry run of a saved rule.
+
+    Needs what creating the rule needs, from a browser session: the caller would be its
+    owner. The model is called and its usage counted against the daily budget; no rule, run
+    or audit event is recorded.
+    """
+    permissions.ensure_browser_session(principal)
+    rule = await service.draft_rule(session, principal, workspace_id, payload)
+    return await engine.dry_run(session, rule, principal, payload.item_id)
 
 
 @router.get("/workspaces/{workspace_id}/automation-overview")

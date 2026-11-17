@@ -34,6 +34,7 @@ from syna.automations.schemas import (
     AutomationOverview,
     AutomationOverviewRule,
     AutomationRuleCreate,
+    AutomationRuleDraft,
     AutomationRuleOut,
     AutomationRuleUpdate,
     RuleConditions,
@@ -312,12 +313,13 @@ def _dump(definition: RuleDefinition) -> dict[str, Any]:
 # --- Changes ------------------------------------------------------------------
 
 
-async def create_rule(
+async def _creatable(
     session: AsyncSession,
     principal: Principal,
     workspace_id: uuid.UUID,
-    payload: AutomationRuleCreate,
-) -> AutomationRule:
+    payload: AutomationRuleCreate | AutomationRuleDraft,
+) -> RuleDefinition:
+    """The definition of a rule the caller may create here, else the error creating it gives."""
     if payload.project_id is None:
         await permissions.require_workspace_access(session, principal, workspace_id, Role.ADMIN)
     else:
@@ -330,6 +332,16 @@ async def create_rule(
         payload.trigger.model_dump(), payload.conditions.model_dump(), payload.action.model_dump()
     )
     await _check_references(session, principal, workspace_id, payload.project_id, definition)
+    return definition
+
+
+async def create_rule(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    payload: AutomationRuleCreate,
+) -> AutomationRule:
+    definition = await _creatable(session, principal, workspace_id, payload)
     values = _dump(definition)
     rule = AutomationRule(
         workspace_id=workspace_id,
@@ -346,6 +358,56 @@ async def create_rule(
     await _schedule(session, rule, definition)
     await _emit(session, "create", rule, name=rule.name)
     return rule
+
+
+async def draft_rule(
+    session: AsyncSession,
+    principal: Principal,
+    workspace_id: uuid.UUID,
+    payload: AutomationRuleDraft,
+) -> AutomationRule:
+    """A rule not saved yet, owned by the caller as creating it would make them its owner.
+
+    Needs what creating it needs; nothing is added to the session. A living block
+    is tried on its page, which the caller must be able to edit.
+    """
+    project_id = payload.project_id
+    if payload.action.type == "living_block":
+        page = (
+            await pages.get_page(
+                session, principal, payload.action.page_id, Role.EDITOR, in_trash=False
+            )
+        ).page
+        if (
+            page.workspace_id != workspace_id
+            or page.kind is not PageKind.DOC
+            or project_id not in (None, page.project_id)
+        ):
+            raise _invalid("living_block_page", "Living blocks live in doc pages of the project")
+        definition = _definition(
+            payload.trigger.model_dump(),
+            payload.conditions.model_dump(),
+            payload.action.model_dump(),
+        )
+        for block_project in payload.action.project_ids:
+            access = await permissions.get_project_access(session, principal, block_project)
+            if access is None or access.workspace_id != workspace_id:
+                raise _invalid("unknown_project", "A project to look in is not reachable")
+        project_id = page.project_id
+    else:
+        definition = await _creatable(session, principal, workspace_id, payload)
+    values = _dump(definition)
+    return AutomationRule(
+        id=uuid.uuid4(),
+        workspace_id=workspace_id,
+        project_id=project_id,
+        name="Preview",
+        enabled=True,
+        trigger=values["trigger"],
+        conditions=values["conditions"],
+        action=values["action"],
+        owner_id=principal.user_id,
+    )
 
 
 async def update_rule(
