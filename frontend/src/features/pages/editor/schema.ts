@@ -1,6 +1,8 @@
 import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs } from '@blocknote/core'
 import { commentAnchors } from '@/features/comments/anchor'
 import { livingBlockSpec } from '@/features/automations/living/LivingBlock'
+import { databaseViewBlockSpec } from '@/features/embeds/DatabaseViewBlock'
+import { whiteboardBlockSpec } from '@/features/embeds/WhiteboardBlock'
 import { calloutBlock } from './CalloutBlock'
 import { memoryCitation, pageMention } from './ReferenceChips'
 
@@ -42,7 +44,14 @@ const textBlocks = {
  * inserts them is ReferenceMenu.
  */
 export const pageSchema = BlockNoteSchema.create({
-  blockSpecs: { ...textBlocks, callout: calloutBlock(), livingBlock: livingBlockSpec() },
+  blockSpecs: {
+    ...textBlocks,
+    callout: calloutBlock(),
+    livingBlock: livingBlockSpec(),
+    // A whiteboard or a database shown in the page, by id (see features/embeds).
+    whiteboard: whiteboardBlockSpec(),
+    databaseView: databaseViewBlockSpec(),
+  },
   inlineContentSpecs: { ...defaultInlineContentSpecs, memoryCitation, pageMention },
 })
 
