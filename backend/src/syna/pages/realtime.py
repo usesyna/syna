@@ -12,7 +12,8 @@ clients and stores the document in PostgreSQL:
 * the plain text and the JSON snapshot are derived here from the document,
   never taken from a client.
 
-Access goes through ``syna.permissions`` when a client connects and again every
+Access goes through ``syna.permissions`` when a client connects, again once it
+is in its room (before anything is sent or applied), and again every
 `ACCESS_RECHECK_SECONDS` (at once after a change made through this API): a
 member who lost access is disconnected, one who became a viewer stops being
 able to write. Document updates from viewers are dropped; their awareness
@@ -150,11 +151,12 @@ class Connection:
         self.close_code: int | None = None
         self.close_reason: str | None = None
         # Wakes the watcher: to close the connection, or to check access again now.
+        # Set from the start: access is checked again once the connection is in its room.
         self.wake = asyncio.Event()
-        # Cleared while an access check requested by a change is pending: nothing is
-        # applied from, or sent to, the client until it passes.
+        self.wake.set()
+        # Cleared while an access check is pending (the first one, or one requested by
+        # a change): nothing is applied from, or sent to, the client until it passes.
         self.checked = asyncio.Event()
-        self.checked.set()
         self.generation = 0
         # Token bucket of the messages the client may send.
         self._tokens = float(get_settings().realtime_max_messages_per_second * 2)
@@ -744,6 +746,8 @@ async def serve(
     except _Denied as denied:
         await websocket.close(denied.code)
         return
+    # Unchecked until the watcher checks access again after the join: a change committed
+    # before the connection is in its room is not caught by the room's recheck.
     connection = Connection(websocket, user_id, can_write)
     connection.identity = await manager.identify(user_id)
     try:
