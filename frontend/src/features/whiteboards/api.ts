@@ -232,6 +232,15 @@ export function useWhiteboardLevelPreview(whiteboardId: string, levelRank: numbe
   })
 }
 
+/** The scene as stored, for a board that is not open for editing (in the trash). */
+export function fetchScene(whiteboardId: string) {
+  return unwrap(
+    api.GET('/api/v1/whiteboards/{whiteboard_id}/scene', {
+      params: { path: { whiteboard_id: whiteboardId } },
+    }),
+  )
+}
+
 /** Where the preview image of a whiteboard is read; `version` refreshes it after edits. */
 export function previewUrl(board: Pick<Whiteboard, 'id' | 'version'>): string {
   return `/api/v1/whiteboards/${encodeURIComponent(board.id)}/preview?v=${board.version}`

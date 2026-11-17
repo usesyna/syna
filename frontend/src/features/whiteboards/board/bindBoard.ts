@@ -61,7 +61,8 @@ export interface BoardBinding {
 /** Origin of the transactions written here, so that they are not applied again. */
 const LOCAL = Symbol('whiteboard-local')
 
-async function dataUrlOf(url: string): Promise<string> {
+/** An image read as a data URL, the way Excalidraw keeps its files in memory. */
+export async function dataUrlOf(url: string): Promise<string> {
   const response = await fetch(url, { credentials: 'include' })
   if (!response.ok) throw new Error(`Image request failed with status ${response.status}`)
   const blob = await response.blob()

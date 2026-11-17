@@ -15,8 +15,9 @@ import { realtimeSessions } from '@/features/pages/editor/realtimeSession'
 import type { RealtimeSession } from '@/features/pages/editor/realtimeSession'
 import { watchSync } from '@/features/pages/page/watchSync'
 import { useTheme } from '@/lib/theme'
-import { uploadImage, uploadPreview } from '../api'
-import { bindBoard } from './bindBoard'
+import { fetchScene, uploadImage, uploadPreview } from '../api'
+import { attachmentUrl } from './binding'
+import { bindBoard, dataUrlOf } from './bindBoard'
 import type { BoardBinding } from './bindBoard'
 import { canvasBackground } from './canvasColor'
 import { exportImage, previewOf } from './images'
@@ -55,10 +56,85 @@ const UI: Partial<UIOptions> = {
 
 /** The board, bound to its shared document through the realtime endpoint. */
 export default function WhiteboardCanvas(props: WhiteboardCanvasProps) {
+  if (props.snapshot) return <SnapshotCanvas key={props.whiteboardId} {...props} />
+  return <LiveCanvas {...props} />
+}
+
+function LiveCanvas(props: WhiteboardCanvasProps) {
   const { whiteboardId } = props
   const subscribe = useCallback(() => sessions.holdSession(whiteboardId), [whiteboardId])
   const session = useSyncExternalStore(subscribe, () => sessions.getSession(whiteboardId))
   return <BoundCanvas key={whiteboardId} session={session} {...props} />
+}
+
+/** The canvas is the app's surface, in both themes. */
+function useCanvasBackground(excalidraw: ExcalidrawImperativeAPI | null, theme: 'light' | 'dark') {
+  useEffect(() => {
+    if (!excalidraw) return
+    // After the theme reached the document, to read its surface.
+    const frame = requestAnimationFrame(() => {
+      const surface = getComputedStyle(document.documentElement).getPropertyValue('--color-surface')
+      excalidraw.updateScene({
+        appState: { viewBackgroundColor: canvasBackground(surface, theme) },
+        captureUpdate: CaptureUpdateAction.NEVER,
+      })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [excalidraw, theme])
+}
+
+/** A board in the trash: its stored scene to look at, without joining the session. */
+function SnapshotCanvas({ whiteboardId, onStatus, controlsRef }: WhiteboardCanvasProps) {
+  const { i18n } = useTranslation()
+  const { resolvedTheme } = useTheme()
+  const [excalidraw, setExcalidraw] = useState<ExcalidrawImperativeAPI | null>(null)
+  useCanvasBackground(excalidraw, resolvedTheme)
+
+  useEffect(() => {
+    if (!excalidraw) return
+    controlsRef.current = {
+      reconnect: () => undefined,
+      exportImage: (kind) => exportImage(excalidraw, kind),
+    }
+    let cancelled = false
+    void fetchScene(whiteboardId).then(
+      (scene) => {
+        if (cancelled) return
+        excalidraw.updateScene({
+          elements: scene.elements as unknown as OrderedExcalidrawElement[],
+          captureUpdate: CaptureUpdateAction.NEVER,
+        })
+        for (const [id, reference] of Object.entries(scene.files)) {
+          void dataUrlOf(attachmentUrl(reference)).then((dataURL) => {
+            if (cancelled) return
+            excalidraw.addFiles([{ ...reference, id, dataURL } as unknown as BinaryFileData])
+          })
+        }
+        onStatus({ kind: 'saved' })
+      },
+      () => onStatus({ kind: 'offline', unsent: false }),
+    )
+    return () => {
+      cancelled = true
+      controlsRef.current = null
+    }
+  }, [excalidraw, whiteboardId, onStatus, controlsRef])
+
+  return (
+    <div className="syna-board h-full w-full">
+      <Excalidraw
+        excalidrawAPI={setExcalidraw}
+        viewModeEnabled
+        theme={resolvedTheme}
+        langCode={i18n.resolvedLanguage === 'it' ? 'it-IT' : 'en'}
+        UIOptions={UI}
+      >
+        <MainMenu>
+          <MainMenu.DefaultItems.Help />
+        </MainMenu>
+      </Excalidraw>
+    </div>
+  )
 }
 
 function BoundCanvas({
@@ -198,19 +274,7 @@ function BoundCanvas({
     }
   }, [excalidraw])
 
-  // The canvas is the app's surface, in both themes.
-  useEffect(() => {
-    if (!excalidraw) return
-    // After the theme reached the document, to read its surface.
-    const frame = requestAnimationFrame(() => {
-      const surface = getComputedStyle(document.documentElement).getPropertyValue('--color-surface')
-      excalidraw.updateScene({
-        appState: { viewBackgroundColor: canvasBackground(surface, resolvedTheme) },
-        captureUpdate: CaptureUpdateAction.NEVER,
-      })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [excalidraw, resolvedTheme])
+  useCanvasBackground(excalidraw, resolvedTheme)
 
   const onChange = useCallback(
     (elements: readonly OrderedExcalidrawElement[], appState: AppState) =>

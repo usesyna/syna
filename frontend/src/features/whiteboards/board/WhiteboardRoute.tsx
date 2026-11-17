@@ -149,7 +149,16 @@ function BoardView({
     return () => window.removeEventListener('beforeunload', warn)
   }, [pending])
 
-  const onStatus = useCallback((next: SyncStatus) => setStatus(next), [])
+  // Every stroke reports a status: the chrome renders again only when what it says changes.
+  const onStatus = useCallback(
+    (next: SyncStatus) =>
+      setStatus((current) =>
+        current.kind === next.kind && JSON.stringify(current) === JSON.stringify(next)
+          ? current
+          : next,
+      ),
+    [],
+  )
   const onPeople = useCallback((next: BoardPerson[]) => setPeople(next), [])
   const onUploadFailed = useCallback(
     () => notify({ tone: 'error', title: t('upload.failed', { name: t('kind') }) }),
@@ -354,7 +363,9 @@ function BoardView({
         >
           <Suspense fallback={<CanvasLoading label={t('board.opening')} />}>
             <WhiteboardCanvas
+              key={trashed ? 'snapshot' : 'live'}
               whiteboardId={board.id}
+              snapshot={trashed}
               user={{ id: me.user.id, name: me.user.name }}
               canEdit={canEdit}
               editable={editable}
@@ -363,7 +374,7 @@ function BoardView({
               onUploadProgress={setUploadProgress}
               onUploadFailed={onUploadFailed}
               onPreviewSaved={onPreviewSaved}
-              onDownload={(kind) => void onDownload(kind)}
+              onDownload={onDownload}
               controlsRef={controlsRef}
             />
           </Suspense>
