@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
+import { useMediaQuery } from '@/lib/useMediaQuery'
 import { useAnnounce } from '../components/Announcer'
 import { useDatabaseContext } from '../context'
 import {
@@ -42,7 +43,9 @@ export function CalendarView() {
   const newRow = useNewRow()
   const { prop, movable } = useDateProperty()
   const weekStart = weekStartFor(locale)
-  const [mode, setMode] = useState<Mode>('month')
+  // On a phone a month of seven columns is unreadable: start with the week, as a list of days.
+  const phone = !useMediaQuery('(min-width: 40rem)')
+  const [mode, setMode] = useState<Mode>(() => (phone ? 'week' : 'month'))
   const [anchor, setAnchor] = useState(() => new Date())
   const today = new Date()
   const weeks = useMemo(
@@ -197,8 +200,8 @@ export function CalendarView() {
 
   return (
     <div className="px-4 pt-1 pb-6 sm:px-0">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto font-display text-lg font-semibold tracking-heading first-letter:uppercase">
+      <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <h2 className="mr-auto w-full font-display sm:w-auto text-lg font-semibold tracking-heading first-letter:uppercase">
           {label}
         </h2>
         {truncated ? (
@@ -245,157 +248,201 @@ export function CalendarView() {
           </button>
         </p>
       ) : null}
-      <div className="overflow-hidden rounded-md border border-border">
-        <div
-          className="grid grid-cols-7 border-b border-border bg-subtle text-xs font-semibold text-fg-subtle"
-          aria-hidden
-        >
-          {weekdayNames.map((name, index) => (
-            <span key={index} className="truncate px-2 py-1.5">
-              {name}
-            </span>
-          ))}
-        </div>
-        <div
-          ref={gridRef}
-          role="grid"
-          aria-label={label}
-          aria-busy={loading || undefined}
-          className="relative"
-        >
-          {weeks.map((week) => {
-            const placed = layoutSpans(spans, week[0]!, 7)
-            const perDay = week.map(
-              (_, column) =>
-                placed.filter((item) => column >= item.column && column < item.column + item.span)
-                  .length,
-            )
-            const height =
-              mode === 'month'
-                ? 120
-                : Math.max(320, (Math.max(0, ...placed.map((item) => item.lane)) + 2) * LANE + 40)
+      {phone && mode === 'week' ? (
+        <ol className="divide-y divide-border rounded-md border border-border" aria-label={label}>
+          {weeks[0]!.map((day) => {
+            const events = spans.filter((item) => item.start <= day && item.end >= day)
             return (
-              <div
-                key={toIsoDay(week[0]!)}
-                role="row"
-                className="relative grid grid-cols-7 border-b border-border last:border-b-0"
-                style={{ height }}
-              >
-                {week.map((day, column) => {
-                  const outside = mode === 'month' && day.getMonth() !== anchor.getMonth()
-                  const hiddenCount = Math.max(0, perDay[column]! - lanes)
-                  return (
-                    <div
-                      key={toIsoDay(day)}
-                      role="gridcell"
-                      aria-label={new Intl.DateTimeFormat(locale, { dateStyle: 'full' }).format(
-                        day,
-                      )}
-                      onDoubleClick={() => canEdit && void create(day)}
-                      className={cn(
-                        'group/day relative border-r border-border px-1.5 pt-1 last:border-r-0',
-                        outside && 'bg-subtle/60',
-                        'transition-colors duration-(--duration-fast)',
-                        landing &&
-                          day >= landing.start &&
-                          day <= landing.end &&
-                          'bg-secondary-soft',
-                      )}
+              <li key={toIsoDay(day)} className="flex gap-3 px-3 py-2.5">
+                <span
+                  className={cn(
+                    'grid size-9 shrink-0 place-items-center rounded-full text-sm font-semibold tabular-nums',
+                    isSameDay(day, today) ? 'bg-accent text-on-accent' : 'bg-subtle text-fg-muted',
+                  )}
+                >
+                  {day.getDate()}
+                </span>
+                <div className="grid min-w-0 flex-1 gap-1">
+                  <span className="text-xs font-semibold text-fg-subtle first-letter:uppercase">
+                    {new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(day)}
+                  </span>
+                  {events.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => openRow(item.row)}
+                      className="min-w-0 cursor-pointer truncate rounded-xs border border-border-strong bg-raised px-2 py-1 text-left text-sm font-medium"
                     >
-                      <div className="flex items-center justify-between">
-                        <span
-                          className={cn(
-                            'grid size-6 place-items-center rounded-full text-xs tabular-nums',
-                            outside ? 'text-fg-disabled' : 'text-fg-muted',
-                            isSameDay(day, today) && 'bg-accent font-bold text-on-accent',
-                          )}
-                        >
-                          {day.getDate()}
-                        </span>
-                        {canEdit && prop.type === 'date' ? (
+                      {item.row.title || t('untitled')}
+                    </button>
+                  ))}
+                  {canEdit && prop.type === 'date' ? (
+                    <button
+                      type="button"
+                      onClick={() => void create(day)}
+                      className="w-fit cursor-pointer text-xs font-medium text-fg-subtle hover:text-fg"
+                    >
+                      + {t('rows.new')}
+                    </button>
+                  ) : null}
+                </div>
+              </li>
+            )
+          })}
+        </ol>
+      ) : (
+        <div className="overflow-hidden rounded-md border border-border">
+          <div
+            className="grid grid-cols-7 border-b border-border bg-subtle text-xs font-semibold text-fg-subtle"
+            aria-hidden
+          >
+            {weekdayNames.map((name, index) => (
+              <span key={index} className="truncate px-2 py-1.5">
+                {name}
+              </span>
+            ))}
+          </div>
+          <div
+            ref={gridRef}
+            role="grid"
+            aria-label={label}
+            aria-busy={loading || undefined}
+            className="relative"
+          >
+            {weeks.map((week) => {
+              const placed = layoutSpans(spans, week[0]!, 7)
+              const perDay = week.map(
+                (_, column) =>
+                  placed.filter((item) => column >= item.column && column < item.column + item.span)
+                    .length,
+              )
+              const height =
+                mode === 'month'
+                  ? 120
+                  : Math.max(320, (Math.max(0, ...placed.map((item) => item.lane)) + 2) * LANE + 40)
+              return (
+                <div
+                  key={toIsoDay(week[0]!)}
+                  role="row"
+                  className="relative grid grid-cols-7 border-b border-border last:border-b-0"
+                  style={{ height }}
+                >
+                  {week.map((day, column) => {
+                    const outside = mode === 'month' && day.getMonth() !== anchor.getMonth()
+                    const hiddenCount = Math.max(0, perDay[column]! - lanes)
+                    return (
+                      <div
+                        key={toIsoDay(day)}
+                        role="gridcell"
+                        aria-label={new Intl.DateTimeFormat(locale, { dateStyle: 'full' }).format(
+                          day,
+                        )}
+                        onDoubleClick={() => canEdit && void create(day)}
+                        className={cn(
+                          'group/day relative border-r border-border px-1.5 pt-1 last:border-r-0',
+                          outside && 'bg-subtle/60',
+                          'transition-colors duration-(--duration-fast)',
+                          landing &&
+                            day >= landing.start &&
+                            day <= landing.end &&
+                            'bg-secondary-soft',
+                        )}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span
+                            className={cn(
+                              'grid size-6 place-items-center rounded-full text-xs tabular-nums',
+                              outside ? 'text-fg-disabled' : 'text-fg-muted',
+                              isSameDay(day, today) && 'bg-accent font-bold text-on-accent',
+                            )}
+                          >
+                            {day.getDate()}
+                          </span>
+                          {canEdit && prop.type === 'date' ? (
+                            <button
+                              type="button"
+                              aria-label={t('calendar.addOn', {
+                                date: new Intl.DateTimeFormat(locale, {
+                                  dateStyle: 'medium',
+                                }).format(day),
+                              })}
+                              onClick={() => void create(day)}
+                              className="grid size-5 cursor-pointer place-items-center rounded-xs text-fg-subtle opacity-0 group-hover/day:opacity-100 hover:bg-muted hover:text-fg focus-visible:opacity-100 pointer-coarse:opacity-100"
+                            >
+                              <Plus aria-hidden className="size-3.5" />
+                            </button>
+                          ) : null}
+                        </div>
+                        {hiddenCount > 0 ? (
                           <button
                             type="button"
-                            aria-label={t('calendar.addOn', {
-                              date: new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(
-                                day,
-                              ),
-                            })}
-                            onClick={() => void create(day)}
-                            className="grid size-5 cursor-pointer place-items-center rounded-xs text-fg-subtle opacity-0 group-hover/day:opacity-100 hover:bg-muted hover:text-fg focus-visible:opacity-100 pointer-coarse:opacity-100"
+                            onClick={() => {
+                              setAnchor(day)
+                              setMode('week')
+                            }}
+                            className="absolute bottom-1 left-1 cursor-pointer rounded-xs px-1 text-2xs font-semibold text-fg-subtle hover:bg-muted hover:text-fg"
                           >
-                            <Plus aria-hidden className="size-3.5" />
+                            {t('calendar.more', { count: hiddenCount })}
                           </button>
                         ) : null}
                       </div>
-                      {hiddenCount > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAnchor(day)
-                            setMode('week')
-                          }}
-                          className="absolute bottom-1 left-1 cursor-pointer rounded-xs px-1 text-2xs font-semibold text-fg-subtle hover:bg-muted hover:text-fg"
-                        >
-                          {t('calendar.more', { count: hiddenCount })}
-                        </button>
-                      ) : null}
-                    </div>
-                  )
-                })}
-                {placed
-                  .filter((item) => item.lane < lanes)
-                  .map((item) => {
-                    const entry = byId.get(item.id)!
-                    const lifted = drag?.id === item.id
-                    return (
-                      <div
-                        key={item.id}
-                        role="button"
-                        tabIndex={0}
-                        aria-label={t('calendar.event', {
-                          title: entry.row.title || t('untitled'),
-                          date: new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(
-                            entry.start,
-                          ),
-                        })}
-                        aria-describedby={movable ? 'calendar-help' : undefined}
-                        onPointerDown={(event) => startDrag(event, entry.row)}
-                        onKeyDown={(event) => onEventKey(event, entry.row)}
-                        className={cn(
-                          'absolute flex h-[21px] cursor-pointer items-center truncate rounded-xs border border-border-strong bg-raised px-1.5 text-xs font-medium shadow-control select-none',
-                          'transition-[transform,box-shadow] duration-(--duration-fast) ease-out hover:border-fg-disabled',
-                          movable && 'cursor-grab active:cursor-grabbing',
-                          item.continuesBefore && 'rounded-l-none border-l-0',
-                          item.continuesAfter && 'rounded-r-none border-r-0',
-                          lifted && 'border-dashed opacity-50 shadow-none',
-                        )}
-                        style={{
-                          top: 30 + item.lane * LANE,
-                          left: `calc(${(item.column / 7) * 100}% + 4px)`,
-                          width: `calc(${(item.span / 7) * 100}% - 8px)`,
-                        }}
-                      >
-                        {entry.row.icon ? (
-                          <span aria-hidden className="mr-1">
-                            {entry.row.icon}
-                          </span>
-                        ) : null}
-                        <span className={cn('truncate', !entry.row.title && 'text-fg-subtle')}>
-                          {entry.row.title || t('untitled')}
-                        </span>
-                      </div>
                     )
                   })}
+                  {placed
+                    .filter((item) => item.lane < lanes)
+                    .map((item) => {
+                      const entry = byId.get(item.id)!
+                      const lifted = drag?.id === item.id
+                      return (
+                        <div
+                          key={item.id}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={t('calendar.event', {
+                            title: entry.row.title || t('untitled'),
+                            date: new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(
+                              entry.start,
+                            ),
+                          })}
+                          aria-describedby={movable ? 'calendar-help' : undefined}
+                          onPointerDown={(event) => startDrag(event, entry.row)}
+                          onKeyDown={(event) => onEventKey(event, entry.row)}
+                          className={cn(
+                            'absolute flex h-[21px] cursor-pointer items-center truncate rounded-xs border border-border-strong bg-raised px-1.5 text-xs font-medium shadow-control select-none',
+                            'transition-[transform,box-shadow] duration-(--duration-fast) ease-out hover:border-fg-disabled',
+                            movable && 'cursor-grab active:cursor-grabbing',
+                            item.continuesBefore && 'rounded-l-none border-l-0',
+                            item.continuesAfter && 'rounded-r-none border-r-0',
+                            lifted && 'border-dashed opacity-50 shadow-none',
+                          )}
+                          style={{
+                            top: 30 + item.lane * LANE,
+                            left: `calc(${(item.column / 7) * 100}% + 4px)`,
+                            width: `calc(${(item.span / 7) * 100}% - 8px)`,
+                          }}
+                        >
+                          {entry.row.icon ? (
+                            <span aria-hidden className="mr-1">
+                              {entry.row.icon}
+                            </span>
+                          ) : null}
+                          <span className={cn('truncate', !entry.row.title && 'text-fg-subtle')}>
+                            {entry.row.title || t('untitled')}
+                          </span>
+                        </div>
+                      )
+                    })}
+                </div>
+              )
+            })}
+            {loading ? (
+              <div className="absolute inset-0 grid place-items-center bg-surface/60">
+                <Skeleton className="w-40" />
               </div>
-            )
-          })}
-          {loading ? (
-            <div className="absolute inset-0 grid place-items-center bg-surface/60">
-              <Skeleton className="w-40" />
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </div>
-      </div>
+      )}
       <p id="calendar-help" className="sr-only">
         {t('calendar.help')}
       </p>
