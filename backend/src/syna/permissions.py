@@ -30,6 +30,12 @@ clearance_rank)``, one per project it can reach:
 A content row is visible when its project is in the scope, its ``level_rank <=
 clearance_rank`` and every registered scope policy agrees.
 
+A content row can also carry an *audience* (``syna.audiences``): the
+participants of a private channel or of a direct conversation. Such a row is
+visible, on top of the checks above, only to the members of its audience. No
+role gives access to it: not workspace owner or admin, not instance admin. A
+token reaches it only when it was created with ``include_conversations``.
+
 Public API
 ----------
 SQL constructs (compose them into your own queries):
@@ -44,6 +50,15 @@ SQL constructs (compose them into your own queries):
       scope = access_scope_cte(principal, workspace_id=workspace_id)
       visible = content_visible(principal, scope, Page.project_id, Page.level_rank)
       stmt = select(Page).join(scope, visible)
+
+* :func:`audience_visible`: the audience check alone, for content tables that
+  have an ``audience_id`` column. AND it with :func:`content_visible`, or pass
+  the column and let it do so::
+
+      visible = content_visible(
+          principal, scope, Message.project_id, Message.level_rank,
+          audience_id=Message.audience_id,
+      )
 
 * :func:`workspace_scope`: ``SELECT workspace_id, role, clearance_rank``: the
   workspaces of the principal, for workspace-level checks.
@@ -99,6 +114,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import CTE, ColumnElement, Select, and_, case, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.audiences.models import AudienceMember
 from syna.auth.models import User
 from syna.auth.principal import Principal, PrincipalDep, SessionPrincipalDep
 from syna.db import SessionDep
@@ -123,6 +139,7 @@ __all__ = [
     "WorkspaceAccess",
     "access_scope",
     "access_scope_cte",
+    "audience_visible",
     "content_visible",
     "ensure_can_assign_level",
     "ensure_can_create_workspace",
@@ -172,6 +189,8 @@ class ContentTarget:
     scope: CTE
     project_id: ColumnElement[uuid.UUID]
     level_rank: ColumnElement[int]
+    # Set when the content table restricts rows to an audience.
+    audience_id: ColumnElement[uuid.UUID | None] | None = None
 
 
 ScopePolicy = Callable[[ContentTarget], ColumnElement[bool] | None]
@@ -291,15 +310,41 @@ def access_scope_cte(
     )
 
 
+def audience_visible(
+    principal: Principal, audience_id: ColumnElement[uuid.UUID | None]
+) -> ColumnElement[bool]:
+    """Whether a content row is outside any audience, or the principal is in its audience.
+
+    A row without an audience is unaffected. A row with one is visible only to
+    the members of that audience, whatever their role, and through a token only
+    when the token has ``include_conversations``. It never replaces the project
+    and level check: AND it with :func:`content_visible`.
+    """
+    if principal.token_id is not None and not principal.include_conversations:
+        return audience_id.is_(None)
+    memberships = select(AudienceMember.audience_id).where(
+        AudienceMember.user_id == principal.user_id
+    )
+    return or_(audience_id.is_(None), audience_id.in_(memberships))
+
+
 def content_visible(
     principal: Principal,
     scope: CTE,
     project_id: ColumnElement[uuid.UUID],
     level_rank: ColumnElement[int],
+    *,
+    audience_id: ColumnElement[uuid.UUID | None] | None = None,
 ) -> ColumnElement[bool]:
-    """Join condition between a content table and :func:`access_scope_cte`."""
-    target = ContentTarget(principal, scope, project_id, level_rank)
+    """Join condition between a content table and :func:`access_scope_cte`.
+
+    Pass ``audience_id`` when the table has one: :func:`audience_visible` is
+    then part of the condition.
+    """
+    target = ContentTarget(principal, scope, project_id, level_rank, audience_id)
     predicates = [project_id == scope.c.project_id, level_rank <= scope.c.clearance_rank]
+    if audience_id is not None:
+        predicates.append(audience_visible(principal, audience_id))
     for policy in registry.scope_policies:
         predicate = policy(target)
         if predicate is not None:
