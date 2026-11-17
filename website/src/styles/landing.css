@@ -253,3 +253,11 @@
   .personas tbody tr > td { border-top: 0 !important; padding-top: 0; }
   .personas thead { display: none; }
 }
+
+/* The whiteboard vignette */
+.board { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-8) var(--space-6); border-radius: var(--radius-lg); font-size: var(--text-sm); }
+.board__box { padding: var(--space-3) var(--space-4); border: 1.5px solid var(--color-fg); border-radius: var(--radius-md); font-weight: var(--weight-medium); }
+.board__box--blue { background: var(--glass-fill-selected); }
+.board__box--green { background: var(--glass-fill-hover); }
+.board__arrow { color: var(--color-fg-muted); }
+.board__arrow::after { content: " →"; }

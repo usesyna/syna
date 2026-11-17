@@ -53,12 +53,12 @@
 <section class="kit" aria-labelledby="kit-title">
   <h2 id="kit-title">What is in it</h2>
   <dl class="kit__list">
-    <div><dt>Pages and databases</dt><dd>Collaborative pages with revisions, databases with table, board, list, calendar, gallery and timeline views, and whiteboards.</dd></div>
-    <div><dt>Memory</dt><dd>Issues, documents, messages, mail and meeting transcripts from connectors, uploaded files, Notion and Obsidian imports, notes and facts.</dd></div>
-    <div><dt>Search</dt><dd>Exact words, English and Italian stems as soon as something is saved, and meaning once a model is configured. One project, one workspace or all of yours.</dd></div>
-    <div><dt>Ask Syna</dt><dd>Questions in plain language, answered from the memory you can read, with numbered sources.</dd></div>
+    <div><dt>Pages, databases and whiteboards</dt><dd>Collaborative pages with columns and revisions, databases with six kinds of views and calculations, whiteboards nested under pages or shown inside them.</dd></div>
+    <div><dt>Conversations</dt><dd>Channels for each project, direct and group conversations, threads, scheduled messages, guests, bots and webhooks.</dd></div>
+    <div><dt>Memory</dt><dd>Issues, documents, messages, mail and meeting transcripts from connectors, captures, uploaded files, Notion and Obsidian imports, notes and facts.</dd></div>
+    <div><dt>Search and Ask Syna</dt><dd>Exact words and English and Italian stems as soon as something is saved, meaning once a model is configured, and answers with numbered sources.</dd></div>
     <div><dt>Rules and living blocks</dt><dd>Summaries, fact extraction, classification and digests that run by themselves, and page sections that keep themselves current.</dd></div>
-    <div><dt>Agent server</dt><dd>An MCP server where agents search, read and ask, and with a read-write token save notes and pages.</dd></div>
+    <div><dt>Agent server</dt><dd>An MCP server where agents work in knowledge, databases, whiteboards and conversations, as the person whose token they use.</dd></div>
   </dl>
 </section>
 
@@ -88,6 +88,58 @@
     </div>
     {{/screen}}
     <figcaption>A question in the sample workspace. The answer stands on a fact and a chat message, numbered in the text and listed with their level. When nothing covers a question, the answer says so instead.</figcaption>
+  </figure>
+</section>
+
+<section class="point" id="conversations" aria-labelledby="conversations-title">
+  <div class="point__text">
+    <h2 id="conversations-title">Conversations next to the work.</h2>
+    <p>Each project has its channels, and people write to each other directly or in small groups. Messages link to pages and memories, and every reader sees those links with their own access.</p>
+    <p>A channel takes a level like a page, and a private one is read by its members only, admins included. What a channel says can become searchable knowledge for exactly the people who read it, and mentioning Syna in a thread gets an answer only from what all of them can read.</p>
+    <a class="more" href="/docs/use/conversations/">How conversations work{{icon:chev-r icon--sm}}</a>
+  </div>
+  <figure class="point__figure">
+    {{screen:conversation "The channel #launch of the sample workspace, with messages, a reaction, a thread and links to pages"}}
+    <div class="health paper" aria-hidden="true">
+      <div class="health__row">
+        <span class="avatar id-3">TF</span>
+        <span class="health__name"><b>Tomás Ferreira</b><span>#launch</span></span>
+        <span class="health__state">Support answers are half done: the help center is updated, the SLA timer questions are missing.</span>
+      </div>
+      <div class="health__row">
+        <span class="avatar id-4">PR</span>
+        <span class="health__name"><b>Priya Raman</b><span>4 replies</span></span>
+        <span class="health__state">Harbourline's planners have around 500 open jobs on Monday mornings. Will 3 seconds on our own environment convince them?</span>
+      </div>
+      <div class="health__row">
+        <span class="avatar id-1">DO</span>
+        <span class="health__name"><b>Daniel Okafor</b><span>{{icon:page icon--sm}}Launch FAQ for sales and success</span></span>
+        <span class="health__state">No, we do not promise dates. The FAQ already has the answer.</span>
+      </div>
+    </div>
+    {{/screen}}
+    <figcaption>The #launch channel of the sample company, as Daniel sees it. A page linked in a message opens only for people who can read it.</figcaption>
+  </figure>
+</section>
+
+<section class="point" id="whiteboards" aria-labelledby="whiteboards-title">
+  <div class="point__text">
+    <h2 id="whiteboards-title">Draw it where the page is.</h2>
+    <p>Whiteboards are drawn together live. A board can sit under a page and show inside it, and a board can carry pages, databases and other boards as cards.</p>
+    <p>A board follows the page it sits under: never less confidential, into the trash and out of it together. A card shows each person only what they may open.</p>
+    <a class="more" href="/docs/use/whiteboards/">How whiteboards work{{icon:chev-r icon--sm}}</a>
+  </div>
+  <figure class="point__figure">
+    {{screen:whiteboard "A whiteboard of the sample workspace showing how offline changes reach the planner"}}
+    <div class="board paper" aria-hidden="true">
+      <span class="board__box board__box--blue">Technician app</span>
+      <span class="board__arrow">changes + key</span>
+      <span class="board__box board__box--green">Sync API</span>
+      <span class="board__arrow">applied once</span>
+      <span class="board__box board__box--green">Work order service</span>
+    </div>
+    {{/screen}}
+    <figcaption>A board of the sample company's engineering project, under its own level like any page.</figcaption>
   </figure>
 </section>
 
@@ -252,8 +304,8 @@
 <section class="point" id="agents" aria-labelledby="agents-title">
   <div class="point__text">
     <h2 id="agents-title">An agent server under the same rules.</h2>
-    <p>Syna serves the Model Context Protocol at <code>/mcp</code>. An agent connects with a personal access token, which carries its owner's role and clearance and can be narrowed to one workspace, some projects, a maximum level, and read-only.</p>
-    <p>What a token cannot read is answered exactly like something that does not exist. Text from imported sources reaches the agent marked as untrusted, and every write is in the audit log.</p>
+    <p>Syna serves the Model Context Protocol at <code>/mcp</code>. An agent connects with a personal access token and acts as its person: it searches, asks, writes pages, changes databases, draws on boards and, with the conversations option, takes part in conversations. The token can only narrow that person's access: one workspace, some projects, a maximum level, read-only.</p>
+    <p>What a token cannot read is answered exactly like something that does not exist. Everything an agent reads reaches it marked as untrusted, and every write is in the audit log.</p>
     <a class="more" href="/docs/develop/agent-server/">Connect an agent{{icon:chev-r icon--sm}}</a>
   </div>
   <figure class="point__figure agent">
@@ -270,15 +322,15 @@
 <span class="hljs-punctuation">}</span></code></pre></div>
     <div class="tools paper">
       <div>
-        <p class="tools__title">Read and ask</p>
-        <ul><li><code>list_workspaces</code></li><li><code>list_projects</code></li><li><code>search</code></li><li><code>get_memory_item</code></li><li><code>list_pages</code></li><li><code>get_page</code></li><li><code>find_related</code></li><li><code>recent_changes</code></li><li><code>ask</code></li></ul>
+        <p class="tools__title">Any token</p>
+        <ul><li><code>search</code></li><li><code>get_page</code></li><li><code>ask</code></li><li><code>query_database</code></li><li><code>get_whiteboard</code></li></ul>
       </div>
       <div>
-        <p class="tools__title">Write <small>read-write token, editor role</small></p>
-        <ul><li><code>create_note</code></li><li><code>add_fact</code></li><li><code>create_page</code></li><li><code>update_page</code></li></ul>
+        <p class="tools__title">Read-write token <small>editor role</small></p>
+        <ul><li><code>create_page</code></li><li><code>update_row</code></li><li><code>add_whiteboard_diagram</code></li><li><code>post_message</code> <small>conversations option</small></li></ul>
       </div>
     </div>
-    <figcaption>The client configuration Syna returns, and the thirteen tools. External systems are never changed through the agent server.</figcaption>
+    <figcaption>The client configuration Syna returns, and a few of its tools in four areas: knowledge, databases, whiteboards and conversations. No tool changes who can read something.</figcaption>
   </figure>
 </section>
 
@@ -296,8 +348,8 @@ cp .env.production.example .env.production</code></pre></div>
     </li>
     <li>
       <h3>Start the stack</h3>
-      <div class="code"><pre><code>make up</code></pre></div>
-      <p>Builds the images, applies the migrations and starts the database, the API, the worker and the web server. With a domain, the certificate is obtained automatically.</p>
+      <div class="code"><pre><code>make up BUILD=1</code></pre></div>
+      <p>Builds the images from the checkout, applies the migrations and starts the database, the API, the worker and the web server. With a domain, the certificate is obtained automatically.</p>
     </li>
     <li>
       <h3>Create the first account</h3>
@@ -316,7 +368,7 @@ cp .env.production.example .env.production</code></pre></div>
 <section class="try" id="try" aria-labelledby="try-title">
   <div class="try__text">
     <h2 id="try-title">See it with the sample workspace.</h2>
-    <p>A fresh instance can be filled with a sample workspace: Larchwood, a small fictional company that makes Dispatch, a scheduling app for maintenance teams. It comes with projects, levels, connected sources, facts, cited pages, a feedback database and saved answers, and it can be removed again.</p>
+    <p>A fresh instance can be filled with a sample workspace: Larchwood, a small fictional company that makes Dispatch, a scheduling app for maintenance teams. It comes with projects, levels, connected sources, facts, cited pages, databases, whiteboards, team conversations and saved answers, and it can be removed again.</p>
     <p><code>syna demo seed</code> creates it with an account for each kind of person and prints their passwords once. Because those passwords are known, the command asks for <code>--force</code> on an instance configured for production.</p>
     <div class="hero__actions">
       <a class="btn btn--primary" href="/docs/quick-start/">Follow the quick start</a>
