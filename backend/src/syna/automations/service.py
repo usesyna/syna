@@ -365,18 +365,21 @@ async def _check_channel(
                 "channel_audience",
                 "The channel is read by people who cannot read this project: choose a channel "
                 "of the same project",
+                reason="project",
             )
     if low is not None and low > channel.level_rank:
         raise _invalid(
             "channel_audience",
             "The channel's level is below every item this rule matches: choose a channel at "
             "a higher level",
+            reason="level",
         )
     if await actions.channel_has_guests(session, channel):
         # Checked again at every run: a guest may come later.
         raise _invalid(
             "channel_audience",
             "A guest reads this channel and nothing of the memory: choose a channel without guests",
+            reason="guest",
         )
 
 
