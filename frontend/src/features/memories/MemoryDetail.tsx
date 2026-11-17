@@ -140,7 +140,11 @@ function DetailBody({
   const source = sourceInfo(item.source_type)
   const sourceLabel = sourceName(item.source_type)
   const canEdit = canManage && !trashed && item.kind !== 'page' && !item.connection_id
-  const canRelevel = canManage && !trashed && item.kind !== 'page' && !isPersonal
+  // What a conversation contributes takes the level of that conversation, and the server
+  // refuses any other: the level is changed on the conversation.
+  const followsConversation = item.source_type === 'messaging'
+  const canRelevel =
+    canManage && !trashed && item.kind !== 'page' && !isPersonal && !followsConversation
   const canVerify =
     canManage && !trashed && item.kind === 'fact' && item.review_status === 'approved'
 
@@ -280,6 +284,9 @@ function DetailBody({
           ) : (
             <ItemLevel rank={item.level_rank} />
           )}
+          {followsConversation && !isPersonal ? (
+            <span className="text-xs text-fg-subtle">{t('detail.followsConversation')}</span>
+          ) : null}
           <TrustMark item={item} />
           {item.kind === 'fact' && item.review_status !== 'approved' ? (
             <span className="text-xs font-semibold text-warning-text">

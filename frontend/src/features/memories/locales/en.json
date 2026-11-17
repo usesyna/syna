@@ -111,6 +111,7 @@
     "verifiedDone": "Marked as verified",
     "unverifiedDone": "Verification removed",
     "changeLevel": "Change level",
+    "followsConversation": "Follows its conversation",
     "openIn": "Open in {{source}}",
     "openSource": "Open original",
     "openSourceHint": "Open the original",

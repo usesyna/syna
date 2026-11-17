@@ -111,6 +111,7 @@
     "verifiedDone": "Segnato come verificato",
     "unverifiedDone": "Verifica tolta",
     "changeLevel": "Cambia livello",
+    "followsConversation": "Segue la sua conversazione",
     "openIn": "Apri in {{source}}",
     "openSource": "Apri l'originale",
     "openSourceHint": "Apri l'originale",
