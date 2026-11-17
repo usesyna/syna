@@ -21,7 +21,7 @@ import unicodedata
 from dataclasses import dataclass
 from functools import reduce
 
-from sqlalchemy import ColumnElement, func, literal_column
+from sqlalchemy import ColumnElement, func, literal, literal_column
 
 CONFIGS = ("simple", "english", "italian")
 
@@ -121,6 +121,16 @@ def text_query(query: object) -> ColumnElement:
     )
 
 
+def term_query(term: "Term") -> ColumnElement:
+    """``tsquery`` of one term of a question: its analyses OR-ed, and its prefixes when long."""
+    value = f'"{term.text}"' if term.phrase else term.text
+    parts = [text_query(literal(value))]
+    if term.prefix is not None:
+        # Letters only: nothing in it can change the query syntax.
+        parts += [func.to_tsquery(_config(c), literal(f"{term.prefix}:*")) for c in CONFIGS]
+    return _concat(parts)
+
+
 # --- Matching and snippets in Python ----------------------------------------
 
 
@@ -137,6 +147,95 @@ def query_terms(query: str) -> list[str]:
         for minus, word in _QUERY_WORD.findall(query)
         if not minus and word.lower() != "or"
     ]
+
+
+# --- Questions ----------------------------------------------------------------
+
+# Words that say nothing about what a question looks for, in the languages Syna ships,
+# folded. Postgres drops some of them per analysis, not all ("quando" stays in Italian).
+_STOP_WORDS = """
+    a about after all also am an and any are as at be been before being between both but by
+    can could did do does doing done each either for from get got had has have having he her
+    here hers him his how i if in into is it its just know let me might more most much must my
+    no nor not of off on once only or other our ours out over please same shall she should so
+    some such tell than that the their theirs them then there these they this those through to
+    too under until up us very was we were what whats when where which while who whom whose
+    why will with would yes you your yours
+    ad agli ai al alla alle allo all anche avere avete abbiamo c ce chi che ci cio co col coi
+    come con cosa cos da dagli dai dal dalla dalle dallo dall degli dei del della delle dello
+    dell di dimmi dove e ed era erano essere fa fra gia gli ha hai hanno ho il in io la le lei
+    li lo loro lui ma me mi mia mie miei mio ne negli nei nel nella nelle nello nell no noi non
+    o od ogni per perche piu po poco puoi qual quale quali quando quanta quante quanti quanto
+    quella quelle quelli quello quell questa queste questi questo quest sai se sei si siamo
+    siete sono sta stata stato su sua sue sugli sui sul sulla sulle sullo sull suo suoi te ti
+    tra tu tua tue tuo tuoi tutti tutto un una uno vi voi
+"""
+STOP_WORDS = frozenset(_STOP_WORDS.split())
+# Words of at least this length also match as prefixes when answering a question,
+# which absorbs plurals and verb endings the stemmers leave apart ("scade", "scadenza").
+PREFIX_MIN_LENGTH = 5
+MAX_QUESTION_TERMS = 12
+_PHRASE = re.compile(r'"([^"]*)"|“([^”]*)”')
+# A word, a code ("INV-204", "v2.1") or a number; ``-word`` after a space excludes it.
+_QUESTION_TOKEN = re.compile(r"(?:(?<!\S)(-))?([^\W_]+(?:[-./:][^\W_]+)*)")
+
+
+@dataclass(frozen=True, slots=True)
+class Term:
+    """A meaningful part of a question: a word, a code, a number or a quoted phrase."""
+
+    text: str
+    phrase: bool = False
+    # Letters only, set when the term may also match as a prefix.
+    prefix: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class QuestionTerms:
+    terms: list[Term]
+    # Words written as ``-word``: passages with them are left out.
+    excluded: list[str]
+
+    @property
+    def words(self) -> list[str]:
+        """Every word of the terms, for highlighting and the title boost."""
+        return [word for term in self.terms for word in _WORD.findall(term.text)]
+
+
+def question_terms(question: str) -> QuestionTerms:
+    """What a question is about: its words without stop words, its codes, numbers and phrases.
+
+    Everything is folded (lower case, no accents). A quoted phrase stays one term,
+    stop words included. Punctuation and question words are dropped.
+    """
+    terms: list[Term] = []
+    excluded: list[str] = []
+
+    def add(term: Term) -> None:
+        if term not in terms and len(terms) < MAX_QUESTION_TERMS:
+            terms.append(term)
+
+    rest = []
+    position = 0
+    for match in _PHRASE.finditer(question):
+        rest.append(question[position : match.start()])
+        position = match.end()
+        words = _PREFIX_WORD.findall(fold(match.group(1) or match.group(2) or ""))
+        if len(words) > 1:
+            add(Term(" ".join(words), phrase=True))
+        else:
+            rest.append(f" {' '.join(words)} ")
+    rest.append(question[position:])
+    for minus, token in _QUESTION_TOKEN.findall(" ".join(rest)):
+        token = fold(token)
+        if token in STOP_WORDS or (len(token) == 1 and not token.isdigit()):
+            continue
+        if minus:
+            excluded.append(token)
+            continue
+        prefix = token if token.isalpha() and len(token) >= PREFIX_MIN_LENGTH else None
+        add(Term(token, prefix=prefix))
+    return QuestionTerms(terms, excluded)
 
 
 def term_matches(word: str, term: str) -> bool:

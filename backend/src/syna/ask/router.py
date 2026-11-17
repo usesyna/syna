@@ -15,8 +15,13 @@ events, each ``event: <name>`` and one ``data:`` line of JSON:
   authoritative, so a client replaces the streamed text with ``answer``;
 * ``error`` instead of ``result``, only when Syna itself failed:
   :class:`AskStreamError`. Nothing was saved; the question can be asked again.
+
+When the client goes away after ``start`` and before ``result`` (the asker
+stopped the answer), the turn is saved with ``stopped`` and the text streamed
+until then.
 """
 
+import asyncio
 import logging
 import time
 import uuid
@@ -26,6 +31,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Annotated
 
+import anyio
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -194,7 +200,7 @@ async def _save(
         result=result,
     )
     if result.outcome == "not_covered":
-        await health.log(
+        entry_id = await health.log(
             session,
             principal.user_id,
             workspace_id=ask.workspace_id,
@@ -202,6 +208,8 @@ async def _save(
             kind="not_covered",
             question=result.question,
         )
+        turn.logged_unanswered = entry_id is not None
+        await session.flush()
     # A read, like a search: a signal for other domains, not written to the audit log
     # (its time and author would tell who asked a question of the health feed).
     await events.emit(
@@ -235,6 +243,25 @@ async def ask_question(
     return shown
 
 
+async def _save_stopped(
+    session: AsyncSession,
+    principal: Principal,
+    payload: AskRequest,
+    ask: _Ask,
+    events: AsyncIterator[AskStart | str | AskResult],
+    result: AskResult,
+) -> None:
+    """Save a stopped answer, shielded from the cancellation that stopped it."""
+    with anyio.CancelScope(shield=True):
+        try:
+            await events.aclose()
+            await session.rollback()
+            await _save(session, principal, payload, ask, result)
+            await session.commit()
+        except Exception:
+            logger.exception("Saving a stopped answer failed")
+
+
 def _sse(event: str, data: BaseModel) -> bytes:
     return f"event: {event}\ndata: {data.model_dump_json()}\n\n".encode()
 
@@ -266,15 +293,18 @@ async def ask_question_stream(
 
     async def body() -> AsyncIterator[bytes]:
         async with SessionLocal() as stream_session:
+            events = _events(stream_session, principal, payload, ask)
+            start, written, result = None, [], None
             try:
-                result = None
-                async for event in _events(stream_session, principal, payload, ask):
+                async for event in events:
                     if isinstance(event, AskStart):
                         # Retrieval is over: no transaction stays open while the model writes.
                         await stream_session.rollback()
+                        start = event
                         sources = [AskSourceOut.of(source) for source in event.sources]
                         yield _sse("start", AskStartEvent(query=event.query, sources=sources))
                     elif isinstance(event, str):
+                        written.append(event)
                         yield _sse("token", AskTokenEvent(text=event))
                     else:
                         result = event
@@ -284,6 +314,12 @@ async def ask_question_stream(
                 logger.exception("Answering a question failed")
                 yield _sse("error", AskStreamError())
                 return
+            except (asyncio.CancelledError, GeneratorExit):
+                # The client went away: the asker stopped the answer.
+                if start is not None and result is None:
+                    stopped = service.stopped(start, payload.question, "".join(written))
+                    await _save_stopped(stream_session, principal, payload, ask, events, stopped)
+                raise
             yield _sse("result", shown)
 
     return StreamingResponse(
@@ -300,12 +336,22 @@ async def ask_question_stream(
 async def list_ask_conversations(
     principal: PrincipalDep,
     session: SessionDep,
+    workspace_id: Annotated[
+        uuid.UUID | None, Query(description="Only conversations asked of this workspace.")
+    ] = None,
+    q: Annotated[
+        str | None,
+        Query(
+            max_length=200,
+            description="Only titles containing this text (case and accents ignored).",
+        ),
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> AskConversationPage:
     """The caller's own conversations, most recent first. Nobody else can see them."""
     rows, total = await conversations.list_conversations(
-        session, principal, limit=limit, offset=offset
+        session, principal, limit=limit, offset=offset, workspace_id=workspace_id, q=q
     )
     return AskConversationPage(
         items=[AskConversationOut.model_validate(row, from_attributes=True) for row in rows],
@@ -476,6 +522,11 @@ async def review_ask_unanswered(
 # --- Suggestions ----------------------------------------------------------------------
 
 
+def suggested_question(title: str) -> str:
+    """A question about a page that its own retrieval answers: the words of its title."""
+    return f"What is «{' '.join(title.split())}» about?"
+
+
 @router.get("/projects/{project_id}/ask/suggestions")
 async def get_ask_suggestions(
     project_id: uuid.UUID,
@@ -493,7 +544,10 @@ async def get_ask_suggestions(
     return AskSuggestions(
         items=[
             AskSuggestionOut(
-                title=item.title, item_id=item.id, page_id=conversations.page_id_of(item)
+                title=item.title,
+                question=suggested_question(item.title),
+                item_id=item.id,
+                page_id=conversations.page_id_of(item),
             )
             for item in items
         ]

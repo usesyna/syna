@@ -279,6 +279,11 @@ async def test_read_tools(api: Api, world: World, db: AsyncSession) -> None:
         assert "Pump maintenance" in found.text
         narrowed = await ok(client, "search", query="pump", kinds=["fact"])
         assert narrowed.data["hits"] == []
+        # A question in natural language: its meaningful words, not all of them.
+        asked = await ok(client, "search", query="How often should we replace the seals?")
+        assert [hit["title"] for hit in asked.data["hits"]] == ["Pump maintenance"]
+        assert "**seals**" in asked.data["hits"][0]["snippet"]
+        assert "**should**" not in asked.data["hits"][0]["snippet"]
 
         item = await ok(client, "get_memory_item", id=str(issue.id))
         assert item.data["item"]["body"] == "The pump leaks under pressure"

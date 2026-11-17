@@ -717,6 +717,11 @@
             ],
             "title": "Page Id"
           },
+          "question": {
+            "description": "A question about the page, built from its title, that finds the page.",
+            "title": "Question",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -724,6 +729,7 @@
         },
         "required": [
           "title",
+          "question",
           "item_id",
           "page_id"
         ],
@@ -796,6 +802,12 @@
             "title": "Id",
             "type": "string"
           },
+          "logged_unanswered": {
+            "default": false,
+            "description": "The question was counted in the workspace's unanswered questions, anonymously.",
+            "title": "Logged Unanswered",
+            "type": "boolean"
+          },
           "mode": {
             "enum": [
               "answer",
@@ -827,6 +839,18 @@
             "title": "Outcome",
             "type": "string"
           },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was searched: the question, or a follow-up made standalone. Null for turns saved before it was kept.",
+            "title": "Query"
+          },
           "question": {
             "title": "Question",
             "type": "string"
@@ -842,6 +866,12 @@
             },
             "title": "Sources",
             "type": "array"
+          },
+          "stopped": {
+            "default": false,
+            "description": "The asker stopped the answer: `answer` is the text written until then, `sources` those it cites so far.",
+            "title": "Stopped",
+            "type": "boolean"
           },
           "withheld": {
             "description": "The answer relied on sources the asker can no longer access: only the question is shown.",
@@ -868,7 +898,10 @@
           "retryable",
           "model",
           "feedback",
-          "created_at"
+          "created_at",
+          "query",
+          "logged_unanswered",
+          "stopped"
         ],
         "title": "AskTurnOut",
         "type": "object"
@@ -16243,6 +16276,44 @@
         "description": "The caller's own conversations, most recent first. Nobody else can see them.",
         "operationId": "list_ask_conversations",
         "parameters": [
+          {
+            "description": "Only conversations asked of this workspace.",
+            "in": "query",
+            "name": "workspace_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only conversations asked of this workspace.",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "description": "Only titles containing this text (case and accents ignored).",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only titles containing this text (case and accents ignored).",
+              "title": "Q"
+            }
+          },
           {
             "in": "query",
             "name": "limit",

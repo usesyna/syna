@@ -455,8 +455,11 @@ class Search(Arguments):
     target="memory_item",
     description=(
         "Search the company's knowledge (imported items, notes, facts and pages) that this "
-        "token can read, best match first. Each hit has its id, title, kind, where it lives, "
-        "its confidentiality level, a link and a snippet with the matching words in **bold**. "
+        "token can read, best match first. A hit needs any meaningful word of the query, not "
+        "all of them: those covering more of it, and its rarer words, come first; put a "
+        "phrase in double quotes to keep it whole. Each hit has its id, title, kind, where it "
+        "lives, its confidentiality level, a link and a snippet with the matching words in "
+        "**bold**. "
         "Read a hit in full with get_memory_item, or get_page when it has a page_id."
     ),
 )
@@ -474,6 +477,7 @@ async def search(call: Call, args: Search) -> Outcome:
         ),
         limit=args.limit,
         cursor=args.cursor,
+        match="any",
     )
     names = await Names.load(call.session, {hit.workspace_id for hit in results.hits})
     hits, lines = [], []
