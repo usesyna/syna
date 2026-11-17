@@ -124,6 +124,32 @@ async def test_a_read_returns_nothing_once_access_changed_while_it_ran(
     assert SECRET not in late.dump()
 
 
+@pytest.mark.parametrize(
+    "raised", [{"clearance_rank": 20}, {"role": "admin"}, {"role": "admin", "clearance_rank": 20}]
+)
+async def test_a_read_answers_when_access_was_raised_while_it_ran(
+    api: Api, world: World, monkeypatch: pytest.MonkeyPatch, raised: dict
+) -> None:
+    """Only a loss of access stops a call: a person promoted or cleared higher meanwhile
+    still reads what they were allowed when the call started."""
+    page = await _page(api, world)
+    _, created = await api.token(world.editor)
+    spec = tools.TOOLS["get_page"]
+
+    async def then_raised(call, args):
+        outcome = await spec.handler(call, args)
+        response = await world.owner.client.patch(
+            f"/workspaces/{world.acme}/members/{world.editor.id}", json=raised
+        )
+        assert response.status_code == 200, response.text
+        return outcome
+
+    monkeypatch.setitem(tools.TOOLS, "get_page", dataclasses.replace(spec, handler=then_raised))
+    async with connect(created["token"]) as client:
+        result = await ok(client, "get_page", id=page["id"])
+    assert SECRET in result.text
+
+
 @pytest.mark.parametrize("change", list(REFUSALS))
 async def test_a_write_waiting_for_its_room_stores_nothing_once_access_changed(
     api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, change: str

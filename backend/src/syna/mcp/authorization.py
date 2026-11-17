@@ -13,8 +13,10 @@ compares:
   (``permissions.access_scope``: membership, status, role, clearance, project
   membership and visibility, the two-step requirement), of their workspaces,
   guests included, and of their audiences (``permissions.audiences_reached``),
-  apart from a conversation the call itself left. Suspended, a lower clearance, a
-  project or a channel left: the call is refused; what they gained does not matter;
+  apart from a conversation the call itself left. Rows are compared by workspace and
+  project: suspended, a lower role or clearance, a project or a channel left, the
+  account deactivated: the call is refused; what they gained (a project, a promotion,
+  a higher clearance) does not matter;
 * the content the call loaded: every row of a content table (one with a project
   and a level) keeps the columns access to it depends on (project, level,
   audience, trash, review status), apart from the changes the call made itself.
@@ -40,7 +42,7 @@ from syna import permissions
 from syna.audiences.models import AudienceMember
 from syna.auth.models import User
 from syna.auth.principal import Principal, principal_of_token
-from syna.workspaces.models import ProjectMember, WorkspaceMember
+from syna.workspaces.models import ProjectMember, Role, WorkspaceMember
 
 # The columns access to a content row depends on, when its table has them.
 _ACCESS_COLUMNS = ("project_id", "level_rank", "audience_id", "trashed_at", "review_status")
@@ -57,10 +59,15 @@ def _access_columns(mapper: Mapper[Any]) -> tuple[str, ...]:
     return tuple(key for key in _ACCESS_COLUMNS if key in keys)
 
 
+# What a scope row grants: its role and its clearance.
+type _Grant = tuple[Role, int]
+
+
 @dataclass(frozen=True, slots=True)
 class _Scope:
-    projects: frozenset[tuple[Any, ...]]
-    workspaces: frozenset[tuple[Any, ...]]
+    # (workspace, project) -> grant, and workspace -> grant.
+    projects: dict[tuple[uuid.UUID, uuid.UUID], _Grant]
+    workspaces: dict[uuid.UUID, _Grant]
     audiences: frozenset[uuid.UUID]
 
 
@@ -69,10 +76,23 @@ async def _scope(session: AsyncSession, principal: Principal) -> _Scope:
     workspaces = await session.execute(permissions.workspace_scope(principal, guests=True))
     audiences = await session.scalars(permissions.audiences_reached(principal))
     return _Scope(
-        frozenset(tuple(row) for row in projects),
-        frozenset(tuple(row) for row in workspaces),
+        {(row.workspace_id, row.project_id): _grant(row) for row in projects},
+        {row.workspace_id: _grant(row) for row in workspaces},
         frozenset(audiences),
     )
+
+
+def _grant(row: Any) -> _Grant:
+    return Role(row.role), row.clearance_rank
+
+
+def _kept[K](before: dict[K, _Grant], now: dict[K, _Grant]) -> bool:
+    """Whether every row of ``before`` is still there with at least its role and clearance."""
+    for key, (role, clearance) in before.items():
+        current = now.get(key)
+        if current is None or not current[0].at_least(role) or current[1] < clearance:
+            return False
+    return True
 
 
 async def _lock_person(session: AsyncSession, user_id: uuid.UUID) -> None:
@@ -134,15 +154,17 @@ class Authorization:
         return None
 
     def _lost(self, now: _Scope) -> bool:
-        """Whether the person lost something they reached when the call started. What they
-        gained meanwhile does not matter, nor a conversation the call itself left."""
+        """Whether the person lost something they reached when the call started: a workspace
+        or a project gone, or a role or clearance lower in one. What they gained meanwhile
+        (a project, a promotion, a higher clearance) does not matter, nor a conversation the
+        call itself left."""
         assert self.scope is not None
         audiences = self.scope.audiences
         if AudienceMember.__tablename__ in self.written:
             audiences = frozenset()
         return not (
-            self.scope.projects <= now.projects
-            and self.scope.workspaces <= now.workspaces
+            _kept(self.scope.projects, now.projects)
+            and _kept(self.scope.workspaces, now.workspaces)
             and audiences <= now.audiences
         )
 
