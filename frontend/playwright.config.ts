@@ -10,6 +10,10 @@ const DATABASE = process.env.SYNA_E2E_DATABASE ?? 'syna_e2e'
 const OIDC_PORT = Number(process.env.SYNA_E2E_OIDC_PORT ?? API_PORT + 1000)
 const WEB_URL = `http://localhost:${WEB_PORT}`
 const CI = Boolean(process.env.CI)
+// With SYNA_E2E_BUNDLE the app comes from the build in dist/ (`NODE_ENV=development
+// vite build`, which keeps the development-only hooks the tests use), served by
+// `vite preview` with the same proxy to the API: faster and lighter than the dev server.
+const BUNDLE = Boolean(process.env.SYNA_E2E_BUNDLE)
 
 export default defineConfig({
   testDir: './e2e',
@@ -49,7 +53,7 @@ export default defineConfig({
       stderr: 'pipe',
     },
     {
-      command: `pnpm exec vite --port ${WEB_PORT} --strictPort`,
+      command: `pnpm exec vite ${BUNDLE ? 'preview ' : ''}--port ${WEB_PORT} --strictPort`,
       url: WEB_URL,
       env: { SYNA_API_URL: `http://localhost:${API_PORT}` },
       reuseExistingServer: false,
