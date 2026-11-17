@@ -7,15 +7,17 @@ from pathlib import Path
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import Connection, select
+from sqlalchemy import Connection, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.db import engine
 from syna.memory import service as memory
+from syna.memory.models import MemoryItem
 from syna.pages import tasks
 from syna.pages.models import Page
+from syna.search import indexing
 from syna.search import service as search_service
-from syna.search.models import EmbeddingState
+from syna.search.models import EmbeddingState, MemoryChunk
 
 from .conftest import BACKEND_DIR, Actor, World
 from .database_support import add_property, create_database, create_row, update_row
@@ -178,6 +180,92 @@ async def test_a_row_mirror_never_keeps_what_it_reads_from_other_rows(
     for word in ("bluefalcon", "Globex"):
         assert titles(await search(viewer, word)) == []
     assert titles(await search(viewer, "watercress")) == ["Quarterly review"]
+
+
+def _run_migration(connection: Connection, name: str) -> None:
+    path = next(Path(BACKEND_DIR, "migrations", "versions").glob(f"*_{name}.py"))
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None
+    assert spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with Operations.context(MigrationContext.configure(connection)):
+        migration.upgrade()
+
+
+async def test_a_row_mirror_awaiting_its_rebuild_is_neither_readable_nor_searchable(
+    db: AsyncSession, world: World
+) -> None:
+    owner, viewer = world.owner, world.viewer.client
+    deals = await create_database(owner, world.general, "Deals", level_rank=0)
+    notes = await add_property(owner, deals, "Notes", "text")
+    deal = await create_row(owner, deals, "Quarterly review", values={notes["id"]: "watercress"})
+    plain = await create_row(owner, deals, "Annual review", values={notes["id"]: "lemonade"})
+    await sync_marked(db)
+    # Written while mirrors still carried the content of related rows, since raised.
+    await memory.mirror_page(
+        db,
+        page_id=uuid.UUID(deal["id"]),
+        project_id=uuid.UUID(world.general),
+        level_rank=0,
+        title="Quarterly review",
+        body="Quarterly review\nNotes: watercress\nCompany: Globex\nCodenames: bluefalcon",
+    )
+    await db.commit()
+    assert titles(await search(viewer, "bluefalcon")) == ["Quarterly review"]
+
+    async with engine.begin() as connection:
+        await connection.run_sync(_run_migration, "rebuild_row_mirrors")
+        await connection.run_sync(_run_migration, "blank_row_mirrors_awaiting_rebuild")
+
+    # Before any job runs: no old text in the mirrors, their chunks or search.
+    for word in ("bluefalcon", "watercress", "lemonade"):
+        assert titles(await search(viewer, word)) == []
+    mirrors = await db.execute(
+        select(MemoryItem.body, MemoryItem.summary).where(
+            MemoryItem.external_id.in_([deal["id"], plain["id"]])
+        )
+    )
+    assert [tuple(mirror) for mirror in mirrors] == [("", None), ("", None)]
+    chunks = await db.scalar(
+        select(func.count())
+        .select_from(MemoryChunk)
+        .join(MemoryItem, MemoryItem.id == MemoryChunk.item_id)
+        .where(MemoryItem.external_id.in_([deal["id"], plain["id"]]))
+    )
+    assert chunks == 0
+    await db.rollback()
+
+    # The rebuild writes them again, also a mirror whose text is the same as before.
+    await sync_marked(db)
+    assert titles(await search(viewer, "bluefalcon")) == []
+    assert titles(await search(viewer, "watercress")) == ["Quarterly review"]
+    assert titles(await search(viewer, "lemonade")) == ["Annual review"]
+
+
+async def test_a_mirror_whose_indexing_fails_keeps_no_old_chunks(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deals = await create_database(world.owner, world.general, "Deals", level_rank=0)
+    notes = await add_property(world.owner, deals, "Notes", "text")
+    deal = await create_row(world.owner, deals, "Review", values={notes["id"]: "watercress"})
+    await sync_marked(db)
+    assert titles(await search(world.viewer.client, "watercress")) == ["Review"]
+
+    async def broken(session: AsyncSession, item_id: uuid.UUID) -> None:
+        raise RuntimeError("index unavailable")
+
+    original = indexing.index_item
+    monkeypatch.setattr(indexing, "index_item", broken)
+    await update_row(world.owner, deal, {notes["id"]: "parsley"})
+    await sync_marked(db)
+    # The new text is not indexed yet; the old one is not found beside it either.
+    assert titles(await search(world.viewer.client, "watercress")) == []
+
+    monkeypatch.setattr(indexing, "index_item", original)
+    await indexing.index_stale(db, workspace_id=None, limit=100)
+    await db.commit()
+    assert titles(await search(world.viewer.client, "parsley")) == ["Review"]
 
 
 async def test_the_generic_page_endpoints_keep_rows_in_their_database(world: World) -> None:
