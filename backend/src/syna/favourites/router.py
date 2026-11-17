@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import ColumnElement, delete, func, select, update
+from sqlalchemy import ColumnElement, and_, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -70,7 +70,8 @@ class FavouriteOut(BaseModel):
     is_private: bool | None = Field(default=None, description="For a conversation.")
     project: FavouriteProject | None = Field(
         default=None,
-        description="Where it lives (a project: itself); None for a direct conversation.",
+        description="Where it lives (a project: itself); None for a direct conversation, "
+        "and for a channel whose project the caller cannot open.",
     )
     path: list[str] = Field(
         default_factory=list,
@@ -193,10 +194,19 @@ async def _resolve(
             .with_only_columns(Conversation.id)
             .where(Conversation.id.in_(ids["conversation"]), Conversation.archived_at.is_(None))
         )
+        # Reading a channel does not open its project (a guest opens none): its project
+        # is named only to who can open it.
+        scope = permissions.access_scope(principal, workspace_id=workspace_id).subquery()
         rows = await session.execute(
             select(Conversation, Project.name, Project.slug)
             .where(Conversation.id.in_(readable))
-            .outerjoin(Project, Project.id == Conversation.project_id)
+            .outerjoin(
+                Project,
+                and_(
+                    Project.id == Conversation.project_id,
+                    Project.id.in_(select(scope.c.project_id)),
+                ),
+            )
         )
         for conversation, name, slug in rows:
             channel = conversation.project_id is not None

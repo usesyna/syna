@@ -9894,7 +9894,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where it lives (a project: itself); None for a direct conversation."
+            "description": "Where it lives (a project: itself); None for a direct conversation, and for a channel whose project the caller cannot open."
           },
           "target_id": {
             "format": "uuid",

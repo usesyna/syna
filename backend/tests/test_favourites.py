@@ -382,3 +382,24 @@ async def test_a_guest_keeps_only_their_conversations(api: Api, world: World) ->
     await add(guest, world.acme, "conversation", channel["id"])
     await add(guest, world.acme, "project", world.general, expected=404)
     assert await favourites(guest, world.acme) == [("conversation", "project-x")]
+
+
+async def test_a_channel_says_its_project_only_to_who_can_open_the_project(
+    api: Api, world: World
+) -> None:
+    hidden = await world.owner.client.post(
+        f"/workspaces/{world.acme}/projects",
+        json={"name": "Skunkworks", "visibility": "private", "default_level_rank": 0},
+    )
+    assert hidden.status_code == 201, hidden.text
+    channel = await create_channel(world.owner, hidden.json()["id"], "skunk")
+    guest = await invite_guest(api, world.owner, world.acme, "gina@partner.example.com", channel)
+    added = await add(guest, world.acme, "conversation", channel["id"])
+    listed = (await guest.client.get(url(world.acme))).json()["items"]
+    for item in (added, *listed):
+        assert (item["title"], item["project"]) == ("skunk", None)
+    assert "Skunkworks" not in str(listed)
+    assert hidden.json()["id"] not in str(listed)
+    # The owner, who opens the project, still sees where the channel lives.
+    owned = await add(world.owner, world.acme, "conversation", channel["id"])
+    assert owned["project"]["name"] == "Skunkworks"
