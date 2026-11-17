@@ -23,9 +23,15 @@ from sqlalchemy.orm.attributes import set_committed_value
 from syna import events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
-from syna.memory.access import audience_size, get_manageable, get_readable, readable_items
+from syna.memory.access import (
+    audience_size,
+    get_manageable,
+    get_readable,
+    reachable,
+    readable_items,
+)
 from syna.memory.content import Provenance, SourceItem, content_hash
-from syna.memory.errors import Conflict, ItemNotFound, RuleViolation
+from syna.memory.errors import Conflict, Forbidden, ItemNotFound, RuleViolation
 from syna.memory.models import (
     FactEvidence,
     FactOrigin,
@@ -223,6 +229,31 @@ async def _descendant_ids(
     ]
 
 
+async def _ensure_reachable(
+    session: AsyncSession,
+    principal: Principal,
+    item_ids: Collection[uuid.UUID],
+    *conditions: ColumnElement[bool],
+) -> None:
+    """Refuse to act on items, among those matching ``conditions``, that the caller cannot reach.
+
+    The refusal says nothing about how many there are or what they are.
+    """
+    if not item_ids:
+        return
+    scope = permissions.access_scope_cte(principal)
+    within_reach = select(MemoryItem.id).join(scope, reachable(principal, scope))
+    hidden = await session.scalar(
+        select(MemoryItem.id)
+        .where(MemoryItem.id.in_(item_ids), MemoryItem.id.not_in(within_reach), *conditions)
+        .limit(1)
+    )
+    if hidden is not None:
+        raise Forbidden(
+            "This item has replies you cannot access: ask someone who can read them to do this"
+        )
+
+
 def _unverify(fact: MemoryItem) -> None:
     fact.verified = False
     fact.verified_by_id = None
@@ -334,7 +365,9 @@ async def trash_item(session: AsyncSession, principal: Principal, item_id: uuid.
     """
     item, _ = await get_manageable(session, principal, item_id)
     _ensure_not_page(item)
-    await _trash(session, [item.id, *await _descendant_ids(session, [item.id])], TrashReason.USER)
+    descendants = await _descendant_ids(session, [item.id])
+    await _ensure_reachable(session, principal, descendants, MemoryItem.trashed_at.is_(None))
+    await _trash(session, [item.id, *descendants], TrashReason.USER)
     return item
 
 
@@ -344,6 +377,10 @@ async def restore_item(
     """Take an item out of the trash with everything that went there with it (editor role)."""
     item, _ = await get_manageable(session, principal, item_id, trashed=True)
     _ensure_not_page(item)
+    descendants = await _descendant_ids(session, [item.id])
+    await _ensure_reachable(
+        session, principal, descendants, MemoryItem.trashed_at == item.trashed_at
+    )
     await _restore(session, item)
     return item
 
@@ -363,8 +400,9 @@ async def purge_expired(
 ) -> int:
     """Purge what has been in the trash longer than ``SYNA_TRASH_RETENTION_DAYS``.
 
-    For a scheduler: call it periodically and commit. At most ``limit`` trashed
-    items are purged per call; call again while it returns that many or more.
+    Run daily by the task ``memory.purge_trash``; the caller commits. At most
+    ``limit`` trashed items are purged per call; call again while it returns
+    that many or more.
     """
     cutoff = (now or datetime.now(UTC)) - timedelta(days=get_settings().trash_retention_days)
     expired = await session.scalars(

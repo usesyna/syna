@@ -528,26 +528,23 @@ async def _record_purge(
     )
 
 
-async def purge_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> list[str]:
+async def purge_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> None:
     """Delete a trashed whiteboard, its memory mirror and its images for good.
 
-    Returns the storage keys of the images: delete the blobs once the transaction is
-    committed, with ``syna.storage.service.delete_blobs``.
+    The images go with ``syna.storage.service.purge_attachments`` once the
+    transaction is committed.
     """
     board = found.whiteboard
     images = await _image_ids(session, board.id)
     await session.execute(delete(Whiteboard).where(Whiteboard.id == board.id))
     await _record_purge(session, board.workspace_id, board.id, "manual")
-    return await storage.delete_attachments(session, images)
+    await storage.purge_attachments(session, images)
 
 
-async def purge_expired_trash(
-    session: AsyncSession, *, now: datetime | None = None
-) -> tuple[int, list[str]]:
+async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = None) -> int:
     """Delete for good the whiteboards trashed more than `TRASH_RETENTION` ago, with their images.
 
-    For a scheduler: the caller commits, then deletes the blobs of the returned storage
-    keys. Returns the number of whiteboards deleted and those keys.
+    For a scheduler; the caller commits. Returns the number of whiteboards deleted.
     """
     cutoff = (now or datetime.now(UTC)) - TRASH_RETENTION
     expired = select(Whiteboard.id).where(Whiteboard.trashed_at < cutoff)
@@ -565,7 +562,8 @@ async def purge_expired_trash(
     ).all()
     for row in rows:
         await _record_purge(session, row.workspace_id, row.id, "expired")
-    return len(rows), await storage.delete_attachments(session, images)
+    await storage.purge_attachments(session, images)
+    return len(rows)
 
 
 # --- Stored content ---------------------------------------------------------

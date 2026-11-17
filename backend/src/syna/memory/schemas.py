@@ -79,6 +79,7 @@ class MemoryItemOut(BaseModel):
     source_updated_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    # Only when the caller can read the parent: see ``of``.
     parent_id: uuid.UUID | None
     provenance: ProvenanceOut
     origin: FactOrigin | None = Field(description="Facts only: auto-extracted or written by hand.")
@@ -94,7 +95,8 @@ class MemoryItemOut(BaseModel):
     purge_at: datetime | None = Field(description="When an item in the trash is removed for good.")
 
     @classmethod
-    def of(cls, item: MemoryItem, **extra: Any) -> Self:
+    def of(cls, item: MemoryItem, *, parent_shown: bool = False, **extra: Any) -> Self:
+        """``parent_shown``: the caller can read the parent, so its id may be given."""
         has_author = item.author_name or item.author_external_id or item.author_user_id
         retention = timedelta(days=get_settings().trash_retention_days)
         return cls(
@@ -126,7 +128,7 @@ class MemoryItemOut(BaseModel):
             source_updated_at=item.source_updated_at,
             created_at=item.created_at,
             updated_at=item.updated_at,
-            parent_id=item.parent_id,
+            parent_id=item.parent_id if parent_shown else None,
             provenance=ProvenanceOut(
                 user_id=item.created_by_user_id,
                 token_id=item.created_by_token_id,

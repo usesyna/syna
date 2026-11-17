@@ -407,13 +407,16 @@ async def test_trash_restore_and_purge_carry_the_attachment(
 
     async with db.begin():
         await memory.purge_item(db, uuid.UUID(item_id))
-    assert await db.scalar(select(Attachment.id)) is None
     assert await db.scalar(select(MemoryFile.id)) is None
+    # The attachment is hidden at once and deleted by the purge job, blob first.
+    assert (await world.editor.client.get(url)).status_code == 404
     [job] = (
         await db.execute(
-            text("SELECT args FROM procrastinate_jobs WHERE task_name = 'storage.delete_blobs'")
+            text("SELECT args FROM procrastinate_jobs WHERE task_name = 'storage.purge'")
         )
     ).all()
     assert len(blobs(storage_dir)) == 1
-    await storage_tasks.delete_blobs.func(**job.args)
+    await db.rollback()
+    await storage_tasks.purge.func(**job.args)
+    assert await db.scalar(select(Attachment.id)) is None
     assert blobs(storage_dir) == []

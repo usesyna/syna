@@ -1,4 +1,5 @@
-"""Keeping the memory mirror and the references of pages in step with their content."""
+"""Keeping the memory mirror and the references of pages in step with their content,
+and the purge of the pages whose time in the trash is over."""
 
 import uuid
 from datetime import timedelta
@@ -8,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs
 from syna.db import SessionLocal
-from syna.pages import mirror
+from syna.pages import mirror, service
 from syna.pages.models import Page
 
 # A marked page is given this long to be synced before the sweeper takes over.
@@ -39,3 +40,10 @@ async def sweep_memory_sync(session: AsyncSession) -> int:
             session, sync_memory, idempotency_key=mirror.sync_key(page_id), page_id=page_id
         )
     return len(page_ids)
+
+
+@jobs.periodic("pages.purge_trash", cron="23 3 * * *")
+async def purge_trash() -> None:
+    async with SessionLocal() as session:
+        await service.purge_expired_trash(session)
+        await session.commit()

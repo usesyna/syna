@@ -48,8 +48,13 @@ class Settings(BaseSettings):
     realtime_max_update_bytes: int = Field(default=4 * 1024 * 1024, gt=0)
     realtime_max_document_bytes: int = Field(default=16 * 1024 * 1024, gt=0)
     realtime_max_messages_per_second: int = Field(default=200, gt=0)
+    # Largest request body accepted outside the upload routes.
+    request_max_mb: int = Field(default=8, gt=0)
+    # Hosts and CIDR ranges a workspace may point a model endpoint at although they
+    # are not public (a model server on this machine or the LAN), over http too.
+    llm_allowed_hosts: Annotated[list[str], NoDecode] = []
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "llm_allowed_hosts", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):

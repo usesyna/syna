@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
 from syna.memory.models import MemoryItem
-from syna.storage import service as storage
+from syna.storage import tasks as storage_tasks
 from syna.storage.models import Attachment
 from syna.whiteboards import document, service, tasks
 from syna.whiteboards.models import Whiteboard, WhiteboardImage
@@ -231,10 +231,12 @@ async def test_trash_restore_and_purge(world: World, db: AsyncSession, storage_d
     assert (await world.admin.client.post(url + "/purge")).status_code == 204
     assert (await world.admin.client.get(url)).status_code == 404
     assert await mirror_of(db, board) is None
-    # The images go with it: the attachment, its link and the blob.
+    # The images go with it: the attachment, its link and, through the purge job, the blob.
     assert (
         await world.admin.client.get(f"/attachments/{image['attachment_id']}")
     ).status_code == 404
+    await storage_tasks.purge.func()
+    assert await db.scalar(select(func.count()).select_from(Attachment)) == 0
     assert await db.scalar(select(func.count()).select_from(WhiteboardImage)) == 0
     assert blobs(storage_dir) == []
 
@@ -256,14 +258,14 @@ async def test_expired_trash_is_purged_by_the_scheduler_function(
     )
     await db.commit()
 
-    assert await service.purge_expired_trash(db) == (0, [])
-    purged, keys = await service.purge_expired_trash(
+    assert await service.purge_expired_trash(db) == 0
+    purged = await service.purge_expired_trash(
         db, now=datetime.now(UTC) + timedelta(days=30, hours=1)
     )
     await db.commit()
-    await storage.delete_blobs(keys)
+    await storage_tasks.purge.func()
 
-    assert (purged, len(keys)) == (1, 1)
+    assert purged == 1
     assert len(blobs(storage_dir)) == 1
     assert await db.scalar(select(func.count()).select_from(Attachment)) == 1
     assert set((await db.scalars(select(Whiteboard.title))).all()) == {

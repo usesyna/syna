@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from syna import net
 from syna.config import ROOT_DIR, get_settings
 from syna.llm.types import ModelConfig, ProviderName, Slot
 
@@ -83,6 +84,11 @@ def instance_config(slot: Slot) -> ModelConfig | None:
         key,
         "instance",
     )
+
+
+def endpoint_allowlist() -> net.Allowlist:
+    """Where a workspace may point a model endpoint besides public addresses."""
+    return net.Allowlist.parse(get_settings().llm_allowed_hosts)
 
 
 def embedding_dimensions() -> int:

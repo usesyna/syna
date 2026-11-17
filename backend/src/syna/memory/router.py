@@ -19,6 +19,7 @@ from syna import permissions
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.memory import access, service
+from syna.memory.access import ReferenceState
 from syna.memory.content import SourceItem
 from syna.memory.models import MemoryItem, MemoryKind, MemoryReport, ReportStatus, ReviewStatus
 from syna.memory.schemas import (
@@ -94,6 +95,23 @@ async def _page(
 # --- Items ------------------------------------------------------------------
 
 
+async def _items_out(
+    session: AsyncSession, principal: permissions.Principal, items: list[MemoryItem]
+) -> list[MemoryItemOut]:
+    """Items as the API returns them: a parent is named only when the caller can read it."""
+    parents = await access.resolve_references(
+        session, principal, {item.parent_id for item in items if item.parent_id is not None}
+    )
+    return [
+        MemoryItemOut.of(
+            item,
+            parent_shown=item.parent_id in parents
+            and parents[item.parent_id].state is ReferenceState.AVAILABLE,
+        )
+        for item in items
+    ]
+
+
 @router.get("/memory/items")
 async def list_memory_items(
     filters: Annotated[ItemFilters, Query()], principal: PrincipalDep, session: SessionDep
@@ -136,7 +154,7 @@ async def list_memory_items(
     items, next_cursor = await _page(
         session, stmt, MemoryItem.occurred_at, filters.cursor, filters.limit
     )
-    return MemoryPage(items=[MemoryItemOut.of(item) for item in items], next_cursor=next_cursor)
+    return MemoryPage(items=await _items_out(session, principal, items), next_cursor=next_cursor)
 
 
 @router.post("/memory/items", status_code=status.HTTP_201_CREATED)
@@ -195,6 +213,7 @@ async def get_memory_item(
         facts = await access.facts_of(session, principal, item.id)
     return MemoryItemDetail.of(
         item,
+        parent_shown=parent is not None and parent.state is ReferenceState.AVAILABLE,
         body=item.body,
         body_format=item.body_format,
         parent=parent,
@@ -241,9 +260,8 @@ async def change_memory_item_level(
     change_level = service.lower_level if payload.lowering else service.raise_level
     change = await change_level(session, principal, item_id, payload.level_rank)
     await session.commit()
-    return LevelChangeOut(
-        item=MemoryItemOut.of(change.item), audience=AudienceOut.of(change.audience)
-    )
+    [item] = await _items_out(session, principal, [change.item])
+    return LevelChangeOut(item=item, audience=AudienceOut.of(change.audience))
 
 
 @router.put("/memory/items/{item_id}/verified")
@@ -272,7 +290,7 @@ async def restore_memory_item(
     """Take an item out of the trash with what went there with it (editors)."""
     item = await service.restore_item(session, principal, item_id)
     await session.commit()
-    return MemoryItemOut.of(item)
+    return (await _items_out(session, principal, [item]))[0]
 
 
 @router.get("/memory/trash")
@@ -292,7 +310,7 @@ async def list_memory_trash(
     items, next_cursor = await _page(
         session, stmt, MemoryItem.trashed_at, filters.cursor, filters.limit
     )
-    return MemoryPage(items=[MemoryItemOut.of(item) for item in items], next_cursor=next_cursor)
+    return MemoryPage(items=await _items_out(session, principal, items), next_cursor=next_cursor)
 
 
 # --- Review -----------------------------------------------------------------
@@ -331,6 +349,7 @@ async def list_memory_review(
         filters.limit,
     )
     item_ids = [item.id for item in items]
+    shown = await _items_out(session, principal, items)
     evidence = await access.evidence_of(session, principal, item_ids)
     reports = list(
         await session.scalars(
@@ -342,12 +361,12 @@ async def list_memory_review(
     return ReviewPage(
         items=[
             ReviewEntry(
-                item=MemoryItemOut.of(item),
+                item=out,
                 body=item.body,
                 evidence=[RelatedItem.of_evidence(reference) for reference in evidence[item.id]],
                 reports=[ReportOut.of(report) for report in reports if report.item_id == item.id],
             )
-            for item in items
+            for item, out in zip(items, shown, strict=True)
         ],
         next_cursor=next_cursor,
     )

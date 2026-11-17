@@ -17,7 +17,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import crypto, events
+from syna import crypto, events, net
 from syna.errors import ApiError
 from syna.llm import config
 from syna.llm.models import LlmApiKey
@@ -33,6 +33,8 @@ class ModelSlotUpdate(BaseModel):
     base_url: str | None = Field(
         default=None,
         max_length=500,
+        # On a public address, unless the operator allows the host (SYNA_LLM_ALLOWED_HOSTS),
+        # which may then use http too: see update_slot.
         description="Required to be https. Null: the provider's public endpoint.",
     )
     api_key: SecretStr | None = Field(
@@ -43,10 +45,7 @@ class ModelSlotUpdate(BaseModel):
 
     @field_validator("base_url")
     @classmethod
-    def _https_only(cls, value: str | None) -> str | None:
-        # Workspace admins must not point the server at internal addresses over plain http.
-        if value is not None and not value.startswith("https://"):
-            raise ValueError("The base URL must start with https://")
+    def _strip_slash(cls, value: str | None) -> str | None:
         return value.rstrip("/") if value else value
 
 
@@ -136,6 +135,14 @@ async def update_slot(
             "models.embedding_provider",
             "Embeddings come from an OpenAI-compatible provider",
         )
+    if payload.base_url is not None:
+        # Workspace admins must not point the server at its own network.
+        try:
+            await net.check_destination(payload.base_url, allow=config.endpoint_allowlist())
+        except net.BlockedDestination as exc:
+            raise ApiError(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "models.endpoint_blocked", str(exc)
+            ) from None
     workspace = await workspaces.get_workspace(session, workspace_id)
     models = dict(get_settings(workspace).models)
     previous = models.get(slot)
