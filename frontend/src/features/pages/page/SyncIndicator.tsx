@@ -7,14 +7,26 @@ import { cn } from '@/lib/cn'
 import type { SyncStatus } from './syncStatus'
 
 /** A quiet line near the title: whether what was typed is safe. */
-export function SyncIndicator({ status, readOnly }: { status: SyncStatus; readOnly: boolean }) {
+export function SyncIndicator({
+  status,
+  readOnly,
+  uploadProgress = null,
+}: {
+  status: SyncStatus
+  readOnly: boolean
+  /** From 0 to 1 while images upload. */
+  uploadProgress?: number | null
+}) {
   const { t } = useTranslation('pages')
 
   let icon: ReactNode
   let label: string
   let tone = 'text-fg-subtle'
   // A reader has nothing to save: only a lost connection is worth saying.
-  if (
+  if (uploadProgress !== null && status.kind !== 'offline') {
+    icon = <Spinner className="size-2.5" />
+    label = t('status.uploading', { percent: Math.round(uploadProgress * 100) })
+  } else if (
     readOnly &&
     (status.kind === 'saved' || status.kind === 'saving' || status.kind === 'loading')
   ) {
@@ -48,9 +60,12 @@ export function SyncIndicator({ status, readOnly }: { status: SyncStatus; readOn
     }
   }
 
+  // Saving and saved come and go while typing: only a problem is announced.
+  const quiet = status.kind === 'saving' || status.kind === 'saved' || status.kind === 'loading'
   return (
     <span
       role="status"
+      aria-live={quiet ? 'off' : 'polite'}
       title={readOnly ? t('status.readOnlyHelp') : undefined}
       className={cn('inline-flex items-center gap-1 align-middle whitespace-nowrap', tone)}
     >

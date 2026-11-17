@@ -10,6 +10,7 @@ import { identityFor } from '@/components/ui/Avatar'
 import { initialSnapshot, SETTLE_MS, syncStatus } from '../page/syncStatus'
 import type { SyncSnapshot } from '../page/syncStatus'
 import './editor.css'
+import { BlockSideMenu } from './BlockMenu'
 import { getSession, holdSession } from './realtimeSession'
 import type { RealtimeSession } from './realtimeSession'
 import { pageSchema } from './schema'
@@ -53,6 +54,7 @@ function BoundEditor({
   onPeople,
   controlsRef,
   onReady,
+  uploadFile,
 }: CollaborativeEditorProps & { session: RealtimeSession }) {
   const { t, i18n } = useTranslation('pages')
   const language = i18n.resolvedLanguage === 'it' ? 'it' : 'en'
@@ -62,6 +64,7 @@ function BoundEditor({
     withCollaboration({
       schema: pageSchema,
       dictionary: language === 'it' ? it : en,
+      uploadFile,
       collaboration: {
         provider,
         fragment: doc.getXmlFragment(FRAGMENT),
@@ -69,7 +72,7 @@ function BoundEditor({
         showCursorLabels: 'always',
       },
     }),
-    [session, language, user.id, user.name, canEdit],
+    [session, language, user.id, user.name, canEdit, uploadFile],
   )
 
   // Connection, saving and presence, reported to the page around the editor.
@@ -180,8 +183,10 @@ function BoundEditor({
       editable={editable}
       theme={editorTheme}
       slashMenu={false}
+      sideMenu={false}
       className="syna-editor"
     >
+      <BlockSideMenu />
       <SuggestionMenuController
         triggerCharacter="/"
         getItems={async (query) => filterSuggestionItems(slashMenuItems(editor, t), query)}

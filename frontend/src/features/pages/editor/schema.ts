@@ -1,8 +1,8 @@
 import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs } from '@blocknote/core'
 import { calloutBlock } from './CalloutBlock'
 
-// Media blocks (image, video, audio, file) are left out: they need somewhere to
-// upload files, which pages do not have yet.
+// Images go to the project's attachments at the level of the page. Video, audio
+// and generic files are left out until pages have a place to show them.
 const {
   paragraph,
   heading,
@@ -14,6 +14,7 @@ const {
   codeBlock,
   table,
   divider,
+  image,
 } = defaultBlockSpecs
 const textBlocks = {
   paragraph,
@@ -26,6 +27,7 @@ const textBlocks = {
   codeBlock,
   table,
   divider,
+  image,
 }
 
 /*

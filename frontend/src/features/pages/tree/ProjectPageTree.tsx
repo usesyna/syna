@@ -32,7 +32,7 @@ import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { usePage, usePageChildren, useMovePage, useUpdatePage } from '../api'
 import type { MoveTarget, PageNode } from '../api'
-import { KIND_ICONS } from '../kinds'
+import { PageIcon } from '../PageIcon'
 import { pagePaths } from '../paths'
 import { pageIdIn, usePageActions } from '../usePageActions'
 import { canEditIn } from '../roles'
@@ -317,7 +317,6 @@ function PageRow({
   const [renaming, setRenaming] = useState(false)
   const [drop, setDrop] = useState<DropPosition | null>(null)
   const open = page.has_children && context.isOpen(page.id)
-  const Icon = KIND_ICONS[page.kind]
   const title = page.title || t('untitled')
   const indent = 26 + depth * INDENT
   const place: DropRow = {
@@ -402,9 +401,10 @@ function PageRow({
             <Chevron aria-hidden className="size-3.5" />
           </button>
         ) : null}
-        <Icon
-          aria-hidden
-          className="shrink-0 text-fg-subtle group-has-[a[aria-current=page]]/row:text-fg"
+        <PageIcon
+          kind={page.kind}
+          icon={page.icon}
+          className="text-fg-subtle group-has-[a[aria-current=page]]/row:text-fg"
         />
         {renaming ? (
           <RenameField page={page} onDone={() => setRenaming(false)} />

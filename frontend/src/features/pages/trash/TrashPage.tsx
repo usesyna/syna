@@ -29,7 +29,7 @@ import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { usePurgePage, useRestorePage, useTrash } from '../api'
 import type { TrashedPage } from '../api'
-import { KIND_ICONS } from '../kinds'
+import { PageIcon } from '../PageIcon'
 import { pagePaths } from '../paths'
 import { fullDate, shortDate, timeAgo } from '../time'
 
@@ -144,12 +144,11 @@ function TrashRow({
   const navigate = useNavigate()
   const levels = useLevels(workspace.id)
   const restore = useRestorePage()
-  const Icon = KIND_ICONS[page.kind]
   const title = page.title || t('untitled')
   const level = levels.data?.find((item) => item.rank === page.level_rank)
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-3 last:border-b-0">
-      <Icon aria-hidden className="shrink-0 text-fg-subtle" />
+      <PageIcon kind={page.kind} icon={page.icon} className="text-fg-subtle" />
       <div className="grid min-w-0 flex-1 basis-60 gap-0.5">
         <span className="flex min-w-0 items-center gap-2">
           <span className={page.title ? 'truncate font-semibold' : 'truncate text-fg-subtle'}>

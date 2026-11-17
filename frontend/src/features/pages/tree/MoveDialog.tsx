@@ -25,7 +25,7 @@ import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
 import { usePageChildren, useMovePage } from '../api'
 import type { PageNode } from '../api'
-import { KIND_ICONS } from '../kinds'
+import { PageIcon } from '../PageIcon'
 import { canEditIn } from '../roles'
 
 interface Destination {
@@ -207,7 +207,6 @@ function ChoiceRow({
 }) {
   const { t } = useTranslation('pages')
   const [open, setOpen] = useState(false)
-  const Icon = KIND_ICONS[page.kind]
   const Chevron = open ? ChevronDown : ChevronRight
   return (
     <>
@@ -215,7 +214,7 @@ function ChoiceRow({
         destination={{ projectId, parentId: page.id, name, levelRank: page.level_rank }}
         current={current === keyOf(projectId, page.id)}
         depth={depth}
-        icon={<Icon aria-hidden className="text-fg-subtle" />}
+        icon={<PageIcon kind={page.kind} icon={page.icon} className="text-fg-subtle" />}
         label={name}
         toggle={
           page.has_children ? (

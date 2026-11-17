@@ -1,4 +1,4 @@
-import { Ellipsis, FolderInput, History, Trash2 } from 'lucide-react'
+import { Ellipsis, FolderInput, History, SmilePlus, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
@@ -18,16 +18,19 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useMembers } from '@/features/people/api'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
-import { usePage, useRestorePage } from '../api'
+import { usePage, useRestorePage, useUpdatePage } from '../api'
 import type { PageOut } from '../api'
 import type { EditorControls, PagePerson } from '../editor/types'
+import { IconPicker } from '../IconPicker'
 import { pagePaths } from '../paths'
+import { rememberPage } from '../recent'
 import { canEdit as roleCanEdit } from '../roles'
 import { shortDate, timeAgo } from '../time'
 import { MoveDialog } from '../tree/MoveDialog'
@@ -36,6 +39,7 @@ import { LevelControl } from './LevelControl'
 import { NoAccessNotice, SignedOutNotice, TrashedNotice } from './PageNotices'
 import { SyncIndicator } from './SyncIndicator'
 import { hasPendingWork } from './syncStatus'
+import { uploadAttachment } from './upload'
 import type { SyncStatus } from './syncStatus'
 import { TitleField } from './TitleField'
 import { VersionsPanel } from './VersionsPanel'
@@ -61,10 +65,10 @@ export function PageRoute() {
   usePageTitle(
     ...(project && projectHref ? [{ label: project.name, href: projectHref }] : []),
     ...(page.data?.breadcrumbs.map((crumb) => ({
-      label: crumb.title || t('untitled'),
+      label: [crumb.icon, crumb.title || t('untitled')].filter(Boolean).join(' '),
       href: project ? pagePaths.page(workspace.slug, project.slug, crumb.id) : undefined,
     })) ?? []),
-    page.data ? page.data.title || t('untitled') : '',
+    page.data ? [page.data.icon, page.data.title || t('untitled')].filter(Boolean).join(' ') : '',
   )
 
   if (projects.isPending || page.isPending) return <PageSkeleton />
@@ -112,6 +116,15 @@ function PageView({
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const actions = usePageActions(workspace, project)
   const restore = useRestorePage()
+  const update = useUpdatePage()
+  const setIcon = (icon: string | null) =>
+    update.mutate(
+      { pageId: page.id, icon },
+      {
+        onError: (error) =>
+          notify({ tone: 'error', title: t('rename.failed'), description: errorMessage(error) }),
+      },
+    )
   const controlsRef = useRef<EditorControls | null>(null)
   // Enter in the title before the editor has loaded still lands in the text.
   const focusWhenReady = useRef(false)
@@ -120,6 +133,38 @@ function PageView({
   const [titlePending, setTitlePending] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [moving, setMoving] = useState(false)
+  // Uploads in flight, each with how far it got.
+  const [uploads, setUploads] = useState<Map<number, number>>(() => new Map())
+  const levelRef = useRef(page.level_rank)
+  useEffect(() => {
+    levelRef.current = page.level_rank
+  }, [page.level_rank])
+  const uploadFile = useCallback(
+    async (file: File) => {
+      const id = Math.random()
+      const track = (fraction: number | null) =>
+        setUploads((current) => {
+          const next = new Map(current)
+          if (fraction === null) next.delete(id)
+          else next.set(id, fraction)
+          return next
+        })
+      track(0)
+      try {
+        return await uploadAttachment(file, page.project_id, levelRef.current, track)
+      } catch (error) {
+        notify({ tone: 'error', title: t('upload.failed', { name: file.name }) })
+        throw error
+      } finally {
+        track(null)
+      }
+    },
+    [page.project_id, notify, t],
+  )
+  const uploadProgress =
+    uploads.size > 0
+      ? [...uploads.values()].reduce((sum, value) => sum + value, 0) / uploads.size
+      : null
 
   const isPersonal = workspace.kind === 'personal'
   const trashed = page.trashed_at !== null
@@ -131,6 +176,7 @@ function PageView({
   const created = (location.state as { created?: boolean } | null)?.created === true
 
   useEffect(() => onSignedOut(status.kind === 'unauthenticated'), [status.kind, onSignedOut])
+  useEffect(() => rememberPage(workspace.id, page.id), [workspace.id, page.id])
 
   // Leaving with changes on their way asks first.
   const pending = hasPendingWork(shownStatus)
@@ -224,6 +270,36 @@ function PageView({
       </TopBarSlot>
 
       <article className="mx-auto max-w-[calc(var(--measure)+var(--space-12)*2)] px-5 pt-8 pb-24 text-lg leading-relaxed sm:px-12 sm:pt-12">
+        <div className="group/header relative">
+          {page.icon ? (
+            canEdit && !closed ? (
+              <IconPicker value={page.icon} onChange={setIcon}>
+                <button
+                  type="button"
+                  aria-label={t('icon.change')}
+                  className="mb-2 -ml-1 grid size-14 cursor-pointer place-items-center rounded-md text-4xl leading-none transition-colors duration-(--duration-fast) ease-out hover:bg-muted"
+                >
+                  {page.icon}
+                </button>
+              </IconPicker>
+            ) : (
+              <span aria-hidden className="mb-2 block text-4xl leading-none">
+                {page.icon}
+              </span>
+            )
+          ) : canEdit && !closed ? (
+            <IconPicker value={null} onChange={setIcon}>
+              <Button
+                size="xs"
+                variant="ghost"
+                className="absolute -top-8 -left-2 opacity-0 transition-opacity duration-(--duration-fast) group-hover/header:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100"
+              >
+                <SmilePlus aria-hidden className={iconSm} />
+                {t('icon.add')}
+              </Button>
+            </IconPicker>
+          ) : null}
+        </div>
         <TitleField
           page={page}
           editable={canEdit && !closed}
@@ -254,7 +330,7 @@ function PageView({
             </>
           ) : null}
           <DotSeparator className="mx-1.5 align-middle" />
-          <SyncIndicator status={shownStatus} readOnly={!canEdit} />
+          <SyncIndicator status={shownStatus} readOnly={!canEdit} uploadProgress={uploadProgress} />
         </p>
 
         {trashed ? (
@@ -298,6 +374,7 @@ function PageView({
               onPeople={onPeople}
               controlsRef={controlsRef}
               onReady={onReady}
+              uploadFile={uploadFile}
             />
           </Suspense>
         </div>

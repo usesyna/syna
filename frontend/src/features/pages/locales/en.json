@@ -60,7 +60,8 @@
     "offlineUnsent": "Offline, your changes will sync when you are back",
     "stopped": "Not saving",
     "readOnly": "Read only",
-    "readOnlyHelp": "You can read this page. To change it you need the editor role in this project."
+    "readOnlyHelp": "You can read this page. To change it you need the editor role in this project.",
+    "uploading": "Uploading, {{percent}}%"
   },
   "notice": {
     "signedOutTitle": "Your session has ended",
@@ -169,6 +170,22 @@
       "note": "note",
       "decision": "decision",
       "warning": "warning"
-    }
+    },
+    "turnInto": "Turn into",
+    "duplicate": "Duplicate"
+  },
+  "upload": {
+    "failed": "“{{name}}” couldn't be uploaded"
+  },
+  "icon": {
+    "label": "Page icon",
+    "add": "Add icon",
+    "change": "Change icon",
+    "remove": "Remove icon"
+  },
+  "palette": {
+    "group": "Pages",
+    "newPage": "New page in {{project}}",
+    "recent": "Recent pages"
   }
 }

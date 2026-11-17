@@ -18,6 +18,7 @@ import type { Workspace } from '@/api/hooks'
 import { useSignOut } from '@/api/session'
 import { Avatar } from '@/components/ui/Avatar'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
+import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { lastWorkspace, paths, rememberWorkspace } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
@@ -89,6 +90,7 @@ export function ShellLayout() {
   )
 
   const projects = useProjects(workspace?.id)
+  const pageCommands = usePageCommands(workspace, pathname)
 
   if (!workspace || !pageValue) {
     // Every account has a personal workspace; this only happens if it was removed.
@@ -149,6 +151,7 @@ export function ShellLayout() {
     })
 
   const commands: PaletteCommand[] = [
+    ...pageCommands,
     ...nav.map((item) => ({
       id: `nav-${item.id}`,
       label: item.label,

@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/Button'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { fetchChildren, pageKeys, usePageChildren } from './api'
-import { KIND_ICONS } from './kinds'
+import { PageIcon } from './PageIcon'
 import { pagePaths } from './paths'
 import { canEditIn } from './roles'
 import { timeAgo } from './time'
@@ -75,7 +75,6 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
       ) : (
         <ul className="border-y border-border">
           {pages.data.map((page) => {
-            const Icon = KIND_ICONS[page.kind]
             const level = levels.data?.find((item) => item.rank === page.level_rank)
             return (
               <li key={page.id} className="border-b border-border last:border-b-0">
@@ -83,7 +82,7 @@ export function ProjectPages({ workspace, project, empty }: ProjectPagesProps) {
                   to={pagePaths.page(workspace.slug, project.slug, page.id)}
                   className="flex items-center gap-3 rounded-sm px-2 py-2.5 transition-colors duration-(--duration-fast) ease-out hover:bg-subtle"
                 >
-                  <Icon aria-hidden className="shrink-0 text-fg-subtle" />
+                  <PageIcon kind={page.kind} icon={page.icon} className="text-fg-subtle" />
                   <span
                     className={
                       page.title ? 'min-w-0 flex-1 truncate font-medium' : 'flex-1 text-fg-subtle'
