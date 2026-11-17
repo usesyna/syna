@@ -6,6 +6,8 @@ import { defineConfig } from '@playwright/test'
 const API_PORT = Number(process.env.SYNA_E2E_API_PORT ?? 8020)
 const WEB_PORT = Number(process.env.SYNA_E2E_WEB_PORT ?? 5190)
 const DATABASE = process.env.SYNA_E2E_DATABASE ?? 'syna_e2e'
+// The fake identity provider of the single sign-on tests.
+const OIDC_PORT = Number(process.env.SYNA_E2E_OIDC_PORT ?? API_PORT + 1000)
 const WEB_URL = `http://localhost:${WEB_PORT}`
 
 export default defineConfig({
@@ -47,6 +49,13 @@ export default defineConfig({
       env: { SYNA_API_URL: `http://localhost:${API_PORT}` },
       reuseExistingServer: false,
       timeout: 60_000,
+    },
+    {
+      command: 'node --experimental-strip-types e2e/oidc-provider.ts',
+      url: `http://127.0.0.1:${OIDC_PORT}/.well-known/openid-configuration`,
+      env: { SYNA_E2E_OIDC_PORT: String(OIDC_PORT) },
+      reuseExistingServer: false,
+      timeout: 30_000,
     },
   ],
 })

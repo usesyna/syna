@@ -40,6 +40,8 @@ def main() -> None:
         "SYNA_CORS_ORIGINS": "",
         # The model settings test points a provider at this machine on purpose.
         "SYNA_LLM_ALLOWED_HOSTS": "127.0.0.1",
+        # The single sign-on tests point an identity provider at e2e/oidc-provider.ts.
+        "SYNA_OIDC_ALLOWED_HOSTS": "127.0.0.1",
     }
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], env=env, check=True)
     # Replace this process, so stopping it stops the API.
