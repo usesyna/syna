@@ -288,11 +288,20 @@ def audited_metadata_keys() -> tuple[set[str], set[str]]:
     """Every key of the metadata of an audited event in the code, and the places where the
     metadata could not be followed to its keys.
 
-    The metadata is followed through dict literals, variables assigned in the function,
-    and the parameters of helpers into the arguments their callers pass.
+    The metadata is followed through dict literals, variables assigned in the function or
+    in the one it is defined in, the parameters of helpers into the arguments their callers
+    pass, and a function a caller gives to be called for it (a lambda).
     """
     source = pathlib.Path(syna.__file__).parent
     trees = {path: ast.parse(path.read_text()) for path in sorted(source.rglob("*.py"))}
+    enclosing = {
+        inner: outer
+        for tree in trees.values()
+        for outer in ast.walk(tree)
+        if isinstance(outer, _Function)
+        for inner in _own_nodes(outer)
+        if isinstance(inner, _Function)
+    }
     keys: set[str] = set()
     unresolved: set[str] = set()
     followed: set[tuple[pathlib.Path, str, str]] = set()
@@ -353,6 +362,16 @@ def audited_metadata_keys() -> tuple[set[str], set[str]]:
                 resolve(path, function, item)
         elif isinstance(value, ast.Constant) and value.value is None:
             pass
+        elif isinstance(value, ast.Lambda):
+            resolve(path, function, value.body)
+        elif (
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Name)
+            and not value.args
+            and not value.keywords
+        ):
+            # A function given for the metadata, called once it can be computed.
+            resolve(path, function, value.func)
         elif isinstance(value, ast.Name) and (
             value.id in parameters(function)
             or (function.args.kwarg is not None and value.id == function.args.kwarg.arg)
@@ -374,7 +393,9 @@ def audited_metadata_keys() -> tuple[set[str], set[str]]:
                         and isinstance(target.slice, ast.Constant)
                     ):
                         keys.add(target.slice.value)
-            if not assigned:
+            if not assigned and function in enclosing:
+                resolve(path, enclosing[function], value)
+            elif not assigned:
                 unresolved.add(f"{path.name}:{value.lineno}")
         else:
             unresolved.add(f"{path.name}:{value.lineno}")
