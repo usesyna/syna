@@ -34,6 +34,8 @@ from .automation_support import (
 from .conftest import Api, World
 from .connection_fakes import Scenario, install
 from .search_support import imported, note, run_jobs
+from .test_two_step import enrol
+from .test_two_step_domains import require_two_step
 
 LONG = "The quarterly launch plan. " * 80
 
@@ -457,6 +459,40 @@ async def test_a_rule_whose_owner_lost_access_pauses_until_an_admin_takes_it(
     taken = await world.admin.client.post(f"/automation-rules/{rule['id']}/take-ownership")
     assert taken.status_code == 200
     assert (taken.json()["owner_id"], taken.json()["state"]) == (str(world.admin.id), "active")
+    await engine.run_rule(rule_id=uuid.UUID(rule["id"]), trigger="memory_item", item_id=item.id)
+    assert (await item_of(item.id)).summary is not None
+
+
+async def test_a_rule_pauses_while_its_owner_has_not_turned_on_a_required_two_step(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.editor,
+        world.acme,
+        name="Summaries",
+        project_id=world.general,
+        trigger={"type": "memory_item", "debounce_seconds": 0},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    item = await note(db, world.admin, world.general, "Plan", LONG)
+    await require_two_step(world)
+
+    await run_due()
+
+    paused = await world.owner.client.get(f"/automation-rules/{rule['id']}")
+    assert paused.json()["state"] == "paused"
+    assert paused.json()["pause_code"] == "two_step_required"
+    assert "requires two-step verification" in paused.json()["pause_reason"]
+    assert await runs_of(rule["id"]) == []
+    assert model.bodies == []
+    resumed = await world.owner.client.post(f"/automation-rules/{rule['id']}/resume")
+    assert resumed.json()["code"] == "automation_rule.two_step_required"
+
+    # Once the owner turns two-step on, the rule can be resumed and runs as before.
+    await enrol(world.editor)
+    resumed = await world.editor.client.post(f"/automation-rules/{rule['id']}/resume")
+    assert (resumed.status_code, resumed.json()["state"]) == (200, "active")
     await engine.run_rule(rule_id=uuid.UUID(rule["id"]), trigger="memory_item", item_id=item.id)
     assert (await item_of(item.id)).summary is not None
 

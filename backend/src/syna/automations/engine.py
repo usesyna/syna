@@ -4,7 +4,9 @@ A run
 -----
 1. The rule is read again: disabled or paused rules do nothing.
 2. The owner's access is checked now (:func:`owner_access`). An owner removed,
-   suspended or without the role the rule needs pauses the rule with a reason.
+   suspended or without the role the rule needs pauses the rule with a reason;
+   so does a workspace that requires two-step verification when the owner has
+   not turned it on (``two_step_required``).
 3. A rule whose action needs a model waits while none is configured: nothing
    is recorded, the rule shows ``waiting_for_model``.
 4. Rate limits (per rule and per workspace) put the job back for later; the
@@ -19,6 +21,7 @@ A run
    :data:`PAUSE_AFTER_FAILURES` failures in a row pause the rule.
 """
 
+import dataclasses
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -29,6 +32,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, llm, permissions
+from syna.auth.principal import principal_of_user
 from syna.automations import actions
 from syna.automations.actions import ActionFailed, BlockRemoved, BudgetExhausted, RunContext
 from syna.automations.living import human_hash
@@ -70,6 +74,7 @@ RUN_TASK = "automations.run_rule"
 PAUSE_OWNER = "owner_lost_access"
 PAUSE_FAILURES = "repeated_failures"
 PAUSE_BLOCK = "block_removed"
+PAUSE_TWO_STEP = "two_step_required"
 
 
 def definition_of(rule: AutomationRule) -> RuleDefinition:
@@ -81,30 +86,63 @@ def definition_of(rule: AutomationRule) -> RuleDefinition:
 # --- Owner, model, limits -----------------------------------------------------
 
 
-async def owner_access(session: AsyncSession, rule: AutomationRule) -> tuple[Principal | None, str]:
-    """The owner's principal when they may still run the rule, else why not."""
+async def owner_access(
+    session: AsyncSession, rule: AutomationRule
+) -> tuple[Principal | None, str, str]:
+    """The owner's principal when they may still run the rule, else the pause code and why.
+
+    The run counts as verified for a workspace that requires two-step verification
+    only when the owner turned it on or signs in only through single sign-on, like
+    their tokens (``principal_of_user``).
+    """
     if rule.owner_id is None:
-        return None, "The owner of this rule no longer has an account: an admin can take it over."
-    principal = Principal(user_id=rule.owner_id, workspace_id=rule.workspace_id)
+        return (
+            None,
+            PAUSE_OWNER,
+            "The owner of this rule no longer has an account: an admin can take it over.",
+        )
+    principal = dataclasses.replace(
+        await principal_of_user(session, rule.owner_id), workspace_id=rule.workspace_id
+    )
     workspace = await permissions.get_workspace_access(session, principal, rule.workspace_id)
     if workspace is None:
-        return None, (
-            "The owner of this rule no longer has access to this workspace: an admin can take "
-            "it over."
+        if rule.workspace_id in await permissions.workspaces_requiring_two_step(session, principal):
+            return (
+                None,
+                PAUSE_TWO_STEP,
+                (
+                    "This workspace requires two-step verification and the owner of this rule has "
+                    "not turned it on: the rule runs again once they do and it is resumed, or an "
+                    "admin can take it over."
+                ),
+            )
+        return (
+            None,
+            PAUSE_OWNER,
+            (
+                "The owner of this rule no longer has access to this workspace: an admin can take "
+                "it over."
+            ),
         )
     if rule.project_id is None:
         if not workspace.role.at_least(Role.ADMIN):
-            return None, (
-                "The owner of this workspace-wide rule is no longer an admin: an admin can take "
-                "it over."
+            return (
+                None,
+                PAUSE_OWNER,
+                (
+                    "The owner of this workspace-wide rule is no longer an admin: an admin can "
+                    "take it over."
+                ),
             )
-        return principal, ""
+        return principal, "", ""
     project = await permissions.get_project_access(session, principal, rule.project_id)
     if project is None or not project.role.at_least(Role.EDITOR):
-        return None, (
-            "The owner of this rule can no longer edit its project: an admin can take it over."
+        return (
+            None,
+            PAUSE_OWNER,
+            ("The owner of this rule can no longer edit its project: an admin can take it over."),
         )
-    return principal, ""
+    return principal, "", ""
 
 
 async def model_ready(session: AsyncSession, workspace: Workspace) -> bool:
@@ -394,9 +432,9 @@ async def run_rule(
         rule = await session.get(AutomationRule, rule_id)
         if rule is None or not rule.enabled or rule.paused_at is not None:
             return
-        principal, reason = await owner_access(session, rule)
+        principal, code, reason = await owner_access(session, rule)
         if principal is None:
-            await pause(session, rule, PAUSE_OWNER, reason)
+            await pause(session, rule, code, reason)
             await session.commit()
             return
         workspace = await session.get(Workspace, rule.workspace_id)
@@ -544,9 +582,9 @@ async def dry_run(
     item_id: uuid.UUID | None,
 ) -> AutomationDryRun:
     """What the rule would do now, on an item for item rules; nothing is saved."""
-    principal, reason = await owner_access(session, rule)
+    principal, code, reason = await owner_access(session, rule)
     if principal is None:
-        raise ApiError(409, "automation_rule.owner_lost_access", reason)
+        raise ApiError(409, f"automation_rule.{code}", reason)
     workspace = await session.get(Workspace, rule.workspace_id)
     assert workspace is not None
     definition = definition_of(rule)

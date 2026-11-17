@@ -426,7 +426,7 @@ async def take_ownership(
     await permissions.require_workspace_access(session, principal, rule.workspace_id, Role.ADMIN)
     previous = rule.owner_id
     rule.owner_id = principal.user_id
-    if rule.pause_code == engine.PAUSE_OWNER:
+    if rule.pause_code in (engine.PAUSE_OWNER, engine.PAUSE_TWO_STEP):
         _unpause(rule)
     await session.flush()
     await _emit(session, "take_ownership", rule, previous_owner_id=previous)
@@ -444,9 +444,9 @@ async def resume(session: AsyncSession, principal: Principal, rule_id: uuid.UUID
     rule = (await get_rule(session, principal, rule_id, edit=True)).rule
     if rule.paused_at is None:
         return rule
-    owner, reason = await engine.owner_access(session, rule)
+    owner, code, reason = await engine.owner_access(session, rule)
     if owner is None:
-        raise _conflict("owner_lost_access", reason)
+        raise _conflict(code, reason)
     if rule.pause_code == engine.PAUSE_BLOCK:
         raise _conflict(
             "block_removed", "The block of this rule is gone: create a new living block"

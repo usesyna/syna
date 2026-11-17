@@ -308,7 +308,11 @@ class AutomationRuleOut(BaseModel):
     )
     paused_at: datetime | None
     pause_code: str | None = Field(
-        description="`owner_lost_access`, `repeated_failures` or `block_removed`."
+        description=(
+            "`owner_lost_access`, `two_step_required` (the workspace requires two-step "
+            "verification and the owner has not turned it on), `repeated_failures` or "
+            "`block_removed`."
+        )
     )
     pause_reason: str | None
     next_run_at: datetime | None
