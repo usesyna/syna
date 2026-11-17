@@ -37,7 +37,7 @@
 .hero__figure .screen + figcaption { margin-top: var(--space-4); }
 .hero__lead { margin-top: var(--space-6); max-width: 52ch; font-size: 1.125rem; line-height: 1.6; color: var(--color-fg-muted); }
 .hero__actions { display: flex; flex-wrap: wrap; gap: var(--space-2-5); margin-top: var(--space-8); }
-.hero__note { margin-top: var(--space-4); font-size: var(--text-sm); color: var(--color-fg-subtle); }
+.hero__note { margin-top: var(--space-4); font-size: var(--text-sm); color: var(--color-fg-muted); }
 .hero__figure figcaption { margin: var(--space-12) 0 0 var(--space-1); }
 
 /* The app window of the hero: glass chrome around a paper sheet */
