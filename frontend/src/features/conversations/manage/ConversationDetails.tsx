@@ -21,6 +21,7 @@ import {
 import { FormField } from '@/components/ui/FormField'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { ChannelIntegrations } from '@/features/bots/ChannelIntegrations'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
@@ -42,7 +43,7 @@ import type { PeopleDirectory } from '../people'
 import { PresenceDot } from '../presence/PresenceDot'
 import { PeoplePicker } from './PeoplePicker'
 
-export type DetailsTab = 'about' | 'members' | 'notifications' | 'access'
+export type DetailsTab = 'about' | 'members' | 'notifications' | 'access' | 'integrations'
 
 interface DetailsProps {
   conversation: Conversation
@@ -69,6 +70,7 @@ export function ConversationDetails({
   onClose,
 }: DetailsProps) {
   const { t } = useTranslation('conversations')
+  const tBots = useTranslation('bots').t
   const channel = conversation.kind === 'channel'
   const manage = Boolean(conversation.can_manage)
   return (
@@ -85,6 +87,9 @@ export function ConversationDetails({
             <TabsTrigger value="members">{t('details.members')}</TabsTrigger>
             {channel && manage ? (
               <TabsTrigger value="access">{t('details.access')}</TabsTrigger>
+            ) : null}
+            {channel ? (
+              <TabsTrigger value="integrations">{tBots('channel.tab')}</TabsTrigger>
             ) : null}
             {conversation.membership ? (
               <TabsTrigger value="notifications">{t('details.notifications')}</TabsTrigger>
@@ -107,6 +112,11 @@ export function ConversationDetails({
             {channel && manage ? (
               <TabsContent value="access">
                 <Access conversation={conversation} project={project} />
+              </TabsContent>
+            ) : null}
+            {channel ? (
+              <TabsContent value="integrations">
+                <ChannelIntegrations conversation={conversation} />
               </TabsContent>
             ) : null}
             {conversation.membership ? (

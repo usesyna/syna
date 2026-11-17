@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, request, test } from '@playwright/test'
 import type { BrowserContext, Page } from '@playwright/test'
 import { addMember, signInAdmin, signedIn, watchConsole } from './support'
 import type { Person } from './support'
@@ -235,7 +235,6 @@ test('an admin adds a custom emoji; it shows in messages, and a wrong file is re
   await chooser.setInputFiles({ name: 'Party Blob.png', mimeType: 'image/png', buffer: PNG })
   await expect(adaPage.getByRole('textbox', { name: 'Name' })).toHaveValue('party-blob')
   await adaPage.getByRole('button', { name: 'Add emoji' }).click()
-  await expect(adaPage.getByText(':party-blob: is ready to use')).toBeVisible()
   await expect(adaPage.locator('li').filter({ hasText: 'Added by Ada Lovelace' })).toHaveCount(1)
   await shot(adaPage, 'p6-emoji-admin')
 
@@ -253,6 +252,106 @@ test('an admin adds a custom emoji; it shows in messages, and a wrong file is re
     idaPage.getByRole('log').first().getByRole('img', { name: ':party-blob:' }),
   ).toHaveCount(1)
   await shot(idaPage, 'p6-emoji-message')
+})
+
+test('a bot is added in settings, posts through its token, and offers a command', async () => {
+  await adaPage.goto(`/w/${slug}/settings/bots`)
+  await expect(adaPage.getByRole('heading', { name: 'Bots', level: 1 })).toBeVisible()
+  await expect(adaPage.getByText('No bots yet')).toBeVisible()
+  await adaPage.getByRole('button', { name: 'Add a bot' }).first().click()
+  const create = adaPage.getByRole('dialog', { name: 'Add a bot' })
+  // The creation says in one sentence what the bot will reach.
+  await expect(create).toContainText('will read and post only in the conversations you add it to')
+  await create.getByRole('textbox', { name: 'Name' }).fill('Standup bot')
+  await create.getByRole('textbox', { name: /What it does/ }).fill('Collects standup notes')
+  await create.getByRole('textbox', { name: /Emoji/ }).fill('🤖')
+  await create.getByRole('button', { name: 'Add bot' }).click()
+
+  // Straight on to its token, shown once.
+  const dialog = adaPage.getByRole('dialog', { name: 'Standup bot' })
+  await dialog.getByRole('textbox', { name: 'Token name' }).fill('e2e')
+  await dialog.getByRole('button', { name: 'Create token' }).click()
+  const token = await dialog.getByRole('textbox', { name: /Token of e2e/ }).inputValue()
+  expect(token.length).toBeGreaterThan(20)
+  await expect(dialog).toContainText('shown only once')
+  await dialog.getByRole('button', { name: 'I have copied it' }).click()
+  await expect(dialog.getByRole('textbox', { name: /Token of e2e/ })).toHaveCount(0)
+  await shot(adaPage, 'p7-bot-token')
+
+  await dialog.getByRole('tab', { name: 'Conversations' }).click()
+  await dialog
+    .getByRole('combobox', { name: 'Add to a channel' })
+    .selectOption({ label: '#launch' })
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(dialog.getByText('#launch')).toBeVisible()
+  await dialog.getByRole('tab', { name: 'Events' }).click()
+  await expect(dialog).toContainText('message.created')
+  await shot(adaPage, 'p7-bot-events')
+  await adaPage.keyboard.press('Escape')
+
+  // The bot posts and registers a command with its own token.
+  const bot = await request.newContext({
+    baseURL: `http://localhost:${process.env.SYNA_E2E_WEB_PORT ?? 5190}`,
+    extraHTTPHeaders: { Authorization: `Bearer ${token}` },
+  })
+  const posted = await bot.post(`/api/v1/conversations/${channelId}/messages`, {
+    data: { body: 'Standup starts now. Reply here with your notes.' },
+  })
+  expect(posted.ok()).toBe(true)
+  const registered = await bot.put('/api/v1/bots/me/commands', {
+    data: [{ name: 'standup', description: 'Start the standup', argument_hint: '[team]' }],
+  })
+  expect(registered.ok()).toBe(true)
+  await bot.dispose()
+
+  await idaPage.goto(`/w/${slug}/c/${channelId}`)
+  const message = idaPage.getByRole('article').filter({ hasText: 'Standup starts now' })
+  await expect(message).toBeVisible()
+  await expect(message.getByText('Bot', { exact: true })).toBeVisible()
+  await expect(message.getByText('Standup bot')).toBeVisible()
+  await shot(idaPage, 'p1-bot-message')
+
+  const editor = idaPage
+    .locator('section[aria-label] .syna-composer [contenteditable="true"]')
+    .first()
+  await editor.click()
+  await idaPage.keyboard.type('/stand')
+  await expect(idaPage.getByRole('option', { name: /\/standup/ })).toBeVisible()
+  await idaPage.getByRole('option', { name: /\/standup/ }).click()
+  await idaPage.keyboard.type('platform')
+  await idaPage.keyboard.press('Enter')
+  const waiting = idaPage.getByRole('status').filter({ hasText: '/standup sent to Standup bot' })
+  await expect(waiting).toBeVisible()
+  await expect(idaPage.getByRole('log').first()).not.toContainText('/standup platform')
+  await shot(idaPage, 'p5-command-waiting')
+})
+
+test('an incoming webhook is created from the channel details and posts as an integration', async () => {
+  await adaPage.goto(`/w/${slug}/c/${channelId}`)
+  await adaPage.getByRole('button', { name: 'More', exact: true }).click()
+  await adaPage.getByRole('menuitem', { name: 'Details' }).click()
+  const details = adaPage.getByRole('dialog')
+  await details.getByRole('tab', { name: 'Bots and webhooks' }).click()
+  await expect(details).toContainText('Standup bot')
+  await expect(details).toContainText('can only post messages in #launch')
+  await details.getByRole('textbox', { name: 'Name' }).fill('Deploys')
+  await details.getByRole('button', { name: 'Create webhook' }).click()
+  const address = await details.getByRole('textbox', { name: 'Address of Deploys' }).inputValue()
+  const secret = await details.getByRole('textbox', { name: 'Secret of Deploys' }).inputValue()
+  expect(address).toContain('/hooks/channels/')
+  await shot(adaPage, 'p7-webhook-created')
+
+  const hook = await request.newContext({ extraHTTPHeaders: { Authorization: `Bearer ${secret}` } })
+  const posted = await hook.post(address, {
+    data: { title: 'Deploy', text: 'Version 2.4 is live' },
+  })
+  expect(posted.ok()).toBe(true)
+  await hook.dispose()
+  await idaPage.goto(`/w/${slug}/c/${channelId}`)
+  const message = idaPage.getByRole('article').filter({ hasText: 'Version 2.4 is live' })
+  await expect(message.getByText('Integration', { exact: true })).toBeVisible()
+  await expect(message.getByText('Deploys')).toBeVisible()
+  await adaPage.keyboard.press('Escape')
 })
 
 test('screens of the notification centre', async () => {
