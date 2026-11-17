@@ -61,6 +61,13 @@ class Item(BaseModel):
         description="The item this one replies to or belongs to (thread, commented issue).",
     )
     labels: tuple[str, ...] = ()
+    restricted: bool = Field(
+        default=False,
+        description=(
+            "True when the source restricts this item to fewer people than the scope of the "
+            "connection. The core raises the confidentiality level of such items."
+        ),
+    )
     metadata: dict[str, JsonValue] = Field(
         default_factory=dict, description="Source-specific details, JSON only."
     )

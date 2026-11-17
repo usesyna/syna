@@ -320,6 +320,7 @@ An `Item` is what Syna stores and searches.
 | `created_at`, `updated_at` | Timezone-aware datetimes or ISO 8601 strings with an offset.                     |
 | `parent_external_id` | Ownership only: the issue of a comment, the first message of a thread. The parent may arrive later, or never. Deleting the parent deletes its children (see rule 5), so never use it for a loose link. |
 | `labels`             | Short tags from the source.                                                            |
+| `restricted`         | `True` when the source restricts the item more narrowly than the connection's scope. Default `False`. See "Content restricted in the source". |
 | `metadata`           | Anything else worth keeping, as JSON (state, assignees, channel).                      |
 
 A loose relation, such as the epic of an issue, a linked issue or a duplicate, is not ownership: put it in `metadata` (`{"epic": "PROJ-12"}`). If you used `parent_external_id` for it, deleting the epic would silently delete every issue in it.
@@ -330,10 +331,11 @@ There is no field for the project or the confidentiality level, and unknown fiel
 
 A connection has one audience, decided in Syna. The source may restrict some content to fewer people than that: private channels, issues with a security level, restricted comments. Syna cannot tell, and would show it to the whole audience. So the rule is:
 
-- **Skip** content the source restricts more narrowly than the scope of the connection, in `pull` and in `handle_webhook`.
+- **Skip** content the source restricts more narrowly than the scope of the connection, in `pull` and in `handle_webhook`. This is the default.
 - **Remove** it when it becomes restricted: yield `ItemDelete` for something already imported, instead of leaving the old copy behind. Remember the children: a comment of a restricted issue is restricted too.
+- **Optionally import it.** A connector may offer a configuration option (for example `restricted_content: skip | import`) for the person creating the connection. When it is on, emit such content with `Item(restricted=True)`: the core stores it at the highest confidentiality level of the workspace. Connectors never choose levels, they only flag. Never emit restricted content without the flag, and when content stops being restricted, emit it again with `restricted=False`.
 
-The Jira connector is the example: `is_restricted` in `connectors/jira/src/syna_connector_jira/mapping.py` checks the security level of an issue and the visibility of a comment, and both the sync and the webhook turn a restricted record into an `ItemDelete`.
+The Jira connector is the example: `is_restricted` in `connectors/jira/src/syna_connector_jira/mapping.py` checks the security level of an issue and the visibility of a comment, and both the sync and the webhook turn a restricted record into an `ItemDelete`, or into an upsert with `restricted=True` when its `restricted_content` option is `import`.
 
 ## Errors
 

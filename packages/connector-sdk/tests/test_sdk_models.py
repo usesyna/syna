@@ -112,3 +112,8 @@ def test_manifest_ties_discovery_to_a_config_field():
         Manifest(**common, capabilities={Capability.DISCOVERY})
     with pytest.raises(ValidationError, match="not a config field"):
         Manifest(**common, capabilities={Capability.DISCOVERY}, discovery_field="missing")
+
+
+def test_items_are_not_restricted_unless_flagged():
+    assert Item(external_id="1", type="note").restricted is False
+    assert Item(external_id="1", type="note", restricted=True).restricted is True
