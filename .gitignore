@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.production.example
 .claude/
 
 # documentation: only README files are tracked
