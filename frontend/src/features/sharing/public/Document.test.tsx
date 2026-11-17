@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeAll, describe, expect, it } from 'vitest'
 import i18n from '@/i18n'
-import { PublicDocument } from './Document'
+import { columnWidth, PublicDocument } from './Document'
 import type { DocNode } from './Document'
 
 function block(content: DocNode): DocNode {
@@ -90,5 +90,40 @@ describe('PublicDocument', () => {
     expect(container.querySelectorAll('ul')).toHaveLength(2)
     expect(container.querySelectorAll('ul')[0]!.querySelectorAll('li')).toHaveLength(2)
     expect(screen.getByRole('img', { name: 'Done' })).toBeInTheDocument()
+  })
+
+  it('lays columns out side by side in reading order, with their widths', () => {
+    const paragraph = (text: string) =>
+      block({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const { container } = renderDoc({
+      type: 'doc',
+      content: [
+        {
+          type: 'blockGroup',
+          content: [
+            paragraph('Above'),
+            {
+              type: 'columnList',
+              content: [
+                { type: 'column', attrs: { width: 1.5 }, content: [paragraph('Left')] },
+                { type: 'column', content: [paragraph('Right'), paragraph('More')] },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    const columns = container.querySelectorAll('.columns > .column')
+    expect(columns).toHaveLength(2)
+    expect((columns[0] as HTMLElement).style.getPropertyValue('--column-width')).toBe('1.5')
+    expect(columns[1]!.textContent).toBe('RightMore')
+    expect(container.textContent).toBe('AboveLeftRightMore')
+  })
+
+  it('reads a width that is not a positive number as an even share', () => {
+    for (const width of [undefined, 0, -1, 'wide', Number.NaN, Infinity]) {
+      expect(columnWidth({ type: 'column', attrs: { width } })).toBe(1)
+    }
+    expect(columnWidth({ type: 'column', attrs: { width: '0.75' } })).toBe(0.75)
   })
 })

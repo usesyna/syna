@@ -57,6 +57,32 @@
 .syna-public-doc li::marker {
   color: var(--color-fg-subtle);
 }
+/* Columns side by side, as the editor lays them out; stacked in reading order on phones. */
+.syna-public-doc .columns {
+  display: flex;
+  gap: var(--space-8);
+  margin-top: var(--space-3);
+}
+.syna-public-doc .column {
+  flex: var(--column-width, 1) 1 0;
+  min-width: 0;
+}
+.syna-public-doc .column > :first-child {
+  margin-top: 0;
+}
+@media (width < 40rem) {
+  .syna-public-doc .columns {
+    flex-direction: column;
+    gap: 0;
+  }
+  .syna-public-doc .column {
+    flex: none;
+  }
+  .syna-public-doc .column > :first-child {
+    margin-top: var(--space-3);
+  }
+}
+
 .syna-public-doc .nested {
   padding-left: var(--space-6);
 }
