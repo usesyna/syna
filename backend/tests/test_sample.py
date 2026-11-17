@@ -15,7 +15,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
-from syna.auth.models import PersonalAccessToken, User
+from syna.auth.models import PersonalAccessToken, User, UserKind
 from syna.automations.models import AutomationRun
 from syna.comments import targets as comment_targets
 from syna.comments.models import Comment, CommentThread
@@ -932,6 +932,19 @@ async def test_a_bot_announces_two_releases_and_a_message_waits_to_be_sent(
             select(PersonalAccessToken).where(PersonalAccessToken.user_id == bot.user_id)
         )
     )
+    # A bot as an admin would have installed it and left it: active, its events off,
+    # an account nobody can sign in to and that is no member of the workspace.
+    assert (bot.deactivated_at, bot.events_url, bot.events_secret) == (None, None, None)
+    assert (bot.events_paused_at, bot.failing_since, bot.failure_count) == (None, None, 0)
+    account = await db.get_one(User, bot.user_id)
+    assert (account.kind, account.is_active, account.password_hash) == (UserKind.BOT, True, None)
+    assert not await db.scalar(
+        select(func.count())
+        .select_from(WorkspaceMember)
+        .where(WorkspaceMember.user_id == bot.user_id)
+    )
+    shown = (await clients["admin"].get(f"/workspaces/{workspace_id}/bots")).json()
+    assert [(row["name"], row["deactivated_at"]) for row in shown] == [("Deploy bot", None)]
 
     admin = await _user(db, "admin")
     pending = list(
@@ -942,6 +955,8 @@ async def test_a_bot_announces_two_releases_and_a_message_waits_to_be_sent(
     assert [(row.author_id, row.conversation_id, row.state) for row in pending] == [
         (admin.id, channels["launch"].id, ScheduledState.PENDING)
     ]
+    # Scheduled as a person at a browser would: no access token is behind it.
+    assert pending[0].token_id is None
     assert pending[0].send_at > datetime.now(UTC)
     mine = (await clients["admin"].get(f"/workspaces/{workspace_id}/scheduled-messages")).json()
     assert len(mine) == 1
