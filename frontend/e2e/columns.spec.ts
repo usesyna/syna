@@ -224,7 +224,10 @@ test('a block dragged out of a column takes the full width again', async () => {
 test('a public link shows the columns and nothing of a whiteboard inside them', async ({
   browser,
 }) => {
-  // A whiteboard made inside the right column, from the "/" menu.
+  // A whiteboard made inside the right column, from the "/" menu, on a freshly loaded page: the
+  // synthetic drag of the test before can leave the editor reading a click late.
+  await page.goto(pageUrl)
+  await expect(columnsOf(page)).toHaveCount(2)
   await caretAtEnd(page, textOf(page, 'Right: the pricing page'))
   await page.keyboard.press('Enter')
   await expect(columnsOf(page).nth(1).locator('.bn-block-outer')).toHaveCount(2)
