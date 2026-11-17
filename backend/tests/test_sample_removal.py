@@ -1,6 +1,7 @@
 """Removing a sample workspace takes away what every domain attached to it, and nothing else."""
 
 import uuid
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,8 @@ from syna.ask.models import AskConversation, AskTurn, AskUnanswered
 from syna.audiences.models import Audience, AudienceMember
 from syna.auth.models import PersonalAccessToken, User
 from syna.automations.models import (
+    AutomationModelUsage,
+    AutomationOutboundWrite,
     AutomationPageBlock,
     AutomationRule,
     AutomationRun,
@@ -19,6 +22,7 @@ from syna.automations.models import (
 )
 from syna.comments.models import Comment, CommentThread
 from syna.config import get_settings
+from syna.connections.models import Connection
 from syna.databases.models import Database, DatabaseRow, DatabaseTemplate, DatabaseView
 from syna.memory.models import MemoryItem
 from syna.messaging import tasks as messaging_tasks
@@ -42,7 +46,7 @@ from .bot_support import add_bot, bot_post, bot_token, install_bot
 from .conftest import Api
 from .database_support import add_property, create_database, create_row
 from .messaging import create_channel, mention, open_direct, post
-from .search_support import note
+from .search_support import install_embeddings, note, run_jobs
 from .test_emoji import add as add_emoji
 from .test_pages import write
 from .test_scheduled_messages import schedule
@@ -303,3 +307,38 @@ async def test_removing_a_sample_takes_its_bots_and_integrations_with_it(
         assert await count(db, model, condition) == 0, model
     # The bot is gone with its workspace: its token opens nothing.
     assert (await bot_client.get("/bots/me")).status_code == 401
+
+
+async def test_removing_a_sample_takes_what_its_rules_recorded_with_it(
+    api: Api, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What rules wrote in a source and the model calls of the day."""
+    install_embeddings(monkeypatch)
+    owner = await api.setup()
+    created = await owner.client.post("/sample-workspace", json={"language": "en"})
+    assert created.status_code == 202, created.text
+    workspace_id = uuid.UUID(created.json()["sample"]["workspace_id"])
+    # The worker adds the content, the pretend connection included.
+    await run_jobs()
+    connection_id = await db.scalar(
+        select(Connection.id).where(Connection.workspace_id == workspace_id).limit(1)
+    )
+    assert connection_id is not None
+    db.add_all(
+        [
+            AutomationModelUsage(workspace_id=workspace_id, day=date(2026, 11, 17), calls=3),
+            AutomationOutboundWrite(
+                workspace_id=workspace_id,
+                connection_id=connection_id,
+                key="rule:item",
+                url="https://tracker.example.com/issues/7#comment-1",
+            ),
+        ]
+    )
+    await db.commit()
+
+    removed = await owner.client.delete(f"/workspaces/{workspace_id}/sample")
+    assert removed.status_code == 204, removed.text
+
+    for model in (AutomationModelUsage, AutomationOutboundWrite, Connection):
+        assert await count(db, model, model.workspace_id == workspace_id) == 0, model
