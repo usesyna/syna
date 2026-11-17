@@ -457,6 +457,17 @@
     "system": "Syna",
     "systemHelp": "A note from Syna about this conversation."
   },
+  "system": {
+    "joined": "{{name}} joined",
+    "left": "{{name}} left",
+    "added": "{{actor}} added {{name}}",
+    "removed": "{{actor}} removed {{name}}",
+    "renamed": "{{actor}} renamed the channel",
+    "level": "{{actor}} changed the level from {{from}} to {{to}}",
+    "levelChanged": "{{actor}} changed the level",
+    "private": "{{actor}} made the channel private",
+    "public": "{{actor}} made the channel public"
+  },
   "previews": {
     "remove": "Remove preview",
     "removeLabel": "Remove the preview of {{site}}"

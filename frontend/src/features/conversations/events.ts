@@ -208,7 +208,9 @@ export function useMessagingEvents(workspaceId: string, me: string) {
       return
     }
     const mine = message.author_id === me
-    const counts = inTimeline(message) && !mine && !isReading(message.conversation_id)
+    // A system line never counts as unread.
+    const counts =
+      inTimeline(message) && !mine && !message.system && !isReading(message.conversation_id)
     patchConversation(queryClient, workspaceId, message.conversation_id, (conversation) => ({
       ...conversation,
       last_seq: Math.max(conversation.last_seq, message.seq),

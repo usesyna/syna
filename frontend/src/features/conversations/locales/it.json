@@ -457,6 +457,17 @@
     "system": "Syna",
     "systemHelp": "Una nota di Syna su questa conversazione."
   },
+  "system": {
+    "joined": "{{name}} ha raggiunto il canale",
+    "left": "{{name}} ha lasciato la conversazione",
+    "added": "{{actor}} ha aggiunto {{name}}",
+    "removed": "{{actor}} ha rimosso {{name}}",
+    "renamed": "{{actor}} ha rinominato il canale",
+    "level": "{{actor}} ha cambiato il livello da {{from}} a {{to}}",
+    "levelChanged": "{{actor}} ha cambiato il livello del canale",
+    "private": "{{actor}} ha reso privato il canale",
+    "public": "{{actor}} ha reso pubblico il canale"
+  },
   "previews": {
     "remove": "Rimuovi anteprima",
     "removeLabel": "Rimuovi l'anteprima di {{site}}"

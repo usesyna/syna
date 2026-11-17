@@ -48,6 +48,7 @@ import { AuthorAvatar, AuthorTag, authorOf } from './author'
 import { LinkPreviews } from './LinkPreviews'
 import { MessageBody } from './MessageBody'
 import { Reactions } from './Reactions'
+import { SystemLine } from './SystemLine'
 
 export interface RowContext {
   conversation: Conversation
@@ -96,6 +97,9 @@ export const MessageRow = memo(function MessageRow({
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [picking, setPicking] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  if (message.author_kind === 'system' && message.system) {
+    return <SystemLine message={message} event={message.system} people={people} compact={compact} />
+  }
   const writer = authorOf(message, people, t('people.formerMember'), t('author.unnamedBot'))
   const author = writer.name
   const mine = message.author_id === people.me

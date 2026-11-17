@@ -59,6 +59,12 @@ describe('authorOf', () => {
       authorOf({ author_id: null, author_kind: 'assistant', integration: null }, people, '?').name,
     ).toBe('Syna')
   })
+
+  it('never names a system line after a former member', () => {
+    expect(
+      authorOf({ author_id: null, author_kind: 'system', integration: null }, people, '?'),
+    ).toMatchObject({ kind: 'system', name: 'Syna', userId: null })
+  })
 })
 
 describe('sameAuthor', () => {

@@ -507,6 +507,9 @@ export function useRevisions(messageId: string, enabled: boolean) {
   })
 }
 
+/** Lists of what people wrote leave out the system lines of a history. */
+const written = (message: Message) => !message.system
+
 export function usePins(conversationId: string, enabled: boolean) {
   return useQuery({
     queryKey: conversationKeys.pins(conversationId),
@@ -516,6 +519,7 @@ export function usePins(conversationId: string, enabled: boolean) {
           params: { path: { conversation_id: conversationId } },
         }),
       ),
+    select: (messages: Message[]) => messages.filter(written),
     enabled,
   })
 }
@@ -529,6 +533,7 @@ export function useSavedMessages(workspaceId: string) {
           params: { path: { workspace_id: workspaceId }, query: { limit: 200 } },
         }),
       ),
+    select: (items: SavedMessage[]) => items.filter((item) => written(item.message)),
     staleTime: 30_000,
   })
 }
@@ -550,6 +555,7 @@ export function useMessageSearch(
           },
         }),
       ),
+    select: (page) => ({ ...page, items: page.items.filter(written) }),
     enabled: enabled && q.trim().length > 0,
     staleTime: 15_000,
   })

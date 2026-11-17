@@ -38,6 +38,8 @@ export function authorOf(
   switch (message.author_kind) {
     case 'assistant':
       return { kind: 'assistant', name: ASSISTANT_NAME, icon: '', userId: null }
+    case 'system':
+      return { kind: 'system', name: ASSISTANT_NAME, icon: '', userId: null }
     case 'integration':
       return {
         kind: 'integration',
@@ -93,7 +95,7 @@ const iconSizes: Record<AvatarSize, string> = {
  */
 export function AuthorAvatar({ author, size = 'lg' }: { author: Author; size?: AvatarSize }) {
   if (author.kind === 'person') return <Avatar name={author.name} size={size} decorative />
-  if (author.kind === 'assistant') {
+  if (author.kind === 'assistant' || author.kind === 'system') {
     return (
       <span aria-hidden className={cn(tile, tileSizes[size], 'bg-mark-tile text-on-mark-tile')}>
         <Mark size={size === 'lg' ? 18 : 14} />
@@ -108,10 +110,10 @@ export function AuthorAvatar({ author, size = 'lg' }: { author: Author; size?: A
   )
 }
 
-/** A small quiet word after the name of an author that is not a person. */
+/** A small quiet word after the name of an author that is not a person or Syna itself. */
 export function AuthorTag({ kind, className }: { kind: AuthorKind; className?: string }) {
   const { t } = useTranslation('conversations')
-  if (kind === 'person') return null
+  if (kind === 'person' || kind === 'system') return null
   return (
     <span
       title={t(`author.${kind}Help`)}

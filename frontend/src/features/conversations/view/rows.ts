@@ -40,8 +40,20 @@ export function buildRows(items: TimelineMessage[], options: RowOptions): Row[] 
   // Older messages load in place of this row, which keeps its height meanwhile.
   rows.push(options.complete ? { kind: 'start', key: 'start' } : { kind: 'older', key: 'older' })
   const first = items[0]
+  // Joins the history records as system lines, drawn by those lines.
+  const recorded = items.filter(
+    (item) => item.system?.event === 'member.joined' || item.system?.event === 'member.added',
+  )
   const joins = options.joins
     .filter((join) => options.complete || (first && join.at >= first.created_at))
+    .filter(
+      (join) =>
+        !recorded.some(
+          (item) =>
+            item.system!.user_id === join.userId &&
+            Math.abs(Date.parse(item.created_at) - Date.parse(join.at)) < JOINS_MS,
+        ),
+    )
     .sort((a, b) => a.at.localeCompare(b.at))
 
   let day: string | null = null
@@ -89,6 +101,7 @@ export function buildRows(items: TimelineMessage[], options: RowOptions): Row[] 
       !marked &&
       options.unreadAfter !== null &&
       !message.outgoing &&
+      !message.system &&
       message.seq > options.unreadAfter &&
       message.author_id !== options.me
     if (isNew) {

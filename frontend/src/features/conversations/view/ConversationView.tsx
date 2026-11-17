@@ -198,7 +198,8 @@ export function ConversationView({ conversation, threadId, target }: Conversatio
   })
   useRealtime<{ message: Message }>('message.created', ({ message }) => {
     if (message.conversation_id !== conversation.id || message.author_id === people.me) return
-    if (!inTimeline(message)) return
+    // A system line notifies nobody: it reads in the list, not aloud.
+    if (!inTimeline(message) || message.system) return
     const state = heard.current
     state.count += 1
     state.names.add(people.name(message.author_id) ?? t('people.someone'))

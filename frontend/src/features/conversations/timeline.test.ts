@@ -160,4 +160,57 @@ describe('rows', () => {
       ),
     ).toEqual(['start', 'day', 'm1', 'day', 'm2', 'm3+', 'joined', 'new', 'm4', 'm5+'])
   })
+
+  const system = (seq: number, event: Partial<NonNullable<Message['system']>> = {}) =>
+    message(seq, {
+      author_id: null,
+      author_kind: 'system',
+      body: null,
+      system: {
+        event: 'member.joined',
+        actor_id: 'bob',
+        user_id: 'bob',
+        from: null,
+        to: null,
+        ...event,
+      },
+    })
+  const options = {
+    complete: true,
+    unreadAfter: null,
+    me: 'ada',
+    joins: [],
+    dayOf: (iso: string) => iso.slice(0, 10),
+  }
+  const shape = (rows: ReturnType<typeof buildRows>) =>
+    rows.map((row) => (row.kind === 'message' ? `${row.key}${row.grouped ? '+' : ''}` : row.kind))
+
+  it('shows the author again on the first message after a system line', () => {
+    expect(shape(buildRows([message(1), system(2), message(3)], options))).toEqual([
+      'start',
+      'day',
+      'm1',
+      'm2',
+      'm3',
+    ])
+  })
+
+  it('starts the unread messages after the system lines, which are never unread', () => {
+    const rows = buildRows([message(1), system(2), message(3, { author_id: 'bob' })], {
+      ...options,
+      unreadAfter: 1,
+    })
+    expect(shape(rows)).toEqual(['start', 'day', 'm1', 'm2', 'new', 'm3'])
+  })
+
+  it('draws a join once when a system line already records it', () => {
+    const rows = buildRows([message(1), system(2), message(3)], {
+      ...options,
+      joins: [
+        { userId: 'bob', at: '2026-11-17T09:02:00Z' },
+        { userId: 'eve', at: '2026-11-17T09:02:30Z' },
+      ],
+    })
+    expect(rows.filter((row) => row.kind === 'joined')).toMatchObject([{ userIds: ['eve'] }])
+  })
 })
