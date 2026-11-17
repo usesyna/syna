@@ -2,16 +2,40 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
-from sqlalchemy import select, text, update
+import pytest
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna.config import get_settings
 from syna.memory.models import MemoryItem
+from syna.storage import service as storage
 from syna.storage.models import Attachment
 from syna.whiteboards import document, service, tasks
-from syna.whiteboards.models import Whiteboard
+from syna.whiteboards.models import Whiteboard, WhiteboardImage
 
 from .conftest import Actor, Api, World
+
+
+@pytest.fixture(autouse=True)
+def storage_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "blobs"
+    monkeypatch.setattr(get_settings(), "storage_dir", root)
+    return root
+
+
+def blobs(root: Path) -> list[Path]:
+    return [path for path in root.rglob("*") if path.is_file()] if root.exists() else []
+
+
+async def upload_image(actor: Actor, board: dict) -> dict:
+    response = await actor.client.post(
+        f"/whiteboards/{board['id']}/images", files={"file": ("logo.png", PNG, "image/png")}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"></svg>'
@@ -164,7 +188,7 @@ async def test_raising_and_lowering_the_level(api: Api, world: World, db: AsyncS
     )
 
 
-async def test_trash_restore_and_purge(world: World, db: AsyncSession) -> None:
+async def test_trash_restore_and_purge(world: World, db: AsyncSession, storage_dir: Path) -> None:
     board = await create(world.editor, world.general, "Sketch", level_rank=0)
     url = f"/whiteboards/{board['id']}"
     await put_scene(world.editor, board, [label("t", "Remember the milk")])
@@ -194,16 +218,33 @@ async def test_trash_restore_and_purge(world: World, db: AsyncSession) -> None:
     assert (await world.editor.client.post(url + "/restore")).status_code == 409
     assert (await world.admin.client.post(url + "/purge")).status_code == 409
 
+    image = await upload_image(world.editor, board)
+    assert len(blobs(storage_dir)) == 1
     await world.editor.client.delete(url)
+    # A trashed whiteboard keeps its images from whoever could not open the whiteboard.
+    assert (
+        await world.viewer.client.get(f"/attachments/{image['attachment_id']}")
+    ).status_code == 200
+    assert (
+        await world.outsider.client.get(f"/attachments/{image['attachment_id']}")
+    ).status_code == 404
     assert (await world.admin.client.post(url + "/purge")).status_code == 204
     assert (await world.admin.client.get(url)).status_code == 404
     assert await mirror_of(db, board) is None
+    # The images go with it: the attachment, its link and the blob.
+    assert (
+        await world.admin.client.get(f"/attachments/{image['attachment_id']}")
+    ).status_code == 404
+    assert await db.scalar(select(func.count()).select_from(WhiteboardImage)) == 0
+    assert blobs(storage_dir) == []
 
 
 async def test_expired_trash_is_purged_by_the_scheduler_function(
-    world: World, db: AsyncSession
+    world: World, db: AsyncSession, storage_dir: Path
 ) -> None:
     old = await create(world.editor, world.general, "Old")
+    await upload_image(world.editor, old)
+    await upload_image(world.editor, await create(world.editor, world.general, "Untouched"))
     recent = await create(world.editor, world.general, "Recent")
     kept = await create(world.editor, world.general, "Kept")
     for board in (old, recent):
@@ -215,14 +256,21 @@ async def test_expired_trash_is_purged_by_the_scheduler_function(
     )
     await db.commit()
 
-    assert await service.purge_expired_trash(db) == 0
-    purged = await service.purge_expired_trash(
+    assert await service.purge_expired_trash(db) == (0, [])
+    purged, keys = await service.purge_expired_trash(
         db, now=datetime.now(UTC) + timedelta(days=30, hours=1)
     )
     await db.commit()
+    await storage.delete_blobs(keys)
 
-    assert purged == 1
-    assert set((await db.scalars(select(Whiteboard.title))).all()) == {"Recent", "Kept"}
+    assert (purged, len(keys)) == (1, 1)
+    assert len(blobs(storage_dir)) == 1
+    assert await db.scalar(select(func.count()).select_from(Attachment)) == 1
+    assert set((await db.scalars(select(Whiteboard.title))).all()) == {
+        "Recent",
+        "Kept",
+        "Untouched",
+    }
     assert await mirror_of(db, old) is None
     assert await mirror_of(db, kept) is not None
     await tasks.purge_trash.func()

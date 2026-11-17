@@ -204,6 +204,30 @@ async def align_attachments(
     )
 
 
+async def delete_attachments(
+    session: AsyncSession, attachment_ids: Collection[uuid.UUID]
+) -> list[str]:
+    """Delete attachments for good, for content that owns them and is itself deleted.
+
+    Returns their storage keys: the caller deletes the blobs once the deletion is
+    committed (:func:`delete_blobs`), as for the purge of the trash.
+    """
+    if not attachment_ids:
+        return []
+    keys = await session.scalars(
+        delete(Attachment)
+        .where(Attachment.id.in_(attachment_ids))
+        .returning(Attachment.storage_key)
+    )
+    return list(keys)
+
+
+async def delete_blobs(keys: Collection[str]) -> None:
+    storage = get_storage()
+    for key in keys:
+        await storage.delete(key)
+
+
 async def purge_trashed(session: AsyncSession, *, limit: int = 500) -> list[str]:
     """Delete the rows of attachments trashed for longer than the retention.
 

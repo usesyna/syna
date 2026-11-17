@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs
 from syna.db import SessionLocal
+from syna.storage import service as storage
 from syna.whiteboards import service
 
 
@@ -29,5 +30,6 @@ async def sweep_mirrors(session: AsyncSession) -> int:
 @jobs.periodic("whiteboards.purge_trash", cron="47 3 * * *")
 async def purge_trash() -> None:
     async with SessionLocal() as session:
-        await service.purge_expired_trash(session)
+        _, keys = await service.purge_expired_trash(session)
         await session.commit()
+    await storage.delete_blobs(keys)

@@ -514,19 +514,34 @@ async def _record_purge(
     )
 
 
-async def purge_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> None:
-    """Delete a trashed whiteboard and its memory mirror for good."""
+async def purge_whiteboard(session: AsyncSession, found: WhiteboardAccess) -> list[str]:
+    """Delete a trashed whiteboard, its memory mirror and its images for good.
+
+    Returns the storage keys of the images: delete the blobs once the transaction is
+    committed, with ``syna.storage.service.delete_blobs``.
+    """
     board = found.whiteboard
+    images = await _image_ids(session, board.id)
     await session.execute(delete(Whiteboard).where(Whiteboard.id == board.id))
     await _record_purge(session, board.workspace_id, board.id, "manual")
+    return await storage.delete_attachments(session, images)
 
 
-async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = None) -> int:
-    """Delete for good the whiteboards trashed more than `TRASH_RETENTION` ago.
+async def purge_expired_trash(
+    session: AsyncSession, *, now: datetime | None = None
+) -> tuple[int, list[str]]:
+    """Delete for good the whiteboards trashed more than `TRASH_RETENTION` ago, with their images.
 
-    For a scheduler: the caller commits. Returns the number of whiteboards deleted.
+    For a scheduler: the caller commits, then deletes the blobs of the returned storage
+    keys. Returns the number of whiteboards deleted and those keys.
     """
     cutoff = (now or datetime.now(UTC)) - TRASH_RETENTION
+    expired = select(Whiteboard.id).where(Whiteboard.trashed_at < cutoff)
+    images = list(
+        await session.scalars(
+            select(WhiteboardImage.attachment_id).where(WhiteboardImage.whiteboard_id.in_(expired))
+        )
+    )
     rows = (
         await session.execute(
             delete(Whiteboard)
@@ -536,7 +551,7 @@ async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = N
     ).all()
     for row in rows:
         await _record_purge(session, row.workspace_id, row.id, "expired")
-    return len(rows)
+    return len(rows), await storage.delete_attachments(session, images)
 
 
 # --- Stored content ---------------------------------------------------------
