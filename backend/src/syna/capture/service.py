@@ -34,6 +34,9 @@ CAPTURE_TOKEN_PREFIX = "syna_cap_"
 CLIENT_NAME = "capture"
 
 MAX_PAGE_BYTES = 2 * 1024 * 1024
+# Largest request body of the capture routes (`main.BODY_LIMITS`): room for the longest
+# selection, note, title and link, escaped.
+MAX_BODY_BYTES = 1024 * 1024
 FETCH_TIMEOUT = 10.0
 MAX_REDIRECTS = 5
 # A pending fetch older than this is queued again by the sweeper.

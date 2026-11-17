@@ -6,7 +6,8 @@ before authentication too, so an endpoint cannot bound an upload on its own.
 at once when ``Content-Length`` announces it, and as soon as the bytes received
 pass the limit when it is sent in chunks. Routes that take files or large
 documents get their own limit (``main.BODY_LIMITS``: uploads, imports,
-whiteboard scenes), every other request ``SYNA_REQUEST_MAX_MB``. The reverse
+whiteboard scenes), quick capture a smaller one (1 MB), every other request
+``SYNA_REQUEST_MAX_MB``. The reverse
 proxy should apply the same ceiling (see the README).
 """
 

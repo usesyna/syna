@@ -338,3 +338,13 @@ async def test_capture_tokens_follow_the_rules_of_every_token(
     assert (await capture(by_token, 401, text="After"))["code"] == "auth.invalid_token"
     assert await db.scalar(select(func.count()).select_from(CaptureToken)) == 0
 
+
+async def test_capture_bodies_have_their_own_small_limit(world: World) -> None:
+    huge = "x" * (service.MAX_BODY_BYTES + 1)
+    response = await world.editor.client.post(
+        "/capture", content=huge, headers={"Content-Type": "application/json"}
+    )
+    assert (response.status_code, response.json()["code"]) == (413, "request.too_large")
+    assert response.json()["params"] == {"limit_mb": 1}
+    # The longest accepted capture fits.
+    await capture(world.editor.client, text="é" * 50_000, note='"' * 10_000)
