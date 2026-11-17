@@ -323,6 +323,61 @@ async def test_invite_token_is_stored_hashed(api: Api, db: AsyncSession) -> None
     assert await db.scalar(select(Invite.token_hash)) == hash_token(token)
 
 
+async def test_pending_invite_gets_a_new_link(
+    api: Api, anonymous: AsyncClient, db: AsyncSession, world: World
+) -> None:
+    old = await api.invite(world.owner, world.acme, "new@example.com", clearance_rank=20)
+    [pending] = (await world.admin.client.get(f"/workspaces/{world.acme}/invites")).json()
+    url = f"/workspaces/{world.acme}/invites/{pending['id']}/regenerate"
+
+    regenerated = await world.admin.client.post(url)
+
+    assert regenerated.status_code == 200
+    body = regenerated.json()
+    assert body["token"] != old
+    assert body["link"] == f"http://localhost:5180/invite/{body['token']}"
+    assert (body["id"], body["email"], body["role"]) == (pending["id"], "new@example.com", "editor")
+    stored = await db.scalar(select(Invite.token_hash).where(Invite.id == uuid.UUID(pending["id"])))
+    assert stored == hash_token(body["token"])
+    assert (await anonymous.get(f"/auth/invites/{old}")).status_code == 404
+    assert (await anonymous.get(f"/auth/invites/{body['token']}")).status_code == 200
+    [event] = await api.audit(world.owner, world.acme, action="invite.regenerate")
+    assert (event["target_id"], event["metadata"]) == (pending["id"], {"email": "new@example.com"})
+
+    accepted = await anonymous.post(
+        f"/auth/invites/{body['token']}/accept", json={"name": "New", "password": PASSWORD}
+    )
+    assert accepted.status_code == 200
+    gone = await world.admin.client.post(url)
+    assert (gone.status_code, gone.json()["code"]) == (404, "invite.not_found")
+
+
+async def test_invite_link_is_regenerated_with_the_permissions_of_creating_it(
+    api: Api, world: World
+) -> None:
+    await api.invite(world.owner, world.acme, "high@example.com", clearance_rank=30)
+    await api.invite(world.owner, world.acme, "low@example.com", clearance_rank=10)
+    pending = {
+        invite["email"]: invite["id"]
+        for invite in (await world.owner.client.get(f"/workspaces/{world.acme}/invites")).json()
+    }
+    url = f"/workspaces/{world.acme}/invites/{{}}/regenerate"
+
+    above = await world.admin.client.post(url.format(pending["high@example.com"]))
+    assert (above.status_code, above.json()["code"]) == (403, "permission.clearance_above_own")
+    as_editor = await world.editor.client.post(url.format(pending["low@example.com"]))
+    assert (as_editor.status_code, as_editor.json()["code"]) == (403, "permission.role_required")
+    foreign = await world.outsider.client.post(url.format(pending["low@example.com"]))
+    assert foreign.status_code == 404
+    elsewhere = await world.owner.client.post(
+        f"/workspaces/{world.other}/invites/{pending['low@example.com']}/regenerate"
+    )
+    assert (elsewhere.status_code, elsewhere.json()["code"]) == (404, "invite.not_found")
+    assert (
+        await world.admin.client.post(url.format(pending["low@example.com"]))
+    ).status_code == 200
+
+
 async def test_only_owners_and_admins_invite(anonymous: AsyncClient, world: World) -> None:
     invite = {"email": "new@example.com", "role": "viewer", "clearance_rank": 0}
     url = f"/workspaces/{world.acme}/invites"

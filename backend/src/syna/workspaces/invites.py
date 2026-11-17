@@ -3,7 +3,8 @@
 An invite is created by an owner or admin for an email, with the role, the
 clearance and optionally the projects the person gets on acceptance. Its token
 is returned once, with the invitation link ``<public base URL>/invite/<token>``,
-and stored hashed. The public endpoints that inspect and
+and stored hashed. Since it cannot be shown again, a pending invite can get a
+new link instead, which invalidates the previous one. The public endpoints that inspect and
 accept an invite live in ``syna.auth.router``; this module holds the logic and
 the endpoints that manage the invites of a workspace.
 """
@@ -209,6 +210,44 @@ async def delete_invite(
     )
 
 
+async def regenerate_invite(
+    session: AsyncSession, actor: WorkspaceAccess, invite_id: uuid.UUID
+) -> InviteCreated:
+    """Give a pending invite a new token and a new expiry; the previous link stops working.
+
+    The caller must be able to grant what the invite grants, as when creating it.
+    """
+    # Locked like an acceptance does: an invite accepted meanwhile is no longer pending.
+    invite = await session.scalar(
+        select(Invite)
+        .where(Invite.id == invite_id, Invite.workspace_id == actor.workspace_id, *_PENDING)
+        .with_for_update()
+    )
+    if invite is None:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "invite.not_found", "Invite not found")
+    permissions.ensure_can_grant(actor, role=invite.role, clearance_rank=invite.clearance_rank)
+    token = new_token()
+    invite.token_hash = hash_token(token)
+    invite.expires_at = datetime.now(UTC) + timedelta(days=get_settings().invite_lifetime_days)
+    await session.flush()
+    await events.emit(
+        session,
+        "invite.regenerate",
+        workspace_id=actor.workspace_id,
+        target_type="invite",
+        target_id=invite.id,
+        metadata={"email": invite.email},
+    )
+    inviter_name = (
+        await session.scalar(select(User.name).where(User.id == invite.invited_by_id))
+        if invite.invited_by_id
+        else None
+    )
+    return InviteCreated(
+        **_invite_out(invite, inviter_name).model_dump(), token=token, link=invite_link(token)
+    )
+
+
 async def get_pending_invite(session: AsyncSession, token: str, *, lock: bool = False) -> Invite:
     """The invite for this token if it can still be accepted, otherwise 404."""
     stmt = select(Invite).where(Invite.token_hash == hash_token(token), *_PENDING)
@@ -339,3 +378,17 @@ async def create_invites_in_bulk(
 async def revoke_invite(invite_id: uuid.UUID, access: AsAdmin, session: SessionDep) -> None:
     await delete_invite(session, access.workspace_id, invite_id)
     await session.commit()
+
+
+@router.post("/{invite_id}/regenerate", responses=responses(404))
+async def regenerate_invite_link(
+    invite_id: uuid.UUID, access: AsAdmin, session: SessionDep
+) -> InviteCreated:
+    """Replace the link of a pending invite, for example when it was lost.
+
+    The previous link stops working; the new one is shown once and the invite
+    gets a new expiry.
+    """
+    invite = await regenerate_invite(session, access, invite_id)
+    await session.commit()
+    return invite

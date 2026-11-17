@@ -181,7 +181,7 @@ Pages and whiteboards are collaborative. Documents are synchronized with Yjs (py
 
 Workspace owners and admins get:
 
-- **People:** invites one by one or in bulk with role, clearance and projects; pending invites with revoke and expiry; deactivation and removal.
+- **People:** invites one by one or in bulk with role, clearance and projects; pending invites with revoke, expiry and a new link (the previous one stops working); deactivation and removal.
 - **Access overview:** members by projects with effective role and clearance, "what can this person see" and "who can see this project, up to which level".
 - **Sources:** a guided connection setup that scopes what is imported and estimates the volume before the first sync; health per connection (last success, next run, counts, last error in plain language with a fix); run history, pause and retry; a webhook helper with URL, secret and last event received.
 - **Models and usage:** provider settings with a test button, the external processing ceiling, and usage per feature and member.
