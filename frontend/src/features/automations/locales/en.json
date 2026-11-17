@@ -1,7 +1,7 @@
 {
   "title": "Automations",
   "lead": "Rules that keep the memory tidy on their own: they summarise, extract facts, label and write digests, using only what their owner can read.",
-  "leadProject": "Rules that keep the memory of {{name}} tidy on their own: its own rules, and the workspace-wide ones that also run here. Each uses only what its owner can read.",
+  "leadProject": "Rules that tend the memory of {{name}}.",
   "nav": "Automations",
   "sentence": {
     "event": "When <t>{{trigger}}</t>, <a>{{action}}</a>.",

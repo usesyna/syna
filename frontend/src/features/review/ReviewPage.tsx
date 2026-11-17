@@ -252,9 +252,12 @@ export function ReviewPage() {
       <header className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1 basis-80">
           <h2 className="sr-only">{t('title')}</h2>
-          <p className="max-w-(--measure) text-fg-muted">
-            {scope ? t('leadProject', { name: scope.name }) : t('leadShort')}
-          </p>
+          {/* An empty queue says so below: no intro above it. */}
+          {queue.isSuccess && left === 0 && !more ? null : (
+            <p className="max-w-(--measure) text-sm text-fg-muted">
+              {scope ? t('leadProject', { name: scope.name }) : t('leadShort')}
+            </p>
+          )}
         </div>
         {current ? (
           <div className="flex items-center gap-2">

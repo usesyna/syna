@@ -33,7 +33,7 @@
     "items_one": "{{formatted}} elemento",
     "items_other": "{{formatted}} elementi",
     "hint": "Ogni bolla è un progetto, grande quanto ciò che contiene. Aprine una per vedere come sono collegate le cose.",
-    "projectHint": "Gli elementi più collegati di questo progetto, con i legami verso ciò che puoi leggere altrove. Scegline uno per vedere cosa lo circonda.",
+    "projectHint": "Scegli un elemento per vedere cosa lo circonda.",
     "bridges": "Le linee tra le bolle sono collegamenti tra progetti.",
     "emptyTitle": "Ancora niente da mappare",
     "emptyBody": "Il grafo mostra come sono collegati pagine, ricordi, fonti e persone, non appena ce ne sono. Mostra solo ciò a cui hai accesso."

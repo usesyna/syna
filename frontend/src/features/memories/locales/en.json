@@ -1,7 +1,7 @@
 {
   "title": "Memories",
   "leadShort": "Everything this workspace knows: what your sources bring in, the notes people write and the facts drawn from them.",
-  "leadProject": "What {{name}} knows: its notes, sources, pages and the facts drawn from them. Syna answers from it and cites it.",
+  "leadProject": "Notes, sources, pages and facts in {{name}}.",
   "source": {
     "ingest": "Ingest API",
     "manual": "Written in Syna",

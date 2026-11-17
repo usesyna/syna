@@ -1,7 +1,7 @@
 {
   "title": "Da revisionare",
   "leadShort": "I fatti ricavati dalle fonti aspettano qui il giudizio di una persona, come tutto ciò che qualcuno ha segnalato. Nelle risposte si usano solo i fatti approvati.",
-  "leadProject": "I fatti ricavati dalle fonti di {{name}} aspettano qui il giudizio di una persona, come tutto ciò che qualcuno vi ha segnalato. Nelle risposte si usano solo i fatti approvati.",
+  "leadProject": "Fatti dalle fonti in attesa di una persona.",
   "left_one": "Ne resta {{count}}",
   "left_other": "Ne restano {{count}}",
   "leftMore_one": "Ne restano più di {{count}}",

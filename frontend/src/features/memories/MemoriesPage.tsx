@@ -240,7 +240,7 @@ export function MemoriesPage() {
         <header className="flex flex-wrap items-start gap-x-8 gap-y-4 px-4 pt-4 sm:px-8 sm:pt-6">
           <div className="min-w-0 flex-[1_1_22rem]">
             <h2 className="sr-only">{t('title')}</h2>
-            <p className="max-w-[62ch] text-fg-muted max-sm:hidden sm:mt-1.5">
+            <p className="max-w-[62ch] text-sm text-fg-muted max-sm:hidden sm:mt-1.5">
               {scope ? t('leadProject', { name: scope.name }) : t('leadShort')}
             </p>
           </div>

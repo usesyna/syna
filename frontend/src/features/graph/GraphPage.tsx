@@ -297,7 +297,7 @@ export function GraphPage() {
         ) : scope && mode === 'project' ? (
           <>
             <h2 className="sr-only">{t('title')}</h2>
-            <p className="text-fg-muted sm:truncate">{t('overview.projectHint')}</p>
+            <p className="text-sm text-fg-muted sm:truncate">{t('overview.projectHint')}</p>
           </>
         ) : (
           <>

@@ -33,7 +33,7 @@
     "items_one": "{{formatted}} item",
     "items_other": "{{formatted}} items",
     "hint": "Each bubble is a project, as large as what it holds. Open one to see how things connect.",
-    "projectHint": "The most connected things in this project, with their links to what you can read elsewhere. Pick one to see what surrounds it.",
+    "projectHint": "Pick an item to see what surrounds it.",
     "bridges": "Lines between bubbles are links between projects.",
     "emptyTitle": "Nothing to map yet",
     "emptyBody": "The graph shows how pages, memories, sources and people are linked, as soon as there are some. It only shows what you can access."

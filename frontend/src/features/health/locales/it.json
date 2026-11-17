@@ -15,7 +15,7 @@
   "untitled": "Senza titolo",
   "pages": {
     "title": "Pagine da rivedere",
-    "lead": "Pagine che nessuno modifica o conferma da molto tempo, perché ciò che si legge resti vero. Aprine una per aggiornarla, oppure conferma che è ancora corretta.",
+    "lead": "Pagine ferme da troppo tempo.",
     "threshold_one": "Una pagina viene elencata dopo {{count}} giorno senza modifiche né revisioni.",
     "threshold_other": "Una pagina viene elencata dopo {{count}} giorni senza modifiche né revisioni.",
     "thresholdLoading": "Controllo della soglia…",

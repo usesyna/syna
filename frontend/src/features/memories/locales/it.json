@@ -1,7 +1,7 @@
 {
   "title": "Ricordi",
   "leadShort": "Tutto ciò che questo spazio sa: quello che arriva dalle fonti, le note scritte dalle persone e i fatti che se ne ricavano.",
-  "leadProject": "Quello che {{name}} sa: note, fonti, pagine e i fatti ricavati da loro. Syna risponde a partire da qui e lo cita.",
+  "leadProject": "Note, fonti, pagine e fatti di {{name}}.",
   "source": {
     "ingest": "API di importazione",
     "manual": "Scritto in Syna",

@@ -73,7 +73,7 @@ export function AutomationsPage() {
     <div className="pb-16">
       <header className={cn(gutter, 'pt-6')}>
         <h2 className="sr-only">{t('title')}</h2>
-        <p className="max-w-[62ch] text-fg-muted">
+        <p className="max-w-[62ch] text-sm text-fg-muted">
           {scope ? t('leadProject', { name: scope.name }) : t('lead')}
         </p>
       </header>
