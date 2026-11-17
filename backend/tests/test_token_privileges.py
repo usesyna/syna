@@ -50,10 +50,6 @@ async def test_a_token_cannot_grant_privileges_or_widen_settings(api: Api, world
     for response in (
         await token.patch(member, json={"role": "viewer", "clearance_rank": 0}),
         await token.patch(project, json={"visibility": "workspace", "dry_run": True}),
-        await token.post(
-            f"/workspaces/{world.acme}/invites",
-            json={"email": "new@example.com", "role": "editor", "clearance_rank": 0},
-        ),
     ):
         assert response.status_code in (200, 201), response.text
 
@@ -82,9 +78,8 @@ async def test_a_token_cannot_raise_the_external_processing_ceiling(api: Api, wo
     assert lower.status_code == 200, lower.text
 
 
-async def test_a_token_cannot_invite_into_projects_nor_renew_a_privileged_link(
-    api: Api, world: World
-) -> None:
+async def test_a_token_never_invites_nor_renews_an_invitation_link(api: Api, world: World) -> None:
+    """Any invitation adds a reader of the workspace, the minimum one included."""
     token, _ = await api.token(world.owner)
     invites = f"/workspaces/{world.acme}/invites"
     nested = {"projects": [{"project_id": world.secret, "role": "admin"}]}
@@ -100,19 +95,32 @@ async def test_a_token_cannot_invite_into_projects_nor_renew_a_privileged_link(
             json={"emails": ["a@example.com"], "role": "viewer", "clearance_rank": 0, **nested},
         )
     )
+    await refused(await token.post(invites, json=minimal))
+    await refused(
+        await token.post(
+            f"{invites}/bulk",
+            json={"emails": ["b@example.com"], "role": "viewer", "clearance_rank": 0},
+        )
+    )
     privileged = await world.owner.client.post(
         invites, json={**minimal, "email": "boss@example.com", **nested}
     )
     assert privileged.status_code == 201, privileged.text
-    await refused(await token.post(f"{invites}/{privileged.json()['id']}/regenerate"))
-
-    # The minimum stays possible, and so does a new link for it.
-    plain = await token.post(invites, json=minimal)
+    plain = await world.owner.client.post(invites, json=minimal)
     assert plain.status_code == 201, plain.text
-    renewed = await token.post(f"{invites}/{plain.json()['id']}/regenerate")
-    assert renewed.status_code == 200, renewed.text
+    await refused(await token.post(f"{invites}/{privileged.json()['id']}/regenerate"))
+    await refused(await token.post(f"{invites}/{plain.json()['id']}/regenerate"))
+    pending = (await world.owner.client.get(invites)).json()
+    assert sorted(invite["email"] for invite in pending) == [
+        "boss@example.com",
+        "plain@example.com",
+    ]
+
+    # A browser session invites and renews; a token still revokes, which narrows access.
     renewed = await world.owner.client.post(f"{invites}/{privileged.json()['id']}/regenerate")
     assert renewed.status_code == 200, renewed.text
+    revoked = await token.delete(f"{invites}/{plain.json()['id']}")
+    assert revoked.status_code == 204, revoked.text
 
 
 async def test_a_token_cannot_reactivate_members_nor_raise_project_roles(

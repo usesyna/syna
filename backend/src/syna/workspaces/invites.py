@@ -277,8 +277,10 @@ async def regenerate_invite(
 ) -> InviteCreated:
     """Give a pending invite a new token and a new expiry; the previous link stops working.
 
-    The caller must be able to grant what the invite grants, as when creating it.
+    The caller must be at a browser session and able to grant what the invite grants, as
+    when creating it.
     """
+    permissions.ensure_browser_session(principal)
     # Locked like an acceptance does: an invite accepted meanwhile is no longer pending.
     invite = await session.scalar(
         select(Invite)
@@ -288,7 +290,6 @@ async def regenerate_invite(
     if invite is None:
         raise ApiError(status.HTTP_404_NOT_FOUND, "invite.not_found", "Invite not found")
     permissions.ensure_can_grant(actor, role=invite.role, clearance_rank=invite.clearance_rank)
-    _ensure_session_for(principal, invite.role, invite.clearance_rank, invite.project_memberships)
     token = new_token()
     invite.token_hash = hash_token(token)
     invite.expires_at = datetime.now(UTC) + timedelta(days=get_settings().invite_lifetime_days)
@@ -407,25 +408,15 @@ async def list_invites(access: AsAdmin, session: SessionDep) -> list[InviteOut]:
     return await list_pending_invites(session, access.workspace_id)
 
 
-def _ensure_session_for(
-    principal: Principal, role: Role, clearance_rank: int, projects: Sequence[object]
-) -> None:
-    """An invite beyond the minimum needs a browser session: an admin or owner role, a
-    clearance above the lowest, or any project (a membership gives access to it)."""
-    if role in (Role.ADMIN, Role.OWNER) or clearance_rank > 0 or projects:
-        permissions.ensure_browser_session(principal)
-
-
 @router.post("", status_code=status.HTTP_201_CREATED, responses=responses(409))
 async def create_invite(
     payload: InviteCreate, access: AsAdmin, principal: PrincipalDep, session: SessionDep
 ) -> InviteCreated:
     """Invite an email to the workspace. The response carries the invitation link, shown once.
 
-    Inviting an admin or owner, above the lowest clearance or into projects needs a
-    browser session.
+    Any invitation adds a reader of the workspace, so it needs a browser session.
     """
-    _ensure_session_for(principal, payload.role, payload.clearance_rank, payload.projects)
+    permissions.ensure_browser_session(principal)
     result = await create_invites(
         session,
         access,
@@ -447,7 +438,7 @@ async def create_invites_in_bulk(
     payload: InviteBulkCreate, access: AsAdmin, principal: PrincipalDep, session: SessionDep
 ) -> InviteBulkResult:
     """Invite several emails at once with the same role, clearance and projects."""
-    _ensure_session_for(principal, payload.role, payload.clearance_rank, payload.projects)
+    permissions.ensure_browser_session(principal)
     result = await create_invites(
         session,
         access,
@@ -473,8 +464,7 @@ async def regenerate_invite_link(
     """Replace the link of a pending invite, for example when it was lost.
 
     The previous link stops working; the new one is shown once and the invite
-    gets a new expiry. A new link of an invite beyond the minimum needs a
-    browser session, like creating it.
+    gets a new expiry. It needs a browser session, like creating it.
     """
     invite = await regenerate_invite(session, access, invite_id, principal)
     await session.commit()
