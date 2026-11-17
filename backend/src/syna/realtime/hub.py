@@ -528,7 +528,11 @@ async def _greet(websocket: WebSocket, connection: Connection, cursor: int | Non
         await websocket.send_text(frame("hello", hello, seq=cursor_of(position)))
         if resumed:
             member_of: dict[Recipients, bool] = {}
+            epoch = connection.epoch
             for event in replay:
+                if epoch != connection.epoch:
+                    # Access may have been revoked while replaying: resolve again from now on.
+                    member_of, epoch = {}, connection.epoch
                 recipients = Recipients.from_json(event.recipients)
                 if recipients not in member_of:
                     member_of[recipients] = bool(
@@ -665,18 +669,30 @@ _REVOKING = _ACCESS_CHANGED | {
     "conversation_bot.remove",
     "conversation.change_visibility",
     "conversation.change_level",
-    # Pages, databases and their rows.
+    # Pages, databases and their rows, whiteboards.
     "page.change_level",
     "page.move",
     "page.trash",
     "page.purge",
     "database_row.bulk_trash",
+    "database_row.move",
+    "whiteboard.change_level",
+    "whiteboard.move",
+    "whiteboard.trash",
+    "whiteboard.purge",
+    # Bots and the tokens their streams use.
+    "bot.deactivate",
+    "bot_token.revoke",
+    "token.revoke",
     # Memory items, and the audiences content is restricted to.
     "memory_item.raise_level",
     "memory_item.change_audience",
     "memory_item.trash",
     "memory_item.purge",
     "audience.change_members",
+    "audience.delete",
+    "connection.purge",
+    "sample_workspace.remove",
 }
 
 

@@ -105,8 +105,10 @@ again at every heartbeat. A session that does not satisfy the two-step
 verification a workspace requires receives none of the events of that
 workspace. After a change that can revoke access (membership, role, clearance,
 project visibility, a conversation member removed, a channel made private or
-raised), the frames already waiting for a slow client are checked again before
-they are sent.
+raised, the level, place or trash of a page, a whiteboard or a memory item, a
+private audience, a bot or a token: ``hub._REVOKING``), the frames already
+waiting for a slow client are checked again before they are sent, and a
+replay running meanwhile resolves its recipients again.
 """
 
 from syna.realtime.hub import Hub, client_message, hub
