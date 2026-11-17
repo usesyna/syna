@@ -4,7 +4,9 @@
 strikethrough and task lists, optionally Obsidian ``[[wikilinks]]``) into the
 ProseMirror JSON of a doc page, the layout described in ``syna.pages.document``:
 ``document.replace_content(doc, content)`` writes it into a Yjs document.
-:func:`page_content_to_markdown` goes the other way, for export.
+:func:`page_content_to_markdown` goes the other way, for export. Markdown has
+no columns: the blocks of a page laid out in columns are written one column
+after the other, in reading order, and nothing makes columns from Markdown.
 
 Markdown is untrusted input: raw HTML is kept as text, link and image targets go
 through resolvers, and only ``http``, ``https``, ``mailto`` and relative
@@ -39,6 +41,8 @@ _EMBEDS = {
     DATABASE_VIEW_BLOCK: ("databaseId", "Database", PAGE_LINK_PREFIX),
 }
 MAX_HEADING_LEVEL = 3
+# The layout block of columns (``syna.pages.document``): its ``column`` elements hold blocks.
+COLUMN_LIST = "columnList"
 
 _BLOCK_ATTRIBUTES = {"backgroundColor": "default", "textColor": "default", "textAlignment": "left"}
 _SAFE_SCHEMES = ("http:", "https:", "mailto:")
@@ -584,6 +588,14 @@ def _group_markdown(group: Json) -> str:
     previous: str | None = None
     number = 0
     for container in group.get("content", []):
+        if container.get("type") == COLUMN_LIST:
+            # Layout only: each column is written as blocks of its own, one after the other.
+            for column in container.get("content", []):
+                inner = _group_markdown(column)
+                if inner:
+                    parts.append(("\n\n" if parts else "") + inner)
+            previous = None
+            continue
         children = container.get("content", [])
         block = next((c for c in children if c.get("type") != "blockGroup"), None)
         nested = next((c for c in children if c.get("type") == "blockGroup"), None)

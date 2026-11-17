@@ -5,6 +5,7 @@ import type { TFunction } from 'i18next'
 import { FileSymlink, Flag, Quote } from 'lucide-react'
 import { livingBlockSlashItem } from '@/features/automations/living/slash'
 import { embedSlashItems } from '@/features/embeds/slash'
+import { withColumnItems } from './columns'
 import { openReferencePicker } from './ReferenceMenu'
 import type { PageEditor } from './schema'
 
@@ -21,14 +22,14 @@ export interface SuggestionMenu {
  */
 export const suggestionMenus: SuggestionMenu[] = []
 
-/** The "/" menu: the default blocks of the schema, plus the callout after the quote. */
+/** The "/" menu: the default blocks of the schema, the callout after the quote, then columns. */
 export function slashMenuItems(
   editor: PageEditor,
   t: TFunction<'pages'>,
   /** The page the editor shows, to make whiteboards and databases under it. */
   pageId: string,
 ): DefaultReactSuggestionItem[] {
-  const items = getDefaultReactSlashMenuItems(editor)
+  const items = withColumnItems(getDefaultReactSlashMenuItems(editor), editor)
   const quoteTitle = editor.dictionary.slash_menu.quote.title
   const quote = items.findIndex((item) => item.title === quoteTitle)
   const callout: DefaultReactSuggestionItem = {

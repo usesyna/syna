@@ -92,7 +92,7 @@ These rules hold for every feature, including background jobs, chat and MCP.
 
 ### Content
 
-- `pages`: a tree of pages inside a project. `kind` is `doc`, `database`, `whiteboard` or `row`. Docs store block content (BlockNote). Databases store a property schema; their rows are pages carrying property values; views live in `database_views`. Whiteboards are their own content type, in the table `whiteboards`, with a level, a trash, a preview image and an Excalidraw scene. A whiteboard sits at the top level of its project or under a page, as a leaf of the tree: like a sub-page it is never less confidential than that page and follows it into the trash, out of it, to another project and when it is purged.
+- `pages`: a tree of pages inside a project. `kind` is `doc`, `database`, `whiteboard` or `row`. Docs store block content (BlockNote); a doc can lay blocks out in resizable columns side by side (`columnList` holding `column` blocks), which are layout only: every reader of the page on the server (text, references, Markdown, agents, public links) sees the blocks inside them in reading order, and on a phone they stack. Databases store a property schema; their rows are pages carrying property values; views live in `database_views`. Whiteboards are their own content type, in the table `whiteboards`, with a level, a trash, a preview image and an Excalidraw scene. A whiteboard sits at the top level of its project or under a page, as a leaf of the tree: like a sub-page it is never less confidential than that page and follows it into the trash, out of it, to another project and when it is purged.
 - `memory_items`: the unified, searchable memory. `kind` is:
   - `source`: an item imported by a connector, a webhook or the ingest API (ticket, pull request, message, file).
   - `fact`: a short atomic statement, either extracted by an LLM or written by hand, linked to the source items it comes from.
@@ -241,7 +241,7 @@ To keep that split cheap, the core has a few seams and nothing more:
 5. `syna.llm` is a middleware chain (ceiling, ledger).
 6. `GET /api/v1/instance` returns the edition and the available capabilities; the frontend shows or hides screens from it.
 
-The core never imports extension code. The license of the project is not chosen yet, so dependencies must stay compatible with both permissive and copyleft options (for BlockNote, only the MPL-licensed core packages, not the XL packages).
+The core never imports extension code. The license of the project is not chosen yet. The column layout of pages uses `@blocknote/xl-multi-column`, licensed GPL-3.0 (or commercially by its authors), so the license of the project must be compatible with GPL-3.0 while this dependency stays; other dependencies must stay compatible with both permissive and copyleft options (for BlockNote, the MPL-licensed core packages and no other XL package).
 
 ## Repository layout
 

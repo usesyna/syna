@@ -9,6 +9,7 @@ import {
   useCreateBlockNote,
 } from '@blocknote/react'
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { identityFor } from '@/components/ui/Avatar'
 import { CommentsInEditor } from '@/features/comments/CommentsInEditor'
@@ -21,6 +22,7 @@ import { BlockSideMenu } from './BlockMenu'
 import { getSession, holdSession } from './realtimeSession'
 import type { RealtimeSession } from './realtimeSession'
 import { ReferenceMenu } from './ReferenceMenu'
+import { ColumnsInEditor, columnsDictionary, pageDropCursor } from './columns'
 import { pageExtensions, pageSchema } from './schema'
 import { slashMenuItems, suggestionMenus } from './suggestionMenus'
 import { editorTheme } from './theme'
@@ -52,6 +54,12 @@ function cursorColor(name: string): string {
   return value || 'currentColor'
 }
 
+/** The editor's strings in the language of the app, with those of columns. */
+function dictionaryFor(language: 'en' | 'it', t: TFunction<'pages'>) {
+  const base = language === 'it' ? it : en
+  return { ...base, multi_column: columnsDictionary(t, base.slash_menu.paragraph.group) }
+}
+
 /** The page editor, bound to the shared document of the page through the realtime endpoint. */
 export default function CollaborativeEditor(props: CollaborativeEditorProps) {
   const { pageId } = props
@@ -80,7 +88,8 @@ function BoundEditor({
     withCollaboration({
       schema: pageSchema,
       extensions: pageExtensions,
-      dictionary: language === 'it' ? it : en,
+      dictionary: dictionaryFor(language, t),
+      dropCursor: pageDropCursor,
       uploadFile,
       collaboration: {
         provider,
@@ -148,6 +157,7 @@ function BoundEditor({
       className="syna-editor"
     >
       <BlockSideMenu />
+      <ColumnsInEditor />
       <PortalElementOverride target={document.body}>
         {/* The selection toolbar, with its comment button, floats on the body too. */}
         <CommentsInEditor />

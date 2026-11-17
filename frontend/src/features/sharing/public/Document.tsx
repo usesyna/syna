@@ -71,11 +71,41 @@ export function PublicDocument({
   return <div className="syna-public-doc">{renderGroup(group, { pageHref, pageTitle })}</div>
 }
 
+/** The share of the row a column takes, as the editor writes it; 1 when it is not a usable number. */
+export function columnWidth(column: DocNode): number {
+  const width = Number(column.attrs?.width)
+  return Number.isFinite(width) && width > 0 ? width : 1
+}
+
+function Columns({ node, context }: { node: DocNode; context: RenderContext }) {
+  const columns = (node.content ?? []).filter((child) => child.type === 'column')
+  // What is left when the others held only what a public page leaves out: the full width.
+  if (columns.length === 1) return <>{renderGroup(columns[0]!, context)}</>
+  return (
+    <div className="columns">
+      {columns.map((column, index) => (
+        <div
+          key={index}
+          className="column"
+          style={{ '--column-width': columnWidth(column) } as CSSProperties}
+        >
+          {renderGroup(column, context)}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function renderGroup(group: DocNode, context: RenderContext): ReactNode {
   const containers = group.content ?? []
   const out: ReactNode[] = []
   let index = 0
   while (index < containers.length) {
+    if (containers[index]?.type === 'columnList') {
+      out.push(<Columns key={index} node={containers[index]!} context={context} />)
+      index += 1
+      continue
+    }
     const type = containers[index]?.content?.[0]?.type ?? ''
     if (LIST_TYPES.has(type)) {
       const run: DocNode[] = []

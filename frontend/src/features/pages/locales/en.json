@@ -181,7 +181,13 @@
       "warning": "warning"
     },
     "turnInto": "Turn into",
-    "duplicate": "Duplicate"
+    "duplicate": "Duplicate",
+    "columns": {
+      "two": "2 columns",
+      "twoHelp": "Two blocks side by side",
+      "three": "3 columns",
+      "threeHelp": "Three blocks side by side"
+    }
   },
   "upload": {
     "failed": "“{{name}}” couldn't be uploaded"
