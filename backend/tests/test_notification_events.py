@@ -1,6 +1,7 @@
 """The events of the notification centre and of read state reach a person only while they
 can read what the event is about, and wait behind a workspace's two-step requirement."""
 
+import json
 import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -91,3 +92,40 @@ async def test_personal_events_wait_behind_the_two_step_requirement(
     frames = await replayed(streams, world.viewer, cursor, db)
     assert frames == [], [frame["type"] for frame in frames]
     assert str(uuid.UUID(channel["id"])) not in str(frames)
+
+
+async def test_queued_personal_events_are_checked_again_after_a_removal(
+    world: World, db: AsyncSession
+) -> None:
+    from syna.auth.principal import Principal
+    from syna.realtime.hub import Connection, _write
+
+    from .test_messaging_realtime import _Recorder, _waiting
+
+    channel = await create_channel(
+        world.editor, world.general, "board", is_private=True, level_rank=0
+    )
+    assert (await add_member(world.editor, channel, world.viewer)).status_code == 200
+    # Another device of the viewer that reads nothing: what is sent waits in its queue.
+    slow = Connection(Principal(user_id=world.viewer.id), "hash")
+    await realtime.hub.attach(slow)
+    try:
+        await post(world.editor, channel, f"{mention(world.viewer)} the numbers")
+        await world.viewer.client.post(f"/conversations/{channel['id']}/read", json={})
+        await _waiting(slow, "notification.created")
+        await _waiting(slow, "read.updated")
+        removed = await world.editor.client.delete(
+            f"/conversations/{channel['id']}/members/{world.viewer.id}"
+        )
+        assert removed.status_code == 204, removed.text
+        await realtime.publish(db, "test.end", {}, realtime.to_users([world.viewer.id]))
+        await db.commit()
+        await _waiting(slow, "test.end")
+        slow.queue.put_nowait(None)
+        recorder = _Recorder()
+        await _write(recorder, slow)
+        sent = [json.loads(text)["type"] for text in recorder.sent]
+        assert "test.end" in sent
+        assert not PERSONAL & set(sent), sent
+    finally:
+        await realtime.hub.detach(slow)
