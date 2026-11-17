@@ -48,6 +48,8 @@ Trusted callers (no principal: the caller decided the audience):
 * ``mirror_page(session, page_id=, project_id=, level_rank=, title=, body=, ...)``
   / ``remove_page_mirror(session, page_id, purge=False)``: the index mirror of a page.
 * ``set_summary(session, item_id, summary)``: store an automation's summary.
+* ``set_extracted_text(session, item_id, body, body_format=)``: store the text
+  extracted from the file of an item (``syna.files``).
 * ``purge_item(session, item_id)`` / ``purge_expired(session, now=, limit=)``:
   delete for good; the second is what a scheduler calls for the trash retention.
 * ``create_fact(session, None, origin=FactOrigin.AUTO, ...)``: a fact from an
@@ -58,6 +60,9 @@ On behalf of a caller (the principal's role, clearance and token limits apply):
 * ``ingest(session, principal, project_id=, item=SourceItem, level_rank=,
   client_name=)``: text pushed by a caller, idempotent per external id.
 * ``create_note(session, principal, project_id=, title=, body=, ...)``.
+* ``create_file_item(session, principal, project_id=, title=, level_rank=,
+  metadata=)``: an uploaded file, a source item of type ``file`` whose body
+  is filled by text extraction (see ``syna.files``).
 * ``create_fact(session, principal, body=, evidence_ids=, project_id=,
   level_rank=, origin=, source_type=, client_name=)``: the derived-content rule:
   the fact lives in the project of its evidence at the highest level among it
