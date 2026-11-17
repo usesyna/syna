@@ -253,12 +253,13 @@
       "onlyProjects_other": "Solo nei progetti {{names}}: il resto dello spazio di lavoro resta fuori dalla sua vista.",
       "ask": "Fare domande e ricevere risposte con le loro fonti.",
       "write": "Salvare note e fatti, e creare o aggiornare pagine dove puoi scrivere. Ciò che aggiunge è segnato come scritto da un agente.",
-      "conversations": "Leggere le conversazioni di cui fai parte e scrivere al loro interno."
+      "conversations": "Leggere le conversazioni di cui fai parte, vedere chi c'è e scriverci."
     },
     "cannot": {
       "title": "Non potrà mai",
       "beyondYou": "Raggiungere qualcosa che non puoi raggiungere tu.",
       "admin": "Vedere chi sono i membri, creare altri token o cambiare protezioni e impostazioni.",
+      "manage": "Vedere l'elenco dei membri, creare altri token o cambiare protezioni e impostazioni.",
       "changeAnything": "Modificare, creare o eliminare qualsiasi cosa.",
       "deleteOrShare": "Eliminare qualsiasi cosa o cambiare chi può vedere cosa.",
       "otherWorkspaces": "Raggiungere i tuoi altri spazi di lavoro.",

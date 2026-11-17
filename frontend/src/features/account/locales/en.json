@@ -253,12 +253,13 @@
       "onlyProjects_other": "Only in the projects {{names}}: the rest of the workspace stays out of sight.",
       "ask": "Ask questions and get answers with their sources.",
       "write": "Save notes and facts, and create or update pages where you can write. What it adds is marked as written by an agent.",
-      "conversations": "Read the conversations you are part of, and post in them."
+      "conversations": "Read the conversations you are part of, see who is in them, and post in them."
     },
     "cannot": {
       "title": "It will never be able to",
       "beyondYou": "Reach anything you can't reach yourself.",
       "admin": "See who the members are, create other tokens, or change protections and settings.",
+      "manage": "See the list of members, create other tokens, or change protections and settings.",
       "changeAnything": "Change, create or delete anything.",
       "deleteOrShare": "Delete anything, or change who can see what.",
       "otherWorkspaces": "Reach your other workspaces.",

@@ -115,12 +115,15 @@ describe('tokenReview', () => {
     ])
     expect(keys(review.cannot)).toEqual([
       'cannot.beyondYou',
-      'cannot.admin',
+      'cannot.manage',
       'cannot.deleteOrShare',
     ])
   })
 
-  it('always says an agent cannot see members or change protections', () => {
+  it('says an agent cannot see members unless it reads conversations, and never change protections', () => {
     expect(keys(tokenReview(base, '').cannot)).toContain('cannot.admin')
+    expect(keys(tokenReview({ ...base, conversations: true }, '').cannot)).toContain(
+      'cannot.manage',
+    )
   })
 })

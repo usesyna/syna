@@ -95,6 +95,7 @@ export type ReviewKey =
   | 'can.conversations'
   | 'cannot.beyondYou'
   | 'cannot.admin'
+  | 'cannot.manage'
   | 'cannot.changeAnything'
   | 'cannot.deleteOrShare'
   | 'cannot.otherWorkspaces'
@@ -131,7 +132,11 @@ export function tokenReview(shape: TokenShape, names: string): Review {
   if (!shape.readOnly) can.push({ key: 'can.write' })
   if (shape.conversations) can.push({ key: 'can.conversations' })
 
-  const cannot: ReviewLine[] = [{ key: 'cannot.beyondYou' }, { key: 'cannot.admin' }]
+  // With conversations it does learn who is in the ones it reads: only the list of members stays out.
+  const cannot: ReviewLine[] = [
+    { key: 'cannot.beyondYou' },
+    { key: shape.conversations ? 'cannot.manage' : 'cannot.admin' },
+  ]
   cannot.push({ key: shape.readOnly ? 'cannot.changeAnything' : 'cannot.deleteOrShare' })
   if (shape.workspace !== null) cannot.push({ key: 'cannot.otherWorkspaces' })
   if (shape.level !== null)
