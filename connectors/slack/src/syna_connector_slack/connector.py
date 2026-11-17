@@ -20,6 +20,7 @@ from syna_connector_sdk import (
     Resource,
     WebhookRejectedError,
     WebhookRequest,
+    WebhookResponse,
     WebhookResult,
     action,
 )
@@ -52,7 +53,7 @@ from .mapping import (
     thread_signature,
 )
 from .version import __version__
-from .webhook import Change, parse_event, verify
+from .webhook import Change, parse_event, url_verification_challenge, verify
 
 #: How far back every sync reads again, to pick up edits, deletions and late replies.
 OVERLAP = timedelta(days=7)
@@ -333,8 +334,12 @@ class SlackConnector(Connector[SlackConfig, SlackSecrets]):
             raise WebhookRejectedError(
                 "The request does not look like a Slack event.", status_code=400
             )
+        challenge = url_verification_challenge(request)
+        if challenge is not None:
+            # Slack checks the address once, when it is saved, and expects the challenge back.
+            return WebhookResult(response=WebhookResponse(body=challenge))
         if payload.get("type") != "event_callback":
-            # The address check (url_verification) and notices such as app_rate_limited.
+            # Notices such as app_rate_limited.
             return WebhookResult()
         try:
             delivery_id = str(payload["event_id"])

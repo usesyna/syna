@@ -1,10 +1,12 @@
 """Connections over the API: permissions, guided setup, operation, actions and webhooks."""
 
+import json
 import logging
+import time
 import uuid
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import (
     AuthenticationError,
@@ -14,7 +16,12 @@ from syna_connector_sdk import (
 
 from syna.audit.models import AuditEvent
 from syna.connections import engine, router
-from syna.connections.models import Connection, DeliveryStatus, WebhookDelivery
+from syna.connections.models import (
+    Connection,
+    ConnectionState,
+    DeliveryStatus,
+    WebhookDelivery,
+)
 from syna.memory.models import MemoryItem
 
 from .conftest import Actor, Api, World
@@ -811,3 +818,38 @@ async def test_a_connector_can_answer_the_source_and_reads_the_request_unchanged
     assert sorted(statuses) == [(DeliveryStatus.PENDING, 1), (DeliveryStatus.PROCESSED, 0)]
     # Only the delivery that carries items goes to the worker.
     assert len(await jobs_named(db, "connections.apply_delivery")) == 1
+
+
+async def test_slack_gets_its_challenge_back_when_it_checks_the_address(
+    world: World, anonymous, db: AsyncSession
+) -> None:
+    secret = "slack-signing-secret-value"
+    created = await create(
+        world.admin,
+        world.acme,
+        connector="slack",
+        name="Slack",
+        config={"channels": ["C0123456789"]},
+        secrets={"bot_token": "xoxb-test-token-1234", "signing_secret": secret},
+    )
+    # Activating checks the bot token with Slack: the state is set directly instead.
+    await db.execute(
+        update(Connection)
+        .where(Connection.id == uuid.UUID(created["id"]))
+        .values(state=ConnectionState.ACTIVE)
+    )
+    await db.commit()
+    body = json.dumps({"type": "url_verification", "challenge": "3eZbrw1aBm2rZgRN"}).encode()
+    stamp = str(int(time.time()))
+    headers = {
+        "Content-Type": "application/json",
+        "X-Slack-Request-Timestamp": stamp,
+        "X-Slack-Signature": "v0=" + hmac_sha256(secret, f"v0:{stamp}:".encode() + body),
+    }
+
+    response = await anonymous.post(
+        f"/hooks/{created['webhook_url'].rsplit('/', 1)[1]}", content=body, headers=headers
+    )
+
+    assert (response.status_code, response.text) == (200, "3eZbrw1aBm2rZgRN")
+    assert response.headers["content-type"].startswith("text/plain")
