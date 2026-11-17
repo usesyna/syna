@@ -1,5 +1,6 @@
 """Pages over REST: the tree, confidentiality, moves, trash, content and revisions."""
 
+import asyncio
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -17,7 +18,7 @@ from syna.extensions import registry
 from syna.pages import document, service
 from syna.pages.models import Page, PageRevision
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 
 
 async def create(actor: Actor, project_id: str, title: str = "Page", **fields) -> dict:
@@ -367,6 +368,50 @@ async def test_lowering_is_explicit_previewed_and_audited(api: Api, world: World
         "lost_access": 0,
         "raised_descendants": 0,
     }
+
+
+async def raise_without_committing(db: AsyncSession, owner: Actor, page: dict, level: int) -> None:
+    """Raise a page in a transaction the test keeps open: it holds the lock of the tree."""
+    found = await service.get_page(db, owner.principal, uuid.UUID(page["id"]))
+    await service.change_level(
+        db, owner.principal, found, level, confirm_lowering=False, dry_run=False
+    )
+
+
+async def test_a_change_waiting_for_the_tree_is_checked_again_against_the_page_as_it_is_now(
+    world: World, db: AsyncSession
+) -> None:
+    page = await create(world.owner, world.general, "Plan", level_rank=0)
+    url = f"/pages/{page['id']}"
+    await raise_without_committing(db, world.owner, page, 30)
+
+    lowering = asyncio.create_task(
+        world.editor.client.put(f"{url}/level", json={"level_rank": 0, "confirm_lowering": True})
+    )
+    await wait_until_blocked(lowering)
+    await db.commit()
+
+    assert (await lowering).status_code == 404
+    assert await level_of(world.owner, page) == 30
+
+
+async def test_a_content_write_waiting_for_the_tree_is_checked_again(
+    world: World, db: AsyncSession
+) -> None:
+    page = await create(world.owner, world.general, "Plan", level_rank=0)
+    await raise_without_committing(db, world.owner, page, 30)
+
+    writing = asyncio.create_task(
+        world.editor.client.put(
+            f"/pages/{page['id']}/content", json={"base_version": 0, "text": "Overwritten"}
+        )
+    )
+    await wait_until_blocked(writing)
+    await db.commit()
+
+    assert (await writing).status_code == 404
+    content = (await world.owner.client.get(f"/pages/{page['id']}/content")).json()
+    assert (content["version"], content["text"]) == (0, "")
 
 
 async def test_audience_of_a_level_change_counts_only_who_reaches_the_project(

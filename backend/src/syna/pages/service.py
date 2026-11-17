@@ -227,6 +227,41 @@ async def _lock_tree(session: AsyncSession, page: Page | None, *project_ids: uui
             raise _conflict("The page was moved in the meantime: try again")
 
 
+async def _relock(
+    session: AsyncSession,
+    found: PageAccess,
+    minimum: Role,
+    *,
+    in_trash: bool | None,
+    project_ids: tuple[uuid.UUID, ...] = (),
+) -> PageAccess:
+    """Lock the tree, then check the caller's access again against the page as it is now.
+
+    The check made before waiting for the lock can be out of date: another
+    change may have raised, moved or trashed the page in the meantime.
+    """
+    await _lock_tree(session, found.page, *project_ids)
+    return await get_page(session, found.principal, found.page.id, minimum, in_trash=in_trash)
+
+
+async def lock_for_content(session: AsyncSession, found: PageAccess) -> PageAccess:
+    """Before writing the content of a page: wait for tree and level changes, check again.
+
+    Holds a share lock on the project until the transaction ends, so no level
+    change, move or trash of the page runs between the check and the write.
+    The write itself may run in a session of its own (the realtime room): the
+    share lock does not block it.
+    """
+    await session.execute(
+        select(Project.id).where(Project.id == found.page.project_id).with_for_update(read=True)
+    )
+    project_id = found.page.project_id
+    fresh = await get_page(session, found.principal, found.page.id, Role.EDITOR, in_trash=False)
+    if fresh.page.project_id != project_id:
+        raise _conflict("The page was moved in the meantime: try again")
+    return fresh
+
+
 async def _ensure_subtree_reachable(
     session: AsyncSession, principal: Principal, page: Page, *conditions: Any
 ) -> None:
@@ -359,6 +394,7 @@ async def create_page(
 
 async def update_page(session: AsyncSession, found: PageAccess, changes: dict[str, Any]) -> None:
     """Rename or change the icon. ``changes`` holds only the fields to change."""
+    found = await lock_for_content(session, found)
     page = found.page
     title = changes.get("title")
     renamed = title is not None and title != page.title
@@ -414,16 +450,18 @@ async def move_page(
     level are raised to it. Returns the ids of the pages whose audience changed:
     the ones raised, or the whole subtree when it went to another project.
     """
+    target_project = project_id or found.page.project_id
+    found = await _relock(
+        session, found, Role.EDITOR, in_trash=False, project_ids=(target_project,)
+    )
     page = found.page
     origin = {"project_id": page.project_id, "parent_id": page.parent_id}
-    target_project = project_id or page.project_id
     if target_project != page.project_id:
         target = await permissions.require_project_access(
             session, principal, target_project, Role.EDITOR
         )
         if target.workspace_id != page.workspace_id:
             raise _conflict("A page cannot be moved to another workspace")
-    await _lock_tree(session, page, target_project)
 
     parent = None
     if parent_id is not None:
@@ -523,8 +561,8 @@ async def change_level(
     Lowering is refused below the parent, widens the audience and must be
     confirmed: ``dry_run`` returns who would gain access without changing anything.
     """
+    found = await _relock(session, found, Role.EDITOR, in_trash=False)
     page = found.page
-    await _lock_tree(session, page)
     old = page.level_rank
     await ensure_level_exists(session, page.workspace_id, level_rank)
     permissions.ensure_can_assign_level(found.access, level_rank)
@@ -586,8 +624,8 @@ async def change_level(
 
 async def trash_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID]:
     """Move a page and its subtree to the trash; returns the ids of the pages trashed."""
+    found = await _relock(session, found, Role.EDITOR, in_trash=False)
     page = found.page
-    await _lock_tree(session, page)
     await _ensure_subtree_reachable(session, found.principal, page, Page.trashed_at.is_(None))
     trashed = list(
         await session.scalars(
@@ -614,8 +652,8 @@ async def restore_page(session: AsyncSession, found: PageAccess) -> list[uuid.UU
 
     A page whose parent is still in the trash comes back at the root of its project.
     """
+    found = await _relock(session, found, Role.EDITOR, in_trash=True)
     page = found.page
-    await _lock_tree(session, page)
     batch = page.trashed_at
     await _ensure_subtree_reachable(session, found.principal, page, Page.trashed_at == batch)
     if page.parent_id is not None:
@@ -692,8 +730,8 @@ async def _record_purge(
 
 async def purge_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID]:
     """Delete a trashed page and its subtree for good; returns the ids of the pages deleted."""
+    found = await _relock(session, found, Role.ADMIN, in_trash=True)
     page = found.page
-    await _lock_tree(session, page)
     await _ensure_subtree_reachable(session, found.principal, page)
     purged = list(await session.scalars(select(_subtree(page.id).c.id)))
     await session.execute(delete(Page).where(Page.id == page.id))
@@ -859,6 +897,7 @@ async def store_content(
 
 async def save_version(session: AsyncSession, found: PageAccess, label: str | None) -> PageRevision:
     """Keep the stored content of a page as a revision, on request."""
+    found = await lock_for_content(session, found)
     page = found.page
     state, version = (
         await session.execute(select(Page.state, Page.version).where(Page.id == page.id))

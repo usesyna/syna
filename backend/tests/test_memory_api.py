@@ -6,6 +6,7 @@ the audience of an item is 1 person, at 20 it is 2, at 10 it is 3 and at 0 it
 is 4.
 """
 
+import asyncio
 import uuid
 
 import pytest
@@ -19,7 +20,7 @@ from syna.memory import service
 from syna.memory.content import SourceItem
 from syna.memory.models import FactOrigin, MemoryItem
 
-from .conftest import Actor, Api, World
+from .conftest import Actor, Api, World, wait_until_blocked
 
 READ_ONLY = "This access token is read-only"
 
@@ -718,6 +719,24 @@ async def test_lowering_must_be_explicit_and_is_audited_with_the_audience(
     assert (
         await world.admin.client.put(url, json={"level_rank": 30, "lowering": True})
     ).status_code == 422
+
+
+async def test_a_level_change_waiting_for_the_item_is_checked_again(
+    db: AsyncSession, world: World
+) -> None:
+    item = await note(world.owner, world.general, "Plan", level_rank=0)
+    await service.raise_level(db, world.owner.principal, uuid.UUID(item["id"]), 30)
+
+    lowering = asyncio.create_task(
+        world.editor.client.put(
+            f"/memory/items/{item['id']}/level", json={"level_rank": 0, "lowering": True}
+        )
+    )
+    await wait_until_blocked(lowering)
+    await db.commit()
+
+    assert (await lowering).status_code == 404
+    assert (await get(world.owner, item["id"]))["level_rank"] == 30
 
 
 async def test_audience_counts_only_people_with_access_to_the_project(

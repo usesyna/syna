@@ -227,6 +227,7 @@ async def update_page_content(
     new content at once.
     """
     _require_doc(found)
+    found = await service.lock_for_content(session, found)
     try:
         await rooms.update_text(
             found.page.id,
@@ -289,6 +290,7 @@ async def restore_page_revision(
     Nothing is lost: what the page held is kept as a revision first.
     """
     _require_doc(found)
+    found = await service.lock_for_content(session, found)
     revision, _ = await service.get_revision(session, found.page.id, revision_id)
     try:
         await rooms.restore(
