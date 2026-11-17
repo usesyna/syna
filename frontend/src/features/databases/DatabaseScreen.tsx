@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { isApiError } from '@/api/client'
 import { useMe } from '@/api/hooks'
 import type { Project, Workspace } from '@/api/hooks'
@@ -25,8 +26,10 @@ import {
 } from '@/components/ui/DropdownMenu'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { pageKeys, useUpdatePage } from '@/features/pages/api'
 import type { PageOut } from '@/features/pages/api'
 import { IconPicker } from '@/features/pages/IconPicker'
+import { FullWidthItem } from '@/features/pages/page/FullWidthItem'
 import { LevelControl } from '@/features/pages/page/LevelControl'
 import { pagePaths } from '@/features/pages/paths'
 import { canEdit as roleCanEdit } from '@/features/pages/roles'
@@ -34,7 +37,8 @@ import { MoveDialog } from '@/features/pages/tree/MoveDialog'
 import { usePageActions } from '@/features/pages/usePageActions'
 import { useMembers } from '@/features/people/api'
 import { TopBarSlot } from '@/features/shell/WorkspaceContext'
-import { useMediaQuery } from '@/lib/useMediaQuery'
+import { cn } from '@/lib/cn'
+import { PHONE, useMediaQuery } from '@/lib/useMediaQuery'
 import { useDatabase } from './api'
 import { Announcer } from './components/Announcer'
 import { DatabaseContext, useDatabaseContext } from './context'
@@ -102,6 +106,26 @@ function DatabaseView({
   const members = useMembers(workspace.id, workspace.kind !== 'personal')
   const actions = useDatabaseActions(database)
   const pageActions = usePageActions(workspace, project)
+  // The width of the page is the editors' choice, as for any page; a phone has nothing to choose.
+  const phoneScreen = useMediaQuery(PHONE)
+  const queryClient = useQueryClient()
+  const updatePage = useUpdatePage()
+  const [widthFailed, setWidthFailed] = useState(false)
+  const setFullWidth = (next: boolean) => {
+    setWidthFailed(false)
+    updatePage.mutate(
+      { pageId: page.id, full_width: next },
+      {
+        onError: () => {
+          queryClient.setQueryData<PageOut>(pageKeys.page(page.id), (current) =>
+            current ? { ...current, full_width: !next } : current,
+          )
+          setWidthFailed(true)
+        },
+      },
+    )
+  }
+  const column = page.full_width ? 'max-w-full' : 'max-w-6xl'
   const [params, setParams] = useSearchParams()
   const phone = !useMediaQuery('(min-width: 40rem)')
   const trashed = database.trashed_at !== null
@@ -314,11 +338,21 @@ function DatabaseView({
             </TopBarSlot>
           )}
           <TopBarSlot slot="actions">
-            <DropdownMenu>
+            <DropdownMenu onOpenChange={() => setWidthFailed(false)}>
               <DropdownMenuTrigger asChild>
                 <IconButton label={t('database.actions')} icon={<Ellipsis aria-hidden />} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                {canEdit && !phoneScreen ? (
+                  <>
+                    <FullWidthItem
+                      checked={page.full_width}
+                      onCheckedChange={setFullWidth}
+                      failed={widthFailed}
+                    />
+                    <DropdownMenuSeparator />
+                  </>
+                ) : null}
                 {canEdit ? (
                   <DropdownMenuItem
                     icon={<Upload aria-hidden />}
@@ -362,7 +396,7 @@ function DatabaseView({
             className="relative h-full overflow-auto overscroll-x-contain"
             data-database-scroller=""
           >
-            <div className="sticky left-0 w-full max-w-full">
+            <div className={cn('sticky left-0 mx-auto w-full', column)}>
               <Header database={database} canEdit={canEdit} />
               <div className="px-4 sm:px-12">
                 <ViewTabs view={view} onSelect={selectView} />
@@ -370,7 +404,7 @@ function DatabaseView({
                 <AdhocBar />
               </div>
             </div>
-            <div className="pb-24 sm:px-12">
+            <div className={cn('mx-auto pb-24 sm:px-12', column)}>
               <LayoutBody scroller={scroller} layout={view.layout} />
             </div>
           </div>
