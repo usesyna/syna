@@ -528,5 +528,44 @@
       "archived": "This message was not sent: the channel was archived. The text is yours to keep.",
       "other": "This message could not be sent ({{code}}). You can send it again or choose another time."
     }
+  },
+  "commands": {
+    "label": "Commands",
+    "groupBuiltin": "Built in",
+    "onlyYou": "Only you can see this",
+    "onlyYouFrom": "Only you can see this, from {{name}}",
+    "dismiss": "Dismiss",
+    "waiting": "/{{command}} sent to {{bot}}. Its answer will appear here, for you alone.",
+    "helpTitle": "The commands you can use here:",
+    "notMember": "Join the conversation first.",
+    "muted": "Muted. You will not be notified about this conversation.",
+    "unmuted": "Unmuted.",
+    "topicCurrent": "Topic: {{topic}}",
+    "topicNone": "none yet",
+    "topicManagers": "Only the people who manage this channel can change its topic.",
+    "topicSet": "Topic changed",
+    "unknown": "There is no command called /{{name}} here.",
+    "sendAsMessage": "Send it as a message",
+    "botNotMember": "The bot behind /{{name}} is not in this conversation. Ask someone who manages it to add {{bot}}.",
+    "botInactive": "{{bot}}, which offers /{{name}}, was switched off by an admin.",
+    "builtin": {
+      "help": {
+        "description": "List what you can type here"
+      },
+      "shrug": {
+        "description": "Add a shrug to your message",
+        "hint": "[text]"
+      },
+      "topic": {
+        "description": "Show or change the topic of this channel",
+        "hint": "[new topic]"
+      },
+      "mute": {
+        "description": "Mute or unmute this conversation"
+      },
+      "status": {
+        "description": "Set your status"
+      }
+    }
   }
 }

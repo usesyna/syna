@@ -7,6 +7,7 @@ import { Button, IconButton } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import type { Conversation } from '../api'
+import { EphemeralLines } from '../commands/EphemeralLines'
 import { Composer } from '../composer/Composer'
 import type { ComposerHandle } from '../composer/Composer'
 import { useTyping } from '../events'
@@ -154,6 +155,12 @@ export function ThreadPanel({
       <TypingLine userIds={typing} people={people} className="px-4" />
       {thread && !conversation.archived_at ? (
         <div className="shrink-0 px-3 pb-3">
+          <EphemeralLines
+            conversationId={conversation.id}
+            threadRootId={rootId}
+            me={people.me}
+            className="mb-2"
+          />
           <Composer
             conversation={conversation}
             rootId={rootId}

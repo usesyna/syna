@@ -170,6 +170,48 @@ test('a scheduled message is listed, can be cancelled, restored and sent now', a
   await expect(idaPage.getByRole('log').first()).toContainText('Weekly numbers are in the sheet')
 })
 
+test('slash commands: the menu offers them at the start, /help answers for the person alone', async () => {
+  await idaPage.goto(`/w/${slug}/c/${channelId}`)
+  const editor = idaPage
+    .locator('section[aria-label] .syna-composer [contenteditable="true"]')
+    .first()
+  await editor.click()
+  await idaPage.keyboard.type('/sh')
+  const option = idaPage.getByRole('option', { name: /\/shrug/ })
+  await expect(option).toBeVisible()
+  await shot(idaPage, 'p5-commands-menu')
+  await option.click()
+  await idaPage.keyboard.type('no idea')
+  await idaPage.keyboard.press('Enter')
+  await expect(idaPage.getByRole('log').first()).toContainText('no idea ¯\\_(ツ)_/¯')
+
+  // A slash in the middle of a text opens nothing.
+  await idaPage.keyboard.type('see a/b')
+  await expect(idaPage.getByRole('listbox')).toHaveCount(0)
+  await idaPage.keyboard.press('ControlOrMeta+A')
+  await idaPage.keyboard.press('Backspace')
+
+  await idaPage.keyboard.type('/help')
+  await idaPage.keyboard.press('Escape')
+  await idaPage.keyboard.press('Enter')
+  const line = idaPage.getByRole('status').filter({ hasText: 'Only you can see this' })
+  await expect(line).toContainText('The commands you can use here')
+  await expect(line).toContainText('/shrug')
+  await shot(idaPage, 'p5-commands-help')
+  await line.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(line).toHaveCount(0)
+
+  // An unknown command is not posted; the person may still send it as text.
+  await editor.click()
+  await idaPage.keyboard.type('/nosuchthing hello')
+  await idaPage.keyboard.press('Enter')
+  const problem = idaPage.getByRole('alert').filter({ hasText: 'no command called /nosuchthing' })
+  await expect(problem).toBeVisible()
+  await expect(idaPage.getByRole('log').first()).not.toContainText('nosuchthing')
+  await problem.getByRole('button', { name: 'Send it as a message' }).click()
+  await expect(idaPage.getByRole('log').first()).toContainText('/nosuchthing hello')
+})
+
 test('screens of the notification centre', async () => {
   test.skip(!SHOTS, 'screenshots are written only when SYNA_E2E_SHOTS is set')
   await open(idaPage, `/w/${slug}`)

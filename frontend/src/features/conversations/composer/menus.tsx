@@ -1,6 +1,6 @@
 import { SuggestionMenuController } from '@blocknote/react'
 import type { DefaultReactSuggestionItem, SuggestionMenuProps } from '@blocknote/react'
-import { FileText, Hash, Lock, Megaphone } from 'lucide-react'
+import { Bot, FileText, Hash, Lock, Megaphone } from 'lucide-react'
 import { useCallback, useEffect, useMemo } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,25 +14,19 @@ import { useReferences } from '@/features/pages/editor/references'
 import { suggest } from '@/features/search/api'
 import { cn } from '@/lib/cn'
 import type { Conversation } from '../api'
+import { matchCommands, slashQuery } from '../commands/parse'
+import type { CommandInfo } from '../commands/parse'
+import { Glyph } from '../emoji/Glyph'
 import { searchEmoji, useEmojiSections } from '../emoji/data'
 import type { EmojiEntry } from '../emoji/data'
 import { PresenceDot } from '../presence/PresenceDot'
 import type { PeopleDirectory } from '../people'
+import { blocksToMarkdown } from './markdown'
+import type { Block } from './markdown'
 import type { MessageEditor } from './schema'
 
 // Fast enough to follow typing, slow enough to skip most keystrokes.
 const TYPING_MS = 80
-
-/**
- * Commands typed after "/" at the start of a message. None yet: when the
- * backend offers some (bots, reminders), listing them here opens the menu.
- */
-export interface SlashCommand {
-  name: string
-  description: string
-  run: (editor: MessageEditor) => void
-}
-export const slashCommands: SlashCommand[] = []
 
 interface MenuItem extends Omit<DefaultReactSuggestionItem, 'icon'> {
   key: string
@@ -145,11 +139,20 @@ interface MenusProps {
   conversation: Conversation
   /** Channels the person can mention with #. */
   channels: Conversation[]
+  /** What can be typed after "/" at the start: built-in commands and those of the bots. */
+  commands: CommandInfo[]
   onCount: MenuCount
 }
 
 /** The menus opened by typing: @ for people, pages and memories, # for channels, : for emoji. */
-export function ComposerMenus({ editor, people, conversation, channels, onCount }: MenusProps) {
+export function ComposerMenus({
+  editor,
+  people,
+  conversation,
+  channels,
+  commands,
+  onCount,
+}: MenusProps) {
   const { t } = useTranslation('conversations')
   const references = useReferences()
   const typeName = useTypeName()
@@ -291,19 +294,33 @@ export function ComposerMenus({ editor, people, conversation, channels, onCount 
   )
 
   const getSlash = useCallback(
-    async (query: string): Promise<MenuItem[]> =>
-      slashCommands
-        .filter((command) => command.name.startsWith(query))
-        .map((command) => ({
-          key: command.name,
-          title: `/${command.name}`,
-          subtitle: command.description,
-          group: '',
-          icon: <span className="font-mono text-fg-subtle">/</span>,
-          onItemClick: () => {},
-          insert: () => command.run(editor),
-        })),
-    [editor],
+    async (query: string): Promise<MenuItem[]> => {
+      // A command is the whole start of a message: "/" in the middle of a text is only a slash.
+      const typed = blocksToMarkdown(editor.document as unknown as Block[])
+      if (slashQuery(typed) !== query) return []
+      return matchCommands(commands, query).map((command) => ({
+        key: `${command.source}-${command.name}`,
+        title: `/${command.name}`,
+        subtitle: command.description,
+        group: command.source === 'builtin' ? t('commands.groupBuiltin') : (command.botName ?? ''),
+        icon:
+          command.source === 'bot' ? (
+            command.botAvatar ? (
+              <Glyph value={command.botAvatar} className="text-base" />
+            ) : (
+              <Bot aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
+            )
+          ) : (
+            <span className="font-mono text-fg-subtle">/</span>
+          ),
+        trailing: command.hint ? (
+          <span className="max-w-28 truncate font-mono text-xs text-fg-subtle">{command.hint}</span>
+        ) : undefined,
+        onItemClick: () => {},
+        insert: () => editor.insertInlineContent(`/${command.name} `),
+      }))
+    },
+    [editor, commands, t],
   )
 
   // Stable components: a new one on every render would close the open menu.
@@ -316,6 +333,7 @@ export function ComposerMenus({ editor, people, conversation, channels, onCount 
       people: make(t('composer.mention'), t('composer.nobody')),
       channels: make(t('composer.channels'), t('composer.noChannel')),
       emoji: make(t('composer.emoji'), null),
+      commands: make(t('commands.label'), null),
     }
   }, [t, onCount])
 
@@ -340,14 +358,12 @@ export function ComposerMenus({ editor, people, conversation, channels, onCount 
         onItemClick={(item: MenuItem) => item.insert()}
         suggestionMenuComponent={lists.emoji}
       />
-      {slashCommands.length ? (
-        <SuggestionMenuController
-          triggerCharacter="/"
-          getItems={getSlash}
-          onItemClick={(item: MenuItem) => item.insert()}
-          suggestionMenuComponent={lists.emoji}
-        />
-      ) : null}
+      <SuggestionMenuController
+        triggerCharacter="/"
+        getItems={getSlash}
+        onItemClick={(item: MenuItem) => item.insert()}
+        suggestionMenuComponent={lists.commands}
+      />
     </>
   )
 }

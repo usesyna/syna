@@ -528,5 +528,44 @@
       "archived": "Il messaggio non è stato inviato: il canale è stato archiviato. Il testo resta tuo.",
       "other": "Non è stato possibile inviare questo messaggio ({{code}}). Puoi inviarlo di nuovo o scegliere un altro momento."
     }
+  },
+  "commands": {
+    "label": "Comandi",
+    "groupBuiltin": "Integrati",
+    "onlyYou": "Solo tu puoi vederlo",
+    "onlyYouFrom": "Solo tu puoi vederlo, da {{name}}",
+    "dismiss": "Chiudi",
+    "waiting": "/{{command}} inviato a {{bot}}. La risposta comparirà qui, solo per te.",
+    "helpTitle": "I comandi che puoi usare qui:",
+    "notMember": "Prima entra nella conversazione.",
+    "muted": "Silenziata. Non riceverai notifiche da questa conversazione.",
+    "unmuted": "Notifiche riattivate.",
+    "topicCurrent": "Argomento: {{topic}}",
+    "topicNone": "nessuno per ora",
+    "topicManagers": "Solo chi gestisce questo canale può cambiarne l'argomento.",
+    "topicSet": "Argomento cambiato",
+    "unknown": "Qui non esiste nessun comando chiamato /{{name}}.",
+    "sendAsMessage": "Invialo come messaggio",
+    "botNotMember": "Il bot dietro /{{name}} non è in questa conversazione. Chiedi a chi la gestisce di aggiungere {{bot}}.",
+    "botInactive": "{{bot}}, che offre /{{name}}, è stato disattivato da un amministratore.",
+    "builtin": {
+      "help": {
+        "description": "Elenca cosa puoi scrivere qui"
+      },
+      "shrug": {
+        "description": "Aggiungi un'alzata di spalle al messaggio",
+        "hint": "[testo]"
+      },
+      "topic": {
+        "description": "Mostra o cambia l'argomento di questo canale",
+        "hint": "[nuovo argomento]"
+      },
+      "mute": {
+        "description": "Silenzia o riattiva questa conversazione"
+      },
+      "status": {
+        "description": "Imposta il tuo stato"
+      }
+    }
   }
 }

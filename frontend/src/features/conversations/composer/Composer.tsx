@@ -32,6 +32,7 @@ import type { Draft } from './drafts'
 import { blocksToMarkdown, markdownToBlocks, mentionedUsers } from './markdown'
 import type { Block } from './markdown'
 import { ComposerMenus } from './menus'
+import { useSlashCommands } from '../commands/useSlashCommands'
 import { ScheduleMenu } from '../scheduled/ScheduleMenu'
 import { useScheduleSender } from '../scheduled/useScheduleSender'
 import { messageSchema } from './schema'
@@ -131,6 +132,7 @@ function ComposerEditor({
   const [broadcast, setBroadcast] = useState(false)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const scheduler = useScheduleSender(conversation, rootId)
+  const slash = useSlashCommands(conversation, rootId)
   const menuCount = useRef(0)
   const lastTyping = useRef(0)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -270,6 +272,20 @@ function ComposerEditor({
   function send() {
     const message = collect()
     if (!message) return
+    if (!editing && !message.attachments.length && message.body.startsWith('/')) {
+      // A command is run, not posted; what it turns out not to be is sent as it is.
+      const sendPlain = (body = message.body) => {
+        onSend({ ...message, body })
+        clear()
+      }
+      void slash
+        .run(message.body, () => sendPlain())
+        .then((result) => {
+          if (result.kind === 'done') clear()
+          else if (result.kind === 'send') sendPlain(result.body)
+        })
+      return
+    }
     onSend(message)
     if (editing) return
     clear()
@@ -380,6 +396,7 @@ function ComposerEditor({
             people={people}
             conversation={conversation}
             channels={channels}
+            commands={editing ? [] : slash.commands}
             onCount={(count) => {
               menuCount.current = count
             }}

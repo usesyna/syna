@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import { RESYNC } from '@/api/realtime'
 import { useRealtime } from '@/api/RealtimeProvider'
+import { addLine, settleInvocation } from './commands/ephemeral'
 import { conversationKeys, findListed, patchConversation, removeConversation } from './api'
 import type { Conversation, Message, NotifyLevel, PresenceEntry, UserStatus } from './api'
 import {
@@ -205,6 +206,24 @@ export function useMessagingEvents(workspaceId: string, me: string) {
             }
           : conversation.membership,
     }))
+  })
+
+  useRealtime<{
+    conversation_id: string
+    thread_root_id: string | null
+    invocation_id: string
+    command: string
+    bot: { name: string }
+    body: string
+  }>('message.ephemeral', (data) => {
+    // A bot's answer to a command, for this person alone: never stored.
+    settleInvocation(data.invocation_id)
+    addLine({
+      conversationId: data.conversation_id,
+      threadRootId: data.thread_root_id,
+      from: data.bot.name,
+      body: data.body,
+    })
   })
 
   useRealtime<{ message: Message }>('message.updated', ({ message }) => {
