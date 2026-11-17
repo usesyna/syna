@@ -1,7 +1,7 @@
 """Automation rules, their runs, the workspace overview and living blocks."""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, status
 
@@ -22,6 +22,7 @@ from syna.automations.schemas import (
     AutomationRuleOut,
     AutomationRuleUpdate,
     AutomationRunOut,
+    AutomationRunPage,
     AutomationRunQueued,
 )
 from syna.db import SessionDep
@@ -239,16 +240,26 @@ async def matches_of_automation_rule(
     return await _matches(session, found.rule, principal, limit)
 
 
-@router.get("/automation-rules/{rule_id}/runs", responses=errors.responses(404))
+@router.get("/automation-rules/{rule_id}/runs", responses=errors.responses(404, 422))
 async def list_automation_runs(
     rule_id: uuid.UUID,
     principal: PrincipalDep,
     session: SessionDep,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-) -> list[AutomationRunOut]:
-    """The latest runs of a rule, newest first: counts only, never content."""
-    runs = await service.list_runs(session, principal, rule_id, limit=limit)
-    return [AutomationRunOut.model_validate(run, from_attributes=True) for run in runs]
+    cursor: str | None = None,
+    outcome: Annotated[
+        Literal["done", "skipped", "failed"] | None,
+        Query(description="Only runs that ended this way; running ones show without a filter."),
+    ] = None,
+) -> AutomationRunPage:
+    """The runs of a rule, newest first, a page at a time: counts only, never content."""
+    runs, more = await service.list_runs(
+        session, principal, rule_id, limit=limit, cursor=cursor, outcome=outcome
+    )
+    return AutomationRunPage(
+        items=[AutomationRunOut.model_validate(run, from_attributes=True) for run in runs],
+        next_cursor=service.run_cursor(runs[-1]) if more else None,
+    )
 
 
 # --- Living blocks ----------------------------------------------------------------

@@ -2,6 +2,7 @@
 run history paging, placing living blocks, labels and block states."""
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select
@@ -9,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.audit.models import AuditEvent
 from syna.automations import actions, engine
-from syna.automations.models import AutomationRule, AutomationRun
+from syna.automations.models import AutomationRule, AutomationRun, RunStatus
 from syna.db import SessionLocal
 from syna.main import app
 
@@ -323,3 +324,110 @@ async def test_a_page_trigger_matches_the_mirrors_of_its_pages(
         url, json={**body, "trigger": {"type": "page", "page_id": first["id"]}}
     )
     assert [item["title"] for item in one.json()["items"]] == ["First"]
+
+
+# --- Run history ------------------------------------------------------------------
+
+
+async def history(
+    actor, rule_id: str, rule_runs: list[tuple[RunStatus, uuid.UUID | None]]
+) -> list[str]:
+    """Runs of a rule written as rows, oldest first; returns their ids in that order."""
+    ids = []
+    async with SessionLocal() as session:
+        for number, (status, target) in enumerate(rule_runs):
+            run = AutomationRun(
+                rule_id=uuid.UUID(rule_id),
+                workspace_id=(await session.get(AutomationRule, uuid.UUID(rule_id))).workspace_id,
+                trigger="manual" if target is None else "memory_item",
+                dedupe_key=f"test:{number}",
+                status=status,
+                target_type=None if target is None else "memory_item",
+                target_id=target,
+                created_at=datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=number),
+            )
+            session.add(run)
+            await session.flush()
+            ids.append(str(run.id))
+        await session.commit()
+    return ids
+
+
+async def test_run_history_pages_by_cursor_and_filters_by_outcome(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.editor,
+        world.acme,
+        name="Facts",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    pattern = [RunStatus.SUCCEEDED, RunStatus.FAILED, RunStatus.SKIPPED] * 4
+    ids = await history(world.editor, rule["id"], [(status, None) for status in pattern])
+    newest_first = list(reversed(ids))
+    url = f"/automation-rules/{rule['id']}/runs"
+
+    first = await world.editor.client.get(url, params={"limit": 5})
+    assert first.status_code == 200, first.text
+    assert [run["id"] for run in first.json()["items"]] == newest_first[:5]
+    pages = [first.json()]
+    while pages[-1]["next_cursor"]:
+        more = await world.editor.client.get(
+            url, params={"limit": 5, "cursor": pages[-1]["next_cursor"]}
+        )
+        pages.append(more.json())
+    assert [run["id"] for page in pages for run in page["items"]] == newest_first
+    assert [len(page["items"]) for page in pages] == [5, 5, 2]
+
+    for outcome, status in (("done", "succeeded"), ("skipped", "skipped"), ("failed", "failed")):
+        shown = await world.editor.client.get(url, params={"outcome": outcome, "limit": 3})
+        assert {run["status"] for run in shown.json()["items"]} == {status}, outcome
+        assert len(shown.json()["items"]) == 3
+        rest = await world.editor.client.get(
+            url, params={"outcome": outcome, "limit": 3, "cursor": shown.json()["next_cursor"]}
+        )
+        assert len(rest.json()["items"]) == 1
+        assert rest.json()["next_cursor"] is None
+    assert (await world.editor.client.get(url, params={"outcome": "lost"})).status_code == 422
+    assert (await world.editor.client.get(url, params={"cursor": "nonsense"})).status_code == 422
+
+
+async def test_run_history_pages_hold_only_what_the_caller_may_know(
+    world: World, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.owner,
+        world.acme,
+        name="Summaries",
+        project_id=world.general,
+        trigger={"type": "memory_item"},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    shown = [await note(db, world.owner, world.general, f"Plan {n}", LONG) for n in range(3)]
+    hidden = [
+        await note(db, world.owner, world.general, f"Board {n}", LONG, level_rank=30)
+        for n in range(3)
+    ]
+    # Oldest first: the hidden ones sit between what the editor may see.
+    order = [shown[0], hidden[0], hidden[1], shown[1], hidden[2], shown[2]]
+    ids = await history(world.owner, rule["id"], [(RunStatus.SUCCEEDED, item.id) for item in order])
+    url = f"/automation-rules/{rule['id']}/runs"
+
+    seen = []
+    cursor = None
+    while True:
+        params = {"limit": 2, **({"cursor": cursor} if cursor else {})}
+        page = (await world.editor.client.get(url, params=params)).json()
+        assert len(page["items"]) <= 2
+        seen += [run["id"] for run in page["items"]]
+        cursor = page["next_cursor"]
+        if cursor is None:
+            break
+    assert seen == [ids[5], ids[3], ids[0]]
+    # The owner sees every run.
+    everything = (await world.owner.client.get(url, params={"limit": 50})).json()["items"]
+    assert [run["id"] for run in everything] == list(reversed(ids))

@@ -420,6 +420,13 @@ class AutomationRunOut(BaseModel):
     finished_at: datetime | None
 
 
+class AutomationRunPage(BaseModel):
+    items: list[AutomationRunOut]
+    next_cursor: str | None = Field(
+        description="Pass it as `cursor` to get the next, older page. Null on the last page."
+    )
+
+
 class AutomationRunQueued(BaseModel):
     rule_id: uuid.UUID
     queued: bool = Field(description="False when a run of this rule is already waiting.")
