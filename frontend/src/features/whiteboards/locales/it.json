@@ -11,6 +11,7 @@
     "emptyBody": "Abbozza un'idea, disegna un sistema o fai una retrospettiva insieme. Tutti nel progetto disegnano sulla stessa lavagna, in diretta.",
     "previewAlt": "Anteprima di {{title}}",
     "blank": "Ancora niente di disegnato",
+    "noPreview": "Ancora nessuna anteprima",
     "loading": "Caricamento delle lavagne",
     "loadFailed": "Non è stato possibile caricare le lavagne."
   },

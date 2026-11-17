@@ -7,7 +7,7 @@
 import { createReactBlockSpec } from '@blocknote/react'
 import { ArrowUpRight, Maximize2 } from 'lucide-react'
 import { useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { errorMessage } from '@/api/errors'
@@ -175,6 +175,19 @@ function Available({
       : undefined
   const open = () =>
     openBoard({ hostId: host.references?.pageId ?? '', whiteboardId: board.id, blockId })
+  // A board drawn on without a preview yet (an agent drew it) is not called empty.
+  const placeholder = (
+    <span className="grid h-full place-items-center text-sm text-fg-subtle">
+      <span className="grid justify-items-center gap-1.5">
+        <BoardIcon className="size-5 stroke-[1.5]" />
+        {board.version > 0
+          ? t('whiteboard.noPreview')
+          : editable || roleCanEdit(board.role)
+            ? t('whiteboard.emptyEditor')
+            : t('whiteboard.empty')}
+      </span>
+    </span>
+  )
 
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     event.preventDefault()
@@ -237,16 +250,9 @@ function Available({
           style={{ height: shown }}
         >
           {board.has_preview ? (
-            <Preview board={board} title={title} />
+            <Preview board={board} title={title} fallback={placeholder} />
           ) : (
-            <span className="grid h-full place-items-center text-sm text-fg-subtle">
-              <span className="grid justify-items-center gap-1.5">
-                <BoardIcon className="size-5 stroke-[1.5]" />
-                {editable || roleCanEdit(board.role)
-                  ? t('whiteboard.emptyEditor')
-                  : t('whiteboard.empty')}
-              </span>
-            </span>
+            placeholder
           )}
         </button>
         {editable ? (
@@ -340,24 +346,34 @@ export function Caption({
 }
 
 /** The picture an editor's client drew of the board, as the project's grid shows it. */
-function Preview({ board, title }: { board: Whiteboard; title: string }) {
+function Preview({
+  board,
+  title,
+  fallback,
+}: {
+  board: Whiteboard
+  title: string
+  fallback: ReactNode
+}) {
   const { t } = useTranslation('embeds')
-  const [loaded, setLoaded] = useState<string | null>(null)
   const src = usePreviewUrl(board)
+  const [shown, setShown] = useState<{ src: string; failed: boolean } | null>(null)
+  const loaded = shown?.src === src
+  if (loaded && shown.failed) return fallback
   return (
     <>
-      {loaded === src ? null : <Skeleton className="absolute inset-0 h-auto rounded-none" />}
+      {loaded ? null : <Skeleton className="absolute inset-0 h-auto rounded-none" />}
       <img
         src={src}
         alt={t('whiteboard.previewAlt', { title })}
         draggable={false}
         loading="lazy"
-        onLoad={() => setLoaded(src)}
-        onError={() => setLoaded(src)}
+        onLoad={() => setShown({ src, failed: false })}
+        onError={() => setShown({ src, failed: true })}
         className={cn(
           'h-full w-full object-contain p-4 transition-opacity duration-(--duration-base) ease-out motion-reduce:transition-none',
           'mix-blend-darken [[data-theme=dark]_&]:mix-blend-lighten [[data-theme=dark]_&]:hue-rotate-180 [[data-theme=dark]_&]:invert-[93%]',
-          loaded === src ? 'opacity-100' : 'opacity-0',
+          loaded ? 'opacity-100' : 'opacity-0',
         )}
       />
     </>

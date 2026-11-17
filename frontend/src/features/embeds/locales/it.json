@@ -38,6 +38,7 @@
     "previewAlt": "Anteprima di {{title}}",
     "empty": "Ancora niente di disegnato",
     "emptyEditor": "Ancora niente di disegnato. Fai clic per iniziare.",
+    "noPreview": "Ancora nessuna anteprima. Fai clic per vedere la lavagna.",
     "resize": "Altezza della lavagna"
   },
   "database": {
