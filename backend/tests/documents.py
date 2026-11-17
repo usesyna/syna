@@ -70,7 +70,10 @@ def make_zip(files: dict[str, bytes | str], *, symlinks: dict[str, str] | None =
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, content in files.items():
-            archive.writestr(name, content.encode() if isinstance(content, str) else content)
+            # A fixed date: the same files make the same archive.
+            info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, content.encode() if isinstance(content, str) else content)
         for name, target in (symlinks or {}).items():
             info = zipfile.ZipInfo(name)
             info.create_system = 3
