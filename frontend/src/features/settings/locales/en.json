@@ -102,7 +102,9 @@
     "everyoneAdded": "Every member of the workspace is already listed here.",
     "addSubmit": "Add to project",
     "added": "{{name}} added to {{project}}",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "everyLevel": "every level",
+    "upTo": "up to {{level}}"
   },
   "access": {
     "title": "Access",
