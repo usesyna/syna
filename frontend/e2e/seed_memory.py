@@ -38,6 +38,12 @@ from syna.workspaces.models import Project
 JIRA = uuid.UUID("00000000-0000-4000-8000-00000000a001")
 GITHUB = uuid.UUID("00000000-0000-4000-8000-00000000a002")
 
+
+def connection(base: uuid.UUID, project: uuid.UUID) -> uuid.UUID:
+    """One connection per project, so that seeding another project imports its own copies."""
+    return uuid.uuid5(base, str(project))
+
+
 ISSUES = [
     (
         "ATL-142",
@@ -79,7 +85,7 @@ async def main(project_id: uuid.UUID) -> None:
         for index, (key, title, body) in enumerate(ISSUES):
             result = await service.upsert_source_item(
                 session,
-                connection_id=JIRA,
+                connection_id=connection(JIRA, project.id),
                 project_id=project.id,
                 level_rank=project.default_level_rank,
                 source_type="jira",
@@ -96,7 +102,7 @@ async def main(project_id: uuid.UUID) -> None:
             sources.append(result.item)
         pull = await service.upsert_source_item(
             session,
-            connection_id=GITHUB,
+            connection_id=connection(GITHUB, project.id),
             project_id=project.id,
             level_rank=project.default_level_rank,
             source_type="github",
