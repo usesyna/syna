@@ -3,7 +3,8 @@
  * whole app (backend: syna.realtime).
  *
  * Every frame is `{ type, seq, at, workspace_id, data }`. Durable events carry
- * a `seq`; the highest one seen is the cursor, sent back as `?cursor=` when the
+ * a `seq`, delivered in order; the last one seen is the cursor, an opaque value
+ * (never compared or computed with) sent back as `?cursor=` when the
  * stream reconnects so that the server replays what was missed. When it cannot
  * (the gap is too old or too long), `hello` says `resumed: false` and the
  * client emits `RESYNC`: whoever keeps state from events loads it again.
@@ -19,7 +20,8 @@
 
 export interface RealtimeFrame<T = unknown> {
   type: string
-  seq: number | null
+  /** Opaque: only ever stored and sent back. */
+  seq: string | number | null
   at: string | null
   workspace_id: string | null
   data: T
@@ -63,8 +65,8 @@ function defaultUrl(): string {
 
 export class RealtimeClient {
   status: RealtimeStatus = 'closed'
-  /** The highest `seq` received: where a reconnection resumes from. */
-  cursor: number | null = null
+  /** The last `seq` received, as given: where a reconnection resumes from. */
+  cursor: string | number | null = null
   userId: string | null = null
 
   private socket: WebSocket | null = null
@@ -139,7 +141,8 @@ export class RealtimeClient {
 
   private open(): void {
     const base = (this.options.url ?? defaultUrl)()
-    const url = this.cursor === null ? base : `${base}?cursor=${this.cursor}`
+    const url =
+      this.cursor === null ? base : `${base}?cursor=${encodeURIComponent(String(this.cursor))}`
     let socket: WebSocket
     try {
       socket = this.options.createSocket ? this.options.createSocket(url) : new WebSocket(url)
@@ -209,7 +212,7 @@ export class RealtimeClient {
       this.userId = data.user_id
       this.attempt = 0
       if (data.heartbeat_interval) this.heartbeatMs = data.heartbeat_interval * 1000
-      this.cursor = typeof frame.seq === 'number' ? frame.seq : this.cursor
+      this.cursor = frame.seq ?? this.cursor
       this.setStatus('open')
       this.emit(frame)
       if (reconnecting && !data.resumed) {
@@ -217,9 +220,8 @@ export class RealtimeClient {
       }
       return
     }
-    if (typeof frame.seq === 'number' && (this.cursor === null || frame.seq > this.cursor)) {
-      this.cursor = frame.seq
-    }
+    // Durable events and heartbeats arrive in order: the latest one is where to resume.
+    if (frame.seq !== null && frame.seq !== undefined) this.cursor = frame.seq
     if (frame.type === 'heartbeat' || frame.type === 'pong') return
     this.emit(frame)
   }
