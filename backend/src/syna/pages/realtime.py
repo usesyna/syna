@@ -62,7 +62,7 @@ from syna.config import get_settings
 from syna.db import SessionLocal
 from syna.events import Event
 from syna.pages import document, service
-from syna.pages.models import Page, PageKind
+from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
 from syna.workspaces.models import Role
 
 log = logging.getLogger(__name__)
@@ -413,7 +413,7 @@ class Room:
     async def persist(self, state: bytes, restored_from_id: uuid.UUID | None) -> int | None:
         """Write the document to the database; returns its new version, None when it is gone."""
         # Other kinds of page lay out their document on their own: nothing to derive yet.
-        text, snapshot = document.derive(self.doc) if self.kind is PageKind.DOC else ("", None)
+        text, snapshot = document.derive(self.doc) if self.kind in DOCUMENT_KINDS else ("", None)
         async with SessionLocal() as session:
             version = await service.store_content(
                 session,
