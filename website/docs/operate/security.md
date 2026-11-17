@@ -6,18 +6,18 @@ description: What the production stack already does to protect an instance, and 
 
 ## Checklist
 
-- Set a real `SYNA_SECRET_KEY` and keep a copy with your backups.
+- Set a real `SYNA_SECRET_KEY` and keep a copy apart from your backups, which never contain it.
 - Serve Syna over HTTPS: set `SYNA_DOMAIN`, or put it behind a proxy that terminates TLS and set `SYNA_PUBLIC_BASE_URL` to the https address.
-- Leave `SYNA_CORS_ORIGINS`, `SYNA_LLM_ALLOWED_HOSTS`, `SYNA_CONNECTOR_ALLOWED_HOSTS` and `SYNA_OIDC_ALLOWED_HOSTS` empty unless you need them, and list exact hosts when you do.
+- Leave `SYNA_CORS_ORIGINS`, `SYNA_LLM_ALLOWED_HOSTS`, `SYNA_CONNECTOR_ALLOWED_HOSTS`, `SYNA_OIDC_ALLOWED_HOSTS`, `SYNA_BOT_ALLOWED_HOSTS` and `SYNA_PUSH_SERVICE_HOSTS` empty unless you need them, and list exact hosts when you do.
 - Turn on two-step verification for the instance admin, and require it in company workspaces.
 - Decide whether public links are allowed at all (`SYNA_PUBLIC_LINKS_ENABLED`) and whether the agent server is on.
 - Back up the database, the file store and the secret key.
 
 ## The secret key
 
-`SYNA_SECRET_KEY` encrypts the secrets Syna stores: provider keys, connection credentials and identity provider secrets. The production containers refuse to start with an empty key or with the development default, and the API refuses the development default whenever `SYNA_PUBLIC_BASE_URL` is https.
+`SYNA_SECRET_KEY` encrypts the secrets Syna stores: model provider keys, connection credentials, single sign-on client secrets, members' two-step verification, public links, the secrets of bots' outgoing events and of incoming webhooks, and push subscription keys. The production containers refuse to start with an empty key or with the development default, and the API refuses the development default whenever `SYNA_PUBLIC_BASE_URL` is https.
 
-The key cannot be changed on an existing database: the API checks at startup that it can decrypt the stored secrets and stops if it cannot. Losing the key means entering every provider key and connection secret again.
+The key cannot be changed on an existing database: the API checks at startup that it can decrypt the stored secrets and stops if it cannot. Losing the key means none of these can be read again: provider keys and connection secrets must be entered again, and members' two-step verification, public links, bot and webhook secrets and push subscriptions are lost with it. A backup never contains the key: keep it apart, in a password manager.
 
 ## HTTPS, cookies and origins
 
@@ -44,9 +44,11 @@ Requests to destinations that someone chose (a workspace's model endpoint, a con
 | --- | --- |
 | `SYNA_LLM_ALLOWED_HOSTS` | Model servers that workspace admins may point at |
 | `SYNA_CONNECTOR_ALLOWED_HOSTS` | Sources on your network, such as an internal Jira or Git server |
-| `SYNA_OIDC_ALLOWED_HOSTS` | An identity provider on your network |
+| `SYNA_OIDC_ALLOWED_HOSTS` | An identity provider on your network (its issuer still needs https) |
+| `SYNA_BOT_ALLOWED_HOSTS` | Addresses on this machine or your network where bots receive their events |
+| `SYNA_PUSH_SERVICE_HOSTS` | Push services besides those of the major browsers (host names, or suffixes starting with a dot); listed names may be on a private network |
 
-Plain http is accepted only for listed hosts. The Git connector never uses the environment's proxy; `SYNA_CONNECTOR_GIT_PROXY` gives it one, which then becomes responsible for refusing internal destinations.
+Plain http is accepted only for listed hosts, except for identity providers and the Git connector, which always need https. The Git connector never uses the environment's proxy; `SYNA_CONNECTOR_GIT_PROXY` gives it one, which then becomes responsible for refusing internal destinations.
 
 ## Accounts and tokens
 
@@ -57,7 +59,7 @@ Plain http is accepted only for listed hosts. The Git connector never uses the e
 ## Features you can switch off
 
 - **Public links.** `SYNA_PUBLIC_LINKS_ENABLED=false` forbids them on the whole instance and makes every existing link unavailable. Otherwise each workspace decides, and company workspaces start with them off. See [Public links](../admin/public-links.md).
-- **The agent server.** The instance setting `mcp_enabled` turns `/mcp` off for everyone. When it is on, each token may send `SYNA_MCP_RATE_LIMIT_PER_MINUTE` requests a minute (120 by default).
+- **The agent server.** The instance setting `mcp_enabled` turns `/mcp` off for everyone. An instance admin changes it with `PATCH /api/v1/instance/settings` (recorded as `instance.change_settings`), or turns it back on from the **Connect an agent** page, which offers it to instance admins while it is off. When it is on, each token may send `SYNA_MCP_RATE_LIMIT_PER_MINUTE` requests a minute (120 by default).
 - **Sending content to a model.** Each workspace sets an external processing ceiling, or uses no model at all. See [What leaves the instance](../concepts/what-leaves.md).
 
 ## Untrusted input
