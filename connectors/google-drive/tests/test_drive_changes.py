@@ -116,31 +116,86 @@ async def test_a_folder_whose_content_changed_is_not_walked_again():
     assert paths(source, "/files") == []
 
 
-async def test_a_trashed_folder_removes_everything_below_it():
-    source, position = handbook()
-    changes(source, "t1", [changed(folder(POLICIES, "Policies", trashed=True))])
-    children(
-        source,
-        POLICIES,
-        [folder("1Sub0000000", "Sub", POLICIES), file("1Leave", "Leave", parent=POLICIES)],
-        trashed=True,
+SUB = "1Sub0000000"
+DEEP = "1Deep000000"
+
+
+def nested():
+    """Handbook / Policies / Sub / Deep, known from the cursor, and Other beside Policies."""
+    source = drive()
+    position = cursor(
+        {SUB: POLICIES, DEEP: SUB},
+        **{POLICIES: _digest(POLICIES_FOLDER), SUB: "s", DEEP: "d", "1Other00000": "o"},
     )
-    children(source, "1Sub0000000", [file("1Deep", "Deep", parent="1Sub0000000")], trashed=True)
+    return source, position
+
+
+async def test_a_trashed_folder_removes_everything_below_it_without_listing_it():
+    source, position = nested()
+    changes(source, "t1", [changed(folder(POLICIES, "Policies", trashed=True))])
     result = await connect(source).pull(position)
-    assert result.deletes == ["1Leave", "1Deep"]
-    assert POLICIES not in result.cursor["folders"]
-    assert "1Sub0000000" not in result.cursor["folders"]
+    # The files name their folder as their parent: deleting the folders removes them.
+    assert result.deletes == [POLICIES, SUB, DEEP]
+    assert set(result.cursor["folders"]) == {ROOT, "1Other00000"}
+    assert result.cursor["parents"] == {"1Other00000": ROOT}
+    assert paths(source, "/files") == []
 
 
 async def test_a_folder_moved_out_of_scope_removes_everything_below_it():
-    source, position = handbook()
+    source, position = nested()
     source.add(
         "GET", f"{DRIVE}/files/{MY_DRIVE_ROOT}", json={"id": MY_DRIVE_ROOT, "name": "My Drive"}
     )
     changes(source, "t1", [changed(folder(POLICIES, "Policies", MY_DRIVE_ROOT))])
-    children(source, POLICIES, [file("1Leave", "Leave", parent=POLICIES)], trashed=True)
     result = await connect(source).pull(position)
-    assert result.deletes == ["1Leave"]
+    assert result.deletes == [POLICIES, SUB, DEEP]
+
+
+async def test_a_folder_that_can_no_longer_be_seen_removes_everything_below_it():
+    source, position = nested()
+    changes(source, "t1", [removed(SUB)])
+    result = await connect(source).pull(position)
+    assert result.deletes == [SUB, DEEP]
+    assert set(result.cursor["folders"]) == {ROOT, POLICIES, "1Other00000"}
+
+
+async def test_files_name_their_folder_as_their_parent():
+    source, position = handbook()
+    source.add("GET", f"{DRIVE}/files/{POLICIES}", json=POLICIES_FOLDER)
+    changes(source, "t1", [changed(file("1Doc", "Leave", parent=POLICIES))])
+    export(source, "1Doc", "# Leave")
+    (item,) = (await connect(source).pull(position)).upserts
+    assert item.parent_external_id == POLICIES
+
+
+async def test_folders_walked_again_are_given_their_parent():
+    source, position = handbook()
+    changes(source, "t1", [changed(folder("1Arrived000", "Arrived", POLICIES))])
+    source.add("GET", f"{DRIVE}/files/{POLICIES}", json=POLICIES_FOLDER)
+    children(source, "1Arrived000", [folder("1Inner00000", "Inner", "1Arrived000")])
+    children(source, "1Inner00000", [])
+    result = await connect(source).pull(position)
+    assert result.cursor["parents"] == {
+        POLICIES: ROOT,
+        "1Arrived000": POLICIES,
+        "1Inner00000": "1Arrived000",
+    }
+
+
+async def test_a_cursor_without_parents_walks_the_folders_again_to_record_them():
+    source, position = handbook()
+    del position["parents"]
+    children(source, ROOT, [POLICIES_FOLDER, file("1Welcome", "Welcome")])
+    children(source, POLICIES, [file("1Leave", "Leave", parent=POLICIES)])
+    export(source, "1Welcome", "hi")
+    export(source, "1Leave", "leave")
+    changes(source, "t1", [])
+    result = await connect(source).pull(position)
+    parents = {item.external_id: item.parent_external_id for item in result.upserts}
+    assert parents == {"1Welcome": ROOT, "1Leave": POLICIES}
+    assert result.cursor["parents"] == {POLICIES: ROOT}
+    # The change log goes on from where it was.
+    assert paths(source, "/changes/startPageToken") == []
 
 
 async def test_an_unknown_folder_outside_the_scope_is_ignored():
@@ -197,4 +252,5 @@ async def test_a_removed_folder_is_forgotten():
     result = await connect(source).pull(position)
     assert result.deletes == [POLICIES]
     assert POLICIES not in result.cursor["folders"]
+    assert POLICIES not in result.cursor["parents"]
     assert not any(isinstance(event, ItemUpsert) for event in result.events)

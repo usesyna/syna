@@ -153,6 +153,8 @@ def file_item(file: dict[str, Any], location: Location, content: Content) -> Ite
         ),
         created_at=file.get("createdTime"),
         updated_at=file.get("modifiedTime"),
+        # Removing the folder removes the file (see the connector).
+        parent_external_id=next(iter(file.get("parents") or []), None),
         restricted=location.restricted,
         metadata=metadata,
     )
