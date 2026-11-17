@@ -17,12 +17,14 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, llm, permissions
 from syna.automations import living
 from syna.automations.models import (
+    AutomationModelUsage,
     AutomationOutboundWrite,
     AutomationPageBlock,
     AutomationRule,
@@ -46,6 +48,7 @@ from syna.automations.schemas import (
 from syna.connections import service as connections
 from syna.connections.errors import ConnectionFailure
 from syna.connections.models import Connection, ConnectionState
+from syna.db import SessionLocal
 from syna.errors import ApiError
 from syna.llm.pricing import estimate_cost
 from syna.memory import service as memory
@@ -94,6 +97,8 @@ class RunContext:
     ceiling: int | None
     model_ready: bool
     budget_left: int
+    # The daily number of model calls of the workspace (``engine.DAILY_MODEL_CALLS``).
+    budget_limit: int
     dry_run: bool = False
     # Who asked for a dry run: they see its preview, so it holds only what they can read too.
     caller: Principal | None = None
@@ -192,25 +197,77 @@ def _labels_schema(labels: list[str]) -> dict[str, Any]:
     )
 
 
+async def model_calls_today(session: AsyncSession, workspace_id: uuid.UUID) -> int:
+    used = await session.scalar(
+        select(AutomationModelUsage.calls).where(
+            AutomationModelUsage.workspace_id == workspace_id,
+            AutomationModelUsage.day == datetime.now(UTC).date(),
+        )
+    )
+    return used or 0
+
+
+async def reserve_model_call(workspace_id: uuid.UUID, limit: int) -> bool:
+    """Count one model call of the workspace today, unless that exceeds ``limit``.
+
+    In a transaction of its own, committed at once: concurrent runs and dry
+    runs each take their own call, whatever becomes of their own transaction.
+    """
+    if limit <= 0:
+        return False
+    usage = insert(AutomationModelUsage).values(
+        workspace_id=workspace_id, day=datetime.now(UTC).date(), calls=1
+    )
+    async with SessionLocal() as session:
+        reserved = await session.scalar(
+            usage.on_conflict_do_update(
+                index_elements=["workspace_id", "day"],
+                set_={"calls": AutomationModelUsage.calls + 1},
+                where=AutomationModelUsage.calls < limit,
+            ).returning(AutomationModelUsage.calls)
+        )
+        await session.commit()
+    return reserved is not None
+
+
+async def release_model_call(workspace_id: uuid.UUID) -> None:
+    async with SessionLocal() as session:
+        await session.execute(
+            update(AutomationModelUsage)
+            .where(
+                AutomationModelUsage.workspace_id == workspace_id,
+                AutomationModelUsage.day == datetime.now(UTC).date(),
+                AutomationModelUsage.calls > 0,
+            )
+            .values(calls=AutomationModelUsage.calls - 1)
+        )
+        await session.commit()
+
+
 async def ask(
     ctx: RunContext, *, feature: str, task: str, sources: list[Source], schema: dict[str, Any]
 ) -> dict[str, Any] | None:
     """One model call on ``sources``; the parsed JSON, or None when it is not an object."""
-    if ctx.model_calls >= ctx.budget_left:
+    if not await reserve_model_call(ctx.workspace.id, ctx.budget_limit):
         raise BudgetExhausted()
     per_source = max(2_000, min(MAX_SOURCE_CHARS, MAX_SOURCES_CHARS // max(len(sources), 1)))
     prompt = "\n\n".join([task, *(_source_block(source, per_source) for source in sources)])
-    completion = await llm.complete(
-        [llm.Message("user", prompt)],
-        feature=feature,
-        max_level_rank=max((source.level_rank for source in sources), default=0),
-        workspace_id=ctx.workspace.id,
-        user_id=ctx.rule.owner_id,
-        slot="fast",
-        system=SYSTEM,
-        max_tokens=4_000,
-        json_schema=schema,
-    )
+    try:
+        completion = await llm.complete(
+            [llm.Message("user", prompt)],
+            feature=feature,
+            max_level_rank=max((source.level_rank for source in sources), default=0),
+            workspace_id=ctx.workspace.id,
+            user_id=ctx.rule.owner_id,
+            slot="fast",
+            system=SYSTEM,
+            max_tokens=4_000,
+            json_schema=schema,
+        )
+    except llm.LlmError:
+        # Refused or failed before an answer: the call is given back.
+        await release_model_call(ctx.workspace.id)
+        raise
     ctx.usage(completion)
     return completion.data if isinstance(completion.data, dict) else None
 

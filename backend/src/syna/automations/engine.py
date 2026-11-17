@@ -171,16 +171,6 @@ async def pause(session: AsyncSession, rule: AutomationRule, code: str, reason: 
     )
 
 
-async def model_calls_today(session: AsyncSession, workspace_id: uuid.UUID) -> int:
-    used = await session.scalar(
-        select(func.coalesce(func.sum(AutomationRun.model_calls), 0)).where(
-            AutomationRun.workspace_id == workspace_id,
-            AutomationRun.created_at > func.now() - timedelta(days=1),
-        )
-    )
-    return int(used or 0)
-
-
 async def _rate_limited(session: AsyncSession, rule: AutomationRule) -> bool:
     per_rule = await session.scalar(
         select(func.count()).where(
@@ -401,7 +391,7 @@ async def _context(
     ready: bool,
     dry_run: bool,
 ) -> RunContext:
-    budget = DAILY_MODEL_CALLS - await model_calls_today(session, workspace.id)
+    budget = DAILY_MODEL_CALLS - await actions.model_calls_today(session, workspace.id)
     return RunContext(
         session=session,
         rule=rule,
@@ -411,6 +401,7 @@ async def _context(
         ceiling=get_settings(workspace).external_processing_max_rank,
         model_ready=ready,
         budget_left=max(budget, 0),
+        budget_limit=DAILY_MODEL_CALLS,
         dry_run=dry_run,
     )
 

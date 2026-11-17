@@ -863,6 +863,38 @@ async def test_the_daily_budget_of_model_calls_stops_runs(
     assert len(model.bodies) == 1
 
 
+async def test_dry_runs_and_runs_share_the_daily_budget(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engine, "DAILY_MODEL_CALLS", 2)
+    await only_defaults(world.acme)
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Summaries",
+        project_id=world.general,
+        trigger={"type": "manual"},
+        action={"type": "summarise", "min_chars": 10},
+    )
+    item = await note(db, world.admin, world.general, "Plan", LONG)
+    await db.commit()
+    url = f"/automation-rules/{rule['id']}/dry-run"
+
+    statuses = []
+    for _ in range(3):
+        tried = await world.admin.client.post(url, json={"item_id": str(item.id)})
+        assert tried.status_code == 200, tried.text
+        statuses.append(tried.json()["status"])
+    assert statuses == ["would_write", "would_write", "skipped"]
+    assert len(model.bodies) == 2
+
+    await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    [run] = await runs_of(rule["id"])
+    assert run.skipped == {"budget": 1}
+    assert len(model.bodies) == 2
+
+
 async def test_rate_limited_runs_are_put_back_for_later(
     world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

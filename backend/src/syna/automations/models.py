@@ -2,12 +2,13 @@
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -166,3 +167,18 @@ class AutomationOutboundWrite(Base):
         ForeignKey("connections.id", ondelete="CASCADE")
     )
     url: Mapped[str] = mapped_column(Text)
+
+
+class AutomationModelUsage(Base):
+    """The model calls of a workspace's automations on one day (UTC), dry runs included.
+
+    Each call is reserved here before it is made, in a transaction of its own,
+    so concurrent runs cannot spend the same allowance twice.
+    """
+
+    __tablename__ = "automation_model_usage"
+    __table_args__ = (UniqueConstraint("workspace_id", "day"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    day: Mapped[date] = mapped_column(Date)
+    calls: Mapped[int] = mapped_column(Integer, server_default=text("0"))
