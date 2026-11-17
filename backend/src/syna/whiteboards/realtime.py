@@ -58,6 +58,7 @@ class WhiteboardRoom(Room):
             # What another process stored since this room last did is kept, as for pages.
             if await self.merge_stored(session):
                 state = self.doc.get_update()
+            self.within_limit(state)
             text, snapshot = document.derive(self.doc)
             version = await service.store_content(
                 session,
@@ -97,26 +98,30 @@ class WhiteboardRoomManager(realtime.RoomManager):
         Raises `VersionConflict` when the content is no longer at ``base_version``,
         which includes edits made by connected editors in the meantime and what
         another process stored, and `SceneTooLarge` when the scene would not fit
-        in a document.
+        in a document, or would make the document of the room exceed its limit.
         """
         scratch: Doc = Doc()
         document.replace_scene(scratch, elements, files)
         if len(scratch.get_update()) > get_settings().realtime_max_document_bytes:
             raise SceneTooLarge
         async with self.open(whiteboard_id) as room, room.lock:
-            # Until nothing is pending: an edit can arrive while the previous ones are stored.
-            while room.dirty:
-                await room.store()
-            # The row stays locked from the check of the version until the scene is stored.
-            async with SessionLocal() as session:
-                await room.merge_stored(session)
-                if room.version != base_version:
-                    raise realtime.VersionConflict(room.version)
-                document.replace_scene(room.doc, elements, files)
-                room.size = len(room.doc.get_update())
-                room.last_editor_id = editor_id
-                room.dirty = True
-                version = await room.store(session=session)
+            try:
+                # Until nothing is pending: an edit can arrive while the previous ones are
+                # stored.
+                while room.dirty:
+                    await room.store()
+                # The row stays locked from the check of the version until the scene is
+                # stored.
+                async with SessionLocal() as session:
+                    await room.merge_stored(session)
+                    if room.version != base_version:
+                        raise realtime.VersionConflict(room.version)
+                    room.apply_measured(lambda doc: document.replace_scene(doc, elements, files))
+                    room.last_editor_id = editor_id
+                    room.dirty = True
+                    version = await room.store(session=session)
+            except realtime.DocumentTooLarge:
+                raise SceneTooLarge from None
         await realtime.announce_stored(whiteboard_id)
         return version
 

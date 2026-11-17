@@ -33,7 +33,7 @@ import logging
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import Any
+from typing import Any, NoReturn
 
 import psycopg
 from fastapi import WebSocket, status
@@ -433,7 +433,7 @@ class Room:
         try:
             async with self.lock:
                 await self.store()
-        except PageGone:
+        except (PageGone, DocumentTooLarge):
             pass
         except (SQLAlchemyError, OSError):
             log.exception("Could not store page %s; trying again", self.page_id)
@@ -454,6 +454,9 @@ class Room:
         self.dirty = False
         try:
             version = await self.persist(self.doc.get_update(), restored_from_id, session)
+        except DocumentTooLarge:
+            # What could not be stored is dropped with the room (see `_overflow`).
+            raise
         except BaseException:
             self.dirty = True
             raise
@@ -481,6 +484,13 @@ class Room:
         row = await self._stored(session)
         if row is None or row.version == self.version or not row.state:
             return False
+        # Measured on a copy first: the edits of this room merged with what is stored
+        # elsewhere may exceed the limit, and are then neither applied nor sent.
+        merged = document.load(self.doc.get_update())
+        merged.apply_update(row.state)
+        size = len(merged.get_update())
+        if size > get_settings().realtime_max_document_bytes:
+            self._overflow()
         # The other process may have changed who reads the page before it stored this:
         # every client is held until its access is checked again.
         self.recheck()
@@ -489,7 +499,47 @@ class Room:
         # The merge brings only what is stored already: it leaves nothing new to store.
         self.dirty = dirty
         self.version = row.version
+        self.size = size
         return True
+
+    def apply_measured(self, change: Callable[[Doc], bool | None]) -> bool:
+        """Make a change from the server, measured on a copy first, so that the document of
+        connected editors stays within the limit their own updates are held to.
+
+        ``change`` returns False when it changed nothing. Raises `DocumentTooLarge`, with
+        nothing applied, when the change would exceed the limit.
+        """
+        draft = document.load(self.doc.get_update())
+        if change(draft) is False:
+            return False
+        update = draft.get_update(self.doc.get_state())
+        try:
+            self.check_document_size(update)
+        except UpdateRejected as rejected:
+            raise DocumentTooLarge(rejected.reason) from None
+        self.doc.apply_update(update)
+        return True
+
+    def within_limit(self, state: bytes) -> None:
+        """The last check before a document is stored: never one over the limit."""
+        if len(state) > get_settings().realtime_max_document_bytes:
+            self._overflow()
+
+    def _overflow(self) -> NoReturn:
+        """Give up the edits of this room that would make the document too large.
+
+        Its clients are disconnected and the room is dropped without storing them:
+        the next one opened loads what is stored. Raises `DocumentTooLarge`.
+        """
+        limit = get_settings().realtime_max_document_bytes
+        log.warning(
+            "Page %s would exceed %s bytes: its unsaved edits are dropped", self.page_id, limit
+        )
+        self.dirty = False
+        self.disconnect(CLOSE_TOO_LARGE)
+        if self.manager._rooms.get(self.page_id) is self:
+            del self.manager._rooms[self.page_id]
+        raise DocumentTooLarge(f"Document too large: the limit is {limit} bytes")
 
     async def persist(
         self,
@@ -509,6 +559,7 @@ class Room:
                     state = self.doc.get_update()
             # What a guard put back is stored now: it leaves nothing new to store.
             self.dirty = dirty
+            self.within_limit(state)
             # Other kinds of page lay out their document on their own: nothing to derive yet.
             text, snapshot = (
                 document.derive(self.doc) if self.kind in DOCUMENT_KINDS else ("", None)
@@ -659,17 +710,8 @@ class RoomManager:
                 await room.merge_stored(session)
                 if base_version is not None and room.version != base_version:
                     raise VersionConflict(room.version)
-                # The change is made on a copy and measured, so that the document of
-                # connected editors stays within the limit their own updates are held to.
-                draft = document.load(room.doc.get_update())
-                if not change(draft):
+                if not room.apply_measured(change):
                     return room.version
-                update = draft.get_update(room.doc.get_state())
-                try:
-                    room.check_document_size(update)
-                except UpdateRejected as rejected:
-                    raise DocumentTooLarge(rejected.reason) from None
-                room.doc.apply_update(update)
                 if editor_id is not None:
                     room.last_editor_id = editor_id
                 room.dirty = True
@@ -699,12 +741,13 @@ class RoomManager:
 
         The change reaches connected editors as an ordinary edit. What the page
         held is kept as a revision first, and the result is kept as a new one.
+        Raises `DocumentTooLarge` as :meth:`write` does.
         """
         content = document.to_json(document.load(state))
         async with self.open(page_id) as room, room.lock:
             while room.dirty:
                 await room.store()
-            document.replace_content(room.doc, content)
+            room.apply_measured(lambda doc: document.replace_content(doc, content))
             room.last_editor_id = editor_id
             return await room.store(restored_from_id=revision_id)
 
@@ -714,7 +757,8 @@ class RoomManager:
         if room is None:
             return
         async with room.lock, SessionLocal() as session:
-            await room.merge_stored(session)
+            with contextlib.suppress(DocumentTooLarge):
+                await room.merge_stored(session)
 
     def listen(self) -> None:
         """Pull what other processes announce (see :func:`announce_stored`) and check the

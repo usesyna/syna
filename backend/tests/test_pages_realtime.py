@@ -1202,3 +1202,43 @@ async def test_a_change_of_access_made_elsewhere_reaches_the_rooms_here(
     )
     assert lowered.status_code == 200, lowered.text
     assert await on_internal.closed() == 4403
+
+
+async def test_what_another_process_stored_counts_toward_the_limit_of_the_room_here(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "realtime_max_document_bytes", 4000)
+    page = await create(world.owner, world.general, "Shared")
+    page_id = uuid.UUID(page["id"])
+
+    # The page is open here, its room still small, while another process fills it.
+    async with rooms.open(page_id):
+        await realtime.RoomManager().write(page_id, appended("x" * 2500))
+        with pytest.raises(realtime.DocumentTooLarge):
+            await rooms.write(page_id, appended("y" * 2000))
+
+    state = await db.scalar(select(Page.state).where(Page.id == page_id))
+    assert len(state) <= 4000
+
+
+async def test_edits_here_that_overflow_with_what_another_process_stored_are_not_kept(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "realtime_max_document_bytes", 4000)
+    page = await create(world.owner, world.general, "Shared")
+    page_id = uuid.UUID(page["id"])
+
+    async with rooms.open(page_id) as room:
+        # An edit not stored yet here, while another process fills the stored document.
+        room.apply_measured(appended("y" * 2000))
+        room.dirty = True
+        await realtime.RoomManager().write(page_id, appended("x" * 2500))
+        await rooms.pull(page_id)
+
+        # Neither applied nor sent here: the room is dropped with what it could not store.
+        assert "x" * 2500 not in document.plain_text(room.doc)
+        assert page_id not in rooms.open_pages
+
+    state = await db.scalar(select(Page.state).where(Page.id == page_id))
+    assert len(state) <= 4000
+    assert document.plain_text(document.load(state)) == "x" * 2500
