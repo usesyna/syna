@@ -5736,8 +5736,9 @@ export interface paths {
     }
     /**
      * List Workspace Audit Events
-     * @description The audit log of the workspace, newest first. The events about a conversation are
-     *     listed only for who can read it.
+     * @description The audit log of the workspace, newest first. The events about a conversation, or
+     *     about or referring to content the reader cannot read, are listed only for who can read
+     *     it.
      */
     get: operations['list_workspace_audit_events']
     put?: never
@@ -6319,8 +6320,7 @@ export interface paths {
      * Create Invite
      * @description Invite an email to the workspace. The response carries the invitation link, shown once.
      *
-     *     Inviting an admin or owner, above the lowest clearance or into projects needs a
-     *     browser session.
+     *     Any invitation adds a reader of the workspace, so it needs a browser session.
      */
     post: operations['create_invite']
     delete?: never
@@ -6380,8 +6380,7 @@ export interface paths {
      * @description Replace the link of a pending invite, for example when it was lost.
      *
      *     The previous link stops working; the new one is shown once and the invite
-     *     gets a new expiry. A new link of an invite beyond the minimum needs a
-     *     browser session, like creating it.
+     *     gets a new expiry. It needs a browser session, like creating it.
      */
     post: operations['regenerate_invite_link']
     delete?: never
