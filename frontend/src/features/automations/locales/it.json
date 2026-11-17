@@ -275,7 +275,9 @@
     "nextRun": "Prossima esecuzione",
     "page": "Pagina",
     "openPage": "Apri la pagina",
-    "runsAsYou": "legge solo ciò che puoi leggere tu, verificato a ogni esecuzione."
+    "runsAsYou": "legge solo ciò che puoi leggere tu, verificato a ogni esecuzione.",
+    "timeZone": "Fuso orario",
+    "timeZoneHelp": "{{zone}}, il fuso orario del workspace: gli orari sono letti in questo fuso."
   },
   "history": {
     "title": "Storico delle esecuzioni",
@@ -287,8 +289,8 @@
       "skipped": "Saltate",
       "failed": "Non riuscite"
     },
-    "none": "Ancora nessuna esecuzione. Compaiono qui appena la regola parte.",
-    "noneMatching": "Nessuna esecuzione recente con questo esito.",
+    "none": "Ancora nessuna esecuzione che tu possa vedere. Compaiono qui appena la regola gira.",
+    "noneMatching": "Nessuna esecuzione con questo esito.",
     "more": "Mostra esecuzioni precedenti",
     "status": {
       "running": "In corso",
@@ -304,7 +306,8 @@
     },
     "counts": "Letti {{read}} · scritti {{written}}",
     "modelCalls_one": "{{count}} chiamata al modello",
-    "modelCalls_other": "{{count}} chiamate al modello"
+    "modelCalls_other": "{{count}} chiamate al modello",
+    "unchanged": "Invariata"
   },
   "skipped": {
     "confidentiality_one": "{{count}} elemento è sopra il livello che si può inviare a un fornitore di modelli",
@@ -332,7 +335,13 @@
     "outside_page_scope_one": "{{count}} fonte esclusa: non tutti i lettori della pagina possono aprirla",
     "outside_page_scope_other": "{{count}} fonti escluse: non tutti i lettori della pagina possono aprirle",
     "other_one": "{{count}} saltato ({{reason}})",
-    "other_other": "{{count}} saltati ({{reason}})"
+    "other_other": "{{count}} saltati ({{reason}})",
+    "duplicateDelivered_one": "{{count}} elemento era già stato consegnato",
+    "duplicateDelivered_other": "{{count}} elementi erano già stati consegnati",
+    "connection_paused_one": "La connessione è in pausa",
+    "connection_paused_other": "La connessione è in pausa ({{count}})",
+    "channel_unavailable_one": "Il canale è archiviato, non esiste più o è fuori dalla tua portata",
+    "channel_unavailable_other": "Il canale è archiviato, non esiste più o è fuori dalla tua portata ({{count}})"
   },
   "editor": {
     "newTitle": "Nuova regola",
@@ -428,8 +437,7 @@
       "day": "Giorno",
       "time": "Ora",
       "next": "Prossime esecuzioni",
-      "zone": "Nel fuso orario del workspace, {{zone}}.",
-      "zoneUnknown": "Mostrate in {{zone}}, il tuo fuso orario: la regola segue il fuso del workspace, che vedono solo gli admin."
+      "zone": "Nel fuso orario del workspace, {{zone}}."
     },
     "conditions": {
       "none": "Agisce su ogni elemento che la fa partire. Aggiungi una condizione per restringere.",
@@ -566,7 +574,8 @@
     "honest": "Usa solo fonti che ogni lettore di questa pagina può aprire: allo stesso livello della pagina o più basso, in questo progetto o in progetti aperti a tutto il workspace, mai conversazioni private.",
     "add": "Aggiungi blocco",
     "addedWaiting": "Blocco vivo aggiunto",
-    "addedWaitingHelp": "Si riempirà quando sarà configurato un modello per le automazioni."
+    "addedWaitingHelp": "Si riempirà quando sarà configurato un modello per le automazioni.",
+    "placeGone": "Il punto scelto non è ancora nella pagina salvata. Aspetta un momento e riprova, oppure scegli un altro punto."
   },
   "pickers": {
     "results": "Risultati",
@@ -578,8 +587,7 @@
     "clear": "Togli"
   },
   "test": {
-    "copyName": "Prova di {{name}}",
-    "title": "Prova questa regola",
+    "title": "Provala",
     "leadItem": "Guarda cosa scriverebbe su un elemento vero. Non viene salvato nulla.",
     "leadPage": "Guarda cosa scriverebbe adesso. Non viene salvato nulla.",
     "chosen": "Elemento su cui provarla",
@@ -608,7 +616,8 @@
       "notify": "Invierebbe un avviso",
       "connection_action": "Invierebbe questo allo strumento collegato",
       "living_block": "Scriverebbe"
-    }
+    },
+    "unchanged": "Scriverebbe ciò che c'è già, quindi non cambierebbe nulla."
   },
   "palette": {
     "group": "Automazioni",
@@ -645,7 +654,12 @@
     "untitledSource": "Fonte senza titolo",
     "restricted": "Una fonte che non puoi aprire",
     "removed": "Una fonte eliminata",
-    "checked": "Controllato {{time}}"
+    "checked": "Controllato {{time}}",
+    "waitingRefresh": "Questo blocco attende di essere aggiornato.",
+    "refreshNow": "Aggiorna",
+    "failed": "L'ultimo aggiornamento non è riuscito. Quello che vedi risale a prima.",
+    "tryAgain": "Riprova",
+    "off": "La sua regola è disattivata, quindi questo blocco non viene aggiornato."
   },
   "results": {
     "summary": "Riassunto",
@@ -656,5 +670,16 @@
     "labels": "le etichette che scegli",
     "people": "le persone che scegli",
     "connection": "esegui un'azione in uno strumento collegato"
+  },
+  "matches": {
+    "none": "Nessuno degli ultimi elementi corrisponde ancora. Allarga una condizione, o controlla le altre.",
+    "count_one": "1 degli ultimi elementi corrisponderebbe",
+    "count_other": "{{count}} degli ultimi elementi corrisponderebbero",
+    "atLeast_one": "Almeno {{count}} degli ultimi elementi corrisponderebbe",
+    "atLeast_other": "Almeno {{count}} degli ultimi elementi corrisponderebbero",
+    "list": "Esempi di elementi su cui agirebbe",
+    "more_one": "e altri {{count}}",
+    "more_other": "e altri {{count}}",
+    "note": "Sono elencati solo gli elementi che tu e chi possiede la regola potete leggere."
   }
 }

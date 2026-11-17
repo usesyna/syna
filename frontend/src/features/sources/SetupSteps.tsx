@@ -33,6 +33,7 @@ import {
 import type { Connection, Connector, SetupStep } from './api'
 import { guideOf, irrelevantFields } from './connectors'
 import { Guide, WebhookHelper } from './Guide'
+import { useSay } from './codes'
 import { HealthLabel, ProblemNote, TargetLine, useConnectorName } from './parts'
 import { sourcePaths } from './paths'
 import { SchemaForm, SecretForm, missingSecrets, secretPayload } from './SchemaForm'
@@ -241,6 +242,7 @@ export function ConnectStep({
 
 function CheckResult({ step, stale }: { step: SetupStep; stale: boolean }) {
   const { t } = useTranslation('sources')
+  const say = useSay()
   if (step.ok) {
     return (
       <div
@@ -253,13 +255,24 @@ function CheckResult({ step, stale }: { step: SetupStep; stale: boolean }) {
           <CircleCheck aria-hidden className={cn(iconSm, 'mt-0.5')} />
           {stale ? t('connect.stale') : t('connect.ok')}
         </p>
-        {step.message ? <p className="pl-5.5 text-fg-muted">{step.message}</p> : null}
+        {step.message ? (
+          <p className="pl-5.5 text-fg-muted">
+            {say(step.message_code, step.params, step.message)}
+          </p>
+        ) : null}
       </div>
     )
   }
   return (
     <ProblemNote
-      problem={{ code: step.code ?? 'check_failed', message: step.message, fix: step.fix }}
+      problem={{
+        code: step.code ?? 'check_failed',
+        message: step.message,
+        fix: step.fix,
+        message_code: step.message_code,
+        fix_code: step.fix_code,
+        params: step.params,
+      }}
     >
       <span className="text-xs text-fg-muted">{t('connect.correct')}</span>
     </ProblemNote>
@@ -381,6 +394,9 @@ export function ChooseStep({
                 code: discovery.data.code ?? 'source_error',
                 message: discovery.data.message,
                 fix: discovery.data.fix,
+                message_code: discovery.data.message_code,
+                fix_code: discovery.data.fix_code,
+                params: discovery.data.params,
               }}
             />
           ) : (

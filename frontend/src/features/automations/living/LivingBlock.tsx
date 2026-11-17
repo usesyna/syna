@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
 import { isAdminRole } from '@/api/hooks'
-import { IconButton } from '@/components/ui/Button'
+import { Button, IconButton } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useReferences } from '@/features/pages/editor/references'
 import { useNow } from '@/features/sources/parts'
@@ -35,6 +35,21 @@ import './living.css'
 const STATUSES = ['pending', 'ready', 'empty'] as const
 type Status = (typeof STATUSES)[number]
 
+/**
+ * What the document says of the block (written by the server, translated here):
+ * preparing (waiting for its first answer), pending (emptied: its sources or its
+ * page changed audience, waiting for a refresh), ready, empty, or failed (the
+ * last refresh failed; what is shown is from before). Blocks written before the
+ * attribute existed have none: their status stands in.
+ */
+const STATES = ['', 'preparing', 'pending', 'ready', 'empty', 'failed'] as const
+type State = (typeof STATES)[number]
+
+export function blockPhase(state: State, status: Status): Exclude<State, ''> {
+  if (state) return state
+  return status === 'pending' ? 'preparing' : status
+}
+
 /** Polls while the first run is on its way, then waits for changes to arrive live. */
 const PENDING_POLL = 3_000
 /** A first write that went to a copy moved elsewhere is asked for again after this. */
@@ -50,6 +65,7 @@ export const livingBlockSpec = createReactBlockSpec(
       updatedAt: { default: '' },
       sources: { default: '[]' },
       status: { default: 'pending' as Status, values: STATUSES },
+      state: { default: '' as State, values: STATES },
       contentHash: { default: '' },
     },
     content: 'none',
@@ -62,6 +78,7 @@ export const livingBlockSpec = createReactBlockSpec(
           updatedAt={block.props.updatedAt}
           sources={block.props.sources}
           status={block.props.status}
+          state={block.props.state}
         />
       )
     },
@@ -83,11 +100,13 @@ function LivingBlockView({
   updatedAt,
   sources,
   status,
+  state,
 }: {
   ruleId: string
   updatedAt: string
   sources: string
   status: Status
+  state: State
 }) {
   const { t, i18n } = useTranslation('automations')
   const references = useReferences()
@@ -109,6 +128,7 @@ function LivingBlockView({
     // An empty mark waits for any write made after the request.
     (asked.from === updatedAt || (asked.from === '' && (Date.parse(updatedAt) || 0) < asked.at))
 
+  const phase = blockPhase(state, status)
   useEffect(() => {
     if (status !== 'pending' || !canEdit) return
     const timer = setInterval(() => void refetch(), PENDING_POLL)
@@ -119,13 +139,13 @@ function LivingBlockView({
   const generatedAt = info?.generated_at
   const healed = ui.healed
   useEffect(() => {
-    if (status !== 'pending' || !canEdit || !generatedAt || healed) return
+    if (phase !== 'preparing' || !canEdit || !generatedAt || healed) return
     const timer = setTimeout(() => {
       setUi({ healed: true })
       runRule(ruleId)
     }, LOST_WRITE_MS)
     return () => clearTimeout(timer)
-  }, [status, canEdit, generatedAt, healed, ruleId, runRule, setUi])
+  }, [phase, canEdit, generatedAt, healed, ruleId, runRule, setUi])
 
   // The block knows the titles of what it cites: its chips show them at once.
   const remember = references?.remember
@@ -160,13 +180,16 @@ function LivingBlockView({
   const title = info?.instruction ?? info?.name ?? null
   const waiting = info?.state === 'waiting_for_model'
   const paused = info?.state === 'paused'
-  const busy = refreshing || (status === 'pending' && !waiting && !paused)
+  const off = info?.state === 'disabled'
+  // Only a block on its first answer shows work going on: one waiting for a refresh waits for a person.
+  const busy = refreshing || (phase === 'preparing' && !waiting && !paused && !off)
   const ruleHref = workspace ? automationPaths.rule(workspace.slug, ruleId) : undefined
 
   return (
     <div
       className="syna-living group/living grid w-full gap-2 [&_button_svg]:pointer-events-none"
       data-status={status}
+      data-state={phase}
       contentEditable={false}
       suppressContentEditableWarning
     >
@@ -191,11 +214,11 @@ function LivingBlockView({
             ) : updatedAt ? (
               <>
                 <time dateTime={updatedAt} title={formatDateTime(updatedAt, i18n.language)}>
-                  {t(status === 'empty' ? 'block.checked' : 'block.updated', {
+                  {t(phase === 'empty' ? 'block.checked' : 'block.updated', {
                     time: formatRelative(updatedAt, i18n.language, now),
                   })}
                 </time>
-                {status === 'empty' ? null : (
+                {phase === 'empty' ? null : (
                   <>
                     {' '}
                     <SourcesCount count={count} info={info} workspaceSlug={workspace?.slug} />
@@ -238,7 +261,7 @@ function LivingBlockView({
             <IconButton
               label={t('block.refresh')}
               icon={<RefreshCw aria-hidden className={cn(busy && 'motion-safe:animate-spin')} />}
-              disabled={busy || waiting || paused}
+              disabled={busy || waiting || paused || off}
               onClick={refresh}
             />
           </div>
@@ -263,15 +286,42 @@ function LivingBlockView({
             </Link>
           ) : null}
         </div>
-      ) : status === 'pending' ? (
+      ) : off ? (
+        <div className="text-sm text-fg-muted">
+          {t('block.off')}{' '}
+          {ruleHref ? (
+            <Link to={ruleHref} className="font-semibold text-secondary-text hover:underline">
+              {t('block.openRule')}
+            </Link>
+          ) : null}
+        </div>
+      ) : phase === 'pending' ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-fg-muted">
+          <span>{t('block.waitingRefresh')}</span>
+          {canEdit ? (
+            <Button size="xs" onClick={refresh} disabled={busy}>
+              {t('block.refreshNow')}
+            </Button>
+          ) : null}
+        </div>
+      ) : phase === 'preparing' ? (
         <div aria-busy className="grid gap-3 py-1.5 pl-6">
           <span className="sr-only">{t('block.preparing')}</span>
           <Skeleton className="w-11/12" />
           <Skeleton className="w-3/4" />
           <Skeleton className="w-5/6" />
         </div>
-      ) : status === 'empty' ? (
+      ) : phase === 'empty' ? (
         <div className="text-sm text-fg-muted">{t('block.empty')}</div>
+      ) : phase === 'failed' ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-warning-text">
+          <span>{t('block.failed')}</span>
+          {canEdit ? (
+            <Button size="xs" onClick={refresh} disabled={busy}>
+              {t('block.tryAgain')}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
 
       {refused ? (

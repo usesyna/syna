@@ -5,6 +5,7 @@ import { CopyField } from '@/components/CopyField'
 import { Badge } from '@/components/ui/Badge'
 import { iconSm } from '@/components/ui/icon'
 import { cn } from '@/lib/cn'
+import { useSay } from './codes'
 import { useDeliveries } from './api'
 import type { Connection, Connector } from './api'
 import { guideLink, guideOf, guideVariant } from './connectors'
@@ -126,6 +127,7 @@ export function WebhookHelper({
   heading?: ReactNode
 }) {
   const { t, i18n } = useTranslation('sources')
+  const say = useSay()
   const now = useNow(10_000)
   const deliveries = useDeliveries(connection.id, 4000)
   const guide = guideOf(connector.key)
@@ -205,7 +207,9 @@ export function WebhookHelper({
         )}
       </p>
       {last?.status === 'rejected' && last.message ? (
-        <p className="-mt-2 text-sm text-danger-text">{last.message}</p>
+        <p className="-mt-2 text-sm text-danger-text">
+          {say(last.message_code, last.message_params, last.message)}
+        </p>
       ) : null}
     </section>
   )

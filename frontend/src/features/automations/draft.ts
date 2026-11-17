@@ -4,6 +4,7 @@
  * trip, and the API's refusals placed next to the part they concern.
  */
 import { ApiError } from '@/api/client'
+import type { Schemas } from '@/api/client'
 import type { Action, ActionType, Conditions, Rule, RuleCreate, Trigger, TriggerType } from './api'
 import { EVENT_ONLY_ACTIONS } from './api'
 import type { Part } from './sentence'
@@ -110,6 +111,16 @@ export function toCreate(draft: Draft, name: string): RuleCreate {
     conditions: cleanConditions(draft.conditions),
     action: draft.action,
   }
+}
+
+/** What the API takes to try a rule or list its matches without saving it. */
+export function draftBody(draft: Draft): Schemas['AutomationRuleDraft'] {
+  return {
+    project_id: draft.project_id,
+    trigger: draft.trigger,
+    conditions: cleanConditions(draft.conditions),
+    action: draft.action,
+  } as unknown as Schemas['AutomationRuleDraft']
 }
 
 export function cleanConditions(conditions: Conditions): Conditions {

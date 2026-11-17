@@ -40,6 +40,7 @@ import { ruleScopes } from './parts'
 import { automationPaths } from './paths'
 import type { Part, SentenceContext } from './sentence'
 import { describeRule, modeOf, ruleName, usesConditions } from './sentence'
+import { MatchPreview } from './MatchPreview'
 import { TestPanel } from './TestPanel'
 import './automations.css'
 import { useSentenceContext } from './useSentence'
@@ -324,6 +325,7 @@ function Editor({
               ) : null
             })}
           </div>
+          {usesConditions(draft) ? <MatchPreview workspace={workspace} draft={draft} /> : null}
           <p className="text-sm text-fg-muted">
             {!rule
               ? t('editor.owner.new')
@@ -339,7 +341,6 @@ function Editor({
           workspace={workspace}
           draft={draft}
           rule={rule}
-          name={name}
           onProblem={(problem) => {
             setServerProblem(problem)
             if (problem) setShowProblems(true)
@@ -385,7 +386,7 @@ function SentenceBuilder({
   ctx: SentenceContext
   open: Part | null
   onOpenChange: (part: Part | null) => void
-  timeZone: string | null
+  timeZone: string
   invalid: (part: Part) => boolean
 }) {
   const { t } = useTranslation('automations')

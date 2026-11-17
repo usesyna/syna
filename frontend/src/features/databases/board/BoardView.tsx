@@ -25,6 +25,7 @@ import { GROUPABLE_TYPES } from '../model/types'
 import type { GroupKey, Property, QueryGroup, Row } from '../model/types'
 import { orderGroups } from '../model/viewState'
 import { useNewRow } from '../useNewRow'
+import { BoardCalculationButton, BoardCalculationLine } from './BoardCalculation'
 import { useViewControls } from '../viewContext'
 
 const PAGE = 50
@@ -517,6 +518,7 @@ const BoardColumn = memo(function BoardColumn({
         <span className="flex-1" />
         {canEdit ? (
           <>
+            <BoardCalculationButton />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <IconButton
@@ -558,6 +560,7 @@ const BoardColumn = memo(function BoardColumn({
           </>
         ) : null}
       </header>
+      <BoardCalculationLine groupKey={group.key} />
       <ol className="grid min-h-12 gap-1.5 pb-1">
         {query.isPending ? (
           <li>

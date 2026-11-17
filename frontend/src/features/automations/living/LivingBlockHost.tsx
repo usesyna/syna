@@ -21,6 +21,17 @@ function isEmptyParagraph(block: AnyBlock | undefined): boolean {
   )
 }
 
+/** The block itself, or the living block it is inside of: the server places blocks among the page's own. */
+function outsideLivingBlocks(editor: PageEditor, id: string): string {
+  let current: AnyBlock | undefined = editor.getBlock(id)
+  let anchor = id
+  while (current) {
+    if (current.type === 'livingBlock') anchor = current.id
+    current = editor.getParentBlock(current.id) as AnyBlock | undefined
+  }
+  return anchor
+}
+
 function scrollToBlock(id: string) {
   requestAnimationFrame(() => {
     const element = document.querySelector(`.syna-editor [data-id="${CSS.escape(id)}"]`)
@@ -40,7 +51,7 @@ export function LivingBlockHost() {
   const references = useReferences()
   const notify = useToast()
   const [request, setRequest] = useState<OpenRequest | null>(null)
-  const placing = useRef<{ ruleId: string; anchorId?: string } | null>(null)
+  const placing = useRef<{ ruleId: string; emptyId?: string } | null>(null)
   const placeNow = useRef<() => void>(() => {})
   const canEdit = references?.canEdit ?? false
 
@@ -56,6 +67,8 @@ export function LivingBlockHost() {
     [canEdit, notify, t],
   )
 
+  // The server puts the block where the cursor was. What is left to do here: an empty line the
+  // slash menu was opened on is taken away once the block has arrived, and the block is shown.
   useEffect(() => {
     const place = () => {
       const target = placing.current
@@ -67,24 +80,11 @@ export function LivingBlockHost() {
       )
       if (!found) return
       placing.current = null
-      const anchor = target.anchorId ? editor.getBlock(target.anchorId) : undefined
-      if (!anchor || anchor.id === found.id) {
-        scrollToBlock(found.id)
-        return
+      const empty = target.emptyId ? editor.getBlock(target.emptyId) : undefined
+      if (empty && isEmptyParagraph(empty)) {
+        asOwnChange(() => editor.transact(() => editor.removeBlocks([empty.id])))
       }
-      const copy = { type: found.type, props: found.props, children: found.children } as Parameters<
-        PageEditor['insertBlocks']
-      >[0][number]
-      let placed: AnyBlock[] = []
-      asOwnChange(() =>
-        editor.transact(() => {
-          editor.removeBlocks([found.id])
-          placed = isEmptyParagraph(anchor)
-            ? editor.replaceBlocks([anchor.id], [copy]).insertedBlocks
-            : editor.insertBlocks([copy], anchor.id, 'after')
-        }),
-      )
-      if (placed[0]) scrollToBlock(placed[0].id)
+      scrollToBlock(found.id)
     }
     placeNow.current = place
     const unsubscribe = editor.onChange(place)
@@ -92,6 +92,9 @@ export function LivingBlockHost() {
       unsubscribe?.()
     }
   }, [editor])
+
+  // Where the cursor is, as the server knows the page: a block of its own, never one a living block wrote.
+  const afterBlockId = request?.anchorId ? outsideLivingBlocks(editor, request.anchorId) : null
 
   if (!references) return null
   return (
@@ -102,8 +105,9 @@ export function LivingBlockHost() {
         onOpenChange={(open) => !open && setRequest(null)}
         pageId={references.pageId}
         workspace={references.workspace}
+        afterBlockId={afterBlockId}
         onCreated={(ruleId) => {
-          placing.current = { ruleId, anchorId: request?.anchorId }
+          placing.current = { ruleId, emptyId: request?.anchorId }
           setRequest(null)
           // The block may have arrived before the answer did.
           setTimeout(() => placeNow.current(), 0)

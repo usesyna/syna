@@ -2,14 +2,13 @@ import { FileText, History, Search } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
-import { useProjects } from '@/api/hooks'
 import { iconSm } from '@/components/ui/icon'
 import { ItemIcon, useTypeName } from '@/features/memories/marks'
 import type { PaletteCommand, PaletteSearchProps } from '@/features/shell/CommandPalette'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { BoardIcon } from '@/features/whiteboards/BoardIcon'
 import { paths } from '@/lib/paths'
-import { useDebouncedValue, useSuggestions } from './api'
+import { suggestionPlace, useDebouncedValue, useSuggestions } from './api'
 import { useTargetLinks } from './links'
 import { recentSearches, rememberSearch } from './recent'
 
@@ -23,7 +22,6 @@ export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
   const workspace = useCurrentWorkspace()
   const navigate = useNavigate()
   const typeName = useTypeName()
-  const projects = useProjects(workspace.id).data
   const linkTo = useTargetLinks([workspace.id])
   const typed = query.trim()
   const settled = useDebouncedValue(typed, TYPING_MS)
@@ -32,7 +30,6 @@ export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
   const loading = Boolean(typed) && (settled !== typed || suggestions.isFetching)
 
   const results = (() => {
-    const projectName = new Map(projects?.map((project) => [project.id, project.name]))
     const go = (href: string) => () => void navigate(href)
     if (!typed) {
       const commands: PaletteCommand[] = recentSearches(workspace.id).map((value) => ({
@@ -80,7 +77,7 @@ export function PaletteSearch({ query, onResults }: PaletteSearchProps) {
         ) : (
           <ItemIcon item={item} className={iconSm} />
         ),
-        hint: [page ? null : typeName(item), projectName.get(item.project_id)]
+        hint: [page ? null : typeName(item), suggestionPlace(item, workspace.id)]
           .filter(Boolean)
           .join(' · '),
         href,

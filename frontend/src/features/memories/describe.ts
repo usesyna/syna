@@ -131,15 +131,6 @@ export function itemLabel(item: { title?: string | null; excerpt?: string | null
   return text.length > 80 ? `${text.slice(0, 79).trimEnd()}…` : text
 }
 
-export function matchesText(
-  item: { title?: string | null; excerpt?: string | null },
-  query: string,
-): boolean {
-  const needle = query.trim().toLocaleLowerCase()
-  if (!needle) return true
-  return `${item.title ?? ''} ${plainText(item.excerpt ?? '')}`.toLocaleLowerCase().includes(needle)
-}
-
 export type ProvenanceKind =
   | 'imported'
   | 'ingested'

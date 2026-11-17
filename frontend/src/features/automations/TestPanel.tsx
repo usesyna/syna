@@ -1,9 +1,9 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { CircleSlash, FlaskConical, Lightbulb, Quote, Tag } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { api, ApiError, unwrap } from '@/api/client'
+import { ApiError } from '@/api/client'
 import { errorMessage } from '@/api/errors'
 import { isAdminRole } from '@/api/hooks'
 import type { Workspace } from '@/api/hooks'
@@ -12,104 +12,47 @@ import { Button } from '@/components/ui/Button'
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { useMemoryItem } from '@/features/memories/api'
-import type { MemoryItem } from '@/features/memories/api'
 import { ItemIcon } from '@/features/memories/marks'
 import { useMembers } from '@/features/people/api'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
-import type { Conditions, DryRun, Rule } from './api'
-import { createRule, dryRun, isItemAction } from './api'
+import type { DryRun, Rule } from './api'
+import { dryRun, dryRunUnsaved, isItemAction, useMatches } from './api'
 import type { Draft, Problem } from './draft'
-import { behaviourChanged, cleanConditions, problemOf, toCreate } from './draft'
+import { behaviourChanged, draftBody, problemOf } from './draft'
 import { ItemPicker } from './pickers'
 import type { PickedItem } from './pickers'
 
-/** The cheap conditions, checked here to offer the most recent item the rule would act on. */
-export function matchesLocally(item: MemoryItem, conditions: Conditions, projectId: string | null) {
-  if (projectId && item.project_id !== projectId) return false
-  if (conditions.project_ids.length && !conditions.project_ids.includes(item.project_id))
-    return false
-  if (conditions.kinds.length && !conditions.kinds.includes(item.kind)) return false
-  if (conditions.source_types.length && !conditions.source_types.includes(item.source_type)) {
-    return false
-  }
-  if (conditions.exclude_source_types.includes(item.source_type)) return false
-  if (
-    conditions.connection_ids.length &&
-    (!item.connection_id || !conditions.connection_ids.includes(item.connection_id))
-  ) {
-    return false
-  }
-  if (conditions.min_level_rank != null && item.level_rank < conditions.min_level_rank) return false
-  if (conditions.max_level_rank != null && item.level_rank > conditions.max_level_rank) return false
-  if (conditions.labels.length && !conditions.labels.some((label) => item.labels.includes(label))) {
-    return false
-  }
-  const text = conditions.text_contains?.trim().toLocaleLowerCase()
-  if (text && !`${item.title ?? ''} ${item.excerpt}`.toLocaleLowerCase().includes(text))
-    return false
-  return true
-}
-
-function useRecentMatch(workspace: Workspace, draft: Draft, enabled: boolean) {
-  const conditions = cleanConditions(draft.conditions)
-  const projectId =
-    draft.project_id ??
-    (conditions.project_ids.length === 1 ? conditions.project_ids[0] : undefined)
-  return useQuery({
-    queryKey: ['automations', 'sample', workspace.id, projectId ?? null, conditions],
-    queryFn: async () => {
-      const page = await unwrap(
-        api.GET('/api/v1/memory/items', {
-          params: {
-            query: {
-              workspace_id: workspace.id,
-              project_id: projectId,
-              kind: conditions.kinds.length === 1 ? conditions.kinds[0] : undefined,
-              source_type:
-                conditions.source_types.length === 1 ? conditions.source_types[0] : undefined,
-              limit: 100,
-            },
-          },
-        }),
-      )
-      return page.items.find((item) => matchesLocally(item, conditions, draft.project_id)) ?? null
-    },
-    enabled,
-    staleTime: 30_000,
-  })
-}
-
 /**
- * "Test this rule": what it would write on one item (or on its page), without
- * saving anything. A rule not saved yet, or with unsaved changes, is tried as a
- * disabled copy that is removed right after.
+ * "Try it": what the rule would write on one item (or on its page), without
+ * saving anything. A rule not saved yet, or with unsaved changes, is tried as it
+ * stands in the editor: nothing is created, and no owner is taken.
  */
 export function TestPanel({
   workspace,
   draft,
   rule,
-  name,
   onProblem,
 }: {
   workspace: Workspace
   draft: Draft
   rule: Rule | undefined
-  name: string
   onProblem: (problem: Problem | null) => void
 }) {
   const { t } = useTranslation('automations')
   const itemRule = isItemAction(draft.action.type)
   const [picked, setPicked] = useState<PickedItem | null>(null)
-  const recent = useRecentMatch(workspace, draft, itemRule && !picked)
+  // The most recent item the rule would act on, as the server finds it: only what the person can read.
+  const recent = useMatches(workspace.id, draftBody(draft), 1, itemRule && !picked)
+  const latest = recent.data?.items[0]
   const item: PickedItem | null =
     picked ??
-    (recent.data
+    (latest
       ? {
-          id: recent.data.id,
-          title: recent.data.title || recent.data.excerpt.slice(0, 80),
-          kind: recent.data.kind,
-          source_type: recent.data.source_type,
+          id: latest.id,
+          title: latest.title || latest.excerpt.slice(0, 80),
+          kind: latest.kind,
+          source_type: latest.source_type,
         }
       : null)
 
@@ -117,17 +60,7 @@ export function TestPanel({
     mutationFn: async (): Promise<DryRun> => {
       const itemId = itemRule ? (item?.id ?? null) : null
       if (rule && !behaviourChanged(draft, rule)) return dryRun(rule.id, itemId)
-      const copy = await createRule(workspace.id, {
-        ...toCreate(draft, t('test.copyName', { name })),
-        enabled: false,
-      })
-      try {
-        return await dryRun(copy.id, itemId)
-      } finally {
-        await api.DELETE('/api/v1/automation-rules/{rule_id}', {
-          params: { path: { rule_id: copy.id } },
-        })
-      }
+      return dryRunUnsaved(workspace.id, draftBody(draft), itemId)
     },
     onMutate: () => onProblem(null),
     onError: (error) => {
@@ -261,7 +194,13 @@ function DryRunResult({ result, workspace }: { result: DryRun; workspace: Worksp
         ) : (
           <>
             <CircleSlash aria-hidden className={cn(iconSm, 'text-fg-subtle')} />
-            <span>{result.status === 'skipped' ? t('test.skipped') : t('test.nothing')}</span>
+            <span>
+              {result.unchanged
+                ? t('test.unchanged')
+                : result.status === 'skipped'
+                  ? t('test.skipped')
+                  : t('test.nothing')}
+            </span>
           </>
         )}
         {result.status === 'would_write' &&

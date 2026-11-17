@@ -67,6 +67,14 @@ describe('unsaved view changes', () => {
       search: 'plan',
     })
   })
+
+  it('name the view the rows are read for, so that a trial equals a save', () => {
+    const filter = { property: 'c', operator: 'is_empty' }
+    const spec = querySpec({ ...DEFAULT_CONFIG, filter }, props, '', 'view-1')
+    expect(spec.view_id).toBe('view-1')
+    expect(spec.filter).toEqual(filter)
+    expect(querySpec(DEFAULT_CONFIG, props, '').view_id).toBeUndefined()
+  })
 })
 
 describe('properties of a view', () => {

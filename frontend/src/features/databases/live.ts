@@ -1,0 +1,183 @@
+import { useQueryClient } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useRealtime } from '@/api/RealtimeProvider'
+import { RESYNC } from '@/api/realtime'
+import { databaseKeys, hasPendingWrites, invalidateRows, knownRowVersion } from './api'
+
+/** What a burst of events asks for: these rows, or the whole open view. */
+export interface Batch {
+  rows: Set<string>
+  all: boolean
+}
+
+interface RefresherOptions {
+  /** Quiet time after the last event before reading again. */
+  delay: number
+  /** The longest an event may wait while more keep arriving. */
+  maxWait: number
+  /** Whether the person is typing: reading again would pull the text from under them. */
+  busy: () => boolean
+  refresh: (batch: Batch) => void
+}
+
+/**
+ * Collects the events of a burst and reads once: after `delay` of quiet (or
+ * `maxWait` at most), and not while `busy` says someone is typing, then it asks
+ * again after another `delay`.
+ */
+export function createRefresher({ delay, maxWait, busy, refresh }: RefresherOptions) {
+  let batch: Batch = { rows: new Set(), all: false }
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let first = 0
+  let pending = false
+
+  function flush() {
+    timer = null
+    if (!pending) return
+    if (busy()) {
+      timer = setTimeout(flush, delay)
+      return
+    }
+    const ready = batch
+    batch = { rows: new Set(), all: false }
+    pending = false
+    refresh(ready)
+  }
+
+  function schedule() {
+    const now = Date.now()
+    if (!pending) first = now
+    pending = true
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(flush, Math.max(0, Math.min(delay, first + maxWait - now)))
+  }
+
+  return {
+    row(id: string) {
+      batch.rows.add(id)
+      schedule()
+    },
+    all() {
+      batch.all = true
+      schedule()
+    },
+    dispose() {
+      if (timer) clearTimeout(timer)
+      timer = null
+      pending = false
+    },
+  }
+}
+
+const TEXT_FIELD =
+  'input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea, [contenteditable=true], [contenteditable=""]'
+
+/** Whether a text field of the grid or of an open row has the cursor, or a change is on its way. */
+export function isTypingInRows(): boolean {
+  if (hasPendingWrites()) return true
+  const active = document.activeElement
+  if (!(active instanceof HTMLElement)) return false
+  return (
+    active.matches(TEXT_FIELD) &&
+    Boolean(active.closest('[data-database-scroller], [data-row-peek]'))
+  )
+}
+
+/** What to read again for a burst: the open rows, and the lists of the view. */
+export function refreshBatch(queryClient: QueryClient, databaseId: string, batch: Batch) {
+  for (const id of batch.rows) {
+    void queryClient.invalidateQueries({ queryKey: databaseKeys.row(id) })
+  }
+  void invalidateRows(queryClient, databaseId)
+  void queryClient.invalidateQueries({ queryKey: databaseKeys.detail(databaseId) })
+}
+
+interface RowEvent {
+  database_id: string
+  row_id: string
+  version?: number
+}
+
+/**
+ * Keeps the rows of an open database in step with what others do: a row created,
+ * changed, trashed or restored, or many imported at once, is read again soon after,
+ * never while someone is typing in the table or in an open row.
+ */
+export function useLiveRows(databaseId: string) {
+  const queryClient = useQueryClient()
+  const refresher = useRef<ReturnType<typeof createRefresher> | null>(null)
+  useEffect(() => {
+    const instance = createRefresher({
+      delay: 600,
+      maxWait: 3000,
+      busy: isTypingInRows,
+      refresh: (batch) => refreshBatch(queryClient, databaseId, batch),
+    })
+    refresher.current = instance
+    return () => {
+      instance.dispose()
+      refresher.current = null
+    }
+  }, [queryClient, databaseId])
+
+  const touched = (event: RowEvent, skipKnown: boolean) => {
+    if (event.database_id !== databaseId) return
+    // Our own change comes back as an event too: what is already known needs no reading.
+    if (skipKnown && event.version !== undefined) {
+      if (knownRowVersion(queryClient, databaseId, event.row_id) >= event.version) return
+    }
+    refresher.current?.row(event.row_id)
+  }
+  useRealtime<RowEvent>('database_row.created', (event) => touched(event, true))
+  useRealtime<RowEvent>('database_row.updated', (event) => touched(event, true))
+  useRealtime<RowEvent>('database_row.trashed', (event) => touched(event, false))
+  useRealtime<RowEvent>('database_row.restored', (event) => touched(event, false))
+  useRealtime<{ database_id: string; count: number }>('database_rows.created', (event) => {
+    if (event.database_id !== databaseId) return
+    markIndexing(databaseId)
+    refresher.current?.all()
+  })
+  // After a gap the stream could not replay, anything may have changed.
+  useRealtime(RESYNC, () => refresher.current?.all())
+}
+
+// --- Imported rows reach search a few minutes later ----------------------------------
+
+/** How long "being indexed" is said after an import: the server gives rows to search within minutes. */
+export const INDEXING_MS = 3 * 60_000
+
+const indexingUntil = new Map<string, number>()
+const listeners = new Set<() => void>()
+
+/** Notes that rows were just imported into a database. */
+export function markIndexing(databaseId: string, now = Date.now()) {
+  indexingUntil.set(databaseId, now + INDEXING_MS)
+  for (const listener of listeners) listener()
+}
+
+export function isIndexing(databaseId: string, now = Date.now()): boolean {
+  return (indexingUntil.get(databaseId) ?? 0) > now
+}
+
+/** True for a few minutes after rows were imported: they are searchable only once indexed. */
+export function useIndexing(databaseId: string): boolean {
+  const state = useSyncExternalStore(
+    (notify) => {
+      listeners.add(notify)
+      return () => {
+        listeners.delete(notify)
+      }
+    },
+    () => isIndexing(databaseId),
+  )
+  useEffect(() => {
+    if (!state) return
+    const left = (indexingUntil.get(databaseId) ?? 0) - Date.now()
+    const timer = setTimeout(() => {
+      for (const listener of listeners) listener()
+    }, left + 50)
+    return () => clearTimeout(timer)
+  }, [state, databaseId])
+  return state
+}

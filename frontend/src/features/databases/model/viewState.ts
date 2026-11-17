@@ -83,13 +83,24 @@ export interface QuerySpec {
   sorts: Sort[]
   group_by: string | null
   search: string
+  /**
+   * The view the rows are read for. When it is set, `filter` takes the place of the
+   * view's own for this query (`filter_mode: "replace"`), so what is shown while a
+   * filter is only being tried is exactly what saving it would give.
+   */
+  view_id?: string
 }
 
 /**
  * The query sent for a configuration. Conditions on deleted properties and
  * sorts that the API refuses are left out, so a stale view still loads.
  */
-export function querySpec(config: ViewConfig, properties: Property[], search: string): QuerySpec {
+export function querySpec(
+  config: ViewConfig,
+  properties: Property[],
+  search: string,
+  viewId?: string,
+): QuerySpec {
   const known = new Map(properties.map((prop) => [prop.id, prop]))
   const prune = (node: FilterNode | null): FilterNode | null => {
     if (!node) return null
@@ -109,6 +120,7 @@ export function querySpec(config: ViewConfig, properties: Property[], search: st
     }),
     group_by: groupProp && GROUPABLE_TYPES.has(groupProp.type) ? groupProp.id : null,
     search: search.trim(),
+    ...(viewId ? { view_id: viewId } : {}),
   }
 }
 

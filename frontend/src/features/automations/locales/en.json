@@ -275,7 +275,9 @@
     "nextRun": "Next run",
     "page": "Page",
     "openPage": "Open the page",
-    "runsAsYou": "it reads only what you can read, checked again on every run."
+    "runsAsYou": "it reads only what you can read, checked again on every run.",
+    "timeZone": "Time zone",
+    "timeZoneHelp": "{{zone}}, the time zone of the workspace: times are read in it."
   },
   "history": {
     "title": "Run history",
@@ -287,8 +289,8 @@
       "skipped": "Skipped",
       "failed": "Failed"
     },
-    "none": "No runs yet. They appear here as soon as the rule runs.",
-    "noneMatching": "No runs with this outcome among the latest.",
+    "none": "No runs you can see yet. They appear here as soon as the rule runs.",
+    "noneMatching": "No runs with this outcome.",
     "more": "Show older runs",
     "status": {
       "running": "Running",
@@ -304,7 +306,8 @@
     },
     "counts": "Read {{read}} · wrote {{written}}",
     "modelCalls_one": "{{count}} model call",
-    "modelCalls_other": "{{count}} model calls"
+    "modelCalls_other": "{{count}} model calls",
+    "unchanged": "Unchanged"
   },
   "skipped": {
     "confidentiality_one": "{{count}} item is above what may be sent to a model provider",
@@ -332,7 +335,13 @@
     "outside_page_scope_one": "{{count}} source left out: not every reader of the page can open it",
     "outside_page_scope_other": "{{count}} sources left out: not every reader of the page can open them",
     "other_one": "{{count}} skipped ({{reason}})",
-    "other_other": "{{count}} skipped ({{reason}})"
+    "other_other": "{{count}} skipped ({{reason}})",
+    "duplicateDelivered_one": "{{count}} item was already delivered",
+    "duplicateDelivered_other": "{{count}} items were already delivered",
+    "connection_paused_one": "The connection is paused",
+    "connection_paused_other": "The connection is paused ({{count}})",
+    "channel_unavailable_one": "The channel is archived, gone or out of reach",
+    "channel_unavailable_other": "The channel is archived, gone or out of reach ({{count}})"
   },
   "editor": {
     "newTitle": "New rule",
@@ -428,8 +437,7 @@
       "day": "Day",
       "time": "Time",
       "next": "Next runs",
-      "zone": "In {{zone}}, the time zone of the workspace.",
-      "zoneUnknown": "Shown in {{zone}}, your time zone: the rule runs in the workspace's time zone, which only admins can see."
+      "zone": "In {{zone}}, the time zone of the workspace."
     },
     "conditions": {
       "none": "It acts on every item that starts it. Add a condition to narrow it down.",
@@ -566,7 +574,8 @@
     "honest": "It uses only sources every reader of this page can open: at or below this page's level, in this project or in projects open to the whole workspace, never private conversations.",
     "add": "Add block",
     "addedWaiting": "Living block added",
-    "addedWaitingHelp": "It will fill once a model is set up for automations."
+    "addedWaitingHelp": "It will fill once a model is set up for automations.",
+    "placeGone": "The place you chose isn't in the saved page yet. Wait a moment and try again, or choose another place."
   },
   "pickers": {
     "results": "Results",
@@ -578,8 +587,7 @@
     "clear": "Clear"
   },
   "test": {
-    "copyName": "Test of {{name}}",
-    "title": "Test this rule",
+    "title": "Try it",
     "leadItem": "See what it would write on a real item. Nothing is saved.",
     "leadPage": "See what it would write now. Nothing is saved.",
     "chosen": "Item to test on",
@@ -608,7 +616,8 @@
       "notify": "It would send a notification",
       "connection_action": "It would send this to the connected tool",
       "living_block": "It would write"
-    }
+    },
+    "unchanged": "It would write what is already there, so nothing would change."
   },
   "palette": {
     "group": "Automations",
@@ -645,7 +654,12 @@
     "untitledSource": "Untitled source",
     "restricted": "A source you can't open",
     "removed": "A source that was removed",
-    "checked": "Checked {{time}}"
+    "checked": "Checked {{time}}",
+    "waitingRefresh": "This block is waiting to be refreshed.",
+    "refreshNow": "Refresh",
+    "failed": "The last refresh failed. What you see is from before.",
+    "tryAgain": "Try again",
+    "off": "Its rule is turned off, so this block is not refreshed."
   },
   "results": {
     "summary": "Summary",
@@ -656,5 +670,16 @@
     "labels": "the labels you choose",
     "people": "the people you choose",
     "connection": "run an action in a connected tool"
+  },
+  "matches": {
+    "none": "None of the latest items match yet. Loosen a condition, or check the others.",
+    "count_one": "1 of the latest items would match",
+    "count_other": "{{count}} of the latest items would match",
+    "atLeast_one": "At least {{count}} of the latest items would match",
+    "atLeast_other": "At least {{count}} of the latest items would match",
+    "list": "Examples of items it would act on",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
+    "note": "Only items you and the rule's owner can read are listed."
   }
 }

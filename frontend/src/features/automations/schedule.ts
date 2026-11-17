@@ -108,8 +108,3 @@ export function formatRun(date: Date, timeZone: string, language: string): strin
     minute: '2-digit',
   }).format(date)
 }
-
-/** The time zone of this browser, the fallback when the workspace's cannot be read. */
-export function browserTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-}
