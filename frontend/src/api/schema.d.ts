@@ -10823,7 +10823,7 @@ export interface components {
        * @description The titles of the pages above it that the caller can open, from the root.
        */
       path: string[]
-      /** @description Where it lives; None for a project and a direct conversation. */
+      /** @description Where it lives (a project: itself); None for a direct conversation. */
       project: components['schemas']['FavouriteProject'] | null
       /**
        * Target Id
