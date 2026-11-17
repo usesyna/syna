@@ -25229,7 +25229,7 @@
         ]
       },
       "patch": {
-        "description": "Change the fields present in the body.\n\nChanging the visibility from ``private`` to ``workspace`` gives every member\nof the workspace access: preview it with ``dry_run`` (who gains access, by\nrole and clearance), then send ``confirm_widening: true``. Without it the\nanswer is 409 ``project.widening_confirmation_required`` with the preview in\n``params.visibility_change``. Narrowing needs no confirmation.",
+        "description": "Change the fields present in the body.\n\nChanging the visibility from ``private`` to ``workspace`` gives every member\nof the workspace access: preview it with ``dry_run`` (who gains access, by\nrole and clearance), then send ``confirm_widening: true``. Without it the\nanswer is 409 ``project.widening_confirmation_required`` with the preview in\n``params.visibility_change``. Narrowing needs no confirmation. Widening needs a\nbrowser session.",
         "operationId": "update_project",
         "parameters": [
           {
@@ -26061,7 +26061,7 @@
         ]
       },
       "post": {
-        "description": "Add a workspace member to the project, optionally with a role that replaces theirs.",
+        "description": "Add a workspace member to the project, optionally with a role that replaces theirs.\n\nMaking them an admin of the project needs a browser session.",
         "operationId": "add_project_member",
         "parameters": [
           {
@@ -26245,6 +26245,7 @@
         ]
       },
       "patch": {
+        "description": "Change the role of a project member; making them an admin needs a browser session.",
         "operationId": "update_project_member",
         "parameters": [
           {
@@ -29388,7 +29389,7 @@
         ]
       },
       "post": {
-        "description": "Invite an email to the workspace. The response carries the invitation link, shown once.",
+        "description": "Invite an email to the workspace. The response carries the invitation link, shown once.\n\nInviting an admin or owner, or above the lowest clearance, needs a browser session.",
         "operationId": "create_invite",
         "parameters": [
           {
@@ -30242,7 +30243,7 @@
         ]
       },
       "patch": {
-        "description": "Change the role, the clearance or the status (active or suspended) of a member.",
+        "description": "Change the role, the clearance or the status (active or suspended) of a member.\n\nMaking someone an admin or owner, or raising their clearance, needs a browser session.",
         "operationId": "update_member",
         "parameters": [
           {
@@ -31626,7 +31627,7 @@
         ]
       },
       "patch": {
-        "description": "Change the settings present in the body; the others keep their value.\n\nTurning ``require_two_step`` off needs a browser session and, with two-step\nverification on for the caller, a second step confirmed recently\n(``POST /auth/two-step/confirm``).",
+        "description": "Change the settings present in the body; the others keep their value.\n\nTurning ``require_two_step`` off needs a browser session and, with two-step\nverification on for the caller, a second step confirmed recently\n(``POST /auth/two-step/confirm``). Widening ``public_links`` or raising\n``external_processing_max_rank`` needs a browser session too.",
         "operationId": "update_workspace_settings",
         "parameters": [
           {
