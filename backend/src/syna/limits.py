@@ -37,6 +37,9 @@ INCOMING_WEBHOOK_MAX_BYTES = 256 * 1024
 AUTOMATION_PREVIEWS_PER_WORKSPACE_PER_MINUTE = 30
 AUTOMATION_PREVIEWS_PER_RULE_PER_HOUR = 60
 AUTOMATION_PREVIEWS_PER_CALLER_PER_HOUR = 60
+# Rows a live event about new rows of a database names (``database_rows.created``); a
+# larger batch is announced as ``database_rows.changed``, to load the view again.
+DATABASE_ROWS_EVENT_MAX = 500
 
 
 class BodyTooLarge(HTTPException):

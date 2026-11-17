@@ -663,6 +663,9 @@ _REVOKING = _ACCESS_CHANGED | {
     "conversation_bot.remove",
     "conversation.change_visibility",
     "conversation.change_level",
+    # Pages, databases and their rows: events about them follow their level and project.
+    "page.change_level",
+    "page.move",
 }
 
 
