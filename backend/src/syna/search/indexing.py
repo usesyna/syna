@@ -12,8 +12,11 @@ whose title and text did not change keep their row and their vector.
 Nothing is done for trash and purge: queries read ``trashed_at`` from the item,
 and a purge deletes the chunks with the item (``ON DELETE CASCADE``).
 
-The entry of an item (``search_indexed_items``) records the content hash and
-the ``INDEX_VERSION`` its chunks were built from. Whatever bypasses the events
+The entry of an item (``search_indexed_items``) records the hash of what its
+chunks were built from (the item's content hash and its summary, see
+:func:`source_hash`) and the ``INDEX_VERSION``. The body is chunked; the
+summary an automation wrote is one more chunk; the labels are part of every
+chunk's text vector. Whatever bypasses the events
 (a bulk SQL update, a failure of the subscriber, a new version) is caught by
 :func:`sweep`, which rebuilds the entries that disagree with their item.
 
@@ -39,12 +42,24 @@ with vectors of another model become ``pending`` again. Until they are
 re-embedded, search uses full text plus what already has current vectors.
 """
 
+import hashlib
 import logging
 import time
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import Select, and_, delete, exists, func, insert, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    and_,
+    delete,
+    exists,
+    func,
+    insert,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, llm
@@ -60,7 +75,8 @@ from syna.workspaces.settings import get_settings
 logger = logging.getLogger("syna.search")
 
 # Bump when chunking or text analysis changes: older entries are rebuilt.
-INDEX_VERSION = 1
+# 2: the summary and the labels are indexed.
+INDEX_VERSION = 2
 
 EMBED_TASK = "search.embed_pending"
 INDEX_TASK = "search.index_stale"
@@ -105,21 +121,40 @@ def _above(level_rank: int, ceiling: int | None) -> bool:
 # --- Text -------------------------------------------------------------------
 
 
+def source_hash(item: MemoryItem) -> str:
+    """What the chunks are built from: the item's content hash and its summary."""
+    return hashlib.sha256(f"{item.content_hash}{item.summary or ''}".encode()).hexdigest()
+
+
+def _source_hash_sql() -> ColumnElement[str]:
+    """:func:`source_hash` computed by the database, for the sweeper."""
+    text = MemoryItem.content_hash.concat(func.coalesce(MemoryItem.summary, ""))
+    return func.encode(func.sha256(func.convert_to(text, "UTF8")), "hex")
+
+
+def _pieces(item: MemoryItem) -> list[str]:
+    """The body in chunks, then the summary an automation wrote, as a chunk of its own."""
+    pieces = chunk_text(item.body)
+    summary = (item.summary or "").strip()
+    return [*pieces, summary] if summary else pieces
+
+
 async def _rebuild_chunks(session: AsyncSession, item: MemoryItem, *, refresh: bool) -> None:
     """Make the chunks match the item; unchanged chunks keep their row and vector."""
     title = item.title or ""
+    labels = " ".join(item.labels or ())
     reusable: dict[str, list[uuid.UUID]] = {}
     for chunk_id, digest in await session.execute(
         select(MemoryChunk.id, MemoryChunk.content_hash).where(MemoryChunk.item_id == item.id)
     ):
         reusable.setdefault(digest, []).append(chunk_id)
     new_rows = []
-    for ordinal, body in enumerate(chunk_text(item.body)):
-        digest = chunk_hash(title, body)
+    for ordinal, body in enumerate(_pieces(item)):
+        digest = chunk_hash(title, body, labels)
         if reusable.get(digest):
             values: dict = {"ordinal": ordinal}
             if refresh:
-                values["search_vector"] = document_vector(title, body)
+                values["search_vector"] = document_vector(title, body, labels)
             await session.execute(
                 update(MemoryChunk).where(MemoryChunk.id == reusable[digest].pop()).values(values)
             )
@@ -130,7 +165,7 @@ async def _rebuild_chunks(session: AsyncSession, item: MemoryItem, *, refresh: b
                 "ordinal": ordinal,
                 "body": body,
                 "content_hash": digest,
-                "search_vector": document_vector(title, body),
+                "search_vector": document_vector(title, body, labels),
             }
         )
     leftover = [chunk_id for ids in reusable.values() for chunk_id in ids]
@@ -200,7 +235,7 @@ async def index_item(session: AsyncSession, item_id: uuid.UUID) -> None:
     )
     stale = (
         entry is None
-        or entry.content_hash != item.content_hash
+        or entry.content_hash != source_hash(item)
         or entry.index_version != INDEX_VERSION
     )
     if stale:
@@ -210,7 +245,7 @@ async def index_item(session: AsyncSession, item_id: uuid.UUID) -> None:
         if entry is None:
             entry = IndexedItem(item_id=item.id, embedding_state=EmbeddingState.PENDING)
             session.add(entry)
-        entry.content_hash = item.content_hash
+        entry.content_hash = source_hash(item)
         entry.index_version = INDEX_VERSION
     await _plan_embedding(session, item, entry, rebuilt=stale)
     await session.flush()
@@ -258,7 +293,7 @@ def _stale_items(workspace_id: uuid.UUID | None, limit: int) -> Select:
         .where(
             or_(
                 IndexedItem.id.is_(None),
-                IndexedItem.content_hash != MemoryItem.content_hash,
+                IndexedItem.content_hash != _source_hash_sql(),
                 IndexedItem.index_version != INDEX_VERSION,
             )
         )
