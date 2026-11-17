@@ -56,6 +56,10 @@ ASSISTANT_ANSWERS_PER_DAY = 500
 AUTOMATION_PREVIEWS_PER_WORKSPACE_PER_MINUTE = 30
 AUTOMATION_PREVIEWS_PER_RULE_PER_HOUR = 60
 AUTOMATION_PREVIEWS_PER_CALLER_PER_HOUR = 60
+# Calls one person starts, and calls started in one conversation, per minute
+# (``syna.messaging.calls``).
+CALLS_PER_PERSON_PER_MINUTE = 5
+CALLS_PER_CONVERSATION_PER_MINUTE = 10
 # Changes of status, away and pause of notifications one person makes per minute, together
 # (``syna.messaging.presence``): each one is announced to everyone who sees the person.
 STATUS_CHANGES_PER_MINUTE = 20

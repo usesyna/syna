@@ -22,14 +22,22 @@ has no link to preview). The audit log keeps who started a call where, and the h
 import base64
 import re
 import secrets
+import uuid
 from typing import Literal
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import status
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from syna import events, limits
+from syna.auth.models import User
 from syna.errors import ApiError
+from syna.messaging import messages
+from syna.messaging.access import ConversationAccess
+from syna.messaging.models import Message
 from syna.ratelimit import RateLimiter
 from syna.workspaces import settings as workspace_settings
+from syna.workspaces.models import Workspace
 
 CALL_EVENT = "call.started"
 # The text of a call message, which is all that leaves the conversation of it.
@@ -42,9 +50,8 @@ HOSTS_MAX = 20
 
 Mode = Literal["off", "rooms", "personal", "both"]
 
-# Calls one person starts, and calls started in one conversation, per minute.
-by_person = RateLimiter(limit=5, window=60.0)
-by_conversation = RateLimiter(limit=10, window=60.0)
+by_person = RateLimiter(limit=limits.CALLS_PER_PERSON_PER_MINUTE, window=60.0)
+by_conversation = RateLimiter(limit=limits.CALLS_PER_CONVERSATION_PER_MINUTE, window=60.0)
 
 _HOST = re.compile(
     r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$"
@@ -148,15 +155,6 @@ def _invalid_link(reason: str) -> ApiError:
     )
 
 
-def _host_not_allowed(host: str) -> ApiError:
-    return ApiError(
-        status.HTTP_422_UNPROCESSABLE_CONTENT,
-        "call.host_not_allowed",
-        "This workspace doesn't allow meeting links of this service",
-        params={"host": host},
-    )
-
-
 # --- The workspace setting ----------------------------------------------------
 
 
@@ -193,3 +191,100 @@ def template_host(settings: workspace_settings.WorkspaceSettings) -> str | None:
     if settings.calls not in ("rooms", "both") or not settings.call_link_template:
         return None
     return host_of(settings.call_link_template)
+
+
+# --- A person's own link ------------------------------------------------------
+
+
+async def saved_link(session: AsyncSession, user_id: uuid.UUID) -> str | None:
+    return (await session.get_one(User, user_id)).meeting_link
+
+
+async def save_link(
+    session: AsyncSession, user_id: uuid.UUID, value: str, workspace: Workspace | None = None
+) -> str:
+    """Save the person's meeting link; with ``workspace``, where they are about to use it,
+    check it against the hosts that workspace allows first."""
+    link = normalize_link(value)
+    if workspace is not None:
+        _ensure_allowed(workspace_settings.get_settings(workspace), link)
+    user = await session.get_one(User, user_id)
+    user.meeting_link = link
+    await session.flush()
+    return link
+
+
+async def clear_link(session: AsyncSession, user_id: uuid.UUID) -> None:
+    (await session.get_one(User, user_id)).meeting_link = None
+    await session.flush()
+
+
+def _ensure_allowed(settings: workspace_settings.WorkspaceSettings, link: str) -> None:
+    if not host_allowed(host_of(link), settings.call_link_hosts):
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "call.host_not_allowed",
+            "This workspace doesn't allow meeting links of this service",
+            params={"host": host_of(link)},
+        )
+
+
+# --- Starting a call ----------------------------------------------------------
+
+
+def _admit(limiter: RateLimiter, key: uuid.UUID) -> None:
+    wait = limiter.hit(str(key))
+    if wait is not None:
+        raise ApiError(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "call.rate_limited",
+            "Too many calls started in a short time: try again in a moment",
+            params={"retry_after": wait},
+            headers={"Retry-After": str(wait)},
+        )
+
+
+async def start_call(
+    session: AsyncSession, access: ConversationAccess, thread_root_id: uuid.UUID | None
+) -> Message:
+    """Post a call message as the caller, who can post in the conversation: the posting
+    rules of a message apply (an archived conversation refuses, a public channel is
+    joined)."""
+    conversation = access.conversation
+    workspace = await session.get_one(Workspace, conversation.workspace_id)
+    settings = workspace_settings.get_settings(workspace)
+    if settings.calls == "off":
+        raise ApiError(
+            status.HTTP_409_CONFLICT, "call.off", "Calls are turned off in this workspace"
+        )
+    own = await saved_link(session, access.user_id)
+    if settings.calls == "personal" or (settings.calls == "both" and own):
+        if not own:
+            raise ApiError(
+                status.HTTP_409_CONFLICT,
+                "call.link_required",
+                "Save your meeting link first: calls here use each person's own link",
+            )
+        _ensure_allowed(settings, own)
+        link = own
+    else:
+        link = fill(settings.call_link_template or "", room_name())
+    _admit(by_person, access.user_id)
+    _admit(by_conversation, conversation.id)
+    host = host_of(link)
+    message = await messages.post_message(
+        session,
+        access,
+        body=CALL_TEXT,
+        thread_root_id=thread_root_id,
+        call={"url": link, "host": host},
+    )
+    await events.emit(
+        session,
+        "conversation.start_call",
+        workspace_id=conversation.workspace_id,
+        target_type="conversation",
+        target_id=conversation.id,
+        metadata={"host": host},
+    )
+    return message
