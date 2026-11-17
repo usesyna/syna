@@ -1,11 +1,12 @@
 import { Bell, BellOff, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '@/api/client'
 import { LoadError } from '@/components/LoadError'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import type { Conversation } from '../api'
 import { EphemeralLines } from '../commands/EphemeralLines'
 import { Composer } from '../composer/Composer'
@@ -15,6 +16,7 @@ import { MessageRow } from '../message/MessageRow'
 import { sameAuthor } from '../message/author'
 import type { RowContext } from '../message/MessageRow'
 import { conversationTitle } from '../names'
+import { MessageReferencesProvider, targetsOf } from '../references'
 import { TypingLine } from './TypingLine'
 import { useThread } from './useTimeline'
 
@@ -45,6 +47,9 @@ export function ThreadPanel({
       : conversationTitle(conversation, people, t)
   const thread = query.data
   const count = thread?.items.length ?? 0
+  const workspace = useCurrentWorkspace()
+  // The replies cite pages and memories too (an answer of Syna, its sources): resolved here.
+  const targets = useMemo(() => (thread ? targetsOf([thread.root, ...thread.items]) : []), [thread])
 
   // Opening a thread reads the notifications about it.
   useEffect(() => {
@@ -63,7 +68,7 @@ export function ThreadPanel({
   }, [count, target])
 
   return (
-    <>
+    <MessageReferencesProvider workspace={workspace} targets={targets}>
       <header className="flex h-(--topbar-height) shrink-0 items-center gap-2 border-b border-glass-divider pr-2 pl-4">
         <h2 className="font-display text-lg font-semibold tracking-heading">{t('thread.title')}</h2>
         <span className="min-w-0 truncate text-sm text-fg-subtle">{title}</span>
@@ -177,6 +182,6 @@ export function ThreadPanel({
           />
         </div>
       ) : null}
-    </>
+    </MessageReferencesProvider>
   )
 }
