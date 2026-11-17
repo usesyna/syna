@@ -50,10 +50,14 @@ class Failed:
 
 
 class FormulaError(Exception):
-    def __init__(self, message: str, position: int | None = None) -> None:
+    def __init__(
+        self, message: str, position: int | None = None, *, code: str | None = None
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.position = position
+        # Set when the caller tells this error apart: ``too_large`` (see ``compute``).
+        self.code = code
 
 
 # --- Tokens -----------------------------------------------------------------

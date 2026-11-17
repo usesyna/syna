@@ -1,5 +1,9 @@
 """Database rows: values, concurrency, order, lifecycle, bulk changes, relations and rollups."""
 
+import time
+import tracemalloc
+import uuid
+
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -521,6 +525,57 @@ async def test_formulas_over_rollups_and_cycles_become_cell_errors(
     assert values[broken["id"]] == {"error": "Division by zero"}
     assert "Circular reference" in values[first["id"]]["error"]
     assert "Circular reference" in values[second["id"]]["error"]
+
+
+async def test_rollups_that_multiply_end_as_too_large_cells_quickly(
+    world: World, db: AsyncSession
+) -> None:
+    # Twenty rows each related to all twenty, and rollups listing the rollup before them:
+    # every level is twenty times larger than the previous one.
+    mesh = await create_database(world.editor, world.general, "Mesh")
+    links = await add_property(world.editor, mesh, "Links", "relation", database_id=mesh["id"])
+    ids = [(await create_row(world.editor, mesh, f"Node {n}"))["id"] for n in range(20)]
+    linked = await world.editor.client.post(
+        f"/databases/{mesh['id']}/rows/bulk-update",
+        json={"row_ids": ids, "values": {links["id"]: ids}},
+    )
+    assert linked.status_code == 200, linked.text
+    levels, target = [], "title"
+    for depth in range(1, 9):
+        level = await add_property(
+            world.editor,
+            mesh,
+            f"Level {depth}",
+            "rollup",
+            relation_property_id=links["id"],
+            target_property_id=target,
+            function="show_original",
+        )
+        levels.append(level)
+        target = level["id"]
+    size = await add_property(
+        world.editor, mesh, "Size", "formula", expression='length(prop("Level 8"))'
+    )
+
+    started = time.monotonic()
+    tracemalloc.start()
+    try:
+        result = await run_query(
+            world.editor, mesh, sorts=[{"property": target, "direction": "ascending"}]
+        )
+        export = await world.editor.client.get(f"/databases/{mesh['id']}/export")
+        await rows_service.row_text(db, uuid.UUID(ids[0]))
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    assert export.status_code == 200
+    assert time.monotonic() - started < 30
+    assert peak < 200 * 1024 * 1024
+    cells = result["rows"][0]["values"]
+    assert len(cells[levels[0]["id"]]["value"]) == 20
+    for prop in (*levels[3:], size):
+        assert cells[prop["id"]] == {"error": "Too large to compute", "code": "too_large"}
 
 
 async def test_cycles_through_relations_end_as_errors(world: World) -> None:

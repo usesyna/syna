@@ -14,6 +14,13 @@ Formulas and rollups can depend on each other across relations. Every
 evaluation carries the chain of ``(row, property)`` it comes from: meeting one
 again is a circular reference, and chains are limited to :data:`MAX_CHAIN`.
 Both end as the error value of the cell, never as a failed request.
+
+Rollups over rollups can multiply: twenty rows related to each other, listing
+the list of the level below, grow twenty times at every level. A rollup reads
+at most :data:`MAX_ROLLUP_VALUES` values, and a :class:`Computer` (one request,
+one export, one indexing job) spends at most :data:`EVALUATION_BUDGET` units of
+work on rollups and formulas, counted before the values are gathered. Past
+either limit a cell is the error ``too_large``, and so is every cell reading it.
 """
 
 import uuid
@@ -45,6 +52,11 @@ from syna.storage.models import Attachment
 
 T = PropertyType
 MAX_CHAIN = 12
+# Values one rollup reads, once lists are flattened: 500 related rows with 100 items each.
+MAX_ROLLUP_VALUES = 50_000
+# Work for one Computer: one unit per related row read and per value gathered or passed on.
+EVALUATION_BUDGET = 1_000_000
+TOO_LARGE = "too_large"
 # A row that exists but that the reader cannot read.
 HIDDEN = object()
 
@@ -196,6 +208,10 @@ def aggregate(function: str, values: list[Any]) -> formula.Value:
     return min(numbers) if function == "min" else max(numbers)
 
 
+def _too_large() -> FormulaError:
+    return FormulaError("Too large to compute", code=TOO_LARGE)
+
+
 class Computer:
     """Rows, names and computed values for one reader, cached for one request."""
 
@@ -211,6 +227,7 @@ class Computer:
         self.files: dict[uuid.UUID, dict[str, Any] | None] = {}
         self.results: dict[tuple[uuid.UUID, str], tuple[bool, Any]] = {}
         self.parsed: dict[str, formula.Node | FormulaError] = {}
+        self.budget = EVALUATION_BUDGET
 
     # --- Loading ----------------------------------------------------------
 
@@ -368,6 +385,8 @@ class Computer:
             try:
                 return formula.to_json(await self.value(row, schema, prop))
             except FormulaError as error:
+                if error.code is not None:
+                    return {"error": error.message, "code": error.code}
                 return {"error": error.message}
         return stored
 
@@ -405,6 +424,12 @@ class Computer:
 
     # --- Values, as formulas and rollups read them -------------------------
 
+    def _spend(self, units: int) -> None:
+        """Take work from the budget of this computer; past it, the cell is too large."""
+        self.budget -= units
+        if self.budget < 0:
+            raise _too_large()
+
     def _parse(self, expression: str) -> formula.Node:
         if expression not in self.parsed:
             try:
@@ -431,7 +456,7 @@ class Computer:
             ok, result = self.results[key]
             if ok:
                 return result
-            raise FormulaError(result)
+            raise FormulaError(result.message, code=result.code)
         if key in chain:
             raise FormulaError("Circular reference")
         if len(chain) >= MAX_CHAIN:
@@ -442,7 +467,7 @@ class Computer:
             else:
                 result = await self._rollup(row, schema, prop, (*chain, key))
         except FormulaError as error:
-            self.results[key] = (False, error.message)
+            self.results[key] = (False, error)
             raise
         self.results[key] = (True, result)
         return result
@@ -464,8 +489,11 @@ class Computer:
             try:
                 env[name] = await self.value(row, schema, ref, chain)
             except FormulaError as error:
+                if error.code == TOO_LARGE:
+                    raise
                 message = error.message
                 env[name] = Failed(message if message.startswith(name) else f"{name}: {message}")
+        self._spend(1 + sum(len(value) for value in env.values() if isinstance(value, list)))
         return formula.evaluate(node, env, now=self.now)
 
     async def _rollup(
@@ -483,11 +511,21 @@ class Computer:
         if target is None:
             raise FormulaError("The property this rollup reads no longer exists")
         values = []
+        size = 0
         for item in await self.related(row, relation):
+            self._spend(1)
             try:
-                values.append(await self.value(item, target_schema, target, chain))
+                value = await self.value(item, target_schema, target, chain)
             except FormulaError as error:
+                if error.code == TOO_LARGE:
+                    raise
                 raise FormulaError(f"A related value has an error: {error.message}") from error
+            count = len(value) if isinstance(value, list) else 1
+            size += count
+            if size > MAX_ROLLUP_VALUES:
+                raise _too_large()
+            self._spend(count)
+            values.append(value)
         return aggregate(prop.config.get("function", "count"), values)
 
     async def _stored_value(self, row: RowData, prop: Property) -> formula.Value:
