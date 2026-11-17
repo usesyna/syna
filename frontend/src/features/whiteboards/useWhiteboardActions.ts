@@ -7,29 +7,43 @@ import { useToast } from '@/lib/toast'
 import { useCreateWhiteboard, useRestoreWhiteboard, useTrashWhiteboard } from './api'
 import { whiteboardIdIn, whiteboardPaths } from './paths'
 
+/** Starts a whiteboard in any project of the workspace and opens it, title first. */
+export function useWhiteboardCreator(workspace: Workspace | undefined) {
+  const { t } = useTranslation('whiteboards')
+  const navigate = useNavigate()
+  const notify = useToast()
+  const create = useCreateWhiteboard()
+  const start = (project: Project) =>
+    create.mutate(
+      { projectId: project.id },
+      {
+        onSuccess: (board) => {
+          if (!workspace) return
+          void navigate(whiteboardPaths.board(workspace.slug, project.slug, board.id), {
+            state: { created: true },
+          })
+        },
+        onError: (error) =>
+          notify({ tone: 'error', title: t('create.failed'), description: errorMessage(error) }),
+      },
+    )
+  return { start, creating: create.isPending }
+}
+
 /** Creating whiteboards and moving them to the trash, from the tree, the board or the project. */
 export function useWhiteboardActions(workspace: Workspace, project: Project) {
   const { t } = useTranslation('whiteboards')
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const notify = useToast()
-  const create = useCreateWhiteboard()
+  const creator = useWhiteboardCreator(workspace)
   const trash = useTrashWhiteboard()
   const restore = useRestoreWhiteboard()
 
   const open = (whiteboardId: string, state?: { created: boolean }) =>
     navigate(whiteboardPaths.board(workspace.slug, project.slug, whiteboardId), { state })
 
-  function createWhiteboard() {
-    create.mutate(
-      { projectId: project.id },
-      {
-        onSuccess: (board) => void open(board.id, { created: true }),
-        onError: (error) =>
-          notify({ tone: 'error', title: t('create.failed'), description: errorMessage(error) }),
-      },
-    )
-  }
+  const createWhiteboard = () => creator.start(project)
 
   function trashWhiteboard(board: { id: string; title: string }) {
     const leaving = whiteboardIdIn(pathname) === board.id
@@ -64,5 +78,5 @@ export function useWhiteboardActions(workspace: Workspace, project: Project) {
     })
   }
 
-  return { createWhiteboard, creating: create.isPending, trashWhiteboard, openWhiteboard: open }
+  return { createWhiteboard, creating: creator.creating, trashWhiteboard, openWhiteboard: open }
 }

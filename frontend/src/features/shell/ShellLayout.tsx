@@ -23,6 +23,10 @@ import { Avatar } from '@/components/ui/Avatar'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
 import { usePageCommands } from '@/features/pages/usePageCommands'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
+import { BoardIcon } from '@/features/whiteboards/BoardIcon'
+import { WhiteboardRows } from '@/features/whiteboards/tree/WhiteboardRows'
+import { useWhiteboardCreator } from '@/features/whiteboards/useWhiteboardActions'
+import { useWhiteboardCommands } from '@/features/whiteboards/useWhiteboardCommands'
 import { lastWorkspace, paths, rememberWorkspace } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
 import { AppShell } from './AppShell'
@@ -42,6 +46,7 @@ import { useWorkspaceLabel } from './workspaceLabel'
 export function ShellLayout() {
   const { t } = useTranslation()
   const { t: tShell } = useTranslation('shell')
+  const { t: tWhiteboards } = useTranslation('whiteboards')
   const { workspace: slug } = useParams()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -94,6 +99,8 @@ export function ShellLayout() {
 
   const projects = useProjects(workspace?.id)
   const pageCommands = usePageCommands(workspace, pathname)
+  const whiteboardCommands = useWhiteboardCommands(workspace, pathname)
+  const whiteboards = useWhiteboardCreator(workspace)
 
   if (!workspace || !pageValue) {
     // Every account has a personal workspace; this only happens if it was removed.
@@ -163,7 +170,23 @@ export function ShellLayout() {
       items: [],
       href,
       current: pathname === href,
-      node: <ProjectPageTree workspace={workspace} project={project} pathname={pathname} />,
+      node: (
+        <ProjectPageTree
+          workspace={workspace}
+          project={project}
+          pathname={pathname}
+          newItems={[
+            {
+              id: 'whiteboard',
+              label: tWhiteboards('tree.new'),
+              icon: <BoardIcon />,
+              onSelect: () => whiteboards.start(project),
+            },
+          ]}
+        >
+          <WhiteboardRows workspace={workspace} project={project} pathname={pathname} />
+        </ProjectPageTree>
+      ),
     }
   })
 
@@ -175,6 +198,7 @@ export function ShellLayout() {
 
   const commands: PaletteCommand[] = [
     ...pageCommands,
+    ...whiteboardCommands,
     ...nav.map((item) => ({
       id: `nav-${item.id}`,
       label: item.label,

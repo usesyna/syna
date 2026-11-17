@@ -12,6 +12,7 @@
     "expand": "Espandi {{name}}",
     "collapse": "Comprimi {{name}}",
     "newPageIn": "Nuova pagina in {{name}}",
+    "addTo": "Aggiungi a {{name}}",
     "newSubpage": "Nuova pagina dentro {{title}}",
     "actions": "Azioni per {{title}}",
     "addSubpage": "Nuova pagina dentro",
@@ -138,8 +139,8 @@
   },
   "trash": {
     "title": "Cestino",
-    "lead": "Le pagine spostate nel cestino restano qui per 30 giorni, poi vengono eliminate definitivamente. Ripristinando una pagina tornano anche le pagine che conteneva.",
-    "listLabel": "Pagine nel cestino, dalla più recente",
+    "lead": "Le pagine e le lavagne spostate nel cestino restano qui per 30 giorni, poi vengono eliminate definitivamente. Ripristinando una pagina tornano anche le pagine che conteneva.",
+    "listLabel": "Pagine e lavagne nel cestino, dalla più recente",
     "loading": "Caricamento del cestino",
     "emptyTitle": "Il cestino è vuoto",
     "emptyBody": "Le pagine che sposti nel cestino aspettano qui per 30 giorni, così puoi cambiare idea.",

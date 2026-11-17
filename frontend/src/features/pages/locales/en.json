@@ -12,6 +12,7 @@
     "expand": "Expand {{name}}",
     "collapse": "Collapse {{name}}",
     "newPageIn": "New page in {{name}}",
+    "addTo": "Add to {{name}}",
     "newSubpage": "New page inside {{title}}",
     "actions": "Actions for {{title}}",
     "addSubpage": "New page inside",
@@ -138,8 +139,8 @@
   },
   "trash": {
     "title": "Trash",
-    "lead": "Pages moved to the trash stay here for 30 days, then they are deleted for good. Restoring a page brings back the pages that were inside it too.",
-    "listLabel": "Pages in the trash, most recent first",
+    "lead": "Pages and whiteboards moved to the trash stay here for 30 days, then they are deleted for good. Restoring a page brings back the pages that were inside it too.",
+    "listLabel": "Pages and whiteboards in the trash, most recent first",
     "loading": "Loading the trash",
     "emptyTitle": "The trash is empty",
     "emptyBody": "Pages you move to the trash wait here for 30 days, so you can change your mind.",
