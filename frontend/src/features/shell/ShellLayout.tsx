@@ -7,6 +7,7 @@ import {
   KeyRound,
   LogOut,
   MessageCircle,
+  Network,
   PanelLeftClose,
   PanelLeftOpen,
   PenLine,
@@ -38,6 +39,7 @@ import { ActivityDock } from '@/features/files/ActivityDock'
 import { useImportCommands } from '@/features/imports/useImportCommands'
 import { useAutomationShell } from '@/features/automations/useAutomationShell'
 import { ProjectPageTree } from '@/features/pages/tree/ProjectPageTree'
+import { graphPaths } from '@/features/graph/paths'
 import { healthPaths } from '@/features/health/paths'
 import { canEdit } from '@/features/pages/roles'
 import { usePageCommands } from '@/features/pages/usePageCommands'
@@ -77,6 +79,7 @@ export function ShellLayout() {
   const { t: tShell } = useTranslation('shell')
   const { t: tWhiteboards } = useTranslation('whiteboards')
   const { t: tFiles } = useTranslation('files')
+  const { t: tGraph } = useTranslation('graph')
   const { workspace: slug } = useParams()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -176,6 +179,12 @@ export function ShellLayout() {
       label: t('nav.memories'),
       icon: <GitFork aria-hidden />,
       href: paths.memories(ws),
+    },
+    {
+      id: 'graph',
+      label: tGraph('nav'),
+      icon: <Network aria-hidden />,
+      href: graphPaths.home(ws),
     },
     { id: 'review', label: t('nav.review'), icon: <Inbox aria-hidden />, href: paths.review(ws) },
     captureShell.navItem,
