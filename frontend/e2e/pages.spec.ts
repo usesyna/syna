@@ -215,7 +215,10 @@ test('a viewer reads the page but cannot change it', async ({ browser }) => {
   await expect(reader.page.getByRole('heading', { name: 'Onboarding guide' })).toBeVisible()
   // No level change and no page actions for a reader.
   await expect(reader.page.getByRole('button', { name: /Confidentiality level/ })).toHaveCount(0)
-  await expect(reader.page.getByRole('button', { name: 'Page actions' })).toHaveCount(0)
+  // Their page menu holds nothing that changes the page: only the way into the graph.
+  await reader.page.getByRole('button', { name: 'Page actions' }).click()
+  await expect(reader.page.getByRole('menuitem')).toHaveText(['Show in graph'])
+  await reader.page.keyboard.press('Escape')
 
   await editor(reader.page).locator('.bn-inline-content').first().click()
   await reader.page.keyboard.type('Linus was here')
