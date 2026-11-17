@@ -51,8 +51,13 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!userId) return
-    client.start()
-    return () => client.stop()
+    // Next tick: a mount that is undone at once (development, a quick navigation)
+    // never opens a socket only to close it before it is established.
+    const timer = setTimeout(() => client.start(), 0)
+    return () => {
+      clearTimeout(timer)
+      client.stop()
+    }
   }, [client, userId])
 
   // Presence follows whether the tab is in use.
