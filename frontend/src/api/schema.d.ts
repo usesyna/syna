@@ -629,6 +629,148 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/automation-rules/{rule_id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Automation Rule */
+    get: operations['get_automation_rule']
+    put?: never
+    post?: never
+    /**
+     * Delete Automation Rule
+     * @description Delete a rule (not a default one). The blocks it wrote become ordinary content.
+     */
+    delete: operations['delete_automation_rule']
+    options?: never
+    head?: never
+    /**
+     * Update Automation Rule
+     * @description Change a rule. Changing what it does makes it run with the caller's access.
+     */
+    patch: operations['update_automation_rule']
+    trace?: never
+  }
+  '/api/v1/automation-rules/{rule_id}/dry-run': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Dry Run Automation Rule
+     * @description Show what the rule would write, on an item for item rules, without saving anything.
+     *
+     *     The model is called (and its usage recorded); nothing else changes.
+     */
+    post: operations['dry_run_automation_rule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/automation-rules/{rule_id}/restore-default': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Restore Automation Rule Default */
+    post: operations['restore_automation_rule_default']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/automation-rules/{rule_id}/resume': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Resume Automation Rule */
+    post: operations['resume_automation_rule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/automation-rules/{rule_id}/run': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Run Automation Rule
+     * @description Run now: item rules process what changed since their last run, page rules refresh.
+     */
+    post: operations['run_automation_rule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/automation-rules/{rule_id}/runs': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Automation Runs
+     * @description The latest runs of a rule, newest first: counts only, never content.
+     */
+    get: operations['list_automation_runs']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/automation-rules/{rule_id}/take-ownership': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Take Automation Rule Ownership
+     * @description An admin makes the rule run with their access; a rule paused because its owner
+     *     lost access resumes.
+     */
+    post: operations['take_automation_rule_ownership']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/comment-threads': {
     parameters: {
       query?: never
@@ -1884,9 +2026,6 @@ export interface paths {
     /**
      * Create Identity Provider
      * @description Add an OpenID Connect provider. Register its ``redirect_uri`` at the provider.
-     *
-     *     A provider can sign people in: with two-step verification on, the admin must
-     *     have confirmed a second step recently (``POST /auth/two-step/confirm``).
      */
     post: operations['create_identity_provider']
     delete?: never
@@ -1915,8 +2054,6 @@ export interface paths {
     /**
      * Update Identity Provider
      * @description Change the fields present in the body. A new ``client_secret`` replaces the stored one.
-     *
-     *     Needs a recent second step, like creating a provider.
      */
     patch: operations['update_identity_provider']
     trace?: never
@@ -2072,15 +2209,29 @@ export interface paths {
      * Reset User Two Step
      * @description Turn off two-step verification of a locked-out person, who then sets it up again.
      *
-     *     The admin confirms with their own password, and their own code when they
-     *     have two-step verification on (403 ``auth.reconfirmation_required``,
-     *     ``auth.two_step_confirmation_required``). The person's sessions end. An
-     *     admin cannot reset their own (403 ``two_step.reset_own_account``): they turn
-     *     it off from their account with their password and a code, or, locked out,
-     *     with ``syna admin reset-two-step``. Nothing is revealed: no secret, no
-     *     recovery code. Recorded in the audit log.
+     *     Nothing is revealed: no secret, no recovery code. Recorded in the audit log.
      */
     post: operations['reset_user_two_step']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/mcp/client-config': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Mcp Client Config
+     * @description What an MCP client needs to connect: the server address and how to authenticate.
+     */
+    get: operations['get_mcp_client_config']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -2534,6 +2685,50 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/pages/{page_id}/living-blocks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Living Blocks
+     * @description The blocks of the page kept up to date by rules: when and from what they were made.
+     */
+    get: operations['list_living_blocks']
+    put?: never
+    /**
+     * Create Living Block
+     * @description Add a block at the end of the page that a rule keeps answering, and fill it now.
+     */
+    post: operations['create_living_block']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/pages/{page_id}/living-blocks/{rule_id}/detach': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Detach Living Block
+     * @description The block becomes ordinary content of the page and the rule stops writing it.
+     */
+    post: operations['detach_living_block']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/pages/{page_id}/move': {
     parameters: {
       query?: never
@@ -2588,8 +2783,8 @@ export interface paths {
     head?: never
     /**
      * Update Public Link
-     * @description Change or confirm again the link. Including sub-pages, extending or removing the expiry
-     *     and resuming need ``confirm: true``; resuming also publishes what is pending.
+     * @description Change or resume the link. Including sub-pages, extending or removing the expiry and
+     *     resuming need ``confirm: true``.
      */
     patch: operations['update_public_link']
     trace?: never
@@ -2605,9 +2800,7 @@ export interface paths {
     put?: never
     /**
      * Preview Public Link
-     * @description Exactly what confirming a link would make public now: show it before creating,
-     *     resuming or turning sub-pages on, and send its ``page_ids`` and ``attachment_ids`` back
-     *     with the confirmation. With a link, also what it does not serve yet.
+     * @description Exactly what a link would make public now: show it before creating or resuming.
      */
     post: operations['preview_public_link']
     delete?: never
@@ -2764,17 +2957,7 @@ export interface paths {
     delete?: never
     options?: never
     head?: never
-    /**
-     * Update Project
-     * @description Change the fields present in the body.
-     *
-     *     Changing the visibility from ``private`` to ``workspace`` gives every member
-     *     of the workspace access: preview it with ``dry_run`` (who gains access, by
-     *     role and clearance), then send ``confirm_widening: true``. Without it the
-     *     answer is 409 ``project.widening_confirmation_required`` with the preview in
-     *     ``params.visibility_change``. Narrowing needs no confirmation. Widening needs a
-     *     browser session.
-     */
+    /** Update Project */
     patch: operations['update_project']
     trace?: never
   }
@@ -2914,8 +3097,6 @@ export interface paths {
     /**
      * Add Project Member
      * @description Add a workspace member to the project, optionally with a role that replaces theirs.
-     *
-     *     Making them an admin of the project needs a browser session.
      */
     post: operations['add_project_member']
     delete?: never
@@ -2938,10 +3119,7 @@ export interface paths {
     delete: operations['remove_project_member']
     options?: never
     head?: never
-    /**
-     * Update Project Member
-     * @description Change the role of a project member; making them an admin needs a browser session.
-     */
+    /** Update Project Member */
     patch: operations['update_project_member']
     trace?: never
   }
@@ -3110,6 +3288,36 @@ export interface paths {
     get: operations['lookup_reference_targets']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/sample-workspace': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Sample Workspace
+     * @description Whether to offer the sample workspace to the caller, or how far theirs is.
+     */
+    get: operations['get_sample_workspace']
+    put?: never
+    /**
+     * Create Sample Workspace
+     * @description Create a company workspace with sample content, owned by the caller.
+     *
+     *     It shows projects, confidentiality levels, connected sources, facts and
+     *     pages with citations, so that Syna can be explored before connecting
+     *     anything. The workspace exists at once, marked `is_sample`; its content is
+     *     added in the background in a few seconds: follow `GET /sample-workspace`
+     *     until the state is `ready`. One per person.
+     */
+    post: operations['create_sample_workspace']
     delete?: never
     options?: never
     head?: never
@@ -3473,6 +3681,55 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/workspaces/{workspace_id}/automation-overview': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get Automation Overview
+     * @description Rules the caller can see with their last run and failures, and the model budget.
+     */
+    get: operations['get_automation_overview']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/automation-rules': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List Automation Rules
+     * @description The rules on content the caller can read; default rules first.
+     *
+     *     The default rules of a workspace created before automations existed are
+     *     created on first use.
+     */
+    get: operations['list_automation_rules']
+    put?: never
+    /**
+     * Create Automation Rule
+     * @description Create a rule: editors for a project, admins for the whole workspace.
+     *
+     *     The rule runs with the caller's access, checked again on every run.
+     */
+    post: operations['create_automation_rule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/workspaces/{workspace_id}/connections': {
     parameters: {
       query?: never
@@ -3554,8 +3811,6 @@ export interface paths {
     /**
      * Create Invite
      * @description Invite an email to the workspace. The response carries the invitation link, shown once.
-     *
-     *     Inviting an admin or owner, or above the lowest clearance, needs a browser session.
      */
     post: operations['create_invite']
     delete?: never
@@ -3699,8 +3954,6 @@ export interface paths {
     /**
      * Update Member
      * @description Change the role, the clearance or the status (active or suspended) of a member.
-     *
-     *     Making someone an admin or owner, or raising their clearance, needs a browser session.
      */
     patch: operations['update_member']
     trace?: never
@@ -3799,9 +4052,9 @@ export interface paths {
     }
     /**
      * List Workspace Public Links
-     * @description The links of the workspace that are not revoked, with who created it and when.
+     * @description Every link of the workspace that is not revoked, with who created it and when.
      *
-     *     Only links of pages the caller can open (project and level) are listed.
+     *     Page titles are shown only for pages the caller can open.
      */
     get: operations['list_workspace_public_links']
     put?: never
@@ -3824,9 +4077,31 @@ export interface paths {
     post?: never
     /**
      * Revoke Workspace Public Link
-     * @description Revoke a link of the workspace listing: only of a page the caller can open.
+     * @description Revoke any link of the workspace, also of a page above the admin's clearance.
      */
     delete: operations['revoke_workspace_public_link']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/workspaces/{workspace_id}/sample': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Remove Sample Workspace
+     * @description Delete a sample workspace with all its content, for good. Owners only.
+     *
+     *     Refused for any workspace that is not a sample.
+     */
+    delete: operations['remove_sample_workspace']
     options?: never
     head?: never
     patch?: never
@@ -3911,11 +4186,6 @@ export interface paths {
     /**
      * Update Workspace Settings
      * @description Change the settings present in the body; the others keep their value.
-     *
-     *     Turning ``require_two_step`` off needs a browser session and, with two-step
-     *     verification on for the caller, a second step confirmed recently
-     *     (``POST /auth/two-step/confirm``). Widening ``public_links`` or raising
-     *     ``external_processing_max_rank`` needs a browser session too.
      */
     patch: operations['update_workspace_settings']
     trace?: never
@@ -4023,22 +4293,6 @@ export interface components {
       input?: {
         [key: string]: unknown
       }
-    }
-    /**
-     * AdminConfirmation
-     * @description The acting admin proves again who they are.
-     */
-    AdminConfirmation: {
-      /**
-       * Code
-       * @description With two-step verification on for the caller: a code from their authenticator app or a recovery code. Can be left out within ten minutes of `POST /auth/two-step/confirm`.
-       */
-      code?: string | null
-      /**
-       * Password
-       * @description The caller's own password. An account without one needs a sign-in in the last ten minutes instead.
-       */
-      password?: string | null
     }
     /** AskConversationDetail */
     AskConversationDetail: {
@@ -4242,6 +4496,11 @@ export interface components {
       item_id: string
       /** Page Id */
       page_id: string | null
+      /**
+       * Question
+       * @description A question about the page, built from its title, that finds the page.
+       */
+      question: string
       /** Title */
       title: string
     }
@@ -4283,6 +4542,12 @@ export interface components {
        */
       id: string
       /**
+       * Logged Unanswered
+       * @description The question was counted in the workspace's unanswered questions, anonymously.
+       * @default false
+       */
+      logged_unanswered: boolean
+      /**
        * Mode
        * @enum {string}
        */
@@ -4295,6 +4560,11 @@ export interface components {
        * @enum {string}
        */
       outcome: 'answered' | 'not_covered' | 'sources_only' | 'no_model' | 'provider_error'
+      /**
+       * Query
+       * @description What was searched: the question, or a follow-up made standalone. Null for turns saved before it was kept.
+       */
+      query: string | null
       /** Question */
       question: string
       /**
@@ -4304,6 +4574,12 @@ export interface components {
       retryable: boolean
       /** Sources */
       sources: components['schemas']['AskSourceOut'][]
+      /**
+       * Stopped
+       * @description The asker stopped the answer: `answer` is the text written until then, `sources` those it cites so far.
+       * @default false
+       */
+      stopped: boolean
       /**
        * Withheld
        * @description The answer relied on sources the asker can no longer access: only the question is shown.
@@ -4434,17 +4710,6 @@ export interface components {
        */
       level_rank: number | null
     }
-    /** AudienceGain */
-    AudienceGain: {
-      /** Clearance Rank */
-      clearance_rank: number
-      /**
-       * Count
-       * @description Members with this role and clearance who gain access.
-       */
-      count: number
-      role: components['schemas']['Role']
-    }
     /**
      * AudienceOut
      * @description How many people can read the item before and after a level change.
@@ -4574,6 +4839,389 @@ export interface components {
        * @description Set when the author is a user of Syna.
        */
       user_id: string | null
+    }
+    /**
+     * AutomationBlockSource
+     * @description A cited item as the reader may see it: no title when restricted or removed.
+     */
+    AutomationBlockSource: {
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'available' | 'restricted' | 'removed'
+      /** Title */
+      title: string | null
+    }
+    /**
+     * AutomationDryRun
+     * @description What the rule would do, without saving anything.
+     */
+    AutomationDryRun: {
+      /** Action */
+      action: string
+      /** Connection Inputs */
+      connection_inputs: {
+        [key: string]: unknown
+      } | null
+      /** Facts */
+      facts: components['schemas']['AutomationDryRunFact'][]
+      /** Labels */
+      labels: string[]
+      /**
+       * Model Calls
+       * @default 0
+       */
+      model_calls: number
+      /** Recipient Ids */
+      recipient_ids: string[]
+      /** Skipped */
+      skipped: {
+        [key: string]: number
+      }
+      /** Statements */
+      statements: components['schemas']['AutomationDryRunStatement'][]
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'would_write' | 'nothing_to_do' | 'skipped'
+      /** Summary */
+      summary: string | null
+    }
+    /** AutomationDryRunFact */
+    AutomationDryRunFact: {
+      /** Evidence Ids */
+      evidence_ids: string[]
+      /** Statement */
+      statement: string
+    }
+    /** AutomationDryRunRequest */
+    AutomationDryRunRequest: {
+      /**
+       * Item Id
+       * @description The item to try an item rule on; page rules ignore it.
+       */
+      item_id?: string | null
+    }
+    /** AutomationDryRunStatement */
+    AutomationDryRunStatement: {
+      /** Source Ids */
+      source_ids: string[]
+      /** Text */
+      text: string
+    }
+    /** AutomationLivingBlockCreate */
+    AutomationLivingBlockCreate: {
+      /**
+       * Instruction
+       * @description The question or instruction the block answers.
+       */
+      instruction: string
+      /**
+       * Name
+       * @description Defaults to the instruction.
+       */
+      name?: string | null
+      /** Project Ids */
+      project_ids?: string[]
+      /**
+       * Trigger
+       * @description A schedule, `memory_item` (when sources change) or `manual`.
+       */
+      trigger?:
+        | components['schemas']['RuleMemoryTriggerInput']
+        | components['schemas']['RulePageTriggerInput']
+        | components['schemas']['RuleScheduleTriggerInput']
+        | components['schemas']['RuleManualTriggerInput']
+    }
+    /** AutomationLivingBlockOut */
+    AutomationLivingBlockOut: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: 'living_block' | 'digest'
+      /** Generated At */
+      generated_at: string | null
+      /** Instruction */
+      instruction: string | null
+      /** Name */
+      name: string
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /**
+       * Rule Id
+       * Format: uuid
+       */
+      rule_id: string
+      /** Sources */
+      sources: components['schemas']['AutomationBlockSource'][]
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'active' | 'disabled' | 'paused' | 'waiting_for_model'
+    }
+    /** AutomationOverview */
+    AutomationOverview: {
+      /** Cost Usd 24H */
+      cost_usd_24h: string | null
+      /** Model Call Budget */
+      model_call_budget: number
+      /** Model Calls 24H */
+      model_calls_24h: number
+      /** Model Configured */
+      model_configured: boolean
+      /** Rules */
+      rules: components['schemas']['AutomationOverviewRule'][]
+    }
+    /** AutomationOverviewRule */
+    AutomationOverviewRule: {
+      /** Action */
+      action: string
+      /** Failures 24H */
+      failures_24h: number
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Is Default */
+      is_default: boolean
+      /** Last Run At */
+      last_run_at: string | null
+      /** Last Status */
+      last_status: string | null
+      /** Name */
+      name: string
+      /** Project Id */
+      project_id: string | null
+      /** Runs 24H */
+      runs_24h: number
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'active' | 'disabled' | 'paused' | 'waiting_for_model'
+      /** Trigger */
+      trigger: string
+    }
+    /** AutomationRuleCreate */
+    AutomationRuleCreate: {
+      /** Action */
+      action:
+        | components['schemas']['RuleSummariseActionInput']
+        | components['schemas']['RuleExtractFactsActionInput']
+        | components['schemas']['RuleClassifyActionInput']
+        | components['schemas']['RuleDigestActionInput']
+        | components['schemas']['RuleNotifyActionInput']
+        | components['schemas']['RuleConnectionActionInput']
+        | components['schemas']['RuleLivingBlockActionInput']
+      conditions?: components['schemas']['RuleConditionsInput']
+      /** Enabled */
+      enabled?: boolean
+      /** Name */
+      name: string
+      /**
+       * Project Id
+       * @description Null: a workspace-wide rule (admins only).
+       */
+      project_id?: string | null
+      /** Trigger */
+      trigger:
+        | components['schemas']['RuleMemoryTriggerInput']
+        | components['schemas']['RulePageTriggerInput']
+        | components['schemas']['RuleScheduleTriggerInput']
+        | components['schemas']['RuleManualTriggerInput']
+    }
+    /** AutomationRuleOut */
+    AutomationRuleOut: {
+      /** Action */
+      action:
+        | components['schemas']['RuleSummariseAction']
+        | components['schemas']['RuleExtractFactsAction']
+        | components['schemas']['RuleClassifyAction']
+        | components['schemas']['RuleDigestAction']
+        | components['schemas']['RuleNotifyAction']
+        | components['schemas']['RuleConnectionAction']
+        | components['schemas']['RuleLivingBlockAction']
+      /**
+       * Can Edit
+       * @description Whether the caller may change this rule.
+       */
+      can_edit: boolean
+      conditions: components['schemas']['RuleConditions']
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Default Key
+       * @description Set for a rule shipped by default.
+       */
+      default_key: string | null
+      /**
+       * Edited
+       * @description A default rule that differs from its default.
+       */
+      edited: boolean
+      /** Enabled */
+      enabled: boolean
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Is Default */
+      is_default: boolean
+      /** Name */
+      name: string
+      /** Next Run At */
+      next_run_at: string | null
+      /** Owner Id */
+      owner_id: string | null
+      /**
+       * Pause Code
+       * @description `owner_lost_access`, `two_step_required` (the workspace requires two-step verification and the owner has not turned it on), `repeated_failures` or `block_removed`.
+       */
+      pause_code: string | null
+      /** Pause Reason */
+      pause_reason: string | null
+      /** Paused At */
+      paused_at: string | null
+      /** Project Id */
+      project_id: string | null
+      /**
+       * State
+       * @description `waiting_for_model`: the rule needs a model and none is configured.
+       * @enum {string}
+       */
+      state: 'active' | 'disabled' | 'paused' | 'waiting_for_model'
+      /** Trigger */
+      trigger:
+        | components['schemas']['RuleMemoryTrigger']
+        | components['schemas']['RulePageTrigger']
+        | components['schemas']['RuleScheduleTrigger']
+        | components['schemas']['RuleManualTrigger']
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /**
+     * AutomationRuleUpdate
+     * @description Fields to change; the others keep their value.
+     */
+    AutomationRuleUpdate: {
+      /** Action */
+      action?:
+        | (
+            | components['schemas']['RuleSummariseActionInput']
+            | components['schemas']['RuleExtractFactsActionInput']
+            | components['schemas']['RuleClassifyActionInput']
+            | components['schemas']['RuleDigestActionInput']
+            | components['schemas']['RuleNotifyActionInput']
+            | components['schemas']['RuleConnectionActionInput']
+            | components['schemas']['RuleLivingBlockActionInput']
+          )
+        | null
+      conditions?: components['schemas']['RuleConditionsInput'] | null
+      /** Enabled */
+      enabled?: boolean | null
+      /** Name */
+      name?: string | null
+      /** Trigger */
+      trigger?:
+        | (
+            | components['schemas']['RuleMemoryTriggerInput']
+            | components['schemas']['RulePageTriggerInput']
+            | components['schemas']['RuleScheduleTriggerInput']
+            | components['schemas']['RuleManualTriggerInput']
+          )
+        | null
+    }
+    /** AutomationRunOut */
+    AutomationRunOut: {
+      /** Attempts */
+      attempts: number
+      /** Cost Usd */
+      cost_usd: string | null
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /** Error */
+      error: string | null
+      /** Finished At */
+      finished_at: string | null
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /** Input Tokens */
+      input_tokens: number
+      /** Model Calls */
+      model_calls: number
+      /** Output Tokens */
+      output_tokens: number
+      /** Read Count */
+      read_count: number
+      /**
+       * Rule Id
+       * Format: uuid
+       */
+      rule_id: string
+      /**
+       * Skipped
+       * @description Reason to count: confidentiality (above the external processing ceiling), no_access, conditions, unchanged, duplicate, rejected_output, too_short, budget, waiting_for_model, page_unavailable.
+       */
+      skipped: {
+        [key: string]: number
+      }
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'running' | 'succeeded' | 'skipped' | 'failed'
+      /** Target Id */
+      target_id: string | null
+      /** Target Type */
+      target_type: string | null
+      /** Trigger */
+      trigger: string
+      /** Written Count */
+      written_count: number
+    }
+    /** AutomationRunQueued */
+    AutomationRunQueued: {
+      /**
+       * Queued
+       * @description False when a run of this rule is already waiting.
+       */
+      queued: boolean
+      /**
+       * Rule Id
+       * Format: uuid
+       */
+      rule_id: string
     }
     /** Body_create_import */
     Body_create_import: {
@@ -5079,7 +5727,7 @@ export interface components {
       consecutive_failures: number
       /**
        * Item Count
-       * @description Items imported that the caller can read, trash excluded.
+       * @description Items imported, trash excluded.
        */
       item_count: number
       /** Last Success At */
@@ -5820,12 +6468,10 @@ export interface components {
      *     ``multi_select``: option ids; ``date``: ``{start, end}`` or null;
      *     ``checkbox``: boolean; ``person``: user ids; ``files``: ``[{id, file_name,
      *     content_type, size_bytes}]``; ``relation``: ``[{id, title, icon}]``;
-     *     ``formula``, ``rollup``: ``{type, value}`` or ``{error}``, the error with
-     *     ``code: "too_large"`` when computing it would take too much; ``created_time``,
-     *     ``last_edited_time``: ISO instant; ``created_by``, ``last_edited_by``: user
-     *     id; ``unique_id``: number. Relation and files cells only list what the
-     *     caller can read, and rollups only use it: a related row the caller cannot
-     *     read counts as absent.
+     *     ``formula``: ``{type, value}`` or ``{error}``; ``rollup``: ``{type, value,
+     *     partial}`` or ``{error}``; ``created_time``, ``last_edited_time``: ISO
+     *     instant; ``created_by``, ``last_edited_by``: user id; ``unique_id``: number.
+     *     Relation and files cells only list what the caller can read.
      */
     DatabaseRowOut: {
       /**
@@ -6676,6 +7322,11 @@ export interface components {
       /** Edition */
       edition: string
       /**
+       * Mcp Url
+       * @description Where agents connect to the MCP server; null when it is switched off.
+       */
+      mcp_url: string | null
+      /**
        * Services
        * @description Optional services and whether they are configured. Only when authenticated.
        */
@@ -6693,6 +7344,11 @@ export interface components {
     /** InstanceSettings */
     InstanceSettings: {
       /**
+       * Mcp Enabled
+       * @default true
+       */
+      mcp_enabled: boolean
+      /**
        * Workspace Creation
        * @default everyone
        * @enum {string}
@@ -6701,6 +7357,8 @@ export interface components {
     }
     /** InstanceSettings */
     InstanceSettingsInput: {
+      /** Mcp Enabled */
+      mcp_enabled?: boolean
       /**
        * Workspace Creation
        * @enum {string}
@@ -7074,6 +7732,38 @@ export interface components {
       email: string
       /** Password */
       password: string
+    }
+    /** McpClientConfig */
+    McpClientConfig: {
+      /**
+       * Authorization
+       * @description The header every request carries.
+       */
+      authorization: string
+      /**
+       * Config
+       * @description An `mcpServers` entry to paste into the configuration of an MCP client.
+       */
+      config: {
+        [key: string]: unknown
+      }
+      /**
+       * Enabled
+       * @description Whether the MCP server is switched on for this instance.
+       */
+      enabled: boolean
+      /** Note */
+      note: string
+      /**
+       * Transport
+       * @constant
+       */
+      transport: 'streamable-http'
+      /**
+       * Url
+       * @description The address agents connect to.
+       */
+      url: string
     }
     /** Me */
     Me: {
@@ -8099,78 +8789,18 @@ export interface components {
     }
     /** ProjectUpdate */
     ProjectUpdate: {
-      /**
-       * Confirm Widening
-       * @description Required to change the visibility from `private` to `workspace`: it gives every member of the workspace access. Preview it first with `dry_run`.
-       */
-      confirm_widening?: boolean
       /** Default Level Rank */
       default_level_rank?: number | null
-      /**
-       * Dry Run
-       * @description Change nothing; return what the visibility change would do.
-       */
-      dry_run?: boolean
       fact_review_mode?: components['schemas']['FactReviewMode'] | null
       /** Name */
       name?: string | null
       visibility?: components['schemas']['ProjectVisibility'] | null
     }
     /**
-     * ProjectUpdated
-     * @description The project after the change, or as it is for a ``dry_run``.
-     */
-    ProjectUpdated: {
-      /**
-       * Applied
-       * @description False for a dry run: nothing changed.
-       */
-      applied: boolean
-      /** Default Level Rank */
-      default_level_rank: number
-      fact_review_mode: components['schemas']['FactReviewMode']
-      /**
-       * Id
-       * Format: uuid
-       */
-      id: string
-      /** Is Default */
-      is_default: boolean
-      /** Name */
-      name: string
-      /** @description Role of the caller in the project. */
-      role: components['schemas']['Role']
-      /** Slug */
-      slug: string
-      visibility: components['schemas']['ProjectVisibility']
-      /** @description Present when the body changes the visibility. */
-      visibility_change: components['schemas']['ProjectVisibilityChange'] | null
-      /**
-       * Workspace Id
-       * Format: uuid
-       */
-      workspace_id: string
-    }
-    /**
      * ProjectVisibility
      * @enum {string}
      */
     ProjectVisibility: 'workspace' | 'private'
-    /**
-     * ProjectVisibilityChange
-     * @description Who gains access to the project with a visibility change (nobody when narrowing).
-     */
-    ProjectVisibilityChange: {
-      from_visibility: components['schemas']['ProjectVisibility']
-      /**
-       * Gained Access
-       * @description Members who reach the project only after the change, counted by their role and clearance, without names. They read its content up to their clearance.
-       */
-      gained_access: components['schemas']['AudienceGain'][]
-      /** Gained Total */
-      gained_total: number
-      to_visibility: components['schemas']['ProjectVisibility']
-    }
     /**
      * PropertyType
      * @enum {string}
@@ -8215,11 +8845,6 @@ export interface components {
     /** PublicLinkCreate */
     PublicLinkCreate: {
       /**
-       * Attachment Ids
-       * @description The `attachment_ids` of the preview being confirmed; same rule.
-       */
-      attachment_ids?: string[] | null
-      /**
        * Confirm
        * @description Must be true: the caller saw the preview of what becomes public.
        */
@@ -8228,11 +8853,6 @@ export interface components {
       expires_at?: string | null
       /** Include Subpages */
       include_subpages?: boolean
-      /**
-       * Page Ids
-       * @description The `page_ids` of the preview being confirmed: pages not in it stay unpublished. Omitted: every page that qualifies at the time of the call.
-       */
-      page_ids?: string[] | null
     }
     /** PublicLinkInfo */
     PublicLinkInfo: {
@@ -8265,18 +8885,8 @@ export interface components {
        */
       level_rank: number
       /**
-       * Pending Attachments
-       * @description Files shown in the pages that are not public because nobody confirmed them yet; same rule as `pending_subpages`. Confirm both with a preview, then `PATCH` with `resume` and `confirm`.
-       */
-      pending_attachments: number | null
-      /**
-       * Pending Subpages
-       * @description Sub-pages that would qualify but are not public because nobody confirmed them yet (created, moved or restored under the shared page after the confirmation). Only for people who can manage the link, and only while it is active; else null.
-       */
-      pending_subpages: number | null
-      /**
        * Status
-       * @description `active`: anyone with the link reads the page now. `suspended`: not served, see `suspended_reason`: stopped by a level raise, the trash, a move or the workspace setting, or (`cannot_publish`) whoever confirmed the link could not create it now (role, workspace rule, clearance, membership); someone who may publish resumes it with a new confirmation and becomes who confirmed it. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance).
+       * @description `active`: anyone with the link reads the page now. `suspended`: stopped by a level raise, the trash, a move or the workspace setting; resuming needs a new confirmation. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance, or whoever confirmed the link can no longer publish the page).
        * @enum {string}
        */
       status: 'active' | 'suspended' | 'expired' | 'unavailable'
@@ -8306,14 +8916,9 @@ export interface components {
     }
     /**
      * PublicLinkPreview
-     * @description Exactly what would become public, as of now, if the caller confirmed it.
+     * @description Exactly what would become public, as of now.
      */
     PublicLinkPreview: {
-      /**
-       * Attachment Ids
-       * @description The files confirming makes downloadable; send them back the same way.
-       */
-      attachment_ids: string[]
       /**
        * Attachments
        * @description Files shown in those pages that would be downloadable.
@@ -8328,21 +8933,6 @@ export interface components {
       include_subpages: boolean
       /** Level Rank */
       level_rank: number
-      /**
-       * New Attachments
-       * @description When the page already has a link: files of this preview that it does not serve yet. Null without a link.
-       */
-      new_attachments: number | null
-      /**
-       * New Subpages
-       * @description When the page already has a link: sub-pages of this preview that it does not serve yet. Null without a link.
-       */
-      new_subpages: number | null
-      /**
-       * Page Ids
-       * @description The pages confirming publishes, the shared page first: send them back with the confirmation so that nothing else is published.
-       */
-      page_ids: string[]
       /**
        * Page Mentions
        * @description Mentions of pages outside the link, as placeholders.
@@ -8369,7 +8959,7 @@ export interface components {
       include_subpages?: boolean
       /**
        * Resume
-       * @description Ignored: the preview always shows what confirming now would publish.
+       * @description Preview resuming the existing link: withdrawn sub-pages are counted again.
        */
       resume?: boolean
     }
@@ -8404,16 +8994,8 @@ export interface components {
     /**
      * PublicLinkUpdate
      * @description Fields absent keep their value. A change that shows more needs ``confirm``.
-     *
-     *     Resuming and turning sub-pages on confirm again what is published: the pages
-     *     and files of the preview (``page_ids``, ``attachment_ids``), and nothing else.
      */
     PublicLinkUpdate: {
-      /**
-       * Attachment Ids
-       * @description The `attachment_ids` of the preview being confirmed; same rule.
-       */
-      attachment_ids?: string[] | null
       /** Confirm */
       confirm?: boolean
       /** Expires At */
@@ -8421,13 +9003,8 @@ export interface components {
       /** Include Subpages */
       include_subpages?: boolean | null
       /**
-       * Page Ids
-       * @description The `page_ids` of the preview being confirmed: pages not in it stay unpublished. Omitted: every page that qualifies at the time of the call.
-       */
-      page_ids?: string[] | null
-      /**
        * Resume
-       * @description Confirm the link again for the page as it is now: a suspended link serves again, pending sub-pages and files become public, and the caller becomes who confirmed it. Needs `confirm`.
+       * @description Serve a suspended link again, for the page as it is now (new confirmation).
        */
       resume?: boolean
     }
@@ -8438,7 +9015,7 @@ export interface components {
     PublicPage: {
       /**
        * Content
-       * @description ProseMirror JSON, limited to the node types and marks of the editor. Memory citations read `citationPlaceholder`, pages outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text (never an id); files point at /public/shares/{token}/attachments/{id}. A file the link does not serve (not confirmed, above the level, elsewhere) keeps its block with an empty `url`: show a neutral placeholder. Links and media addresses are http, https or mailto; a link mark carries only `href`.
+       * @description ProseMirror JSON. Memory citations read `citationPlaceholder`, pages outside the link `mentionPlaceholder`, people `personPlaceholder` or plain text; files point at /public/shares/{token}/attachments/{id}.
        */
       content: {
         [key: string]: unknown
@@ -8730,6 +9307,526 @@ export interface components {
      * @enum {string}
      */
     Role: 'owner' | 'admin' | 'editor' | 'viewer'
+    /**
+     * RuleClassifyAction
+     * @description Assign labels from a closed set; the model may answer that none applies.
+     */
+    RuleClassifyAction: {
+      /** Labels */
+      labels: string[]
+      /**
+       * Multiple
+       * @description Allow more than one label per item.
+       * @default false
+       */
+      multiple: boolean
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'classify'
+    }
+    /**
+     * RuleClassifyAction
+     * @description Assign labels from a closed set; the model may answer that none applies.
+     */
+    RuleClassifyActionInput: {
+      /** Labels */
+      labels: string[]
+      /**
+       * Multiple
+       * @description Allow more than one label per item.
+       */
+      multiple?: boolean
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'RuleClassifyActionInput'
+    }
+    /**
+     * RuleConditions
+     * @description Typed filters on the item a rule acts on; empty lists match everything.
+     */
+    RuleConditions: {
+      /** Connection Ids */
+      connection_ids: string[]
+      /** Exclude Source Types */
+      exclude_source_types: string[]
+      /** Kinds */
+      kinds: ('source' | 'fact' | 'page')[]
+      /**
+       * Labels
+       * @description Any of these labels.
+       */
+      labels: string[]
+      /** Max Level Rank */
+      max_level_rank: number | null
+      /** Min Level Rank */
+      min_level_rank: number | null
+      /** Project Ids */
+      project_ids: string[]
+      /** Source Types */
+      source_types: string[]
+      /**
+       * Text Contains
+       * @description In the title or the text, ignoring case.
+       */
+      text_contains: string | null
+    }
+    /**
+     * RuleConditions
+     * @description Typed filters on the item a rule acts on; empty lists match everything.
+     */
+    RuleConditionsInput: {
+      /** Connection Ids */
+      connection_ids?: string[]
+      /** Exclude Source Types */
+      exclude_source_types?: string[]
+      /** Kinds */
+      kinds?: ('source' | 'fact' | 'page')[]
+      /**
+       * Labels
+       * @description Any of these labels.
+       */
+      labels?: string[]
+      /** Max Level Rank */
+      max_level_rank?: number | null
+      /** Min Level Rank */
+      min_level_rank?: number | null
+      /** Project Ids */
+      project_ids?: string[]
+      /** Source Types */
+      source_types?: string[]
+      /**
+       * Text Contains
+       * @description In the title or the text, ignoring case.
+       */
+      text_contains?: string | null
+    }
+    /**
+     * RuleConnectionAction
+     * @description Call a write-back action of a connection with inputs templated from the item.
+     *
+     *     Inputs are strings with ``{{item.title}}``-style placeholders, limited to
+     *     whitelisted fields. Text written by a model (``item.summary``, ``item.labels``)
+     *     is interpolated only into the inputs listed in ``model_text_inputs``.
+     */
+    RuleConnectionAction: {
+      /** Action */
+      action: string
+      /**
+       * Connection Id
+       * Format: uuid
+       */
+      connection_id: string
+      /** Inputs */
+      inputs: {
+        [key: string]: string
+      }
+      /** Model Text Inputs */
+      model_text_inputs: string[]
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'connection_action'
+    }
+    /**
+     * RuleConnectionAction
+     * @description Call a write-back action of a connection with inputs templated from the item.
+     *
+     *     Inputs are strings with ``{{item.title}}``-style placeholders, limited to
+     *     whitelisted fields. Text written by a model (``item.summary``, ``item.labels``)
+     *     is interpolated only into the inputs listed in ``model_text_inputs``.
+     */
+    RuleConnectionActionInput: {
+      /** Action */
+      action: string
+      /**
+       * Connection Id
+       * Format: uuid
+       */
+      connection_id: string
+      /** Inputs */
+      inputs: {
+        [key: string]: string
+      }
+      /** Model Text Inputs */
+      model_text_inputs?: string[]
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'RuleConnectionActionInput'
+    }
+    /**
+     * RuleDigestAction
+     * @description Write what changed in the scope since the last run into a page, with citations.
+     *
+     *     ``target`` is ``page`` for now; posting to a conversation is a later target.
+     *     With ``per_project`` a workspace-wide rule keeps one page per project.
+     */
+    RuleDigestAction: {
+      /**
+       * Max Items
+       * @default 40
+       */
+      max_items: number
+      /**
+       * Page Id
+       * @description Null: the rule creates its page on the first run.
+       */
+      page_id: string | null
+      /**
+       * Per Project
+       * @default false
+       */
+      per_project: boolean
+      /**
+       * Target
+       * @default page
+       * @constant
+       */
+      target: 'page'
+      /**
+       * Title
+       * @default Weekly digest
+       */
+      title: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'digest'
+    }
+    /**
+     * RuleDigestAction
+     * @description Write what changed in the scope since the last run into a page, with citations.
+     *
+     *     ``target`` is ``page`` for now; posting to a conversation is a later target.
+     *     With ``per_project`` a workspace-wide rule keeps one page per project.
+     */
+    RuleDigestActionInput: {
+      /** Max Items */
+      max_items?: number
+      /**
+       * Page Id
+       * @description Null: the rule creates its page on the first run.
+       */
+      page_id?: string | null
+      /** Per Project */
+      per_project?: boolean
+      /**
+       * Target
+       * @constant
+       */
+      target?: 'page'
+      /** Title */
+      title?: string
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'RuleDigestActionInput'
+    }
+    /**
+     * RuleExtractFactsAction
+     * @description Propose atomic facts with the item as evidence; the project's review setting applies.
+     */
+    RuleExtractFactsAction: {
+      /**
+       * Max Facts
+       * @default 8
+       */
+      max_facts: number
+      /**
+       * Min Chars
+       * @default 200
+       */
+      min_chars: number
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'extract_facts'
+    }
+    /**
+     * RuleExtractFactsAction
+     * @description Propose atomic facts with the item as evidence; the project's review setting applies.
+     */
+    RuleExtractFactsActionInput: {
+      /** Max Facts */
+      max_facts?: number
+      /** Min Chars */
+      min_chars?: number
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'RuleExtractFactsActionInput'
+    }
+    /**
+     * RuleLivingBlockAction
+     * @description Keep a block of a page answering an instruction, grounded with citations.
+     */
+    RuleLivingBlockAction: {
+      /** Instruction */
+      instruction: string
+      /**
+       * Max Statements
+       * @default 8
+       */
+      max_statements: number
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /**
+       * Project Ids
+       * @description Where to look; empty: every project the page allows.
+       */
+      project_ids: string[]
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'living_block'
+    }
+    /**
+     * RuleLivingBlockAction
+     * @description Keep a block of a page answering an instruction, grounded with citations.
+     */
+    RuleLivingBlockActionInput: {
+      /** Instruction */
+      instruction: string
+      /** Max Statements */
+      max_statements?: number
+      /**
+       * Page Id
+       * Format: uuid
+       */
+      page_id: string
+      /**
+       * Project Ids
+       * @description Where to look; empty: every project the page allows.
+       */
+      project_ids?: string[]
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'RuleLivingBlockActionInput'
+    }
+    /**
+     * RuleManualTrigger
+     * @description Only when someone asks: run now.
+     */
+    RuleManualTrigger: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'manual'
+    }
+    /**
+     * RuleManualTrigger
+     * @description Only when someone asks: run now.
+     */
+    RuleManualTriggerInput: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'RuleManualTriggerInput'
+    }
+    /**
+     * RuleMemoryTrigger
+     * @description A memory item was created or its content changed (debounced).
+     */
+    RuleMemoryTrigger: {
+      /**
+       * Debounce Seconds
+       * @default 30
+       */
+      debounce_seconds: number
+      /** Events */
+      events: ('created' | 'updated')[]
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'memory_item'
+    }
+    /**
+     * RuleMemoryTrigger
+     * @description A memory item was created or its content changed (debounced).
+     */
+    RuleMemoryTriggerInput: {
+      /** Debounce Seconds */
+      debounce_seconds?: number
+      /** Events */
+      events?: ('created' | 'updated')[]
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'RuleMemoryTriggerInput'
+    }
+    /**
+     * RuleNotifyAction
+     * @description Emit a notification for these people (those who can read the item) when the rule matches.
+     */
+    RuleNotifyAction: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'notify'
+      /** User Ids */
+      user_ids: string[]
+    }
+    /**
+     * RuleNotifyAction
+     * @description Emit a notification for these people (those who can read the item) when the rule matches.
+     */
+    RuleNotifyActionInput: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'RuleNotifyActionInput'
+      /** User Ids */
+      user_ids: string[]
+    }
+    /**
+     * RulePageTrigger
+     * @description A page changed (debounced: edits are continuous). Changes made by rules do not count.
+     */
+    RulePageTrigger: {
+      /**
+       * Debounce Seconds
+       * @default 120
+       */
+      debounce_seconds: number
+      /**
+       * Page Id
+       * @description Only this page; null: any page.
+       */
+      page_id: string | null
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'page'
+    }
+    /**
+     * RulePageTrigger
+     * @description A page changed (debounced: edits are continuous). Changes made by rules do not count.
+     */
+    RulePageTriggerInput: {
+      /** Debounce Seconds */
+      debounce_seconds?: number
+      /**
+       * Page Id
+       * @description Only this page; null: any page.
+       */
+      page_id?: string | null
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'RulePageTriggerInput'
+    }
+    /**
+     * RuleScheduleTrigger
+     * @description Daily or weekly at a time of the workspace's time zone, or every few minutes.
+     */
+    RuleScheduleTrigger: {
+      /**
+       * Every
+       * @enum {string}
+       */
+      every: 'daily' | 'weekly' | 'interval'
+      /** Interval Minutes */
+      interval_minutes: number | null
+      /**
+       * Time
+       * @description `HH:MM`, for daily and weekly.
+       */
+      time: string | null
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'schedule'
+      /** Weekday */
+      weekday:
+        ('monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday') | null
+    }
+    /**
+     * RuleScheduleTrigger
+     * @description Daily or weekly at a time of the workspace's time zone, or every few minutes.
+     */
+    RuleScheduleTriggerInput: {
+      /**
+       * Every
+       * @enum {string}
+       */
+      every: 'daily' | 'weekly' | 'interval'
+      /** Interval Minutes */
+      interval_minutes?: number | null
+      /**
+       * Time
+       * @description `HH:MM`, for daily and weekly.
+       */
+      time?: string | null
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'RuleScheduleTriggerInput'
+      /** Weekday */
+      weekday?:
+        ('monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday') | null
+    }
+    /**
+     * RuleSummariseAction
+     * @description Write a short summary on items longer than ``min_chars``.
+     */
+    RuleSummariseAction: {
+      /**
+       * Max Words
+       * @default 60
+       */
+      max_words: number
+      /**
+       * Min Chars
+       * @default 1500
+       */
+      min_chars: number
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'summarise'
+    }
+    /**
+     * RuleSummariseAction
+     * @description Write a short summary on items longer than ``min_chars``.
+     */
+    RuleSummariseActionInput: {
+      /** Max Words */
+      max_words?: number
+      /** Min Chars */
+      min_chars?: number
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: 'RuleSummariseActionInput'
+    }
     /** RunProblem */
     RunProblem: {
       /**
@@ -8750,6 +9847,43 @@ export interface components {
      * @enum {string}
      */
     RunTrigger: 'schedule' | 'manual' | 'activate' | 'retry'
+    /**
+     * SampleState
+     * @enum {string}
+     */
+    SampleState: 'creating' | 'ready' | 'failed'
+    /** SampleWorkspaceCreate */
+    SampleWorkspaceCreate: {
+      /**
+       * Language
+       * @description Language of the sample content. Null: the caller's language, else English.
+       */
+      language?: ('en' | 'it') | null
+    }
+    /** SampleWorkspaceProgress */
+    SampleWorkspaceProgress: {
+      /** @description `creating` while the content is added (a few seconds), `ready`, or `failed`: then remove it and create it again. */
+      state: components['schemas']['SampleState']
+      /** Steps Done */
+      steps_done: number
+      /** Steps Total */
+      steps_total: number
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string
+    }
+    /** SampleWorkspaceStatus */
+    SampleWorkspaceStatus: {
+      /**
+       * Offered
+       * @description Whether the caller can create a sample workspace now: they have none and may create workspaces on this instance.
+       */
+      offered: boolean
+      /** @description The sample workspace the caller created, while it exists. */
+      sample: components['schemas']['SampleWorkspaceProgress'] | null
+    }
     /**
      * SearchFacetsOut
      * @description Results per kind, source, project and workspace, over all pages.
@@ -9010,7 +10144,7 @@ export interface components {
      * SuspendReason
      * @enum {string}
      */
-    SuspendReason: 'level_raised' | 'trashed' | 'moved' | 'setting_off' | 'cannot_publish'
+    SuspendReason: 'level_raised' | 'trashed' | 'moved' | 'setting_off'
     /** TokenCreate */
     TokenCreate: {
       /** Expires At */
@@ -9063,6 +10197,11 @@ export interface components {
        * @description Null: up to the clearance of the owner.
        */
       max_level_rank: number | null
+      /**
+       * Mcp Calls
+       * @description Tool calls made through the MCP server with this token.
+       */
+      mcp_calls: number
       /** Name */
       name: string
       /**
@@ -9109,6 +10248,11 @@ export interface components {
        * @description Null: up to the clearance of the owner.
        */
       max_level_rank: number | null
+      /**
+       * Mcp Calls
+       * @description Tool calls made through the MCP server with this token.
+       */
+      mcp_calls: number
       /** Name */
       name: string
       /**
@@ -9629,6 +10773,11 @@ export interface components {
        * Format: uuid
        */
       id: string
+      /**
+       * Is Sample
+       * @description Filled with sample content, to try Syna; it can be removed in one action.
+       */
+      is_sample: boolean
       kind: components['schemas']['WorkspaceKind']
       /** Name */
       name: string
@@ -9676,7 +10825,7 @@ export interface components {
       project_id: string
       /**
        * Status
-       * @description `active`: anyone with the link reads the page now. `suspended`: not served, see `suspended_reason`: stopped by a level raise, the trash, a move or the workspace setting, or (`cannot_publish`) whoever confirmed the link could not create it now (role, workspace rule, clearance, membership); someone who may publish resumes it with a new confirmation and becomes who confirmed it. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance).
+       * @description `active`: anyone with the link reads the page now. `suspended`: stopped by a level raise, the trash, a move or the workspace setting; resuming needs a new confirmation. `expired`: past its expiry date. `unavailable`: not served for now (public links turned off on the instance, or whoever confirmed the link can no longer publish the page).
        * @enum {string}
        */
       status: 'active' | 'suspended' | 'expired' | 'unavailable'
@@ -9717,6 +10866,12 @@ export interface components {
        * @default false
        */
       require_two_step: boolean
+      /**
+       * Time Zone
+       * @description IANA time zone of the workspace (`Europe/Rome`), used by scheduled rules.
+       * @default UTC
+       */
+      time_zone: string
     }
     /** WorkspaceSettings */
     WorkspaceSettingsInput: {
@@ -9748,6 +10903,11 @@ export interface components {
        * @description Members reach the workspace only with two-step verification on, or signed in through single sign-on. Turning it on requires the caller to satisfy it.
        */
       require_two_step?: boolean
+      /**
+       * Time Zone
+       * @description IANA time zone of the workspace (`Europe/Rome`), used by scheduled rules.
+       */
+      time_zone?: string
     }
     /** WorkspaceUpdate */
     WorkspaceUpdate: {
@@ -9852,6 +11012,10 @@ export interface operations {
   list_ask_conversations: {
     parameters: {
       query?: {
+        /** @description Only conversations asked of this workspace. */
+        workspace_id?: string | null
+        /** @description Only titles containing this text (case and accents ignored). */
+        q?: string | null
         limit?: number
         offset?: number
       }
@@ -9912,6 +11076,15 @@ export interface operations {
       }
       /** @description Not signed in, or the credential is invalid or expired. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
         headers: {
           [name: string]: unknown
         }
@@ -11597,6 +12770,563 @@ export interface operations {
       }
       /** @description Too many attempts: retry after `params.retry_after` seconds. */
       429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_automation_rule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationRuleOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  delete_automation_rule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  update_automation_rule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AutomationRuleUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationRuleOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  dry_run_automation_rule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AutomationDryRunRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationDryRun']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  restore_automation_rule_default: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationRuleOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  resume_automation_rule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationRuleOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  run_automation_rule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationRunQueued']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_automation_runs: {
+    parameters: {
+      query?: {
+        limit?: number
+      }
+      header?: never
+      path: {
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationRunOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  take_automation_rule_ownership: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationRuleOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
         headers: {
           [name: string]: unknown
         }
@@ -16011,11 +17741,7 @@ export interface operations {
       }
       cookie?: never
     }
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['AdminConfirmation']
-      }
-    }
+    requestBody?: never
     responses: {
       /** @description Successful Response */
       204: {
@@ -16060,8 +17786,28 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse']
         }
       }
-      /** @description Too many attempts: retry after `params.retry_after` seconds. */
-      429: {
+    }
+  }
+  get_mcp_client_config: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['McpClientConfig']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
         headers: {
           [name: string]: unknown
         }
@@ -17309,6 +19055,174 @@ export interface operations {
       }
     }
   }
+  list_living_blocks: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationLivingBlockOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_living_block: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AutomationLivingBlockCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationRuleOut']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  detach_living_block: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        page_id: string
+        rule_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   move_page: {
     parameters: {
       query?: never
@@ -18070,7 +19984,7 @@ export interface operations {
           [name: string]: unknown
         }
         content: {
-          'application/json': components['schemas']['ProjectUpdated']
+          'application/json': components['schemas']['ProjectOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -18093,15 +20007,6 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': components['schemas']['ErrorResponse']
-        }
-      }
-      /** @description The request conflicts with the current state. */
-      409: {
         headers: {
           [name: string]: unknown
         }
@@ -19409,6 +21314,95 @@ export interface operations {
       }
     }
   }
+  get_sample_workspace: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SampleWorkspaceStatus']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_sample_workspace: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SampleWorkspaceCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SampleWorkspaceStatus']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
   search_memory: {
     parameters: {
       query: {
@@ -20526,6 +22520,148 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['AuditPage']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  get_automation_overview: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationOverview']
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  list_automation_rules: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationRuleOut'][]
+        }
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  create_automation_rule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AutomationRuleCreate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomationRuleOut']
         }
       }
       /** @description Not signed in, or the credential is invalid or expired. */
@@ -21935,6 +24071,71 @@ export interface operations {
       }
       /** @description Not found, or out of the caller's reach. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request is not valid. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+    }
+  }
+  remove_sample_workspace: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        workspace_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Not signed in, or the credential is invalid or expired. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The caller is not allowed to do this. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description Not found, or out of the caller's reach. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ErrorResponse']
+        }
+      }
+      /** @description The request conflicts with the current state. */
+      409: {
         headers: {
           [name: string]: unknown
         }
