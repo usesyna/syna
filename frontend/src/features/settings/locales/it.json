@@ -8,6 +8,7 @@
     "access": "Accessi",
     "levels": "Livelli",
     "models": "Modelli e consumi",
+    "data": "Dati",
     "sharing": "Condivisione",
     "activity": "Attività"
   },
@@ -328,5 +329,9 @@
     "confirmBody": "Da ora, ogni membro senza verifica in due passaggi perde l'accesso a questo spazio di lavoro finché non la attiva. Questo vale anche per i suoi token di accesso.",
     "confirmKeep": "Non viene eliminato nulla e nessun ruolo cambia. Puoi disattivarla in qualsiasi momento.",
     "confirm": "Richiedila"
+  },
+  "data": {
+    "title": "Dati",
+    "lead": "Ciò che lo spazio di lavoro conserva, e come portarlo con te."
   }
 }

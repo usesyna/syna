@@ -38,6 +38,7 @@ import { useMembers } from '@/features/people/api'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
 import { ToolPage } from '@/features/shell/ToolPage'
 import { useShell } from '@/features/shell/ShellContext'
+import { ShowInGraphItem } from '@/features/graph/ShowInGraph'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
@@ -323,6 +324,8 @@ function BoardView({
             <IconButton label={t('board.actions')} icon={<Ellipsis aria-hidden />} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            <ShowInGraphItem type="whiteboard" id={board.id} />
+            <DropdownMenuSeparator />
             <DropdownMenuItem
               icon={<FileImage aria-hidden />}
               onSelect={() => void onDownload('png')}

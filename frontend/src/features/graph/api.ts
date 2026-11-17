@@ -1,0 +1,81 @@
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
+import { api, unwrap } from '@/api/client'
+import type { Schemas } from '@/api/client'
+import { mergePages } from './model'
+
+export type GraphOverview = Schemas['GraphOverview']
+export type GraphNeighbourhood = Schemas['GraphNeighbourhood']
+
+export const OVERVIEW_LIMIT = 100
+export const NEIGHBOUR_LIMIT = 50
+
+export const graphKeys = {
+  overview: (workspaceId: string, projectId: string) =>
+    ['graph', workspaceId, 'overview', projectId || 'all'] as const,
+  node: (workspaceId: string, nodeId: string, depth: number) =>
+    ['graph', workspaceId, 'node', nodeId, depth] as const,
+}
+
+/** The most connected nodes of the workspace or of one project, and the clusters, a page at a time. */
+export function useOverview(workspaceId: string, projectId: string, enabled = true) {
+  const query = useInfiniteQuery({
+    queryKey: graphKeys.overview(workspaceId, projectId),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/graph', {
+          params: {
+            path: { workspace_id: workspaceId },
+            query: {
+              project_id: projectId || undefined,
+              limit: OVERVIEW_LIMIT,
+              offset: pageParam,
+            },
+          },
+        }),
+      ),
+    getNextPageParam: (last) => {
+      const next = last.offset + last.nodes.length
+      return last.nodes.length > 0 && next < last.total_nodes ? next : undefined
+    },
+    enabled,
+    staleTime: 30_000,
+  })
+  const merged = useMemo(() => mergePages(query.data?.pages ?? []), [query.data])
+  const first = query.data?.pages[0]
+  return { query, ...merged, clusters: first?.clusters ?? [], total: first?.total_nodes ?? 0 }
+}
+
+/** A node and its neighbours (and theirs, with depth 2), a page of neighbours at a time. */
+export function useNeighbourhood(workspaceId: string, nodeId: string | null, depth: 1 | 2) {
+  const query = useInfiniteQuery({
+    queryKey: graphKeys.node(workspaceId, nodeId ?? '', depth),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/api/v1/workspaces/{workspace_id}/graph/nodes/{node_id}', {
+          params: {
+            path: { workspace_id: workspaceId, node_id: nodeId! },
+            query: { depth, limit: NEIGHBOUR_LIMIT, offset: pageParam },
+          },
+        }),
+      ),
+    getNextPageParam: (last) => {
+      const next = last.offset + last.limit
+      return next < last.total_neighbours ? next : undefined
+    },
+    enabled: Boolean(nodeId),
+    staleTime: 30_000,
+  })
+  const merged = useMemo(() => mergePages(query.data?.pages ?? []), [query.data])
+  const last = query.data?.pages.at(-1)
+  return {
+    query,
+    ...merged,
+    center: query.data?.pages[0]?.center ?? null,
+    totalNeighbours: last?.total_neighbours ?? 0,
+    // Some neighbours of neighbours were left out of the last page.
+    truncated: query.data?.pages.some((page) => page.truncated) ?? false,
+  }
+}

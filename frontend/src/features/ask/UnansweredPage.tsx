@@ -18,7 +18,6 @@ import { isAdminRole, useProjects } from '@/api/hooks'
 import type { Project } from '@/api/hooks'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
-import { Page } from '@/components/Page'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { DotSeparator } from '@/components/ui/Citation'
@@ -27,6 +26,7 @@ import { Input, Select } from '@/components/ui/Input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { iconSm } from '@/components/ui/icon'
+import { HealthFrame } from '@/features/health/HealthFrame'
 import { invalidatePages, pageKeys, usePage } from '@/features/pages/api'
 import { pagePaths } from '@/features/pages/paths'
 import { canEdit } from '@/features/pages/roles'
@@ -57,7 +57,7 @@ export function UnansweredPage() {
 
   if (projects.isSuccess && !allowed) {
     return (
-      <Page title={t('health.title')}>
+      <HealthFrame title={t('health.title')}>
         <EmptyState
           icon={ShieldCheck}
           titleAs="h2"
@@ -69,14 +69,14 @@ export function UnansweredPage() {
             </Button>
           }
         />
-      </Page>
+      </HealthFrame>
     )
   }
 
   const filterProjects = isAdmin ? (projects.data ?? []) : editable
 
   return (
-    <Page title={t('health.title')} lead={t('health.lead')}>
+    <HealthFrame title={t('health.title')} lead={t('health.lead')}>
       <p className="-mt-4 mb-6 flex items-start gap-2 text-sm text-fg-subtle">
         <ShieldCheck aria-hidden className={`${iconSm} mt-0.5 shrink-0`} />
         {t('health.anonymous')}
@@ -137,7 +137,7 @@ export function UnansweredPage() {
           description={status === 'open' ? t('health.emptyBody') : t('health.emptyOtherBody')}
         />
       )}
-    </Page>
+    </HealthFrame>
   )
 }
 

@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { importPaths } from '@/features/imports/paths'
 import { ProjectPages } from '@/features/pages/ProjectPages'
+import { ShowProjectInGraph } from '@/features/graph/ShowInGraph'
 import { canEditIn } from '@/features/pages/roles'
 import { ProjectBoards } from '@/features/whiteboards/ProjectBoards'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
@@ -64,6 +65,7 @@ export function ProjectHomePage() {
               </Link>
             </Button>
           ) : null}
+          <ShowProjectInGraph projectId={project.id} />
           {!isPersonal && isAdminRole(project.role) ? (
             <Button asChild>
               <Link to={paths.projectSettings(workspace.slug, project.slug)}>
