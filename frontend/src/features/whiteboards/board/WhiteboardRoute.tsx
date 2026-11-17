@@ -35,6 +35,7 @@ import { canEdit as roleCanEdit } from '@/features/pages/roles'
 import { shortDate, timeAgo } from '@/features/pages/time'
 import { useMembers } from '@/features/people/api'
 import { NotFoundPage } from '@/features/shell/NotFoundPage'
+import { useShell } from '@/features/shell/ShellContext'
 import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
@@ -111,6 +112,7 @@ function BoardView({
   onSignedOut: (signedOut: boolean) => void
 }) {
   const { t, i18n } = useTranslation('whiteboards')
+  const { openCommandPalette } = useShell()
   const { t: tPages } = useTranslation('pages')
   const { t: tCommon } = useTranslation()
   const location = useLocation()
@@ -338,7 +340,18 @@ function BoardView({
           </p>
         </header>
 
-        <div ref={canvasRef} className="relative min-h-0 flex-1">
+        {/* ⌘K opens the app's palette here too, rather than Excalidraw's link editor. */}
+        <div
+          ref={canvasRef}
+          className="relative min-h-0 flex-1"
+          onKeyDownCapture={(event) => {
+            const mod = event.metaKey || event.ctrlKey
+            if (!mod || event.altKey || event.key.toLowerCase() !== 'k') return
+            event.preventDefault()
+            event.stopPropagation()
+            openCommandPalette()
+          }}
+        >
           <Suspense fallback={<CanvasLoading label={t('board.opening')} />}>
             <WhiteboardCanvas
               whiteboardId={board.id}
@@ -398,8 +411,8 @@ function CanvasLoading({ label, hidden = false }: { label: string; hidden?: bool
     <div
       aria-hidden={hidden}
       className={cn(
-        'absolute inset-0 z-20 grid place-items-center bg-surface transition-opacity duration-(--duration-base) ease-out motion-reduce:transition-none',
-        hidden && 'pointer-events-none opacity-0',
+        'absolute inset-0 z-20 grid place-items-center bg-surface transition-[opacity,visibility] duration-(--duration-base) ease-out motion-reduce:transition-none',
+        hidden && 'invisible opacity-0',
       )}
     >
       <span className="inline-flex items-center gap-2 text-sm text-fg-subtle">
