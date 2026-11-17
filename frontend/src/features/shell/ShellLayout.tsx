@@ -297,6 +297,8 @@ export function ShellLayout() {
 function CloseDrawerOnNavigate({ pathname }: { pathname: string }) {
   const { setSidebarOpen, scrollElement } = useShell()
   useEffect(() => setSidebarOpen(false), [pathname, setSidebarOpen])
-  useEffect(() => scrollElement?.scrollTo({ top: 0 }), [pathname, scrollElement])
+  useEffect(() => {
+    scrollElement?.scrollTo({ top: 0 })
+  }, [pathname, scrollElement])
   return null
 }
