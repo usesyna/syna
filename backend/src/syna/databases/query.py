@@ -1,0 +1,1017 @@
+"""Running a view: filters, sorts, groups and pagination, on the server.
+
+Only rows the caller can read are ever matched, counted or grouped: every
+statement starts from the readable rows of the database (``Reader.can_read``,
+which is ``syna.permissions.content_visible``), so totals and group counts are
+computed under the same predicate as the rows themselves.
+
+Stored properties are filtered and sorted in SQL, on ``database_rows.values``
+(see ``syna.databases.models`` for the storage choice). Formulas and rollups
+are evaluated in Python over the readable rows of the database, at most
+:data:`COMPUTED_ROW_LIMIT` of them: a filter on them becomes the set of
+matching row ids and a sort the order of the row ids, both handed to SQL, so
+pagination stays the same keyset pagination. A database with more readable
+rows answers 422 to such a query.
+
+Pagination is keyset-based: ``next_cursor`` holds the sort key of the last row
+returned and the next page starts strictly after it, so rows inserted or
+removed meanwhile neither repeat nor shift the following pages. Empty values
+sort last in both directions; ties are broken by the manual order, then by id.
+"""
+
+import base64
+import json
+import re
+import uuid
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import (
+    ARRAY,
+    Boolean,
+    ColumnElement,
+    DateTime,
+    Double,
+    Integer,
+    Select,
+    String,
+    Text,
+    Uuid,
+    and_,
+    cast,
+    exists,
+    false,
+    func,
+    literal,
+    not_,
+    or_,
+    select,
+    true,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.auth.models import User
+from syna.databases import formula
+from syna.databases.access import DatabaseAccess, Reader, not_found
+from syna.databases.compute import Computer, RowData, row_from, rows_select
+from syna.databases.formula import FormulaError
+from syna.databases.models import DatabaseRow, DatabaseView
+from syna.databases.properties import (
+    COMPUTED,
+    Property,
+    PropertyType,
+    Schema,
+    invalid,
+    is_empty,
+)
+from syna.pages.models import Page
+from syna.permissions import Principal
+from syna.storage.models import Attachment
+
+T = PropertyType
+COMPUTED_ROW_LIMIT = 2000
+MAX_FILTER_DEPTH = 3
+MAX_FILTER_LEAVES = 50
+MAX_SORTS = 10
+MAX_LIMIT = 200
+
+_TEXT_OPS = (
+    "equals",
+    "does_not_equal",
+    "contains",
+    "does_not_contain",
+    "starts_with",
+    "ends_with",
+    "is_empty",
+    "is_not_empty",
+)
+_NUMBER_OPS = (
+    "equals",
+    "does_not_equal",
+    "greater_than",
+    "less_than",
+    "greater_than_or_equal_to",
+    "less_than_or_equal_to",
+    "is_empty",
+    "is_not_empty",
+)
+_OPTION_OPS = ("equals", "does_not_equal", "is_any_of", "is_none_of", "is_empty", "is_not_empty")
+_LIST_OPS = ("contains", "does_not_contain", "is_empty", "is_not_empty")
+_DATE_OPS = (
+    "equals",
+    "before",
+    "after",
+    "on_or_before",
+    "on_or_after",
+    "between",
+    "overlaps",
+    "is_empty",
+    "is_not_empty",
+)
+_COMPUTED_OPS = (
+    "equals",
+    "does_not_equal",
+    "contains",
+    "does_not_contain",
+    "greater_than",
+    "less_than",
+    "greater_than_or_equal_to",
+    "less_than_or_equal_to",
+    "before",
+    "after",
+    "on_or_before",
+    "on_or_after",
+    "is_empty",
+    "is_not_empty",
+)
+OPERATORS: dict[PropertyType, tuple[str, ...]] = {
+    T.TITLE: _TEXT_OPS,
+    T.TEXT: _TEXT_OPS,
+    T.URL: _TEXT_OPS,
+    T.EMAIL: _TEXT_OPS,
+    T.PHONE: _TEXT_OPS,
+    T.NUMBER: _NUMBER_OPS,
+    T.UNIQUE_ID: _NUMBER_OPS,
+    T.SELECT: _OPTION_OPS,
+    T.STATUS: _OPTION_OPS,
+    T.MULTI_SELECT: _LIST_OPS,
+    T.PERSON: _LIST_OPS,
+    T.RELATION: _LIST_OPS,
+    T.FILES: ("is_empty", "is_not_empty"),
+    T.DATE: _DATE_OPS,
+    T.CREATED_TIME: _DATE_OPS,
+    T.LAST_EDITED_TIME: _DATE_OPS,
+    T.CHECKBOX: ("equals", "does_not_equal"),
+    T.CREATED_BY: ("equals", "does_not_equal"),
+    T.LAST_EDITED_BY: ("equals", "does_not_equal"),
+    T.FORMULA: _COMPUTED_OPS,
+    T.ROLLUP: _COMPUTED_OPS,
+}
+NOT_SORTABLE = frozenset({T.RELATION, T.FILES})
+GROUPABLE = frozenset({T.SELECT, T.STATUS, T.MULTI_SELECT, T.PERSON})
+RELATIVE_DATES = {
+    "today": timedelta(0),
+    "tomorrow": timedelta(days=1),
+    "yesterday": timedelta(days=-1),
+    "one_week_ago": timedelta(weeks=-1),
+    "one_week_from_now": timedelta(weeks=1),
+    "one_month_ago": timedelta(days=-30),
+    "one_month_from_now": timedelta(days=30),
+}
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+# --- Filters ----------------------------------------------------------------
+
+
+def _day(value: Any) -> str:
+    if isinstance(value, str) and (value in RELATIVE_DATES or _DAY.fullmatch(value)):
+        if value not in RELATIVE_DATES:
+            try:
+                date.fromisoformat(value)
+            except ValueError as error:
+                raise invalid("Dates in filters are YYYY-MM-DD or a relative date") from error
+        return value
+    raise invalid(f"Dates in filters are YYYY-MM-DD or one of {', '.join(RELATIVE_DATES)}")
+
+
+def _uuid_text(value: Any, what: str) -> str:
+    try:
+        return str(uuid.UUID(str(value)))
+    except ValueError as error:
+        raise invalid(f"Expected the id of {what}") from error
+
+
+def _option_value(prop: Property, value: Any) -> str:
+    if not isinstance(value, str):
+        raise invalid(f"{prop.name}: expected an option")
+    if prop.option(value):
+        return value
+    for option in prop.options:
+        if option["name"].casefold() == value.strip().casefold():
+            return option["id"]
+    raise invalid(f"{prop.name}: unknown option {value!r}")
+
+
+def _filter_value(prop: Property, operator: str, value: Any) -> Any:
+    kind = prop.type
+    if operator in ("is_empty", "is_not_empty"):
+        return None
+    if kind in (T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE):
+        if not isinstance(value, str) or len(value) > 1000:
+            raise invalid(f"{prop.name}: expected text")
+        return value
+    if kind in (T.NUMBER, T.UNIQUE_ID):
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise invalid(f"{prop.name}: expected a number")
+        return value
+    if kind in (T.SELECT, T.STATUS):
+        if operator in ("is_any_of", "is_none_of"):
+            if not isinstance(value, list) or len(value) > 200:
+                raise invalid(f"{prop.name}: expected a list of options")
+            return [_option_value(prop, item) for item in value]
+        return _option_value(prop, value)
+    if kind is T.MULTI_SELECT:
+        return _option_value(prop, value)
+    if kind in (T.PERSON, T.CREATED_BY, T.LAST_EDITED_BY):
+        return "me" if value == "me" else _uuid_text(value, "a person")
+    if kind is T.RELATION:
+        return _uuid_text(value, "a row")
+    if kind is T.CHECKBOX:
+        if not isinstance(value, bool):
+            raise invalid(f"{prop.name}: expected true or false")
+        return value
+    if kind in (T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME):
+        if operator in ("between", "overlaps"):
+            if not isinstance(value, list) or len(value) != 2:
+                raise invalid(f"{prop.name}: expected two dates")
+            return [_day(value[0]), _day(value[1])]
+        return _day(value)
+    if isinstance(value, bool | int | float | str) and not (
+        isinstance(value, str) and len(value) > 1000
+    ):
+        return value
+    raise invalid(f"{prop.name}: expected text, a number, a date or true/false")
+
+
+def clean_filter(node: Any, schema: Schema) -> dict[str, Any]:
+    """A filter tree, checked against the schema.
+
+    ``{"and": [...]}`` and ``{"or": [...]}`` nest up to three levels; a leaf is
+    ``{"property": id, "operator": ..., "value": ...}``.
+    """
+    leaves = 0
+
+    def walk(current: Any, depth: int) -> dict[str, Any]:
+        nonlocal leaves
+        if not isinstance(current, Mapping):
+            raise invalid("A filter is an object")
+        groups = [key for key in ("and", "or") if key in current]
+        if groups:
+            if len(current) != 1 or not isinstance(current[groups[0]], list):
+                raise invalid('A filter group is {"and": [...]} or {"or": [...]}')
+            if depth >= MAX_FILTER_DEPTH:
+                raise invalid(f"Filter groups nest at most {MAX_FILTER_DEPTH} levels")
+            return {groups[0]: [walk(child, depth + 1) for child in current[groups[0]]]}
+        prop = schema.get(str(current.get("property")))
+        if prop is None:
+            raise invalid("A filter refers to an unknown property")
+        operator = current.get("operator")
+        if operator not in OPERATORS[prop.type]:
+            raise invalid(f"{prop.name}: operators are {', '.join(OPERATORS[prop.type])}")
+        leaves += 1
+        if leaves > MAX_FILTER_LEAVES:
+            raise invalid(f"A filter has at most {MAX_FILTER_LEAVES} conditions")
+        return {
+            "property": prop.id,
+            "operator": operator,
+            "value": _filter_value(prop, operator, current.get("value")),
+        }
+
+    return walk(node, 0)
+
+
+def clean_sorts(sorts: Any, schema: Schema) -> list[dict[str, str]]:
+    if not isinstance(sorts, list) or len(sorts) > MAX_SORTS:
+        raise invalid(f"Sorts are a list of at most {MAX_SORTS}")
+    cleaned = []
+    for item in sorts:
+        if not isinstance(item, Mapping):
+            raise invalid("A sort is {property, direction}")
+        prop = schema.get(str(item.get("property")))
+        if prop is None:
+            raise invalid("A sort refers to an unknown property")
+        if prop.type in NOT_SORTABLE:
+            raise invalid(f"{prop.name} cannot be sorted")
+        direction = item.get("direction", "ascending")
+        if direction not in ("ascending", "descending"):
+            raise invalid("Sort directions are ascending and descending")
+        cleaned.append({"property": prop.id, "direction": direction})
+    return cleaned
+
+
+def _leaves(node: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
+    if not node:
+        return []
+    if "and" in node or "or" in node:
+        return [leaf for child in node.get("and", node.get("or", [])) for leaf in _leaves(child)]
+    return [node]
+
+
+def _leaf_key(leaf: Mapping[str, Any]) -> str:
+    return json.dumps(leaf, sort_keys=True, default=str)
+
+
+def _resolve_day(value: str, today: date) -> date:
+    if value in RELATIVE_DATES:
+        return today + RELATIVE_DATES[value]
+    return date.fromisoformat(value)
+
+
+@dataclass
+class _Context:
+    schema: Schema
+    reader: Reader
+    user_id: uuid.UUID
+    today: date
+    computed: dict[str, set[uuid.UUID]] = field(default_factory=dict)
+    readable_targets: set[str] = field(default_factory=set)
+
+
+def _bool(expression: ColumnElement[Any]) -> ColumnElement[bool]:
+    return func.coalesce(expression, false())
+
+
+def _like(value: str, pattern: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return pattern.replace("x", escaped, 1)
+
+
+def _references(prop: Property, ctx: _Context, *, files: bool) -> ColumnElement[bool]:
+    """Whether a relation or files cell points to something the reader can read."""
+    items = func.jsonb_array_elements_text(
+        func.coalesce(DatabaseRow.values[prop.id], literal([], JSONB))
+    ).table_valued("value")
+    if files:
+        target = Attachment
+        condition = and_(
+            cast(Attachment.id, Text) == items.c.value,
+            Attachment.trashed_at.is_(None),
+            ctx.reader.can_read(Attachment.project_id, Attachment.level_rank),
+        )
+    else:
+        target = Page.__table__.alias("target")
+        condition = and_(
+            cast(target.c.id, Text) == items.c.value,
+            target.c.trashed_at.is_(None),
+            ctx.reader.can_read(target.c.project_id, target.c.level_rank),
+        )
+    return exists(select(1).select_from(items).join(target, condition))
+
+
+def _date_leaf(prop: Property, operator: str, value: Any, ctx: _Context) -> ColumnElement[bool]:
+    if prop.type is T.DATE:
+        start: ColumnElement[Any] = DatabaseRow.values[(prop.id, "start")].astext
+        end: ColumnElement[Any] = func.coalesce(DatabaseRow.values[(prop.id, "end")].astext, start)
+
+        def bound(day: date) -> Any:
+            return day.isoformat()
+
+    else:
+        start = end = Page.created_at if prop.type is T.CREATED_TIME else Page.updated_at
+
+        def bound(day: date) -> Any:
+            return datetime(day.year, day.month, day.day, tzinfo=UTC)
+
+    if operator == "is_empty":
+        return start.is_(None)
+    if operator == "is_not_empty":
+        return start.is_not(None)
+    if operator in ("between", "overlaps"):
+        low = bound(_resolve_day(value[0], ctx.today))
+        high = bound(_resolve_day(value[1], ctx.today) + timedelta(days=1))
+        if operator == "between":
+            return _bool(and_(start >= low, start < high))
+        return _bool(and_(start < high, end >= low))
+    day = _resolve_day(value, ctx.today)
+    low, high = bound(day), bound(day + timedelta(days=1))
+    return _bool(
+        {
+            "equals": and_(start >= low, start < high),
+            "before": start < low,
+            "after": start >= high,
+            "on_or_before": start < high,
+            "on_or_after": start >= low,
+        }[operator]
+    )
+
+
+def _leaf(leaf: Mapping[str, Any], ctx: _Context) -> ColumnElement[bool]:
+    prop = ctx.schema.get(leaf["property"])
+    operator, value = leaf["operator"], leaf.get("value")
+    # A condition on a property deleted or retyped since the view was saved is ignored.
+    if prop is None or operator not in OPERATORS[prop.type]:
+        return true()
+    kind = prop.type
+    stored = DatabaseRow.values[prop.id]
+    if kind in COMPUTED:
+        ids = ctx.computed.get(_leaf_key(leaf), set())
+        return Page.id.in_(ids) if ids else false()
+    if kind in (T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE):
+        column = Page.title if kind is T.TITLE else stored.astext
+        empty = or_(column.is_(None), column == "")
+        if operator in ("is_empty", "is_not_empty"):
+            return empty if operator == "is_empty" else not_(_bool(empty))
+        positive = {
+            "equals": func.lower(column) == value.lower(),
+            "does_not_equal": func.lower(column) == value.lower(),
+            "contains": column.ilike(_like(value, "%x%"), escape="\\"),
+            "does_not_contain": column.ilike(_like(value, "%x%"), escape="\\"),
+            "starts_with": column.ilike(_like(value, "x%"), escape="\\"),
+            "ends_with": column.ilike(_like(value, "%x"), escape="\\"),
+        }[operator]
+        return not_(_bool(positive)) if operator.startswith("does_not") else _bool(positive)
+    if kind in (T.NUMBER, T.UNIQUE_ID):
+        number = DatabaseRow.number if kind is T.UNIQUE_ID else stored.as_float()
+        if operator == "is_empty":
+            return number.is_(None)
+        if operator == "is_not_empty":
+            return number.is_not(None)
+        if operator == "does_not_equal":
+            return or_(number.is_(None), number != value)
+        return _bool(
+            {
+                "equals": number == value,
+                "greater_than": number > value,
+                "less_than": number < value,
+                "greater_than_or_equal_to": number >= value,
+                "less_than_or_equal_to": number <= value,
+            }[operator]
+        )
+    if kind in (T.SELECT, T.STATUS):
+        option = stored.astext
+        if operator == "is_empty":
+            return option.is_(None)
+        if operator == "is_not_empty":
+            return option.is_not(None)
+        if operator == "equals":
+            return _bool(option == value)
+        if operator == "does_not_equal":
+            return or_(option.is_(None), option != value)
+        if operator == "is_any_of":
+            return _bool(option.in_(value)) if value else false()
+        return or_(option.is_(None), option.not_in(value)) if value else true()
+    if kind is T.CHECKBOX:
+        checked = func.coalesce(stored.as_boolean(), false())
+        return checked == value if operator == "equals" else checked != value
+    if kind in (T.CREATED_BY, T.LAST_EDITED_BY):
+        column = Page.created_by_id if kind is T.CREATED_BY else Page.updated_by_id
+        target = ctx.user_id if value == "me" else uuid.UUID(value)
+        if operator == "equals":
+            return _bool(column == target)
+        return or_(column.is_(None), column != target)
+    if kind in (T.DATE, T.CREATED_TIME, T.LAST_EDITED_TIME):
+        return _date_leaf(prop, operator, value, ctx)
+    if kind in (T.RELATION, T.FILES):
+        if operator in ("is_empty", "is_not_empty"):
+            present = _references(prop, ctx, files=kind is T.FILES)
+            return present if operator == "is_not_empty" else not_(present)
+        # Only a readable row can be looked for: anything else matches nothing.
+        contains = (
+            _bool(DatabaseRow.values.contains({prop.id: [value]}))
+            if value in ctx.readable_targets
+            else false()
+        )
+        return contains if operator == "contains" else not_(contains)
+    # Multi-select and people.
+    if operator in ("is_empty", "is_not_empty"):
+        empty = func.coalesce(func.jsonb_array_length(stored), 0) == 0
+        return empty if operator == "is_empty" else not_(empty)
+    item = str(ctx.user_id) if value == "me" else value
+    contains = _bool(DatabaseRow.values.contains({prop.id: [item]}))
+    return contains if operator == "contains" else not_(contains)
+
+
+def compile_filter(node: Mapping[str, Any] | None, ctx: _Context) -> ColumnElement[bool]:
+    if not node:
+        return true()
+    if "and" in node:
+        return and_(true(), *(compile_filter(child, ctx) for child in node["and"]))
+    if "or" in node:
+        children = node["or"]
+        return or_(*(compile_filter(child, ctx) for child in children)) if children else true()
+    return _leaf(node, ctx)
+
+
+# --- Computed values in Python ----------------------------------------------
+
+
+def _as_day(value: Any) -> date | None:
+    if isinstance(value, datetime):
+        return value.astimezone(UTC).date()
+    if isinstance(value, date):
+        return value
+    return None
+
+
+def _equal(item: Any, target: Any) -> bool:
+    if isinstance(item, str) and isinstance(target, str):
+        return item.casefold() == target.casefold()
+    if isinstance(item, bool) or isinstance(target, bool):
+        return item is target
+    if isinstance(item, int | float) and isinstance(target, int | float):
+        return float(item) == float(target)
+    return False
+
+
+def matches(operator: str, value: Any, target: Any, today: date) -> bool:
+    """A filter condition on a formula or rollup value, as evaluated in Python."""
+    if operator == "is_empty":
+        return is_empty(value)
+    if operator == "is_not_empty":
+        return not is_empty(value)
+    if operator in _NEGATIONS:
+        return not matches(_NEGATIONS[operator], value, target, today)
+    if value is None:
+        return False
+    day = _as_day(value)
+    if (
+        day is not None
+        and isinstance(target, str)
+        and (target in RELATIVE_DATES or _DAY.fullmatch(target))
+    ):
+        target_day = _resolve_day(target, today)
+        return {
+            "equals": day == target_day,
+            "before": day < target_day,
+            "after": day > target_day,
+            "on_or_before": day <= target_day,
+            "on_or_after": day >= target_day,
+            "less_than": day < target_day,
+            "greater_than": day > target_day,
+            "less_than_or_equal_to": day <= target_day,
+            "greater_than_or_equal_to": day >= target_day,
+        }.get(operator, False)
+    if operator == "equals":
+        return (
+            any(_equal(item, target) for item in value)
+            if isinstance(value, list)
+            else _equal(value, target)
+        )
+    if operator == "contains":
+        if isinstance(value, list):
+            return any(_equal(item, target) for item in value)
+        return isinstance(value, str) and str(target).casefold() in value.casefold()
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    if isinstance(target, bool) or not isinstance(target, int | float):
+        return False
+    return {
+        "greater_than": value > target,
+        "less_than": value < target,
+        "greater_than_or_equal_to": value >= target,
+        "less_than_or_equal_to": value <= target,
+    }.get(operator, False)
+
+
+_NEGATIONS = {"does_not_equal": "equals", "does_not_contain": "contains"}
+_TYPE_RANK = {"number": 0, "text": 1, "date": 2, "boolean": 3, "list": 4}
+
+
+def _sort_value(value: Any) -> tuple[int, Any]:
+    name = formula.type_name(value)
+    if name == "text":
+        return 1, value.casefold()
+    if name == "date":
+        return 2, formula.as_datetime(value)
+    if name == "list":
+        return 4, formula.format_value(value).casefold()
+    return _TYPE_RANK[name], value
+
+
+async def _computed_inputs(
+    session: AsyncSession,
+    computer: Computer,
+    base: Select,
+    schema: Schema,
+    leaves: Sequence[Mapping[str, Any]],
+    sorts: Sequence[Mapping[str, str]],
+    today: date,
+) -> tuple[dict[str, set[uuid.UUID]], dict[str, list[uuid.UUID]]]:
+    """Evaluate the formula and rollup conditions and sorts over the readable rows."""
+    computed_leaves = [
+        leaf
+        for leaf in leaves
+        if (prop := schema.get(leaf["property"])) is not None and prop.type in COMPUTED
+    ]
+    computed_sorts = [
+        sort
+        for sort in sorts
+        if (prop := schema.get(sort["property"])) is not None and prop.type in COMPUTED
+    ]
+    if not computed_leaves and not computed_sorts:
+        return {}, {}
+    records = (await session.execute(base.limit(COMPUTED_ROW_LIMIT + 1))).all()
+    if len(records) > COMPUTED_ROW_LIMIT:
+        raise invalid(
+            f"Filters and sorts on formulas and rollups work on databases of up to "
+            f"{COMPUTED_ROW_LIMIT} rows: filter on other properties instead"
+        )
+    rows = [row_from(record) for record in records]
+    computer.remember(rows)
+    await computer.prepare(rows, schema)
+
+    async def value(row: RowData, prop: Property) -> Any:
+        try:
+            return await computer.value(row, schema, prop)
+        except FormulaError:
+            return None
+
+    sets: dict[str, set[uuid.UUID]] = {}
+    for leaf in computed_leaves:
+        prop = schema.require(leaf["property"])
+        matching = set()
+        for row in rows:
+            if matches(leaf["operator"], await value(row, prop), leaf.get("value"), today):
+                matching.add(row.id)
+        sets[_leaf_key(leaf)] = matching
+    orders: dict[str, list[uuid.UUID]] = {}
+    for sort in computed_sorts:
+        prop = schema.require(sort["property"])
+        present, empty = [], []
+        for row in rows:
+            result = await value(row, prop)
+            if is_empty(result):
+                empty.append((None, row.id))
+            else:
+                present.append((_sort_value(result), row.id))
+        present.sort(key=lambda pair: pair[0], reverse=sort["direction"] == "descending")
+        orders[sort["property"]] = [row_id for _, row_id in present + empty]
+    return sets, orders
+
+
+# --- Sort keys and cursors --------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class _Key:
+    expression: ColumnElement[Any]
+    descending: bool
+    type: Any
+
+
+def _sort_keys(
+    sorts: Sequence[Mapping[str, str]], schema: Schema, orders: Mapping[str, list[uuid.UUID]]
+) -> list[_Key]:
+    keys: list[_Key] = []
+    for sort in sorts:
+        prop = schema.get(sort["property"])
+        if prop is None or prop.type in NOT_SORTABLE:
+            continue
+        descending = sort["direction"] == "descending"
+        stored = DatabaseRow.values[prop.id]
+        kind = prop.type
+        if kind in COMPUTED:
+            order = orders.get(prop.id, [])
+            expression = func.array_position(literal(order, ARRAY(Uuid)), Page.id)
+            keys.append(_Key(expression, False, Integer()))
+            continue
+        if kind is T.TITLE:
+            expression, type_ = func.lower(Page.title), String()
+        elif kind in (T.TEXT, T.URL, T.EMAIL, T.PHONE):
+            expression, type_ = func.lower(stored.astext), String()
+        elif kind is T.NUMBER:
+            expression, type_ = stored.as_float(), Double()
+        elif kind is T.UNIQUE_ID:
+            expression, type_ = DatabaseRow.number, Integer()
+        elif kind in (T.SELECT, T.STATUS, T.MULTI_SELECT):
+            ids = [option["id"] for option in prop.options]
+            item = (
+                stored.astext
+                if kind is not T.MULTI_SELECT
+                else (DatabaseRow.values[(prop.id, "0")].astext)
+            )
+            expression, type_ = func.array_position(literal(ids, ARRAY(Text)), item), Integer()
+        elif kind is T.DATE:
+            expression, type_ = DatabaseRow.values[(prop.id, "start")].astext, String()
+        elif kind is T.CHECKBOX:
+            expression, type_ = func.coalesce(stored.as_boolean(), false()), Boolean()
+        elif kind in (T.CREATED_TIME, T.LAST_EDITED_TIME):
+            column = Page.created_at if kind is T.CREATED_TIME else Page.updated_at
+            expression, type_ = column, DateTime(timezone=True)
+        else:
+            if kind is T.PERSON:
+                user = cast(User.id, Text) == DatabaseRow.values[(prop.id, "0")].astext
+            else:
+                user = User.id == (
+                    Page.created_by_id if kind is T.CREATED_BY else Page.updated_by_id
+                )
+            expression = select(func.lower(User.name)).where(user).scalar_subquery()
+            type_ = String()
+        keys.append(_Key(expression, descending, type_))
+    keys.append(_Key(DatabaseRow.position, False, Double()))
+    keys.append(_Key(Page.created_at, False, DateTime(timezone=True)))
+    return keys
+
+
+def _expanded(keys: Sequence[_Key]) -> list[_Key]:
+    """Each key preceded by whether it is empty, so that empty values come last."""
+    expanded = []
+    for key in keys:
+        expanded.append(_Key(key.expression.is_(None), False, Boolean()))
+        expanded.append(key)
+    expanded.append(_Key(Page.id, False, Uuid()))
+    return expanded
+
+
+def _encode(values: Sequence[Any]) -> str:
+    encoded = []
+    for value in values:
+        if value is None:
+            encoded.append(["n", None])
+        elif isinstance(value, bool):
+            encoded.append(["b", value])
+        elif isinstance(value, int):
+            encoded.append(["i", value])
+        elif isinstance(value, float):
+            encoded.append(["f", value])
+        elif isinstance(value, datetime):
+            encoded.append(["t", value.isoformat()])
+        elif isinstance(value, uuid.UUID):
+            encoded.append(["u", str(value)])
+        else:
+            encoded.append(["s", str(value)])
+    raw = json.dumps(encoded, separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _decode(cursor: str, count: int) -> list[Any]:
+    try:
+        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+        items = json.loads(raw)
+        if not isinstance(items, list) or len(items) != count:
+            raise ValueError
+        decoded = []
+        for tag, value in items:
+            decoded.append(
+                {
+                    "n": lambda _: None,
+                    "b": bool,
+                    "i": int,
+                    "f": float,
+                    "t": datetime.fromisoformat,
+                    "u": uuid.UUID,
+                    "s": str,
+                }[tag](value)
+            )
+        return decoded
+    except (ValueError, KeyError, TypeError) as error:
+        raise invalid(
+            "This cursor does not belong to this query: start from the first page"
+        ) from error
+
+
+def _after(keys: Sequence[_Key], last: Sequence[Any]) -> ColumnElement[bool]:
+    branches = []
+    equal: list[ColumnElement[bool]] = []
+    for key, value in zip(keys, last, strict=True):
+        if value is None:
+            equal.append(key.expression.is_(None))
+            continue
+        bound = literal(value, key.type)
+        beyond = key.expression < bound if key.descending else key.expression > bound
+        branches.append(and_(*equal, beyond))
+        equal.append(key.expression == bound)
+    return or_(*branches) if branches else false()
+
+
+# --- Groups -----------------------------------------------------------------
+
+
+def _group_condition(prop: Property, key: str | None) -> ColumnElement[bool]:
+    stored = DatabaseRow.values[prop.id]
+    if prop.type in (T.SELECT, T.STATUS):
+        return stored.astext.is_(None) if key is None else _bool(stored.astext == key)
+    if key is None:
+        return func.coalesce(func.jsonb_array_length(stored), 0) == 0
+    return _bool(DatabaseRow.values.contains({prop.id: [key]}))
+
+
+async def _group_counts(
+    session: AsyncSession, matching: Select, prop: Property
+) -> dict[str | None, int]:
+    stored = DatabaseRow.values[prop.id]
+    if prop.type in (T.SELECT, T.STATUS):
+        rows_ = matching.with_only_columns(Page.id, stored.astext.label("key")).subquery()
+        statement = select(rows_.c.key, func.count()).group_by(rows_.c.key)
+    else:
+        rows_ = matching.with_only_columns(
+            Page.id.label("id"), func.coalesce(stored, literal([], JSONB)).label("elements")
+        ).subquery()
+        items = func.jsonb_array_elements_text(rows_.c.elements).table_valued("value").lateral()
+        statement = (
+            select(items.c.value, func.count(func.distinct(rows_.c.id)))
+            .select_from(rows_.outerjoin(items, true()))
+            .group_by(items.c.value)
+        )
+    return {row[0]: row[1] for row in await session.execute(statement)}
+
+
+async def _groups(
+    session: AsyncSession,
+    computer: Computer,
+    matching: Select,
+    prop: Property,
+    config: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    counts = await _group_counts(session, matching, prop)
+    if prop.type is T.PERSON:
+        people = [uuid.UUID(key) for key in counts if key is not None]
+        await computer.load_users(people)
+        known = sorted(people, key=lambda user: (computer.users.get(user, "").casefold(), user))
+        keys: list[str | None] = [None, *(str(user) for user in known)]
+    else:
+        keys = [None, *(option["id"] for option in prop.options)]
+    preferred = [key for key in config.get("group_order") or [] if key in keys]
+    keys = preferred + [key for key in keys if key not in preferred]
+    hidden = set(config.get("hidden_groups") or [])
+    groups = [{"key": key, "count": counts.get(key, 0), "hidden": key in hidden} for key in keys]
+    if config.get("hide_empty_groups"):
+        groups = [group for group in groups if group["count"]]
+    return groups
+
+
+# --- Running a query --------------------------------------------------------
+
+
+@dataclass
+class QuerySpec:
+    """What to run: a saved view and, on top of it, an ad-hoc filter and sorts.
+
+    ``filter`` is AND-ed with the filter of the view; ``sorts`` and
+    ``group_by`` replace those of the view when given. ``group`` limits the
+    rows (not the group counts) to one group: ``{"key": <option id, user id
+    or null>}``.
+    """
+
+    view_id: uuid.UUID | None = None
+    filter: Mapping[str, Any] | None = None
+    sorts: list[Mapping[str, Any]] | None = None
+    group_by: str | None = None
+    group: Mapping[str, Any] | None = None
+    search: str | None = None
+    cursor: str | None = None
+    limit: int = 50
+
+
+@dataclass
+class QueryResult:
+    rows: list[dict[str, Any]]
+    users: dict[str, str]
+    total: int
+    next_cursor: str | None
+    groups: list[dict[str, Any]] | None
+
+
+def row_json(row: RowData, cells: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "database_id": row.database_id,
+        "project_id": row.project_id,
+        "number": row.number,
+        "title": row.title,
+        "icon": row.icon,
+        "level_rank": row.level_rank,
+        "version": row.version,
+        "position": row.position,
+        "created_at": row.created_at,
+        "created_by_id": row.created_by_id,
+        "updated_at": row.updated_at,
+        "updated_by_id": row.updated_by_id,
+        "trashed_at": row.trashed_at,
+        "values": cells,
+    }
+
+
+@dataclass
+class Plan:
+    """A query compiled for one caller: the matching rows and their order."""
+
+    schema: Schema
+    config: dict[str, Any]
+    computer: Computer
+    matching: Select
+    keys: list[_Key]
+    group_prop: Property | None
+
+    def ordered(self) -> Select:
+        columns = (key.expression.label(f"k{i}") for i, key in enumerate(self.keys))
+        return self.matching.add_columns(*columns).order_by(
+            *(
+                key.expression.desc() if key.descending else key.expression.asc()
+                for key in self.keys
+            )
+        )
+
+
+async def plan(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    spec: QuerySpec,
+    *,
+    now: datetime | None = None,
+) -> Plan:
+    """Compile a view, or an ad-hoc filter and sorts, for the rows the caller can read."""
+    schema = Schema(found.database.properties)
+    config: dict[str, Any] = {}
+    if spec.view_id is not None:
+        view = await session.get(DatabaseView, spec.view_id)
+        if view is None or view.database_id != found.id:
+            raise not_found("View")
+        config = dict(view.config)
+    filters = [node for node in (config.get("filter"), spec.filter) if node]
+    if spec.filter:
+        filters[-1] = clean_filter(spec.filter, schema)
+    tree = {"and": filters} if filters else None
+    sorts = clean_sorts(spec.sorts, schema) if spec.sorts is not None else config.get("sorts", [])
+    group_by = spec.group_by if spec.group_by is not None else config.get("group_by")
+    group_prop = schema.get(group_by) if group_by else None
+    if (
+        group_by
+        and spec.group_by is not None
+        and (group_prop is None or group_prop.type not in GROUPABLE)
+    ):
+        raise invalid("Rows can be grouped by a select, multi-select, status or person property")
+    if group_prop is not None and group_prop.type not in GROUPABLE:
+        group_prop = None
+
+    reader = Reader(principal)
+    moment = now or datetime.now(UTC)
+    computer = Computer(session, reader, now=moment)
+    computer.use_schema(found.id, schema)
+    base = rows_select().where(
+        Page.parent_id == found.id,
+        Page.trashed_at.is_(None),
+        reader.can_read(Page.project_id, Page.level_rank),
+    )
+    if spec.search:
+        base = base.where(Page.title.ilike(_like(spec.search[:200], "%x%"), escape="\\"))
+
+    ctx = _Context(schema, reader, principal.user_id, moment.date())
+    leaves = _leaves(tree)
+    relation_targets = [
+        leaf["value"]
+        for leaf in leaves
+        if (prop := schema.get(leaf["property"])) is not None
+        and prop.type is T.RELATION
+        and leaf["operator"] in ("contains", "does_not_contain")
+    ]
+    if relation_targets:
+        await computer.load_rows(uuid.UUID(target) for target in relation_targets)
+        ctx.readable_targets = {
+            target
+            for target in relation_targets
+            if isinstance(computer.rows.get(uuid.UUID(target)), RowData)
+        }
+    ctx.computed, orders = await _computed_inputs(
+        session, computer, base, schema, leaves, sorts, ctx.today
+    )
+    matching = base.where(compile_filter(tree, ctx))
+    keys = _expanded(_sort_keys(sorts, schema, orders))
+    return Plan(schema, config, computer, matching, keys, group_prop)
+
+
+async def query(
+    session: AsyncSession,
+    principal: Principal,
+    found: DatabaseAccess,
+    spec: QuerySpec,
+    *,
+    now: datetime | None = None,
+) -> QueryResult:
+    """Run a view, or an ad-hoc filter and sorts, over the rows the caller can read.
+
+    Returns one page of rows with their cells (formulas and rollups computed),
+    the number of matching rows, the group counts when the rows are grouped,
+    and the names of the people the cells show.
+    """
+    compiled = await plan(session, principal, found, spec, now=now)
+    schema, computer, matching = compiled.schema, compiled.computer, compiled.matching
+    groups = None
+    if compiled.group_prop is not None:
+        groups = await _groups(session, computer, matching, compiled.group_prop, compiled.config)
+        if spec.group is not None:
+            key = spec.group.get("key")
+            matching = matching.where(
+                _group_condition(compiled.group_prop, None if key is None else str(key))
+            )
+            compiled.matching = matching
+    total = await session.scalar(select(func.count()).select_from(matching.subquery()))
+
+    limit = max(1, min(spec.limit, MAX_LIMIT))
+    keys = compiled.keys
+    page = compiled.ordered()
+    if spec.cursor:
+        page = page.where(_after(keys, _decode(spec.cursor, len(keys))))
+    records = (await session.execute(page.limit(limit + 1))).all()
+    next_cursor = None
+    if len(records) > limit:
+        records = records[:limit]
+        last = records[-1]
+        next_cursor = _encode([getattr(last, f"k{i}") for i in range(len(keys))])
+
+    rows = [row_from(record) for record in records]
+    computer.remember(rows)
+    await computer.prepare(rows, schema)
+    output = [row_json(row, await computer.cells(row, schema)) for row in rows]
+    return QueryResult(
+        rows=output,
+        users={str(user): name for user, name in computer.users.items()},
+        total=total or 0,
+        next_cursor=next_cursor,
+        groups=groups,
+    )
