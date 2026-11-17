@@ -24,6 +24,7 @@ from syna import events, permissions
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.memory.access import (
+    CONVERSATION_SOURCE_TYPE,
     audience_size,
     get_manageable,
     get_readable,
@@ -178,12 +179,9 @@ def _ensure_not_page(item: MemoryItem) -> None:
         raise RuleViolation("This item mirrors a page: change the page instead")
 
 
-# Source items that mirror a conversation (``syna.messaging.mirror``): their project,
-# level and audience are the conversation's, changed only through it.
-CONVERSATION_SOURCE_TYPE = "messaging"
-
-
 def _ensure_not_mirror(item: MemoryItem) -> None:
+    """The project, level and audience of what mirrors a conversation are the
+    conversation's, changed only through it."""
     _ensure_not_page(item)
     if item.source_type == CONVERSATION_SOURCE_TYPE and item.kind is MemoryKind.SOURCE:
         raise RuleViolation("This item mirrors a conversation: change the conversation instead")
