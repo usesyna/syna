@@ -1,8 +1,9 @@
 """The ``syna`` command line: recovery and operator tasks that must not depend on the API.
 
-    syna admin setup-token [--rotate]    print the first-time setup token
+    syna admin setup-token               print a new first-time setup token
     syna admin reset-password <email>    set a new password and end the user's sessions
     syna admin promote <email>           make a user an instance admin
+    syna admin reset-two-step <email>    turn off the two-step verification of a locked-out user
     syna pages backfill-memory           mirror the pages that are not in the memory yet
     syna worker [--concurrency N] [--queue NAME ...]
                                          run background jobs until stopped
@@ -11,6 +12,10 @@
     syna backup create [--output PATH]   write the database, the stored files and a manifest
     syna backup verify PATH              check an archive without touching any database
     syna backup restore PATH [--force]   restore an archive into an empty instance (syna.backup)
+    syna demo seed [--language en|it] [--password P] [--reset-passwords]
+                   [--json PATH] [--force]
+                                         demo accounts and the sample company, to try Syna
+    syna demo remove [--force]           deactivate the demo accounts, remove their workspace
 
 Commands talk to the database of ``SYNA_DATABASE_URL`` and record what they do
 in the audit log with ``"via": "cli"``.
@@ -19,8 +24,11 @@ in the audit log with ``"via": "cli"``.
 import argparse
 import asyncio
 import getpass
+import json
 import logging
+import os
 import sys
+import textwrap
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
@@ -29,6 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import backup, events
 from syna.auth import service as auth
+from syna.auth import two_step
 from syna.auth.models import User
 from syna.config import get_settings
 from syna.crypto import SecretKeyMismatch
@@ -37,6 +46,7 @@ from syna.extensions import load_extensions
 from syna.instance import setup, users
 from syna.jobs import worker
 from syna.pages import mirror
+from syna.sample import demo
 from syna.search import indexing
 from syna.workspaces.models import Workspace
 
@@ -54,14 +64,13 @@ async def _user(session: AsyncSession, email: str) -> User:
     return user
 
 
-async def setup_token(session: AsyncSession, *, rotate: bool = False) -> str:
+async def setup_token(session: AsyncSession) -> str:
+    """A new setup token: only the hash of the previous one is stored, so it cannot be read back."""
     if not await setup.setup_required(session):
         raise CommandError("The instance is already set up: no setup token is needed")
     if get_settings().setup_token:
-        if rotate:
-            raise CommandError("The setup token comes from SYNA_SETUP_TOKEN: change it there")
         return "The setup token is the value of SYNA_SETUP_TOKEN."
-    return await setup.get_setup_token(session, rotate=rotate)
+    return await setup.new_setup_token(session)
 
 
 async def reset_password(session: AsyncSession, email: str, password: str) -> str:
@@ -85,6 +94,13 @@ async def promote(session: AsyncSession, email: str) -> str:
         return f"{user.email} is already an instance admin."
     await users.grant_instance_admin(session, user, via="cli")
     return f"{user.email} is now an instance admin."
+
+
+async def reset_two_step(session: AsyncSession, email: str) -> str:
+    user = await _user(session, email)
+    if not await two_step.reset(session, await two_step.lock_user(session, user.id), via="cli"):
+        return f"Two-step verification of {user.email} is already off."
+    return f"Two-step verification of {user.email} is off: they can set it up again."
 
 
 async def backfill_page_memory(session: AsyncSession) -> str:
@@ -113,6 +129,101 @@ async def reindex(
     return f"The search index of {scope} will be rebuilt by the worker."
 
 
+# --- Demo -------------------------------------------------------------------
+
+_DEMO_COLUMNS = (("Name", 20), ("Email", 21), ("Role", 26), ("What to try", 44), ("Password", 0))
+
+
+def _demo_table(result: demo.DemoResult) -> str:
+    rows = [
+        (a.name, a.email, a.role, a.try_this, a.password or "(unchanged)") for a in result.accounts
+    ]
+    lines = [
+        "These are DEMO accounts with known passwords, for trying Syna locally.",
+        "Do not use them for real work: `syna demo remove` deactivates them.",
+        "",
+        f"Sample workspace: {result.workspace_name} ({result.workspace_id})",
+        "",
+        "  ".join(title.ljust(width) for title, width in _DEMO_COLUMNS).rstrip(),
+        "  ".join("-" * (width or 20) for _, width in _DEMO_COLUMNS),
+    ]
+    for row in rows:
+        cells = [
+            textwrap.wrap(value, width) if width else [value]
+            for value, (_, width) in zip(row, _DEMO_COLUMNS, strict=True)
+        ]
+        for line in range(max(len(cell) for cell in cells)):
+            parts = [
+                (cell[line] if line < len(cell) else "").ljust(width)
+                for cell, (_, width) in zip(cells, _DEMO_COLUMNS, strict=True)
+            ]
+            lines.append("  ".join(parts).rstrip())
+    lines.append("")
+    if result.token:
+        lines.append(
+            f"Agent token (read-only, up to the Internal level, {result.workspace_name} only):"
+        )
+        lines.append(f"  {result.token}")
+    else:
+        lines.append(
+            "Agent token: created earlier and not shown again (--reset-passwords replaces it)."
+        )
+    if any(account.password is None for account in result.accounts):
+        lines.append("")
+        lines.append(
+            "Passwords marked (unchanged) were shown when the accounts were created; "
+            "--reset-passwords sets new ones."
+        )
+    return "\n".join(lines)
+
+
+def _write_private(path: str, data: dict) -> None:
+    """Write a file only its owner can read, whatever existed at that path."""
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(descriptor, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, indent=2, ensure_ascii=False)
+        handle.write("\n")
+
+
+def _refuse_production(force: bool) -> None:
+    if demo.is_production() and not force:
+        raise CommandError(
+            "This instance is configured for production (its own SYNA_SECRET_KEY, or an https "
+            "address). Demo accounts have passwords printed in a terminal: run with --force "
+            "only if you really want them here."
+        )
+
+
+async def demo_seed(
+    session: AsyncSession,
+    *,
+    language: str = "en",
+    password: str | None = None,
+    reset_passwords: bool = False,
+    json_path: str | None = None,
+    force: bool = False,
+) -> str:
+    _refuse_production(force)
+    if password is not None and len(password) < MIN_PASSWORD_LENGTH:
+        raise CommandError(f"The password must have at least {MIN_PASSWORD_LENGTH} characters")
+    try:
+        result = await demo.seed(
+            session, language=language, password=password, reset_passwords=reset_passwords
+        )
+    except demo.DemoError as error:
+        raise CommandError(str(error)) from None
+    if json_path:
+        _write_private(json_path, result.as_json())
+    table = _demo_table(result)
+    return f"{table}\n\nAlso written to {json_path} (readable by you only)." if json_path else table
+
+
+async def demo_remove(session: AsyncSession, *, force: bool = False) -> str:
+    _refuse_production(force)
+    return "\n".join(await demo.remove(session))
+
+
 def _read_password() -> str:
     if not sys.stdin.isatty():
         return sys.stdin.readline().rstrip("\n")
@@ -128,8 +239,9 @@ def _parser() -> argparse.ArgumentParser:
     admin = groups.add_parser("admin", help="recovery and operator tasks")
     commands = admin.add_subparsers(dest="command", required=True)
 
-    token = commands.add_parser("setup-token", help="print the first-time setup token")
-    token.add_argument("--rotate", action="store_true", help="replace it with a new one")
+    commands.add_parser(
+        "setup-token", help="print a new first-time setup token (the previous one stops working)"
+    )
 
     reset = commands.add_parser(
         "reset-password", help="set a new password (prompted, or read from standard input)"
@@ -138,6 +250,11 @@ def _parser() -> argparse.ArgumentParser:
 
     promote_parser = commands.add_parser("promote", help="make a user an instance admin")
     promote_parser.add_argument("email")
+
+    reset_two_step_parser = commands.add_parser(
+        "reset-two-step", help="turn off the two-step verification of a locked-out user"
+    )
+    reset_two_step_parser.add_argument("email")
 
     pages = groups.add_parser("pages", help="maintenance of pages")
     page_commands = pages.add_subparsers(dest="command", required=True)
@@ -180,6 +297,35 @@ def _parser() -> argparse.ArgumentParser:
         "(stop the api and the worker first)",
     )
 
+    demo_parser = groups.add_parser("demo", help="demo accounts and sample data, to try Syna")
+    demo_commands = demo_parser.add_subparsers(dest="command", required=True)
+    seed_parser = demo_commands.add_parser(
+        "seed", help="create the demo accounts and the sample company (idempotent)"
+    )
+    seed_parser.add_argument(
+        "--language", choices=("en", "it"), default="en", help="language of the sample content"
+    )
+    seed_parser.add_argument(
+        "--password", help="one password for every new demo account instead of random ones"
+    )
+    seed_parser.add_argument(
+        "--reset-passwords",
+        action="store_true",
+        help="set new passwords for existing demo accounts and replace the agent token",
+    )
+    seed_parser.add_argument(
+        "--json", dest="json_path", help="also write the accounts to this file (mode 600)"
+    )
+    seed_parser.add_argument(
+        "--force", action="store_true", help="run even on an instance configured for production"
+    )
+    remove_parser = demo_commands.add_parser(
+        "remove", help="deactivate the demo accounts and remove the sample company they use"
+    )
+    remove_parser.add_argument(
+        "--force", action="store_true", help="run even on an instance configured for production"
+    )
+
     worker_parser = groups.add_parser("worker", help="run background jobs until stopped")
     worker_parser.add_argument(
         "--concurrency", type=int, default=4, help="jobs run at the same time (default 4)"
@@ -191,15 +337,28 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _command(args: argparse.Namespace) -> Callable[[AsyncSession], Awaitable[str]]:
+    if args.group == "demo" and args.command == "seed":
+        return lambda session: demo_seed(
+            session,
+            language=args.language,
+            password=args.password,
+            reset_passwords=args.reset_passwords,
+            json_path=args.json_path,
+            force=args.force,
+        )
+    if args.group == "demo":
+        return lambda session: demo_remove(session, force=args.force)
     if args.group == "pages":
         return backfill_page_memory
     if args.command == "reindex":
         return lambda session: reindex(session, args.workspace, embeddings=args.embeddings)
     if args.command == "setup-token":
-        return lambda session: setup_token(session, rotate=args.rotate)
+        return setup_token
     if args.command == "reset-password":
         password = _read_password()
         return lambda session: reset_password(session, args.email, password)
+    if args.command == "reset-two-step":
+        return lambda session: reset_two_step(session, args.email)
     return lambda session: promote(session, args.email)
 
 

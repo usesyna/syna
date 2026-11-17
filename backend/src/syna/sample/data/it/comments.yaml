@@ -1,0 +1,34 @@
+# Discussioni sulle pagine. Una discussione con una citazione è ancorata a quel passaggio
+# della pagina; {{mention:<personaggio>}} menziona una persona.
+
+threads:
+  - page: launch-plan
+    by: reader
+    days_ago: 4
+    quote: La bacheca si carica in meno di 3 secondi per Lagunare
+    text: I pianificatori di Lagunare aprono la bacheca con una sessantina di tecnici e 500 interventi aperti. I 3 secondi sono misurati con questi numeri?
+    replies:
+      - by: writer
+        days_ago: 3
+        text: "Sì, facciamo le prove su una copia del loro account. {{mention:support}} puoi avvisare i loro pianificatori che il primo caricamento dopo l'aggiornamento sarà più lento?"
+      - by: support
+        days_ago: 3
+        text: Ci penso io, lo aggiungo alla mail sul passaggio alla 3.0.
+  - page: release-notes
+    by: support
+    days_ago: 6
+    text: Possiamo scrivere quale versione dell'app dei tecnici serve per la modalità offline? Metà delle segnalazioni di doppioni veniva da telefoni ancora sulla 2.9.
+    replies:
+      - by: writer
+        days_ago: 5
+        text: Giusto, lo aggiungo nei limiti noti.
+    resolved_by: writer
+  # Su una pagina Riservata: il customer success non vede questa discussione.
+  - page: pricing
+    by: writer
+    days_ago: 2
+    text: All'amministrazione vanno bene i 12 mesi a prezzo bloccato. Offriamo anche a Brentella il piano Pro al prezzo dello Standard?
+    replies:
+      - by: admin
+        days_ago: 1
+        text: Solo se firmano le due zone in più prima del rilascio generale.

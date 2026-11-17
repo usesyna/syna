@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
+from syna import permissions
 from syna.auth.principal import PrincipalDep
 from syna.db import SessionDep
 from syna.errors import responses
@@ -23,6 +24,7 @@ from syna.workspaces.schemas import (
     ProjectMemberUpdate,
     ProjectOut,
     ProjectUpdate,
+    ProjectUpdated,
 )
 
 router = APIRouter(tags=["projects"])
@@ -68,20 +70,40 @@ async def get_project(access: AsProjectMember, session: SessionDep) -> ProjectOu
     return service.project_out(project, access.role)
 
 
-@router.patch("/projects/{project_id}")
+@router.patch("/projects/{project_id}", responses=responses(409))
 async def update_project(
-    payload: ProjectUpdate, access: AsProjectAdmin, session: SessionDep
-) -> ProjectOut:
-    project = await service.update_project(
+    payload: ProjectUpdate, access: AsProjectAdmin, principal: PrincipalDep, session: SessionDep
+) -> ProjectUpdated:
+    """Change the fields present in the body.
+
+    Changing the visibility from ``private`` to ``workspace`` gives every member
+    of the workspace access: preview it with ``dry_run`` (who gains access, by
+    role and clearance), then send ``confirm_widening: true``. Without it the
+    answer is 409 ``project.widening_confirmation_required`` with the preview in
+    ``params.visibility_change``. Narrowing needs no confirmation. Widening needs a
+    browser session.
+    """
+    project, change, applied = await service.update_project(
         session,
         access,
         name=payload.name,
         visibility=payload.visibility,
         default_level_rank=payload.default_level_rank,
         fact_review_mode=payload.fact_review_mode,
+        confirm_widening=payload.confirm_widening,
+        dry_run=payload.dry_run,
+        principal=principal,
     )
-    await session.commit()
-    return service.project_out(project, access.role)
+    updated = ProjectUpdated(
+        **service.project_out(project, access.role).model_dump(),
+        applied=applied,
+        visibility_change=change,
+    )
+    if applied:
+        await session.commit()
+    else:
+        await session.rollback()
+    return updated
 
 
 # --- Members ----------------------------------------------------------------
@@ -99,9 +121,14 @@ async def list_project_members(
     "/projects/{project_id}/members", status_code=status.HTTP_201_CREATED, responses=responses(409)
 )
 async def add_project_member(
-    payload: ProjectMemberAdd, access: AsProjectAdmin, session: SessionDep
+    payload: ProjectMemberAdd, access: AsProjectAdmin, principal: PrincipalDep, session: SessionDep
 ) -> ProjectMemberOut:
-    """Add a workspace member to the project, optionally with a role that replaces theirs."""
+    """Add a workspace member to the project, optionally with a role that replaces theirs.
+
+    Making them an admin of the project needs a browser session.
+    """
+    if payload.role is Role.ADMIN:
+        permissions.ensure_browser_session(principal)
     member = await service.add_project_member(session, access, payload.user_id, payload.role)
     await session.commit()
     return member
@@ -109,8 +136,15 @@ async def add_project_member(
 
 @router.patch("/projects/{project_id}/members/{user_id}")
 async def update_project_member(
-    user_id: uuid.UUID, payload: ProjectMemberUpdate, access: AsProjectAdmin, session: SessionDep
+    user_id: uuid.UUID,
+    payload: ProjectMemberUpdate,
+    access: AsProjectAdmin,
+    principal: PrincipalDep,
+    session: SessionDep,
 ) -> ProjectMemberOut:
+    """Change the role of a project member; making them an admin needs a browser session."""
+    if payload.role is Role.ADMIN:
+        permissions.ensure_browser_session(principal)
     member = await service.update_project_member(session, access, user_id, payload.role)
     await session.commit()
     return member

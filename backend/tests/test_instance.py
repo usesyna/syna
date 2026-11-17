@@ -13,6 +13,7 @@ from syna.auth.models import PersonalAccessToken, UserSession
 from syna.config import get_settings
 from syna.instance import services, setup
 from syna.instance.models import InstanceSetting
+from syna.security import hash_token
 
 from .conftest import PASSWORD, SETUP_TOKEN, Api, World
 
@@ -37,9 +38,13 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
         "auth_providers": [{"key": "local", "label": "Email and password", "kind": "password"}],
         "capabilities": [
             "access_overview",
+            "ask",
             "attachments",
             "audit_log",
+            "automations",
+            "comments",
             "connections",
+            "databases",
             "fact_review",
             "files",
             "imports",
@@ -47,14 +52,20 @@ async def test_instance_is_described_to_anonymous_callers(api: Api, anonymous: A
             "instance_admin",
             "instance_status",
             "invites",
+            "mcp",
             "memory",
             "models",
             "pages",
             "personal_access_tokens",
+            "public_links",
+            "sample_workspace",
             "search",
+            "single_sign_on",
+            "two_step_verification",
             "whiteboards",
             "workspace_settings",
         ],
+        "mcp_url": "http://localhost:5180/mcp",
         "version": None,
         "services": None,
         "can_create_workspace": None,
@@ -92,7 +103,7 @@ async def test_setup_requires_the_setup_token(anonymous: AsyncClient) -> None:
 
     assert missing.status_code == 422
     assert wrong.status_code == 403
-    assert (await anonymous.get("/auth/status")).json() == {"setup_required": True}
+    assert (await anonymous.get("/auth/status")).json()["setup_required"] is True
     assert "syna_session" not in anonymous.cookies
 
     right = await anonymous.post("/auth/setup", json={**ACCOUNT, "setup_token": SETUP_TOKEN})
@@ -100,19 +111,23 @@ async def test_setup_requires_the_setup_token(anonymous: AsyncClient) -> None:
 
 
 @pytest.mark.usefixtures("generated_setup_token")
-async def test_generated_setup_token_is_stable_until_rotated(db: AsyncSession) -> None:
+async def test_generated_setup_token_is_stored_hashed_and_replaced_by_a_new_one(
+    db: AsyncSession,
+) -> None:
     assert await setup.verify_setup_token(db, "anything") is False
 
-    token = await setup.get_setup_token(db)
+    token = await setup.new_setup_token(db)
     assert len(token) >= 32
-    assert await setup.get_setup_token(db) == token
     assert await setup.verify_setup_token(db, token) is True
     assert await setup.verify_setup_token(db, SETUP_TOKEN) is False
+    [stored] = (await db.execute(select(InstanceSetting.key, InstanceSetting.value))).all()
+    assert tuple(stored) == (setup.SETUP_TOKEN_HASH_KEY, hash_token(token))
+    assert token not in str(tuple(stored))
 
-    rotated = await setup.get_setup_token(db, rotate=True)
-    assert rotated != token
+    replaced = await setup.new_setup_token(db)
+    assert replaced != token
     assert await setup.verify_setup_token(db, token) is False
-    assert await setup.verify_setup_token(db, rotated) is True
+    assert await setup.verify_setup_token(db, replaced) is True
 
 
 @pytest.mark.usefixtures("generated_setup_token")
@@ -122,16 +137,25 @@ async def test_startup_logs_the_generated_token_and_setup_consumes_it(
     with caplog.at_level(logging.WARNING, logger="syna.setup"):
         await setup.announce_setup_token(db)
     [record] = caplog.records
-    token = await setup.get_setup_token(db)
+    token = record.args[0]
     assert record.levelno == logging.WARNING
-    assert token in record.getMessage()
+    assert await setup.verify_setup_token(db, token)
+    assert await db.scalar(select(InstanceSetting.value)) == hash_token(token)
+
+    # A second start cannot print it again: it says how to get a new one.
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="syna.setup"):
+        await setup.announce_setup_token(db)
+    assert token not in caplog.text
+    assert "syna admin setup-token" in caplog.text
+    assert await setup.verify_setup_token(db, token)
 
     refused = await anonymous.post("/auth/setup", json={**ACCOUNT, "setup_token": SETUP_TOKEN})
     assert refused.status_code == 403
     done = await anonymous.post("/auth/setup", json={**ACCOUNT, "setup_token": token})
     assert done.status_code == 201
 
-    # One-time: the token is gone, and nothing is announced once an account exists.
+    # One-time: the hash is gone, and nothing is announced once an account exists.
     assert await db.scalar(select(InstanceSetting.id)) is None
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger="syna.setup"):
@@ -154,7 +178,10 @@ async def test_startup_does_not_print_a_configured_token(
 
 async def test_workspace_creation_can_be_reserved_to_instance_admins(world: World) -> None:
     admin, member = world.owner.client, world.editor.client
-    assert (await admin.get("/instance/settings")).json() == {"workspace_creation": "everyone"}
+    assert (await admin.get("/instance/settings")).json() == {
+        "workspace_creation": "everyone",
+        "mcp_enabled": True,
+    }
     assert (await member.get("/instance")).json()["can_create_workspace"] is True
     assert (await member.post("/workspaces", json={"name": "Side project"})).status_code == 201
 
@@ -162,7 +189,7 @@ async def test_workspace_creation_can_be_reserved_to_instance_admins(world: Worl
         "/instance/settings", json={"workspace_creation": "instance_admins"}
     )
     assert changed.status_code == 200
-    assert changed.json() == {"workspace_creation": "instance_admins"}
+    assert changed.json() == {"workspace_creation": "instance_admins", "mcp_enabled": True}
 
     assert (await member.get("/instance")).json()["can_create_workspace"] is False
     assert (await admin.get("/instance")).json()["can_create_workspace"] is True
@@ -191,7 +218,8 @@ async def test_only_instance_admins_reach_the_operator_endpoints(
         # Not even the instance admin through a token: it takes a browser session.
         assert (await token_client.request(method, url, json=body)).status_code == 403
     assert (await world.owner.client.get("/instance/settings")).json() == {
-        "workspace_creation": "everyone"
+        "workspace_creation": "everyone",
+        "mcp_enabled": True,
     }
 
 
@@ -208,7 +236,15 @@ async def test_instance_admin_lists_accounts_without_workspace_data(world: World
         "viewer@example.com",
         "outsider@example.com",
     ]
-    assert set(users[0]) == {"id", "email", "name", "is_instance_admin", "is_active", "created_at"}
+    assert set(users[0]) == {
+        "id",
+        "email",
+        "name",
+        "is_instance_admin",
+        "is_active",
+        "two_step_enabled",
+        "created_at",
+    }
     assert [user["is_instance_admin"] for user in users] == [True, False, False, False, False]
     paged = (
         await world.owner.client.get("/instance/users", params={"limit": 2, "offset": 1})

@@ -4,6 +4,7 @@ import re
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field
+from syna_connector_sdk import ItemType, Target
 
 from .config import TeamKey
 
@@ -52,3 +53,8 @@ class AddCommentInput(BaseModel):
 class AddedComment(BaseModel):
     id: str
     url: str = Field(description="Address of the comment in Linear.")
+
+
+def commented(input: AddCommentInput) -> Target:
+    """The issue a comment goes to, as the connection imported it."""
+    return Target(metadata={"identifier": input.issue}, type=ItemType.ISSUE)

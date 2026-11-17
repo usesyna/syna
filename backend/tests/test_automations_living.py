@@ -1,0 +1,418 @@
+"""Living blocks: page regions kept up to date by a rule, in their page's scope, live."""
+
+import json
+import uuid
+
+import pytest
+from pycrdt import Doc, XmlElement
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna.audiences import service as audiences
+from syna.automations import living
+from syna.automations.models import AutomationPageBlock, AutomationRule, RunStatus
+from syna.db import SessionLocal
+from syna.llm import middleware
+from syna.llm.types import LlmCall
+from syna.pages import document
+from syna.pages.models import Page
+from syna.pages.realtime import RoomManager, rooms
+
+from .automation_support import (
+    FakeModel,
+    create_rule,
+    install_model,
+    load_rule,
+    only_defaults,
+    run_due,
+    runs_of,
+    waiting_jobs,
+)
+from .conftest import Actor, Api, World
+from .search_support import imported, note
+from .test_pages import create, write
+from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
+
+INSTRUCTION = "vendor risk"
+
+
+@pytest.fixture
+def model(monkeypatch: pytest.MonkeyPatch) -> FakeModel:
+    return install_model(monkeypatch)
+
+
+async def add_block(actor: Actor, page: dict, instruction: str = INSTRUCTION, **fields) -> dict:
+    response = await actor.client.post(
+        f"/pages/{page['id']}/living-blocks",
+        json={"instruction": instruction, "trigger": {"type": "manual"}, **fields},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def content(actor: Actor, page: dict) -> dict:
+    response = await actor.client.get(f"/pages/{page['id']}/content")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def living_blocks(snapshot: dict) -> list[dict]:
+    """The living blocks of a ProseMirror snapshot: attributes and the text of their content."""
+    found = []
+    pending = [snapshot]
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, dict):
+            continue
+        children = node.get("content") or []
+        if (
+            node.get("type") == "blockContainer"
+            and children
+            and children[0]["type"] == "livingBlock"
+        ):
+            found.append({**children[0]["attrs"], "body": json.dumps(children[1:])})
+        pending.extend(children)
+    return found
+
+
+def citations(value: object) -> set[str]:
+    found: set[str] = set()
+    pending = [value]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            if node.get("type") == "memoryCitation":
+                found.add(node["attrs"]["itemId"])
+            pending.extend(node.get("content") or [])
+        elif isinstance(node, list):
+            pending.extend(node)
+    return found
+
+
+async def test_a_living_block_cites_only_what_every_reader_of_its_page_can_read(
+    api: Api, world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    ops = await api.create_project(world.owner, world.acme, "Ops")
+    dm = await audiences.create_audience(db, uuid.UUID(world.acme), [world.owner.id])
+    await db.commit()
+    page = await create(world.owner, world.general, "Risks")  # Internal (10)
+    await write(world.owner, page, "Our risk register.")
+    usable = {
+        await note(db, world.owner, world.general, "Contract", f"{INSTRUCTION}: contract ends"),
+        await note(
+            db, world.owner, world.general, "Backups", f"{INSTRUCTION}: no backups", level_rank=0
+        ),
+        await note(db, world.owner, ops["id"], "Ops", f"{INSTRUCTION}: one supplier"),
+    }
+    # The owner of the rule can read all of these; the page's readers cannot.
+    hidden = {
+        await note(
+            db, world.owner, world.general, "CFO", f"{INSTRUCTION}: CFO resigns", level_rank=20
+        ),
+        await note(db, world.owner, world.secret, "Deal", f"{INSTRUCTION}: acquisition talks"),
+        await imported(
+            db, world.general, "DM", f"{INSTRUCTION}: gossip", level_rank=0, audience_id=dm.id
+        ),
+    }
+
+    rule = await add_block(world.owner, page)
+    assert (rule["action"]["type"], rule["project_id"]) == ("living_block", world.general)
+    pending = living_blocks((await content(world.owner, page))["content"])
+    assert [(block["ruleId"], block["status"]) for block in pending] == [(rule["id"], "pending")]
+    await run_due()
+
+    [run] = await runs_of(rule["id"])
+    assert run.status is RunStatus.SUCCEEDED, run.error
+    sent = model.prompts[0]
+    assert INSTRUCTION in sent
+    assert {str(item.id) for item in usable} == set(FakeModel.source_ids(model.bodies[0]))
+    assert all(str(item.id) not in sent and item.title not in sent for item in hidden)
+    stored = await content(world.owner, page)
+    [block] = living_blocks(stored["content"])
+    assert block["status"] == "ready"
+    assert set(json.loads(block["sources"])) == {str(item.id) for item in usable}
+    assert citations(stored["content"]) == {str(item.id) for item in usable}
+    assert stored["text"].startswith("Our risk register.\nEverything is on track.")
+
+    # Readers see when and from what it was made, as far as they may.
+    listed = (await world.editor.client.get(f"/pages/{page['id']}/living-blocks")).json()
+    assert listed[0]["generated_at"] is not None
+    assert {source["title"] for source in listed[0]["sources"]} == {"Contract", "Backups", "Ops"}
+    assert (await world.viewer.client.get(f"/pages/{page['id']}/living-blocks")).status_code == 404
+
+    # The same result is not written again.
+    version = stored["version"]
+    await world.owner.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+    runs = await runs_of(rule["id"])
+    # The direct message the owner can read came back from search and was left out.
+    assert runs[-1].skipped == {"unchanged": 1, "outside_page_scope": 1}
+    assert (await content(world.owner, page))["version"] == version
+
+
+async def test_a_living_block_says_so_when_nothing_is_found(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Zebras")
+    rule = await add_block(world.editor, page, "zebra migration routes")
+    await run_due()
+
+    [block] = living_blocks((await content(world.editor, page))["content"])
+    assert block["status"] == "empty"
+    assert "Nothing in the sources this block may use answers this yet." in block["body"]
+    assert model.bodies == []
+    [run] = await runs_of(rule["id"])
+    assert run.written_count == 1
+
+
+async def test_model_statements_citing_unknown_sources_are_dropped(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Risks")
+    known = await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract")
+    model.replies.append(
+        {
+            "statements": [
+                {"text": "The contract ends in May.", "source_ids": [str(known.id)]},
+                {"text": "Salaries leak.", "source_ids": [str(uuid.uuid4())]},
+                {"text": "Uncited claim.", "source_ids": []},
+            ]
+        }
+    )
+    rule = await add_block(world.editor, page)
+    await run_due()
+
+    [block] = living_blocks((await content(world.editor, page))["content"])
+    assert "The contract ends in May." in block["body"]
+    assert "Salaries" not in block["body"]
+    assert "Uncited" not in block["body"]
+    [run] = await runs_of(rule["id"])
+    assert run.skipped == {"rejected_output": 2}
+
+
+async def test_a_living_block_is_written_live_without_touching_the_rest_of_the_page(
+    world: World,
+    model: FakeModel,
+    db: AsyncSession,
+    server: Server,  # noqa: F811
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Status")
+    await write(world.editor, page, "Intro")
+    await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract")
+    rule = await add_block(world.editor, page)
+    alice = await Collaborator.join(server, world.editor, page)
+    bob = await Collaborator.join(server, world.admin, page)
+    await eventually(lambda: "This block is being prepared." in bob.text)
+    await alice.type("Typed live")
+    await eventually(lambda: "Typed live" in bob.text)
+    before = living.strip_living(document.to_json(bob.doc))
+
+    await run_due()  # the rule runs in this process, where the page is open
+
+    await eventually(lambda: "Everything is on track." in alice.text)
+    await eventually(lambda: "Everything is on track." in bob.text)
+    assert living.strip_living(document.to_json(bob.doc)) == before
+    assert alice.text == bob.text
+    assert alice.text.split("\n") == ["Intro", "Everything is on track.", "Typed live"]
+
+    # Another process (the worker) writes the stored document while the page is open here:
+    # the room merges it and its clients receive it; nobody's edit is lost.
+    model.replies.append(
+        lambda body: {
+            "statements": [{"text": "Now at risk.", "source_ids": FakeModel.source_ids(body)}]
+        }
+    )
+    original = living.rooms
+    living.rooms = RoomManager()
+    try:
+        await world.editor.client.post(f"/automation-rules/{rule['id']}/run")
+        await run_due()
+    finally:
+        living.rooms = original
+    await eventually(lambda: "Now at risk." in alice.text)
+    await alice.type("After the merge")
+    await eventually(lambda: "After the merge" in bob.text)
+    await rooms.flush(uuid.UUID(page["id"]))
+    await alice.leave()
+    await bob.leave()
+    stored = (await content(world.editor, page))["text"].split("\n")
+    assert stored == ["Intro", "Now at risk.", "Typed live", "After the merge"]
+
+
+async def test_detaching_turns_the_block_into_ordinary_content(
+    world: World,
+    model: FakeModel,
+    db: AsyncSession,
+    server: Server,  # noqa: F811
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Status")
+    source = await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract")
+    rule = await add_block(world.editor, page)
+    await run_due()
+    alice = await Collaborator.join(server, world.editor, page)
+    await eventually(lambda: "Everything is on track." in alice.text)
+
+    viewer = await world.viewer.client.post(
+        f"/pages/{page['id']}/living-blocks/{rule['id']}/detach"
+    )
+    assert viewer.status_code == 404
+    detached = await world.editor.client.post(
+        f"/pages/{page['id']}/living-blocks/{rule['id']}/detach"
+    )
+    assert detached.status_code == 204
+
+    await eventually(lambda: living_blocks(document.to_json(alice.doc)) == [])
+    assert alice.text == "Everything is on track."
+    await alice.leave()
+    stored = await content(world.editor, page)
+    assert living_blocks(stored["content"]) == []
+    assert citations(stored["content"]) == {str(source.id)}
+    assert (await world.editor.client.get(f"/automation-rules/{rule['id']}")).status_code == 404
+    assert (await world.editor.client.get(f"/pages/{page['id']}/living-blocks")).json() == []
+
+
+async def test_a_rule_whose_block_was_removed_pauses(
+    world: World,
+    model: FakeModel,
+    db: AsyncSession,
+    server: Server,  # noqa: F811
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Status")
+    await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract")
+    rule = await add_block(world.editor, page)
+    await run_due()
+    alice = await Collaborator.join(server, world.editor, page)
+    await eventually(lambda: "Everything is on track." in alice.text)
+
+    def remove(doc: Doc) -> None:
+        group = alice.fragment.children[0]
+        with doc.transaction():
+            for index, child in enumerate(group.children):
+                if isinstance(child, XmlElement) and child.children[0].tag == "livingBlock":
+                    del group.children[index]
+                    return
+
+    await alice.edit(remove)
+    await alice.leave()
+    await world.editor.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+
+    paused = await load_rule(rule["id"])
+    assert paused.pause_code == "block_removed"
+    assert (await runs_of(rule["id"]))[-1].status is RunStatus.FAILED
+
+
+async def test_changes_written_by_rules_do_not_trigger_page_rules(
+    world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.editor, world.general, "Status")
+    await write(world.editor, page, "Intro")
+    await note(db, world.editor, world.general, "Contract", f"{INSTRUCTION}: contract")
+    watcher = await create_rule(
+        world.editor,
+        world.acme,
+        name="Summarise edited pages",
+        project_id=world.general,
+        trigger={"type": "page", "page_id": page["id"]},
+        action={"type": "summarise", "min_chars": 1},
+    )
+    await add_block(world.editor, page)
+    await run_due()
+
+    # The block was written, and nothing waits for the page rule.
+    assert "Everything is on track." in (await content(world.editor, page))["text"]
+    assert [job for job in await waiting_jobs() if watcher["id"] in job["queueing_lock"]] == []
+    first_runs = await runs_of(watcher["id"])
+
+    await write(world.editor, page, "Intro, edited by a person")
+    [job] = await waiting_jobs()
+    assert job["queueing_lock"] == f"automation:{watcher['id']}:page:{page['id']}"
+    await run_due()
+    runs = await runs_of(watcher["id"])
+    assert len(runs) == len(first_runs) + 1
+    assert (runs[-1].trigger, runs[-1].target_id) == ("page", uuid.UUID(page["id"]))
+
+
+async def test_a_digest_page_never_cites_what_its_readers_cannot_read(
+    api: Api, world: World, model: FakeModel, db: AsyncSession
+) -> None:
+    await only_defaults(world.acme)
+    page = await create(world.admin, world.general, "Weekly")
+    rule = await create_rule(
+        world.admin,
+        world.acme,
+        name="Weekly",
+        project_id=world.general,
+        trigger={"type": "schedule", "every": "weekly", "weekday": "friday", "time": "17:00"},
+        action={"type": "digest", "page_id": page["id"]},
+    )
+    visible = await note(db, world.admin, world.general, "Roadmap", "Q3 roadmap.")
+    above = await note(db, world.admin, world.general, "Salaries", "Raises.", level_rank=20)
+    await world.admin.client.post(f"/automation-rules/{rule['id']}/run")
+    await run_due()
+
+    [run] = await runs_of(rule["id"])
+    assert run.status is RunStatus.SUCCEEDED, run.error
+    sent = " ".join(model.prompts)
+    assert str(visible.id) in sent
+    assert str(above.id) not in sent
+    assert "Raises" not in sent
+    stored = await content(world.admin, page)
+    assert citations(stored["content"]) == {str(visible.id)}
+    async with SessionLocal() as session:
+        binding = await session.scalar(
+            select(AutomationPageBlock).where(AutomationPageBlock.rule_id == uuid.UUID(rule["id"]))
+        )
+        assert binding is not None
+        assert binding.source_ids == [visible.id]
+        assert await session.get(AutomationRule, uuid.UUID(rule["id"])) is not None
+        assert (await session.get(Page, uuid.UUID(page["id"]))).title == "Weekly"
+
+
+async def test_a_living_block_sends_only_passages_within_the_ceiling(
+    world: World, model: FakeModel, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[LlmCall] = []
+
+    class Recorder:
+        async def before(self, call: LlmCall) -> None:
+            calls.append(call)
+
+        async def after(self, call: LlmCall, usage) -> None:
+            return None
+
+    chain = middleware.chain
+    monkeypatch.setattr(middleware, "chain", lambda: [*chain(), Recorder()])
+    await only_defaults(world.acme)
+    ceiling = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert ceiling.status_code == 200, ceiling.text
+    page = await create(world.owner, world.general, "Board risks", level_rank=20)
+    sendable = {
+        await note(db, world.owner, world.general, "Lease", f"{INSTRUCTION}: lease", level_rank=0),
+        await note(db, world.owner, world.general, "Audit", f"{INSTRUCTION}: audit", level_rank=10),
+    }
+    held = await note(
+        db, world.owner, world.general, "Merger", f"{INSTRUCTION}: merger talks", level_rank=20
+    )
+    rule = await add_block(world.owner, page)
+
+    await run_due()
+
+    [run] = await runs_of(rule["id"])
+    assert run.status is RunStatus.SUCCEEDED, run.error
+    [body] = model.bodies
+    assert set(FakeModel.source_ids(body)) == {str(item.id) for item in sendable}
+    assert "merger talks" not in json.dumps(body)
+    assert str(held.id) not in json.dumps(body)
+    [call] = [call for call in calls if call.feature == "automation.living_block"]
+    assert call.max_level_rank == max(item.level_rank for item in sendable) == 10
+    assert call.ceiling_rank == 10

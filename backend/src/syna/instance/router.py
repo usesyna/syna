@@ -5,19 +5,28 @@ from datetime import datetime
 from importlib.metadata import version
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import domains, events, permissions
+from syna.auth import service as auth_service
+from syna.auth import sso, two_step
 from syna.auth.principal import OptionalPrincipalDep
-from syna.auth.providers import providers
+from syna.auth.providers import available_providers
+from syna.auth.router import reconfirm
+from syna.auth.schemas import (
+    IdentityProviderCreate,
+    IdentityProviderOut,
+    IdentityProviderUpdate,
+)
 from syna.db import SessionDep
-from syna.errors import responses
+from syna.errors import ApiError, responses
 from syna.extensions import registry
 from syna.instance import services, setup, users
 from syna.instance import settings as instance_settings
 from syna.instance.settings import InstanceSettings
+from syna.mcp.server import mcp_url
 from syna.permissions import Principal, require_instance_admin
 
 router = APIRouter(prefix="/instance", tags=["instance"])
@@ -38,6 +47,9 @@ class InstanceInfo(BaseModel):
     setup_required: bool
     auth_providers: list[AuthProviderOut]
     capabilities: list[str] = Field(description="Features available on this instance.")
+    mcp_url: str | None = Field(
+        description="Where agents connect to the MCP server; null when it is switched off."
+    )
     version: str | None = Field(description="Only for authenticated callers.")
     services: dict[str, bool] | None = Field(
         description="Optional services and whether they are configured. Only when authenticated."
@@ -58,12 +70,29 @@ class InstanceUser(BaseModel):
     name: str
     is_instance_admin: bool
     is_active: bool
+    two_step_enabled: bool
     created_at: datetime
 
 
 class InstanceUserUpdate(BaseModel):
     is_active: bool | None = None
     is_instance_admin: bool | None = None
+
+
+class AdminConfirmation(BaseModel):
+    """The acting admin proves again who they are."""
+
+    password: str | None = Field(
+        default=None,
+        description="The caller's own password. An account without one needs a sign-in in "
+        "the last ten minutes instead.",
+    )
+    code: str | None = Field(
+        default=None,
+        description="With two-step verification on for the caller: a code from their "
+        "authenticator app or a recovery code. Can be left out within ten minutes of "
+        "`POST /auth/two-step/confirm`.",
+    )
 
 
 async def _can_create_workspace(session: AsyncSession, principal: Principal) -> bool:
@@ -78,11 +107,19 @@ async def _can_create_workspace(session: AsyncSession, principal: Principal) -> 
 async def get_instance(principal: OptionalPrincipalDep, session: SessionDep) -> InstanceInfo:
     """Public. The frontend shows or hides screens from this."""
     authenticated = principal is not None
+    settings = await instance_settings.get_settings(session)
+    capabilities = {*domains.capabilities(), *registry.capabilities}
+    if not settings.mcp_enabled:
+        capabilities.discard("mcp")
     return InstanceInfo(
         edition="community",
         setup_required=await setup.setup_required(session),
-        auth_providers=[AuthProviderOut.model_validate(provider) for provider in providers()],
-        capabilities=sorted({*domains.capabilities(), *registry.capabilities}),
+        auth_providers=[
+            AuthProviderOut.model_validate(provider)
+            for provider in await available_providers(session)
+        ],
+        capabilities=sorted(capabilities),
+        mcp_url=mcp_url() if settings.mcp_enabled else None,
         version=version("syna") if authenticated else None,
         services=services.configured() if authenticated else None,
         can_create_workspace=(
@@ -134,3 +171,99 @@ async def update_instance_user(
     )
     await session.commit()
     return InstanceUser.model_validate(user)
+
+
+@router.post(
+    "/users/{user_id}/two-step/reset",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(404, 422, 429),
+)
+async def reset_user_two_step(
+    user_id: uuid.UUID, payload: AdminConfirmation, principal: InstanceAdmin, session: SessionDep
+) -> None:
+    """Turn off two-step verification of a locked-out person, who then sets it up again.
+
+    The admin confirms with their own password, and their own code when they
+    have two-step verification on (403 ``auth.reconfirmation_required``,
+    ``auth.two_step_confirmation_required``). The person's sessions end. An
+    admin cannot reset their own (403 ``two_step.reset_own_account``): they turn
+    it off from their account with their password and a code, or, locked out,
+    with ``syna admin reset-two-step``. Nothing is revealed: no secret, no
+    recovery code. Recorded in the audit log.
+    """
+    if user_id == principal.user_id:
+        raise ApiError(
+            status.HTTP_403_FORBIDDEN,
+            "two_step.reset_own_account",
+            "Turn off your own two-step verification from your account, with your password "
+            "and a code",
+        )
+    await reconfirm(
+        session,
+        principal,
+        password=payload.password,
+        code=payload.code,
+        action="user.reset_two_step",
+    )
+    user = await two_step.lock_user(session, user_id)
+    if user is None:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "user.not_found", "User not found")
+    if user.two_step_enabled or user.totp_secret is not None:
+        ended = await auth_service.end_sessions(session, user.id)
+        await two_step.reset(session, user, ended_sessions=ended)
+    await session.commit()
+
+
+# --- Identity providers -----------------------------------------------------
+
+
+@router.get("/identity-providers")
+async def list_identity_providers(
+    _: InstanceAdmin, session: SessionDep
+) -> list[IdentityProviderOut]:
+    return [sso.provider_out(provider) for provider in await sso.list_providers(session)]
+
+
+@router.post("/identity-providers", status_code=status.HTTP_201_CREATED)
+async def create_identity_provider(
+    payload: IdentityProviderCreate, principal: InstanceAdmin, session: SessionDep
+) -> IdentityProviderOut:
+    """Add an OpenID Connect provider. Register its ``redirect_uri`` at the provider.
+
+    A provider can sign people in: with two-step verification on, the admin must
+    have confirmed a second step recently (``POST /auth/two-step/confirm``).
+    """
+    await two_step.ensure_recently_confirmed(session, principal)
+    provider = await sso.create_provider(session, payload)
+    await session.commit()
+    return sso.provider_out(provider)
+
+
+@router.patch("/identity-providers/{provider_id}", responses=responses(404))
+async def update_identity_provider(
+    provider_id: uuid.UUID,
+    payload: IdentityProviderUpdate,
+    principal: InstanceAdmin,
+    session: SessionDep,
+) -> IdentityProviderOut:
+    """Change the fields present in the body. A new ``client_secret`` replaces the stored one.
+
+    Needs a recent second step, like creating a provider.
+    """
+    await two_step.ensure_recently_confirmed(session, principal)
+    provider = await sso.update_provider(session, provider_id, payload)
+    await session.commit()
+    return sso.provider_out(provider)
+
+
+@router.delete(
+    "/identity-providers/{provider_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=responses(404),
+)
+async def delete_identity_provider(
+    provider_id: uuid.UUID, _: InstanceAdmin, session: SessionDep
+) -> None:
+    """Remove a provider. Accounts stay, and keep their sessions."""
+    await sso.delete_provider(session, provider_id)
+    await session.commit()

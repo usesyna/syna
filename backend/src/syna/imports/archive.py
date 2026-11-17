@@ -4,12 +4,14 @@ Nothing is ever written to disk: entries are read in memory, one at a time,
 through the size the archive declares (Python's ``zipfile`` stops there and
 checks the CRC). What is refused:
 
-* the whole archive when it is not a ZIP, holds more files than allowed,
-  declares more than the unpacked limit or compresses an entry suspiciously
-  (a ZIP bomb);
-* single entries with an unsafe path (absolute, ``..``), symbolic links,
-  password-protected entries and archives nested deeper than one level: they
-  are listed as skipped with a reason.
+* the whole archive when it is not a ZIP, holds more files than allowed
+  (folders count too), declares more than the unpacked limit, compresses an
+  entry suspiciously (a ZIP bomb) or has a list of files too large for that
+  many files: the list is checked from the end record before ``zipfile``
+  reads it;
+* single entries with an unsafe or very long path (absolute, ``..``),
+  symbolic links, password-protected entries and archives nested deeper than
+  one level: they are listed as skipped with a reason.
 
 An archive that holds nothing but ZIP files (a Notion export split in parts)
 is opened one level down.
@@ -23,12 +25,18 @@ from dataclasses import dataclass, field
 from io import BytesIO
 from typing import IO
 
+from syna.files.extract import zip_directory
+
 # Entries that operating systems add to archives; dropped without a word.
 _JUNK_NAMES = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
 _JUNK_DIRS = ("__MACOSX/",)
 # An entry larger than this may not unpack more than RATIO times its compressed size.
 _RATIO_THRESHOLD = 1 * 2**20
 _MAX_RATIO = 100
+# The list of files of an archive may take this many bytes per record allowed, on average.
+_RECORD_MAX_BYTES = 1024
+# Longer paths are skipped.
+MAX_PATH_LENGTH = 1024
 
 
 class ArchiveRejected(Exception):
@@ -82,11 +90,24 @@ def _is_junk(name: str) -> bool:
     return name.startswith(_JUNK_DIRS) or posixpath.basename(name) in _JUNK_NAMES
 
 
-def _open(source: IO[bytes] | bytes) -> zipfile.ZipFile:
+class _NotZip(ArchiveRejected):
+    def __init__(self) -> None:
+        super().__init__("This file is not a ZIP archive")
+
+
+def _open(source: IO[bytes] | bytes, budget: "_Budget") -> zipfile.ZipFile:
+    handle = BytesIO(source) if isinstance(source, bytes) else source
     try:
-        return zipfile.ZipFile(BytesIO(source) if isinstance(source, bytes) else source)
+        directory = zip_directory(handle)
+    except (OSError, ValueError):
+        raise _NotZip() from None
+    if directory is None:
+        raise _NotZip()
+    budget.check_directory(*directory)
+    try:
+        return zipfile.ZipFile(handle)
     except (zipfile.BadZipFile, OSError, EOFError, ValueError):
-        raise ArchiveRejected("This file is not a ZIP archive") from None
+        raise _NotZip() from None
 
 
 def _reader(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> Callable[[], bytes]:
@@ -103,14 +124,27 @@ class _Budget:
         self.files = 0
         self.bytes = 0
 
+    def _too_many(self) -> ArchiveRejected:
+        return ArchiveRejected(
+            f"The archive holds more than {self.limits.max_files} files: import it in smaller parts"
+        )
+
+    def check_directory(self, records: int, size: int) -> None:
+        """Before an archive is opened: what its end record declares fits what is left."""
+        left = self.limits.max_files - self.files
+        if records > left:
+            raise self._too_many()
+        if size > max(left, 1) * _RECORD_MAX_BYTES:
+            raise ArchiveRejected(
+                "The list of files is too large for the number of files: "
+                "import the archive in smaller parts"
+            )
+
     def take(self, infos: list[zipfile.ZipInfo]) -> None:
         self.files += len(infos)
         self.bytes += sum(info.file_size for info in infos)
         if self.files > self.limits.max_files:
-            raise ArchiveRejected(
-                f"The archive holds more than {self.limits.max_files} files: "
-                "import it in smaller parts"
-            )
+            raise self._too_many()
         if self.bytes > self.limits.max_unpacked_bytes:
             raise ArchiveRejected(
                 f"The archive unpacks to more than {self.limits.max_unpacked_bytes // 2**20} MB: "
@@ -127,13 +161,16 @@ class _Budget:
 
 
 def _add(archive: zipfile.ZipFile, result: Archive, budget: _Budget, *, nested_ok: bool) -> None:
-    infos = [info for info in archive.infolist() if not info.is_dir()]
+    # Every record counts, folders included: each one costs memory.
+    infos = archive.infolist()
     budget.take(infos)
     for info in infos:
-        if _is_junk(info.filename.replace("\\", "/")):
+        if info.is_dir() or _is_junk(info.filename.replace("\\", "/")):
             continue
         path = safe_path(info.filename)
-        if path is None:
+        if len(info.filename) > MAX_PATH_LENGTH:
+            result.skipped.append(Issue(f"{info.filename[:200]}…", "The path is too long"))
+        elif path is None:
             result.skipped.append(
                 Issue(info.filename, "Unsafe path: it points outside the archive")
             )
@@ -156,8 +193,8 @@ def read_archive(source: IO[bytes] | bytes, limits: Limits) -> Archive:
 
     ``source`` stays open while the entries are read; ``Entry.read`` reads one.
     """
-    outer = _open(source)
     budget = _Budget(limits)
+    outer = _open(source, budget)
     result = Archive()
     _add(outer, result, budget, nested_ok=True)
     parts = [path for path in result.entries if path.lower().endswith(".zip")]
@@ -166,8 +203,8 @@ def read_archive(source: IO[bytes] | bytes, limits: Limits) -> Archive:
         entries, result.entries = result.entries, {}
         for path in parts:
             try:
-                inner = _open(entries[path].read())
-            except (zipfile.BadZipFile, ArchiveRejected):
+                inner = _open(entries[path].read(), budget)
+            except (zipfile.BadZipFile, _NotZip):
                 result.skipped.append(Issue(path, "This part is not a readable ZIP archive"))
                 continue
             _add(inner, result, budget, nested_ok=False)

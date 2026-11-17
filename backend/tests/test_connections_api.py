@@ -1,10 +1,14 @@
 """Connections over the API: permissions, guided setup, operation, actions and webhooks."""
 
+import asyncio
+import json
 import logging
+import time
 import uuid
+from datetime import timedelta
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import (
     AuthenticationError,
@@ -13,8 +17,14 @@ from syna_connector_sdk import (
 )
 
 from syna.audit.models import AuditEvent
-from syna.connections import engine, router
-from syna.connections.models import Connection, DeliveryStatus, WebhookDelivery
+from syna.config import get_settings
+from syna.connections import engine, registry, router, service, tasks
+from syna.connections.models import (
+    Connection,
+    ConnectionState,
+    DeliveryStatus,
+    WebhookDelivery,
+)
 from syna.memory.models import MemoryItem
 
 from .conftest import Actor, Api, World
@@ -28,6 +38,7 @@ from .connection_fakes import (
     load,
     webhook_body,
 )
+from .test_two_step import enrol
 
 
 @pytest.fixture
@@ -195,10 +206,67 @@ async def test_only_managers_change_a_connection(world: World, scenario: Scenari
 
 async def test_read_only_tokens_cannot_manage(api: Api, world: World, scenario: Scenario) -> None:
     mine = await create(world.editor, world.acme, scope="personal")
-    client, _ = await api.token(world.editor, read_only=True)
+    client, _ = await api.token(world.editor, read_only=True, include_conversations=True)
 
     assert (await client.get(f"/connections/{mine['id']}")).status_code == 200
     assert (await client.post(f"/connections/{mine['id']}/pause")).status_code == 403
+
+
+async def test_a_connection_above_the_callers_clearance_is_not_found(
+    world: World, scenario: Scenario
+) -> None:
+    hidden = await activate(world.admin, await create(world.admin, world.acme, level_rank=20))
+    seen = await create(world.admin, world.acme, level_rank=10)
+
+    listed = await world.editor.client.get(f"/workspaces/{world.acme}/connections")
+    assert [c["id"] for c in listed.json()] == [seen["id"]]
+    for path in ("", "/runs", "/actions", "/deliveries", "/audience", "/unrestricted"):
+        response = await world.editor.client.get(f"/connections/{hidden['id']}{path}")
+        assert response.status_code == 404, path
+    action = await world.editor.client.post(
+        f"/connections/{hidden['id']}/actions/create_note", json={"input": {"title": "x"}}
+    )
+    assert action.status_code == 404
+    assert (await world.admin.client.get(f"/connections/{hidden['id']}")).status_code == 200
+
+
+async def test_item_counts_include_only_what_the_caller_can_read(
+    world: World, monkeypatch, db: AsyncSession
+) -> None:
+    install(monkeypatch, Scenario(pages=[[item(1), item(2, restricted=True)]]))
+    connection = await activate(world.admin, await create(world.admin, world.acme))
+    await engine.run_sync(uuid.UUID(connection["id"]), force=True)
+    url = f"/connections/{connection['id']}"
+
+    # The restricted item is kept at the top level, which only the owner reads.
+    assert (await world.owner.client.get(url)).json()["health"]["item_count"] == 2
+    assert (await world.admin.client.get(url)).json()["health"]["item_count"] == 1
+    assert (await world.editor.client.get(url)).json()["health"]["item_count"] == 1
+    listed = await world.editor.client.get(f"/workspaces/{world.acme}/connections")
+    assert [c["health"]["item_count"] for c in listed.json()] == [1]
+
+
+async def test_tokens_see_personal_connections_only_within_their_limits(
+    api: Api, world: World, scenario: Scenario
+) -> None:
+    elsewhere = await api.create_project(world.owner, world.acme, "Elsewhere")
+    private = await create(world.editor, world.acme, scope="personal", name="Private")
+    public = await create(world.editor, world.acme, scope="personal", name="Open", private=False)
+    url = f"/workspaces/{world.acme}/connections"
+
+    async def seen(**limits) -> set[str]:
+        client, _ = await api.token(world.editor, **limits)
+        listed = {c["name"] for c in (await client.get(url)).json()}
+        for connection in (private, public):
+            shown = (await client.get(f"/connections/{connection['id']}")).status_code == 200
+            assert shown == (connection["name"] in listed)
+        return listed
+
+    assert await seen(include_conversations=True) == {"Private", "Open"}
+    # What the connection imports for its owner alone is conversation-like content.
+    assert await seen() == {"Open"}
+    assert await seen(include_conversations=True, project_ids=[elsewhere["id"]]) == set()
+    assert await seen(include_conversations=True, max_level_rank=0) == set()
 
 
 async def test_secrets_are_never_returned_or_logged(
@@ -336,6 +404,68 @@ async def test_connector_errors_become_stable_codes(
     invalid = (await world.admin.client.post(f"/connections/{missing['id']}/check")).json()
     assert invalid["code"] == "invalid_configuration"
     assert "token" in invalid["message"]
+
+
+async def _github(actor: Actor, workspace_id: str, api_url: str) -> dict:
+    return await create(
+        actor,
+        workspace_id,
+        connector="github",
+        config={"repositories": ["octo/app"], "api_url": api_url},
+        secrets={"access_token": "github_pat_TEST1234567890"},
+    )
+
+
+@pytest.mark.parametrize(
+    "api_url",
+    [
+        "https://127.0.0.1:9/api",
+        "https://localhost:9/api",
+        "http://169.254.169.254/latest",
+        "https://[::1]:9",
+        "http://10.0.0.7",
+    ],
+)
+async def test_connectors_never_reach_private_addresses(world: World, api_url: str) -> None:
+    connection = await _github(world.admin, world.acme, api_url)
+
+    check = (await world.admin.client.post(f"/connections/{connection['id']}/check")).json()
+
+    assert (check["ok"], check["code"]) == (False, "invalid_configuration")
+    host = api_url.split("//")[1].split("/")[0].rsplit(":", 1)[0].strip("[]")
+    assert host in check["message"]
+    assert "SYNA_CONNECTOR_ALLOWED_HOSTS" in check["fix"]
+
+
+@pytest.fixture
+async def redirecting_server():
+    """A source on this machine that sends every request to a private address."""
+
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(
+            b"HTTP/1.1 302 Found\r\nLocation: http://10.1.2.3/user\r\n"
+            b"Content-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    yield f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+    server.close()
+    await server.wait_closed()
+
+
+async def test_an_allowed_host_is_reached_but_its_redirects_are_checked(
+    world: World, monkeypatch, redirecting_server: str
+) -> None:
+    monkeypatch.setattr(get_settings(), "connector_allowed_hosts", ["127.0.0.1"])
+    connection = await _github(world.admin, world.acme, redirecting_server)
+
+    check = (await world.admin.client.post(f"/connections/{connection['id']}/check")).json()
+
+    assert (check["ok"], check["code"]) == (False, "invalid_configuration")
+    assert "10.1.2.3" in check["message"]
 
 
 async def test_a_missing_connector_is_reported(
@@ -477,6 +607,138 @@ async def test_a_suspended_member_pauses_their_personal_connections(
     assert stored.state_message == "Paused because its owner no longer has access."
 
 
+async def _shared_by_an_editor(world: World) -> dict:
+    """A personal connection of the editor whose imports everyone in General reads."""
+    created = await create(world.editor, world.acme, scope="personal", private=False)
+    return await activate(world.editor, created)
+
+
+async def test_a_demoted_owner_no_longer_feeds_their_connection_through_its_webhook(
+    world: World, scenario: Scenario, anonymous, db: AsyncSession
+) -> None:
+    connection = await _shared_by_an_editor(world)
+    hook = f"/hooks/{connection['webhook_url'].rsplit('/', 1)[1]}"
+    accepted = webhook_body(item("before"))
+    assert (
+        await anonymous.post(hook, content=accepted, headers=signed(accepted))
+    ).status_code == 202
+    member = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    assert (await world.owner.client.patch(member, json={"role": "viewer"})).status_code == 200
+
+    # Accepted before the change, applied after it: dropped.
+    pending = await db.scalar(select(WebhookDelivery.id))
+    await db.commit()
+    await engine.apply_delivery(pending)
+    body = webhook_body(item("after"))
+    refused = await anonymous.post(hook, content=body, headers=signed(body, delivery="d-2"))
+
+    assert (refused.status_code, refused.json()["code"]) == (404, "webhook.not_found")
+    assert await items_of(db, connection["id"]) == {}
+    stored = await load(db, connection["id"])
+    assert stored.state == "paused"
+    delivery = await db.get(WebhookDelivery, pending, populate_existing=True)
+    assert delivery.status is DeliveryStatus.DROPPED
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["workspace role", "clearance", "project role", "project membership", "project visibility"],
+)
+async def test_a_permission_change_pauses_the_connections_its_owner_can_no_longer_feed(
+    api: Api, world: World, scenario: Scenario, db: AsyncSession, change: str
+) -> None:
+    member_of_lab = change in ("project role", "project membership")
+    visibility = "private" if member_of_lab else "workspace"
+    lab = await api.create_project(world.owner, world.acme, "Lab", visibility=visibility)
+    project = f"/projects/{lab['id']}"
+    if member_of_lab:
+        added = await world.owner.client.post(
+            f"{project}/members", json={"user_id": str(world.editor.id), "role": "editor"}
+        )
+        assert added.status_code == 201
+    created = await create(world.editor, world.acme, scope="personal", project_id=lab["id"])
+    connection = await activate(world.editor, created)
+    other = await _shared_by_an_editor(world)
+    member = f"/workspaces/{world.acme}/members/{world.editor.id}"
+    await db.execute(text("DELETE FROM procrastinate_jobs"))
+    await db.commit()
+
+    response = await {
+        "workspace role": lambda: world.owner.client.patch(member, json={"role": "viewer"}),
+        "clearance": lambda: world.owner.client.patch(member, json={"clearance_rank": 0}),
+        "project role": lambda: world.owner.client.patch(
+            f"{project}/members/{world.editor.id}", json={"role": "viewer"}
+        ),
+        "project membership": lambda: world.owner.client.delete(
+            f"{project}/members/{world.editor.id}"
+        ),
+        "project visibility": lambda: world.owner.client.patch(
+            project, json={"visibility": "private"}
+        ),
+    }[change]()
+    assert response.status_code in (200, 204), response.text
+    for job in await jobs_named(db, "connections.check_owners"):
+        await tasks.check_owners.func(**job)
+
+    assert (await load(db, connection["id"])).state == "paused"
+    still = "paused" if change in ("workspace role", "clearance") else "active"
+    assert (await load(db, other["id"])).state == still
+
+
+async def test_confirmed_visibility_changes_check_the_owners_of_the_project(
+    api: Api, world: World, scenario: Scenario, db: AsyncSession
+) -> None:
+    lab = await api.create_project(world.owner, world.acme, "Lab", visibility="private")
+    project = f"/projects/{lab['id']}"
+    await db.execute(text("DELETE FROM procrastinate_jobs"))
+    await db.commit()
+
+    preview = await world.owner.client.patch(
+        project, json={"visibility": "workspace", "dry_run": True}
+    )
+    assert preview.status_code == 200, preview.text
+    assert await jobs_named(db, "connections.check_owners") == []
+
+    widened = await world.owner.client.patch(
+        project, json={"visibility": "workspace", "confirm_widening": True}
+    )
+    assert widened.status_code == 200, widened.text
+    assert await jobs_named(db, "connections.check_owners") == [
+        {"workspace_id": world.acme, "user_id": None, "project_id": lab["id"]}
+    ]
+    await db.execute(text("DELETE FROM procrastinate_jobs"))
+    await db.commit()
+
+    narrowed = await world.owner.client.patch(project, json={"visibility": "private"})
+    assert narrowed.status_code == 200, narrowed.text
+    assert len(await jobs_named(db, "connections.check_owners")) == 1
+
+
+async def test_requiring_two_step_pauses_the_connections_of_owners_without_it(
+    world: World, scenario: Scenario, db: AsyncSession
+) -> None:
+    unverified = await activate(
+        world.editor, await create(world.editor, world.acme, scope="personal")
+    )
+    verified = await activate(world.admin, await create(world.admin, world.acme, scope="personal"))
+    shared = await activate(world.admin, await create(world.admin, world.acme))
+    await enrol(world.owner)
+    await enrol(world.admin)
+    await db.execute(text("DELETE FROM procrastinate_jobs"))
+    await db.commit()
+
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"require_two_step": True}
+    )
+    assert response.status_code == 200, response.text
+    for job in await jobs_named(db, "connections.check_owners"):
+        await tasks.check_owners.func(**job)
+
+    assert (await load(db, unverified["id"])).state == "paused"
+    assert (await load(db, verified["id"])).state == "active"
+    assert (await load(db, shared["id"])).state == "active"
+
+
 async def test_retargeting_is_audited_with_the_audience(
     world: World, scenario: Scenario, db: AsyncSession
 ) -> None:
@@ -538,7 +800,7 @@ async def test_actions_need_an_editor_and_are_audited(
     url = f"/connections/{shared['id']}/actions/create_note"
 
     listed = await world.editor.client.get(f"/connections/{shared['id']}/actions")
-    assert [a["name"] for a in listed.json()] == ["create_note"]
+    assert [a["name"] for a in listed.json()] == ["create_note", "comment"]
     assert (await world.viewer.client.post(url, json={"input": {"title": "x"}})).status_code == 404
     other_personal = await world.admin.client.post(
         f"/connections/{mine['id']}/actions/create_note", json={"input": {"title": "x"}}
@@ -571,6 +833,30 @@ async def test_actions_need_an_editor_and_are_audited(
     ]
     assert events[-1].details["error_code"] == "authentication_failed"
     assert scenario.actions_run == ["Follow up", "Mine"]
+
+
+async def test_an_action_on_an_item_needs_a_caller_who_can_read_it(
+    world: World, monkeypatch
+) -> None:
+    scenario = install(monkeypatch, Scenario(pages=[[item(1), item(2, restricted=True)]]))
+    connection = await activate(world.admin, await create(world.admin, world.acme))
+    await engine.run_sync(uuid.UUID(connection["id"]), force=True)
+    url = f"/connections/{connection['id']}/actions/comment"
+
+    readable = await world.editor.client.post(url, json={"input": {"item": "1", "text": "Hi"}})
+    assert readable.status_code == 200
+    # Kept at the top level (restricted in the source), and never imported: told apart by nothing.
+    answers = [
+        await world.editor.client.post(url, json={"input": {"item": external_id, "text": "Hi"}})
+        for external_id in ("2", "3")
+    ]
+    assert {(a.status_code, a.json()["code"], a.json()["detail"]) for a in answers} == {
+        (404, "connection.action_target_not_found", "Not found in what this connection imported")
+    }
+    assert scenario.actions_run == ["comment on 1"]
+    allowed = await world.owner.client.post(url, json={"input": {"item": "2", "text": "Hi"}})
+    assert allowed.status_code == 200
+    assert scenario.actions_run == ["comment on 1", "comment on 2"]
 
 
 async def test_actions_wait_for_an_active_connection(world: World, scenario: Scenario) -> None:
@@ -679,6 +965,33 @@ async def test_a_bad_signature_is_refused_and_recorded(
     assert await jobs_named(db, "connections.apply_delivery") == []
 
 
+async def test_rejected_requests_are_recorded_a_few_times_an_hour_per_connection(
+    world: World, scenario: Scenario, anonymous, db: AsyncSession
+) -> None:
+    connection = await activate(world.admin, await create(world.admin, world.acme))
+    hook = f"/hooks/{connection['webhook_url'].rsplit('/', 1)[1]}"
+    body = webhook_body(item("w1"))
+    forged = signed(body, secret="another-secret-value")
+
+    for _ in range(engine.REJECTED_DELIVERIES_PER_HOUR + 5):
+        assert (await anonymous.post(hook, content=body, headers=forged)).status_code == 401
+
+    rejected = await db.scalar(
+        select(func.count())
+        .select_from(WebhookDelivery)
+        .where(WebhookDelivery.status == DeliveryStatus.REJECTED)
+    )
+    assert rejected == engine.REJECTED_DELIVERIES_PER_HOUR
+    # An hour later, rejections are recorded again.
+    await db.execute(
+        update(WebhookDelivery).values(created_at=func.now() - timedelta(hours=1, minutes=1))
+    )
+    await db.commit()
+    assert (await anonymous.post(hook, content=body, headers=forged)).status_code == 401
+    total = await db.scalar(select(func.count()).select_from(WebhookDelivery))
+    assert total == engine.REJECTED_DELIVERIES_PER_HOUR + 1
+
+
 async def test_unknown_hooks_and_oversized_bodies_reveal_nothing(
     world: World, scenario: Scenario, anonymous, monkeypatch, db: AsyncSession
 ) -> None:
@@ -750,6 +1063,45 @@ async def test_the_generic_webhook_connector_works_end_to_end(
     assert sync.status_code == 409
 
 
+async def test_a_delivery_that_could_not_be_stored_keeps_its_content_for_a_retry(
+    world: World, scenario: Scenario, anonymous, db: AsyncSession, monkeypatch
+) -> None:
+    from syna.memory import service as memory_service
+
+    connection = await activate(world.admin, await create(world.admin, world.acme))
+    hook = connection["webhook_url"].rsplit("/", 1)[1]
+    body = webhook_body(item("w1"), item("w2"))
+    await anonymous.post(f"/hooks/{hook}", content=body, headers=signed(body))
+    delivery_id = await db.scalar(select(WebhookDelivery.id))
+    await db.commit()
+    upsert = memory_service.upsert_source_item
+    broken = True
+
+    async def flaky(session, **options):
+        if broken and options["item"].external_id == "w2":
+            raise RuntimeError("the database went away")
+        return await upsert(session, **options)
+
+    monkeypatch.setattr(memory_service, "upsert_source_item", flaky)
+
+    await engine.apply_delivery(delivery_id)
+
+    delivery = await db.get(WebhookDelivery, delivery_id, populate_existing=True)
+    assert (delivery.status, len(delivery.events)) == (DeliveryStatus.PENDING, 2)
+    assert delivery.message == (
+        "The source object w2 could not be stored. The delivery is tried again later."
+    )
+    assert await items_of(db, connection["id"]) == {}
+    await db.commit()
+
+    broken = False
+    await engine.apply_delivery(delivery_id)
+
+    delivery = await db.get(WebhookDelivery, delivery_id, populate_existing=True)
+    assert (delivery.status, delivery.events) == (DeliveryStatus.PROCESSED, None)
+    assert set(await items_of(db, connection["id"])) == {"w1", "w2"}
+
+
 async def test_a_delivery_for_a_paused_connection_is_dropped(
     world: World, scenario: Scenario, anonymous, db: AsyncSession
 ) -> None:
@@ -811,3 +1163,58 @@ async def test_a_connector_can_answer_the_source_and_reads_the_request_unchanged
     assert sorted(statuses) == [(DeliveryStatus.PENDING, 1), (DeliveryStatus.PROCESSED, 0)]
     # Only the delivery that carries items goes to the worker.
     assert len(await jobs_named(db, "connections.apply_delivery")) == 1
+
+
+def test_a_discovery_field_that_takes_one_resource_keeps_a_string() -> None:
+    git = registry.get_connector("git")
+    github = registry.get_connector("github")
+    assert git is not None
+    assert github is not None
+
+    # The selected marks: one id as a string is that id, not its characters.
+    assert service.chosen_resources(git, {"branch": "main"}) == {"main"}
+    assert service.chosen_resources(git, {"branch": ""}) == set()
+    assert service.chosen_resources(github, {"repositories": ["octo/app"]}) == {"octo/app"}
+
+    # One resource chosen in the wizard is stored as the string the field takes.
+    stored = service._validate_config(
+        git, {"url": "https://example.com/repo.git", "branch": ["dev"]}
+    )
+    assert stored["branch"] == "dev"
+    kept = service._validate_config(github, {"repositories": ["octo/app"]})
+    assert kept["repositories"] == ["octo/app"]
+
+
+async def test_slack_gets_its_challenge_back_when_it_checks_the_address(
+    world: World, anonymous, db: AsyncSession
+) -> None:
+    secret = "slack-signing-secret-value"
+    created = await create(
+        world.admin,
+        world.acme,
+        connector="slack",
+        name="Slack",
+        config={"channels": ["C0123456789"]},
+        secrets={"bot_token": "xoxb-test-token-1234", "signing_secret": secret},
+    )
+    # Activating checks the bot token with Slack: the state is set directly instead.
+    await db.execute(
+        update(Connection)
+        .where(Connection.id == uuid.UUID(created["id"]))
+        .values(state=ConnectionState.ACTIVE)
+    )
+    await db.commit()
+    body = json.dumps({"type": "url_verification", "challenge": "3eZbrw1aBm2rZgRN"}).encode()
+    stamp = str(int(time.time()))
+    headers = {
+        "Content-Type": "application/json",
+        "X-Slack-Request-Timestamp": stamp,
+        "X-Slack-Signature": "v0=" + hmac_sha256(secret, f"v0:{stamp}:".encode() + body),
+    }
+
+    response = await anonymous.post(
+        f"/hooks/{created['webhook_url'].rsplit('/', 1)[1]}", content=body, headers=headers
+    )
+
+    assert (response.status_code, response.text) == (200, "3eZbrw1aBm2rZgRN")
+    assert response.headers["content-type"].startswith("text/plain")

@@ -19,6 +19,8 @@ from syna_connector_sdk.testing import MockSource
 
 ISSUES = "/repos/octo/app/issues"
 COMMENTS = "/repos/octo/app/issues/comments"
+#: What the cursor of a repository records besides its positions.
+KNOWN = {"id": REPO_ID, "scoped": True}
 
 
 def minute(index: int) -> str:
@@ -78,7 +80,11 @@ async def test_first_sync_imports_issues_pull_requests_and_comments():
 
     assert result.cursor == {
         "repositories": {
-            "octo/app": {"issues": "2026-02-02T10:00:00Z", "comments": "2026-02-03T08:00:00Z"}
+            "octo/app": {
+                **KNOWN,
+                "issues": "2026-02-02T10:00:00Z",
+                "comments": "2026-02-03T08:00:00Z",
+            }
         }
     }
     assert queries(source, ISSUES) == [
@@ -145,7 +151,11 @@ async def test_a_full_page_updated_in_the_same_second_is_paged_through():
 async def test_next_sync_asks_only_for_what_changed_since_the_cursor():
     cursor = {
         "repositories": {
-            "octo/app": {"issues": "2026-02-02T10:00:00Z", "comments": "2026-02-03T08:00:00Z"}
+            "octo/app": {
+                **KNOWN,
+                "issues": "2026-02-02T10:00:00Z",
+                "comments": "2026-02-03T08:00:00Z",
+            }
         }
     }
     source = github(
@@ -159,7 +169,11 @@ async def test_next_sync_asks_only_for_what_changed_since_the_cursor():
     assert [item.metadata["number"] for item in result.upserts] == [2, 4]
     assert result.cursor == {
         "repositories": {
-            "octo/app": {"issues": "2026-02-05T10:00:00Z", "comments": "2026-02-03T08:00:00Z"}
+            "octo/app": {
+                **KNOWN,
+                "issues": "2026-02-05T10:00:00Z",
+                "comments": "2026-02-03T08:00:00Z",
+            }
         }
     }
 
@@ -169,7 +183,7 @@ async def test_each_repository_keeps_its_own_cursor():
     add_repository(source, [issue(1, "2026-02-01T10:00:00Z")], [])
     docs_issue = issue(1, "2026-04-01T10:00:00Z", repo="octo/Docs")
     add_repository(source, [docs_issue], [], repo="octo/Docs", repo_id=42)
-    cursor = {"repositories": {"octo/app": {"issues": "2026-01-15T00:00:00Z"}}}
+    cursor = {"repositories": {"octo/app": {**KNOWN, "issues": "2026-01-15T00:00:00Z"}}}
     result = await connect(source, repositories=["octo/app", "octo/Docs"], comments=False).pull(
         cursor
     )
@@ -179,8 +193,8 @@ async def test_each_repository_keeps_its_own_cursor():
     assert [item.external_id for item in result.upserts] == [f"{REPO_ID}#1", "42#1"]
     assert result.cursor == {
         "repositories": {
-            "octo/app": {"issues": "2026-02-01T10:00:00Z"},
-            "octo/docs": {"issues": "2026-04-01T10:00:00Z"},
+            "octo/app": {**KNOWN, "issues": "2026-02-01T10:00:00Z"},
+            "octo/docs": {"id": 42, "scoped": True, "issues": "2026-04-01T10:00:00Z"},
         }
     }
 
@@ -271,7 +285,7 @@ async def test_exhausted_rate_limit_stops_the_sync_at_the_last_checkpoint():
     assert 1790 <= result.error.retry_after <= 1802
     assert run.sleeps == []
     assert len(result.upserts) == 100
-    assert result.cursor == {"repositories": {"octo/app": {"issues": minute(100)}}}
+    assert result.cursor == {"repositories": {"octo/app": {**KNOWN, "issues": minute(100)}}}
 
     # Once the limit is lifted, the next run resumes from that cursor.
     resumed_source = github(issues=[issue(100, minute(100)), issue(101, minute(101))])
@@ -292,7 +306,9 @@ async def test_an_unreadable_repository_does_not_block_the_others():
     assert result.error.message == "The token cannot read the repository octo/gone."
     assert "remove it from the connection" in result.error.fix
     assert [item.external_id for item in result.upserts] == [f"{REPO_ID}#1"]
-    assert result.cursor == {"repositories": {"octo/app": {"issues": "2026-02-01T10:00:00Z"}}}
+    assert result.cursor == {
+        "repositories": {"octo/app": {**KNOWN, "issues": "2026-02-01T10:00:00Z"}}
+    }
 
 
 async def test_losing_access_to_issues_is_a_permission_error():

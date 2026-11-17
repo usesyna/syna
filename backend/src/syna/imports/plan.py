@@ -26,9 +26,11 @@ other key are shown in a small properties table at the top of the page.
 ``![[Note]]`` a link to that page (reported as degraded). Hidden folders
 (``.obsidian``, ``.trash``) are not imported.
 
-Both: images and files referenced by a page are stored as attachments. Files
-nobody links to are stored too and listed at the end of the page of their
-folder. Links that cannot be resolved keep their text and are reported.
+Both: images and files referenced by a page are stored as attachments, one
+copy for each page that links them, so that each copy follows the level,
+trash and purge of its page. Files nobody links to are stored too and listed
+at the end of the page of their folder. Links that cannot be resolved keep
+their text and are reported.
 """
 
 import csv
@@ -71,6 +73,8 @@ _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 MARKDOWN_EXTENSIONS = (".md", ".markdown")
 # Shown inline by the attachments endpoint; other images are linked as files.
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+# The key of the import's root page.
+ROOT_KEY = "/"
 
 
 class ImportFormat(enum.StrEnum):
@@ -103,26 +107,37 @@ class Plan:
     degraded: list[Issue]
     # Stored files nobody links to that sit at the top of the archive: on the root page.
     root_files: list[str] = field(default_factory=list)
-    # The page each stored file belongs to (its folder's); None for the root page.
-    file_owner: dict[str, str | None] = field(default_factory=dict)
+    # The pages that get a copy of each stored file: those linking it, else its folder's.
+    file_pages: dict[str, list[str]] = field(default_factory=dict)
     index: "_Index | None" = None
     oversized: dict[str, str] = field(default_factory=dict)
 
     def render(
-        self, *, page_url: Callable[[str], str], file_url: Callable[[str], str]
+        self, *, page_url: Callable[[str], str], file_url: Callable[[str, str], str]
     ) -> tuple[dict[str, Json], Json, list[Issue]]:
-        """The content of every page, of the root page, and what was degraded on the way."""
+        """The content of every page, of the root page, and what was degraded on the way.
+
+        ``file_url`` takes the path of a file and the key of the page linking it.
+        """
         assert self.index is not None
         renderer = _Renderer(self.format, self.index, self.oversized, page_url, file_url)
         contents = {page.key: renderer.render(page) for page in self.pages}
         root = renderer.render(
-            PlannedPage("/", self.root_title, None, "folder", files=self.root_files)
+            PlannedPage(ROOT_KEY, self.root_title, None, "folder", files=self.root_files)
         )
         return contents, root, _unique(renderer.degraded)
 
     def read(self, path: str) -> bytes:
         assert self.index is not None
         return self.index.files[path].read()
+
+    @property
+    def stored_bytes(self) -> int:
+        """What storing the files takes, with a copy for each page that links one."""
+        assert self.index is not None
+        return sum(
+            self.index.files[path].size * len(self.file_pages[path]) for path in self.attachments
+        )
 
     @property
     def databases(self) -> int:
@@ -296,15 +311,15 @@ class _Renderer:
         index: _Index,
         oversized: dict[str, str],
         page_url: Callable[[str], str],
-        file_url: Callable[[str], str],
+        file_url: Callable[[str, str], str],
     ) -> None:
         self.format = plan_format
         self.index = index
         self.oversized = oversized
         self.page_url = page_url
         self.file_url = file_url
-        # Each linked file and the first page that links it.
-        self.referenced: dict[str, str] = {}
+        # Each linked file and the pages that link it, in order.
+        self.referenced: dict[str, list[str]] = {}
         self.degraded: list[Issue] = []
         self.current: str = ""
 
@@ -351,8 +366,10 @@ class _Renderer:
     def _href(self, found: Target) -> str:
         if found.kind == "page":
             return self.page_url(found.key)
-        self.referenced.setdefault(found.key, self.current)
-        return self.file_url(found.key)
+        pages = self.referenced.setdefault(found.key, [])
+        if self.current not in pages:
+            pages.append(self.current)
+        return self.file_url(found.key, self.current)
 
     def link_resolver(self, source: str) -> Callable[[str, bool], str | None]:
         def link(target: str, wiki: bool) -> str | None:
@@ -580,20 +597,20 @@ def build_plan(
         index,
         oversized,
         page_url=lambda key: f"{PAGE_LINK_PREFIX}{key}",
-        file_url=lambda path: f"/files/{path}",
+        file_url=lambda path, _: f"/files/{path}",
     )
     for page in _ordered(pages):
         renderer.render(page)
     # Files nobody links to are listed on the page of their folder.
     root_files: list[str] = []
-    owners_of_files: dict[str, str | None] = {}
+    file_pages: dict[str, list[str]] = {}
     for path in stored_files:
         if path in renderer.referenced:
-            owners_of_files[path] = renderer.referenced[path]
+            file_pages[path] = renderer.referenced[path]
         else:
             owner = parent_of(path)
             (pages[owner].files if owner else root_files).append(path)
-            owners_of_files[path] = owner
+            file_pages[path] = [owner or ROOT_KEY]
     plan = Plan(
         format=plan_format,
         root_title=root_title,
@@ -603,7 +620,7 @@ def build_plan(
         skipped=skipped,
         degraded=_unique(renderer.degraded),
         root_files=root_files,
-        file_owner=owners_of_files,
+        file_pages=file_pages,
         index=index,
         oversized=oversized,
     )

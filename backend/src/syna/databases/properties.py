@@ -1,0 +1,692 @@
+"""Property types: definitions, stored values, text and conversions.
+
+Stored values (``database_rows.values[<property id>]``)
+--------------------------------------------------------
+=================  ===========================================================
+text, url, email,  a non-empty string
+phone
+number             a JSON number
+select, status     an option id
+multi_select       a list of option ids
+date               ``{"start": "YYYY-MM-DD" | "YYYY-MM-DDTHH:MM:SSZ", "end": same | null}``
+checkbox           ``true`` / ``false``
+person             a list of user ids
+files              a list of attachment ids
+relation           a list of row ids of the related database
+=================  ===========================================================
+
+An empty value is stored as an absent key. ``title`` lives in the page title,
+``created_*``, ``last_edited_*`` and ``unique_id`` come from the row and its
+page, ``formula`` and ``rollup`` are computed for the reader.
+
+Everything here is pure: checks that need the database (that a user is a
+member, that a row or a file is readable) belong to the service.
+"""
+
+import enum
+import math
+import re
+import secrets
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from typing import Any
+
+from fastapi import HTTPException, status
+
+from syna.errors import ApiError
+
+
+class PropertyType(enum.StrEnum):
+    TITLE = "title"
+    TEXT = "text"
+    NUMBER = "number"
+    SELECT = "select"
+    MULTI_SELECT = "multi_select"
+    STATUS = "status"
+    DATE = "date"
+    CHECKBOX = "checkbox"
+    URL = "url"
+    EMAIL = "email"
+    PHONE = "phone"
+    PERSON = "person"
+    FILES = "files"
+    RELATION = "relation"
+    ROLLUP = "rollup"
+    FORMULA = "formula"
+    CREATED_TIME = "created_time"
+    CREATED_BY = "created_by"
+    LAST_EDITED_TIME = "last_edited_time"
+    LAST_EDITED_BY = "last_edited_by"
+    UNIQUE_ID = "unique_id"
+
+
+T = PropertyType
+STORED = frozenset(
+    {
+        T.TEXT,
+        T.NUMBER,
+        T.SELECT,
+        T.MULTI_SELECT,
+        T.STATUS,
+        T.DATE,
+        T.CHECKBOX,
+        T.URL,
+        T.EMAIL,
+        T.PHONE,
+        T.PERSON,
+        T.FILES,
+        T.RELATION,
+    }
+)
+COMPUTED = frozenset({T.FORMULA, T.ROLLUP})
+AUTOMATIC = frozenset(
+    {T.CREATED_TIME, T.CREATED_BY, T.LAST_EDITED_TIME, T.LAST_EDITED_BY, T.UNIQUE_ID}
+)
+OPTION_TYPES = frozenset({T.SELECT, T.MULTI_SELECT, T.STATUS})
+# Lists of ids; reference types point at content with its own access.
+LIST_TYPES = frozenset({T.MULTI_SELECT, T.PERSON, T.FILES, T.RELATION})
+REFERENCE_TYPES = frozenset({T.FILES, T.RELATION})
+TEXT_TYPES = frozenset({T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE})
+
+COLORS = ("default", "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red")
+NUMBER_FORMATS = (
+    "number",
+    "number_with_commas",
+    "percent",
+    "dollar",
+    "euro",
+    "pound",
+    "yen",
+    "franc",
+)
+STATUS_GROUPS = ("to_do", "in_progress", "complete")
+ROLLUP_FUNCTIONS = (
+    "count",
+    "count_values",
+    "count_unique",
+    "sum",
+    "average",
+    "min",
+    "max",
+    "earliest",
+    "latest",
+    "percent_checked",
+    "show_original",
+)
+MAX_TEXT = 10_000
+MAX_LIST = 100
+MAX_RELATIONS = 500
+MAX_OPTIONS = 200
+TITLE_ID = "title"
+
+
+def invalid(detail: str) -> ApiError:
+    return ApiError(status.HTTP_422_UNPROCESSABLE_CONTENT, "database.invalid", detail)
+
+
+def new_id() -> str:
+    return secrets.token_urlsafe(6)
+
+
+@dataclass(slots=True)
+class Property:
+    id: str
+    name: str
+    type: PropertyType
+    config: dict[str, Any] = field(default_factory=dict)
+    deleted_at: str | None = None
+
+    @classmethod
+    def load(cls, data: Mapping[str, Any]) -> "Property":
+        return cls(
+            id=data["id"],
+            name=data["name"],
+            type=PropertyType(data["type"]),
+            config=dict(data.get("config") or {}),
+            deleted_at=data.get("deleted_at"),
+        )
+
+    def dump(self) -> dict[str, Any]:
+        data: dict[str, Any] = {
+            "id": self.id,
+            "name": self.name,
+            "type": self.type.value,
+            "config": self.config,
+        }
+        if self.deleted_at is not None:
+            data["deleted_at"] = self.deleted_at
+        return data
+
+    @property
+    def options(self) -> list[dict[str, Any]]:
+        return self.config.get("options", [])
+
+    def option(self, option_id: str) -> dict[str, Any] | None:
+        return next((option for option in self.options if option["id"] == option_id), None)
+
+
+class Schema:
+    """The properties of a database, in order, deleted ones included."""
+
+    def __init__(self, properties: list[dict[str, Any]]) -> None:
+        self.all = [Property.load(data) for data in properties]
+
+    def dump(self) -> list[dict[str, Any]]:
+        return [prop.dump() for prop in self.all]
+
+    @property
+    def active(self) -> list[Property]:
+        return [prop for prop in self.all if prop.deleted_at is None]
+
+    def get(self, property_id: str, *, deleted: bool = False) -> Property | None:
+        for prop in self.all:
+            if prop.id == property_id and (deleted or prop.deleted_at is None):
+                return prop
+        return None
+
+    def require(self, property_id: str) -> Property:
+        prop = self.get(property_id)
+        if prop is None:
+            raise ApiError(
+                status.HTTP_404_NOT_FOUND, "database_property.not_found", "Property not found"
+            )
+        return prop
+
+    def by_name(self, name: str) -> Property | None:
+        return next((prop for prop in self.active if prop.name == name), None)
+
+    def by_name_folded(self, name: str) -> Property | None:
+        folded = name.strip().casefold()
+        return next((prop for prop in self.active if prop.name.casefold() == folded), None)
+
+
+def default_schema() -> list[dict[str, Any]]:
+    return [Property(TITLE_ID, "Name", T.TITLE).dump()]
+
+
+# --- Names and configuration ------------------------------------------------
+
+
+def clean_name(name: str) -> str:
+    cleaned = " ".join(name.split())
+    if not cleaned:
+        raise invalid("A property needs a name")
+    if len(cleaned) > 100:
+        raise invalid("Property names are limited to 100 characters")
+    return cleaned
+
+
+def _clean_options(
+    kind: PropertyType, raw: Any, previous: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        raise invalid("options must be a list")
+    if len(raw) > MAX_OPTIONS:
+        raise invalid(f"A property is limited to {MAX_OPTIONS} options")
+    known = {option["id"]: option for option in previous}
+    options, names = [], set()
+    for item in raw:
+        if not isinstance(item, Mapping) or not isinstance(item.get("name"), str):
+            raise invalid("Each option needs a name")
+        name = " ".join(item["name"].split())
+        if not name or len(name) > 100:
+            raise invalid("Option names have 1 to 100 characters")
+        if "," in name:
+            raise invalid("Option names cannot contain commas")
+        if name.casefold() in names:
+            raise invalid(f"The option {name!r} is listed twice")
+        names.add(name.casefold())
+        option_id = item.get("id")
+        if option_id is not None and option_id not in known:
+            raise invalid("Unknown option id: omit the id to add an option")
+        color = item.get("color", known.get(option_id, {}).get("color", "default"))
+        if color not in COLORS:
+            raise invalid(f"Colors are {', '.join(COLORS)}")
+        option = {"id": option_id or new_id(), "name": name, "color": color}
+        if kind is T.STATUS:
+            group = item.get("group", known.get(option_id, {}).get("group", "to_do"))
+            if group not in STATUS_GROUPS:
+                raise invalid(f"Status groups are {', '.join(STATUS_GROUPS)}")
+            option["group"] = group
+        options.append(option)
+    return options
+
+
+DEFAULT_STATUS_OPTIONS = (
+    ("Not started", "default", "to_do"),
+    ("In progress", "blue", "in_progress"),
+    ("Done", "green", "complete"),
+)
+
+
+def clean_config(
+    kind: PropertyType, config: Mapping[str, Any], previous: Property | None = None
+) -> dict[str, Any]:
+    """The configuration of a property of this type, checked; database lookups excluded.
+
+    Relation, rollup and formula configurations are completed by the service,
+    which can read the related databases.
+    """
+    config = dict(config or {})
+    before = previous.config if previous is not None and previous.type is kind else {}
+    if kind is T.NUMBER:
+        number_format = config.get("format", before.get("format", "number"))
+        if number_format not in NUMBER_FORMATS:
+            raise invalid(f"Number formats are {', '.join(NUMBER_FORMATS)}")
+        precision = config.get("precision", before.get("precision"))
+        if precision is not None and (
+            not isinstance(precision, int)
+            or isinstance(precision, bool)
+            or not 0 <= precision <= 10
+        ):
+            raise invalid("precision is a number of decimal places from 0 to 10")
+        return {"format": number_format, "precision": precision}
+    if kind in OPTION_TYPES:
+        previous_options = (
+            previous.options if previous is not None and previous.type in OPTION_TYPES else []
+        )
+        if "options" in config:
+            options = _clean_options(kind, config["options"], previous_options)
+        elif previous_options:
+            options = previous_options
+        elif kind is T.STATUS:
+            options = _clean_options(
+                kind,
+                [{"name": n, "color": c, "group": g} for n, c, g in DEFAULT_STATUS_OPTIONS],
+                [],
+            )
+        else:
+            options = []
+        cleaned: dict[str, Any] = {"options": options}
+        if kind is T.STATUS:
+            default = config.get("default_option_id", before.get("default_option_id"))
+            ids = [option["id"] for option in options]
+            if default not in ids:
+                default = ids[0] if ids else None
+            cleaned["default_option_id"] = default
+        return cleaned
+    if kind is T.DATE:
+        date_format = config.get("date_format", before.get("date_format", "full"))
+        time_format = config.get("time_format", before.get("time_format", "24h"))
+        if date_format not in ("full", "short", "iso", "relative"):
+            raise invalid("Date formats are full, short, iso, relative")
+        if time_format not in ("12h", "24h"):
+            raise invalid("Time formats are 12h, 24h")
+        return {"date_format": date_format, "time_format": time_format}
+    if kind is T.UNIQUE_ID:
+        prefix = config.get("prefix", before.get("prefix"))
+        if prefix is not None:
+            if not isinstance(prefix, str) or not re.fullmatch(r"[A-Za-z0-9]{1,10}", prefix):
+                raise invalid("A prefix has 1 to 10 letters or digits")
+            prefix = prefix.upper()
+        return {"prefix": prefix}
+    if kind is T.FORMULA:
+        expression = config.get("expression", before.get("expression"))
+        if not isinstance(expression, str) or not expression.strip():
+            raise invalid("A formula needs an expression")
+        return {"expression": expression}
+    if kind is T.RELATION:
+        return {
+            "database_id": config.get("database_id", before.get("database_id")),
+            "two_way": bool(config.get("two_way", before.get("two_way", False))),
+            "related_property_id": before.get("related_property_id"),
+        }
+    if kind is T.ROLLUP:
+        function = config.get("function", before.get("function", "count"))
+        if function not in ROLLUP_FUNCTIONS:
+            raise invalid(f"Rollup functions are {', '.join(ROLLUP_FUNCTIONS)}")
+        return {
+            "relation_property_id": config.get(
+                "relation_property_id", before.get("relation_property_id")
+            ),
+            "target_property_id": config.get(
+                "target_property_id", before.get("target_property_id")
+            ),
+            "function": function,
+        }
+    return {}
+
+
+# --- Stored values ----------------------------------------------------------
+
+_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+_PHONE = re.compile(r"\+?[0-9 ().\-/]{3,40}( ?(ext|x)\.? ?[0-9]{1,6})?")
+_URL_SCHEMES = ("http", "https", "mailto", "tel", "ftp")
+_UUID = re.compile(r"[0-9a-fA-F]{8}-?([0-9a-fA-F]{4}-?){3}[0-9a-fA-F]{12}")
+
+
+def _date_part(value: Any, what: str) -> str:
+    """A date as ``YYYY-MM-DD``, or an instant as ``YYYY-MM-DDTHH:MM:SSZ``."""
+    if not isinstance(value, str):
+        raise invalid(f"{what} must be an ISO date or date-time")
+    text = value.strip()
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            return date.fromisoformat(text).isoformat()
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise invalid(f"{what} must be an ISO date or date-time") from error
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def clean_date(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        value = {"start": value}
+    if not isinstance(value, Mapping) or "start" not in value:
+        raise invalid('A date is {"start": ..., "end": ...} or an ISO string')
+    if value["start"] is None:
+        return None
+    start = _date_part(value["start"], "start")
+    end = value.get("end")
+    if end is not None:
+        end = _date_part(end, "end")
+        if (len(end) == 10) != (len(start) == 10):
+            raise invalid("start and end both have a time, or neither")
+        if end < start:
+            raise invalid("end is before start")
+    return {"start": start, "end": end}
+
+
+def _option_id(prop: Property, value: Any) -> str:
+    if not isinstance(value, str):
+        raise invalid(f"{prop.name}: an option is given by id or name")
+    if prop.option(value) is not None:
+        return value
+    folded = value.strip().casefold()
+    for option in prop.options:
+        if option["name"].casefold() == folded:
+            return option["id"]
+    raise invalid(f"{prop.name}: unknown option {value!r}")
+
+
+def _id_list(prop: Property, value: Any, limit: int) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise invalid(f"{prop.name}: expected a list of ids")
+    if len(value) > limit:
+        raise invalid(f"{prop.name}: at most {limit} items")
+    unique = list(dict.fromkeys(item.lower() for item in value))
+    if not all(_UUID.fullmatch(item) for item in unique):
+        raise invalid(f"{prop.name}: expected a list of ids")
+    return [str(uuid.UUID(item)) for item in unique]
+
+
+def clean_value(prop: Property, value: Any) -> Any:
+    """The stored form of a value written by a client; ``None`` means empty.
+
+    Raises 422 with the name of the property when the value does not fit.
+    """
+    kind = prop.type
+    if kind in COMPUTED or kind in AUTOMATIC:
+        raise invalid(f"{prop.name} is computed and cannot be written")
+    if value is None:
+        return [] if kind in LIST_TYPES else None
+    if kind in (T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE):
+        if not isinstance(value, str):
+            raise invalid(f"{prop.name}: expected text")
+        text = value.replace("\x00", "")
+        limit = 255 if kind is T.TITLE else MAX_TEXT
+        if len(text) > limit:
+            raise invalid(f"{prop.name}: at most {limit} characters")
+        if kind is T.TITLE:
+            return text.strip()
+        if kind is T.TEXT:
+            return text or None
+        text = text.strip()
+        if not text:
+            return None
+        if kind is T.URL:
+            if len(text) > 2048 or re.search(r"\s", text):
+                raise invalid(f"{prop.name}: not a valid link")
+            scheme = re.match(r"([A-Za-z][A-Za-z0-9+.\-]*):", text)
+            host_and_port = re.match(r"[^:/]+:\d+", text)
+            if scheme and scheme.group(1).lower() not in _URL_SCHEMES and not host_and_port:
+                raise invalid(f"{prop.name}: links use http, https, mailto, tel or ftp")
+            return text
+        if kind is T.EMAIL:
+            if len(text) > 320 or not _EMAIL.fullmatch(text):
+                raise invalid(f"{prop.name}: not a valid email address")
+            return text
+        if not _PHONE.fullmatch(text) or sum(char.isdigit() for char in text) < 3:
+            raise invalid(f"{prop.name}: not a valid phone number")
+        return text
+    if kind is T.NUMBER:
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise invalid(f"{prop.name}: expected a number")
+        if not math.isfinite(value) or abs(value) > 1e15:
+            raise invalid(f"{prop.name}: the number is out of range")
+        return value
+    if kind is T.CHECKBOX:
+        if not isinstance(value, bool):
+            raise invalid(f"{prop.name}: expected true or false")
+        return value
+    if kind is T.DATE:
+        try:
+            return clean_date(value)
+        except HTTPException as error:
+            raise invalid(f"{prop.name}: {error.detail}") from error
+    if kind in (T.SELECT, T.STATUS):
+        return _option_id(prop, value)
+    if kind is T.MULTI_SELECT:
+        if not isinstance(value, list) or len(value) > MAX_LIST:
+            raise invalid(f"{prop.name}: expected a list of at most {MAX_LIST} options")
+        return list(dict.fromkeys(_option_id(prop, item) for item in value))
+    if kind is T.RELATION:
+        return _id_list(prop, value, MAX_RELATIONS)
+    return _id_list(prop, value, MAX_LIST)
+
+
+def is_empty(value: Any) -> bool:
+    return value is None or value == [] or value == ""
+
+
+def fits(prop: Property, value: Any) -> bool:
+    """Whether a stored value has the form of its property's type (see the table above).
+
+    One that does not (written by a bug, or before writes were serialised with
+    type changes) reads as empty everywhere instead of failing a read.
+    """
+    kind = prop.type
+    if value is None or kind not in STORED:
+        return True
+    if kind in (T.TEXT, T.URL, T.EMAIL, T.PHONE, T.SELECT, T.STATUS):
+        return isinstance(value, str)
+    if kind is T.NUMBER:
+        return isinstance(value, int | float) and not isinstance(value, bool)
+    if kind is T.CHECKBOX:
+        return isinstance(value, bool)
+    if kind is T.DATE:
+        if not isinstance(value, Mapping) or not isinstance(value.get("start"), str):
+            return False
+        try:
+            clean_date(value)
+        except HTTPException:
+            return False
+        return True
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+# --- Text -------------------------------------------------------------------
+
+
+def format_date(value: Mapping[str, Any] | None) -> str:
+    if not value:
+        return ""
+
+    def part(text: str) -> str:
+        return text if len(text) == 10 else text[:16].replace("T", " ")
+
+    text = part(value["start"])
+    if value.get("end"):
+        text += " → " + part(value["end"])
+    return text
+
+
+def format_number(value: float) -> str:
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def render(prop: Property, value: Any, names: Mapping[str, str] | None = None) -> str:
+    """A stored value as plain text.
+
+    ``names`` resolves ids that the caller is allowed to show (people, readable
+    rows and files); an id it does not hold is left out.
+    """
+    names = names or {}
+    kind = prop.type
+    if kind is T.CHECKBOX:
+        return "Yes" if value else "No"
+    if is_empty(value):
+        return ""
+    if kind is T.NUMBER:
+        return format_number(value)
+    if kind is T.DATE:
+        return format_date(value)
+    if kind in (T.SELECT, T.STATUS):
+        option = prop.option(value)
+        return option["name"] if option else ""
+    if kind is T.MULTI_SELECT:
+        return ", ".join(o["name"] for o in (prop.option(v) for v in value) if o is not None)
+    if kind in LIST_TYPES:
+        return ", ".join(names[item] for item in value if item in names)
+    return str(value)
+
+
+_TRUE = frozenset({"yes", "true", "1", "x", "checked", "on", "y", "✓", "✔"})
+_FALSE = frozenset({"", "no", "false", "0", "unchecked", "off", "n"})
+_TEXT_DATES = (
+    "%B %d, %Y %I:%M %p",
+    "%B %d, %Y %H:%M",
+    "%B %d, %Y",
+    "%Y-%m-%d %H:%M",
+    "%Y/%m/%d",
+)
+
+
+def _parse_date_part(text: str) -> str | None:
+    text = text.strip()
+    try:
+        return _date_part(text, "date")
+    except HTTPException:
+        pass
+    for pattern in _TEXT_DATES:
+        try:
+            moment = datetime.strptime(text, pattern)
+        except ValueError:
+            continue
+        if "%H" in pattern or "%I" in pattern:
+            return moment.replace(tzinfo=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return moment.date().isoformat()
+    return None
+
+
+def parse_text(
+    prop: Property, text: str, lookup: Mapping[str, str] | None = None
+) -> tuple[Any, bool]:
+    """Read a value of this property from text (CSV cells, type changes).
+
+    Returns ``(stored value, ok)``: ``ok`` is false when non-empty text could
+    not be read and is lost. ``lookup`` maps folded names to ids for options
+    (when the property has none of its own), people and related rows.
+    """
+    kind = prop.type
+    text = text.replace("\x00", "").strip()
+    if kind is T.CHECKBOX:
+        folded = text.casefold()
+        if folded in _TRUE:
+            return True, True
+        return False, folded in _FALSE
+    if not text:
+        return ([] if kind in LIST_TYPES else None), True
+    try:
+        if kind in (T.TITLE, T.TEXT, T.URL, T.EMAIL, T.PHONE):
+            return clean_value(prop, text), True
+        if kind is T.NUMBER:
+            cleaned = re.sub(r"[\s,$€£¥%]", "", text)
+            number = float(cleaned)
+            if not math.isfinite(number) or abs(number) > 1e15:
+                return None, False
+            return (int(number) if number.is_integer() else number), True
+        if kind is T.DATE:
+            start, _, end = text.partition("→")
+            parsed_start = _parse_date_part(start)
+            parsed_end = _parse_date_part(end) if end.strip() else None
+            if parsed_start is None or (end.strip() and parsed_end is None):
+                return None, False
+            return clean_date({"start": parsed_start, "end": parsed_end}), True
+        if kind in (T.SELECT, T.STATUS):
+            return _option_id(prop, text), True
+        if kind is T.MULTI_SELECT:
+            parts = [part.strip() for part in text.split(",") if part.strip()]
+            return list(dict.fromkeys(_option_id(prop, part) for part in parts)), True
+        if kind in (T.PERSON, T.RELATION):
+            lookup = lookup or {}
+            parts = [part.strip() for part in text.split(",") if part.strip()]
+            found = [lookup.get(part.casefold()) for part in parts]
+            ids = list(dict.fromkeys(item for item in found if item is not None))
+            return ids, len(ids) == len(parts)
+    except (HTTPException, ValueError):
+        return None, False
+    return None, False
+
+
+# --- Conversions ------------------------------------------------------------
+
+
+def converted_options(old: Property, new_type: PropertyType) -> list[dict[str, Any]] | None:
+    """The options a property keeps when it changes between option types."""
+    if old.type not in OPTION_TYPES or new_type not in OPTION_TYPES:
+        return None
+    options = []
+    for option in old.options:
+        kept = {"id": option["id"], "name": option["name"], "color": option["color"]}
+        if new_type is T.STATUS:
+            kept["group"] = option.get("group", "to_do")
+        options.append(kept)
+    return options
+
+
+def convert(
+    old: Property,
+    new: Property,
+    value: Any,
+    names: Mapping[str, str] | None = None,
+    lookup: Mapping[str, str] | None = None,
+) -> tuple[Any, bool]:
+    """A stored value of ``old`` as a stored value of ``new``: ``(value, lost)``.
+
+    Lossless where the types allow it: options keep their ids between select,
+    multi-select and status, everything renders to text, and text is read back
+    with :func:`parse_text`. References (relations, files) and computed values
+    do not survive a change of type.
+    """
+    if is_empty(value) or (
+        old.type is T.CHECKBOX and value is False and new.type is not T.CHECKBOX
+    ):
+        return ([] if new.type in LIST_TYPES else None), False
+    if old.type in REFERENCE_TYPES or new.type in REFERENCE_TYPES:
+        return ([] if new.type in LIST_TYPES else None), True
+    if new.type in COMPUTED or new.type in AUTOMATIC:
+        return None, True
+    if old.type in OPTION_TYPES and new.type in OPTION_TYPES:
+        ids = value if isinstance(value, list) else [value]
+        ids = [item for item in ids if new.option(item) is not None]
+        if new.type is T.MULTI_SELECT:
+            return ids, False
+        return (ids[0] if ids else None), len(ids) > 1
+    if old.type is T.NUMBER and new.type is T.CHECKBOX:
+        return value != 0, False
+    if old.type is T.CHECKBOX and new.type is T.NUMBER:
+        return 1, False
+    text = render(old, value, names)
+    parsed, ok = parse_text(new, text, lookup)
+    if new.type is T.CHECKBOX:
+        return parsed, not ok
+    return parsed, not ok or is_empty(parsed)

@@ -1,5 +1,6 @@
 """Search: indexing, ranking, languages, embeddings, model changes and operations."""
 
+import asyncio
 import itertools
 import uuid
 
@@ -8,6 +9,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import cli
+from syna.llm import providers
 from syna.llm.models import LlmUsage
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem
@@ -17,7 +19,7 @@ from syna.search.models import EmbeddingState, IndexedItem, MemoryChunk
 from syna.search.router import search_index_section
 from syna.search.text import CHUNK_OVERLAP, CHUNK_SIZE, chunk_text, snippet
 
-from .conftest import Api, World
+from .conftest import Api, World, wait_until_blocked
 from .search_support import (
     FakeEmbeddings,
     imported,
@@ -188,6 +190,23 @@ async def test_the_sweeper_repairs_what_the_events_missed(db: AsyncSession, worl
         select(MemoryItem).where(MemoryItem.id == item.id).execution_options(populate_existing=True)
     )
     assert (await entry_of(db, item.id)).content_hash == indexing.source_hash(stored)
+
+
+async def test_labels_set_by_a_rule_reach_the_index_at_once(db: AsyncSession, world: World) -> None:
+    item = await note(db, world.editor, world.general, "Call with Dana", "About the renewal")
+    assert titles(await search(world.editor.client, "escalation")) == []
+
+    await memory.set_labels(db, item.id, add=["escalation"])
+    await db.commit()
+
+    assert titles(await search(world.editor.client, "escalation")) == ["Call with Dana"]
+    stored = await db.scalar(
+        select(MemoryItem).where(MemoryItem.id == item.id).execution_options(populate_existing=True)
+    )
+    assert (await entry_of(db, item.id)).content_hash == indexing.source_hash(stored)
+    # The sweeper computes the same hash: nothing left to repair.
+    assert await indexing.index_stale(db, workspace_id=item.workspace_id, limit=10) == 0
+    await db.rollback()
 
 
 async def test_a_failing_indexer_never_fails_the_change(
@@ -384,6 +403,62 @@ async def test_content_above_the_ceiling_is_never_sent(
         db, world.owner.principal, "car", within_ceiling=False
     )
     assert {passage.title for passage in everything} == {"Car merger", "Car pool"}
+
+
+PARAGRAPHS = "\n\n".join(
+    f"Paragraph {word}: " + f"{word} " * 150 for word in ("alpha", "bravo", "charlie")
+)
+
+
+@pytest.mark.parametrize("change", ["raise", "trash", "ceiling"])
+@pytest.mark.parametrize("in_flight", ["another_item", "its_first_part"])
+async def test_nothing_more_of_an_item_is_sent_once_it_may_no_longer_be(
+    db: AsyncSession,
+    world: World,
+    embedder: FakeEmbeddings,
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+    in_flight: str,
+) -> None:
+    """A change committed while the job embeds stops what the job has not sent yet."""
+    monkeypatch.setattr(providers, "EMBEDDING_BATCH_SIZE", 1)
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 10}
+    )
+    assert response.status_code == 200
+    await note(db, world.owner, world.general, "Kestrel", "kestrel sighting", level_rank=10)
+    item = await note(db, world.owner, world.general, "Plan", PARAGRAPHS, level_rank=10)
+    assert len(await chunks_of(db, item.id)) == 4
+
+    async def apply() -> None:
+        if change == "raise":
+            await memory.raise_level(db, world.owner.principal, item.id, 30)
+        elif change == "trash":
+            await memory.trash_item(db, world.owner.principal, item.id)
+        else:
+            response = await world.owner.client.patch(
+                f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": 0}
+            )
+            assert response.status_code == 200
+        await db.commit()
+
+    # The job selected both items; one request is at the provider when the change comes.
+    embedder.hold(at=1 if in_flight == "another_item" else 2)
+    job = asyncio.create_task(indexing.embed_pending(uuid.UUID(world.acme)))
+    await embedder.held.wait()
+    assert embedder.sent("alpha") is (in_flight == "its_first_part")
+    changing = asyncio.create_task(apply())
+    await wait_until_blocked(changing)
+    # A change to what is in flight waits for the provider's answer.
+    assert changing.done() is (in_flight == "another_item" and change != "ceiling")
+    embedder.release()
+    await changing
+    await job
+
+    assert not embedder.sent("bravo")
+    assert not embedder.sent("charlie")
+    assert embedder.sent("alpha") is (in_flight == "its_first_part")
+    assert all(chunk.embedding is None for chunk in await chunks_of(db, item.id))
 
 
 async def test_a_new_model_re_embeds_while_search_keeps_working(

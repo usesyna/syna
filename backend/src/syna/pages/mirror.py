@@ -22,6 +22,7 @@ A trashed page has no readable mirror and a purged page leaves nothing.
 """
 
 import uuid
+from collections.abc import Awaitable, Callable, Collection
 from datetime import timedelta
 from typing import Any
 
@@ -32,7 +33,7 @@ from syna import events, jobs
 from syna.memory import service as memory
 from syna.memory.models import MemoryItem, MemoryKind
 from syna.pages import references
-from syna.pages.models import Page
+from syna.pages.models import Page, PageKind
 from syna.pages.service import _subtree
 
 __all__ = ["MIRROR_DELAY", "backfill", "sync_page"]
@@ -51,8 +52,13 @@ _STRUCTURE_ACTIONS = (
     "page.purge",
 )
 
+# Text that a kind of page adds to its mirror, set by the domain that owns the kind
+# (``syna.databases``: the values of a row). It must not go above the page's level.
+body_providers: dict[PageKind, Callable[[AsyncSession, uuid.UUID], Awaitable[str]]] = {}
+
 _COLUMNS = (
     Page.id,
+    Page.kind,
     Page.project_id,
     Page.level_rank,
     Page.title,
@@ -73,13 +79,17 @@ async def _mirror(session: AsyncSession, page: Any) -> None:
     if page.trashed_at is not None:
         await memory.remove_page_mirror(session, page.id)
         return
+    body = page.content_text
+    provider = body_providers.get(page.kind)
+    if provider is not None:
+        body = "\n\n".join(part for part in (await provider(session, page.id), body) if part)
     await memory.mirror_page(
         session,
         page_id=page.id,
         project_id=page.project_id,
         level_rank=page.level_rank,
         title=page.title or None,
-        body=page.content_text,
+        body=body,
         author_user_id=page.created_by_id,
         updated_at=page.updated_at,
     )
@@ -162,16 +172,20 @@ async def _on_structure_change(session: AsyncSession, event: events.Event) -> No
     await _mirror_pages(session, [uuid.UUID(str(page_id)) for page_id in page_ids])
 
 
-async def _on_content_change(session: AsyncSession, event: events.Event) -> None:
-    if event.target_type != "page":
-        return
-    page_id = uuid.UUID(str(event.target_id))
-    await session.execute(
-        update(Page)
-        .where(Page.id == page_id)
-        .values(memory_sync_requested_at=func.now())
-        .execution_options(synchronize_session=False)
-    )
+async def mark_for_sync(session: AsyncSession, page_ids: Collection[uuid.UUID]) -> None:
+    """Mark pages whose mirror is out of date; the sweeper syncs them within minutes."""
+    if page_ids:
+        await session.execute(
+            update(Page)
+            .where(Page.id.in_(page_ids))
+            .values(memory_sync_requested_at=func.now())
+            .execution_options(synchronize_session=False)
+        )
+
+
+async def request_sync(session: AsyncSession, page_id: uuid.UUID) -> None:
+    """Mark a page and enqueue the job that refreshes its mirror shortly."""
+    await mark_for_sync(session, [page_id])
     await jobs.enqueue(
         session,
         SYNC_TASK,
@@ -179,6 +193,12 @@ async def _on_content_change(session: AsyncSession, event: events.Event) -> None
         delay=MIRROR_DELAY,
         page_id=page_id,
     )
+
+
+async def _on_content_change(session: AsyncSession, event: events.Event) -> None:
+    if event.target_type != "page":
+        return
+    await request_sync(session, uuid.UUID(str(event.target_id)))
 
 
 events.subscribe(_on_structure_change, actions=_STRUCTURE_ACTIONS)

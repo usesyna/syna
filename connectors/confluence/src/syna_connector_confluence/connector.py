@@ -38,6 +38,8 @@ from .actions import (
     AddedComment,
     CreatedPage,
     CreatePageInput,
+    commented,
+    parent_page,
     text_to_storage,
 )
 from .config import ConfluenceConfig, ConfluenceSecrets
@@ -492,7 +494,7 @@ class ConfluenceConnector(Connector[ConfluenceConfig, ConfluenceSecrets]):
 
     # Actions ------------------------------------------------------------------------------
 
-    @action(description="Create a page in one of the spaces of the connection.")
+    @action(description="Create a page in one of the spaces of the connection.", target=parent_page)
     async def create_page(self, ctx: ConfluenceContext, input: CreatePageInput) -> CreatedPage:
         _in_connection(ctx, input.space)
         space = (await self._spaces(ctx, [input.space])).get(input.space.casefold())
@@ -526,7 +528,10 @@ class ConfluenceConnector(Connector[ConfluenceConfig, ConfluenceSecrets]):
         )
         return CreatedPage(id=str(created["id"]), url=url)
 
-    @action(description="Add a comment at the bottom of a page or blog post of the connection.")
+    @action(
+        description="Add a comment at the bottom of a page or blog post of the connection.",
+        target=commented,
+    )
     async def add_comment(self, ctx: ConfluenceContext, input: AddCommentInput) -> AddedComment:
         content = await self._content(ctx, input.page, "space")
         if content is None or content.get("type") not in KINDS:

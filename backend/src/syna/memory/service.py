@@ -74,6 +74,7 @@ __all__ = [
     "review_fact",
     "set_audience",
     "set_extracted_text",
+    "set_labels",
     "set_summary",
     "set_verified",
     "sweep_connection",
@@ -802,8 +803,12 @@ async def create_note(
     url: str | None = None,
     labels: Sequence[str] = (),
     client_name: str | None = None,
+    source_type: str = MANUAL_SOURCE_TYPE,
 ) -> MemoryItem:
-    """A note written by hand: a source item of type ``note`` (editor role)."""
+    """A note: a source item of type ``note`` (editor role).
+
+    ``source_type`` says how it was written: ``manual`` by hand, ``mcp`` by an agent.
+    """
     access = await permissions.require_project_access(session, principal, project_id, Role.EDITOR)
     project = await _project(session, project_id)
     note = MemoryItem(
@@ -811,7 +816,7 @@ async def create_note(
         workspace_id=project.workspace_id,
         project_id=project.id,
         level_rank=await _level_for_new_item(session, project, level_rank, access),
-        source_type=MANUAL_SOURCE_TYPE,
+        source_type=source_type,
         item_type="note",
         title=title,
         body=body,
@@ -939,6 +944,28 @@ async def set_summary(session: AsyncSession, item_id: uuid.UUID, summary: str | 
         item.summary = summary
         await session.flush()
         await _emit(session, "update", item, changed=["summary"])
+    return item
+
+
+async def set_labels(
+    session: AsyncSession, item_id: uuid.UUID, *, add: Iterable[str], remove: Iterable[str] = ()
+) -> MemoryItem:
+    """Labels an automation assigns: they live on the item, with its project, level and audience.
+
+    The content hash is left alone: the labels are not what the source says, so
+    a sync of an unchanged item keeps them and facts derived from the item are
+    not flagged. The next change of the item in its source replaces them.
+    """
+    item = await session.get(MemoryItem, item_id, with_for_update=True)
+    if item is None:
+        raise ItemNotFound()
+    removed = set(remove) - set(add)
+    labels = [label for label in item.labels if label not in removed]
+    labels += [label for label in dict.fromkeys(add) if label not in labels]
+    if labels != item.labels:
+        item.labels = labels
+        await session.flush()
+        await _emit(session, "update", item, changed=["labels"])
     return item
 
 

@@ -1,0 +1,829 @@
+"""Comment threads: reading them through their target, writing, notifying and forgetting.
+
+Functions add and flush; the caller commits. Every function that returns or
+changes a thread first resolves its target for the caller (``targets.find``):
+whoever cannot read the target now gets 404 for the thread, its comments and
+its count, exactly as if it did not exist.
+
+Notifications are events (``syna.events``) whose payload carries ids only and
+``recipient_ids`` already limited to the people who can read the target:
+
+* ``comment_thread.create``: a thread was opened; recipients: who created the target.
+* ``comment.reply``: recipients: who took part in the thread (opened it or commented).
+* ``comment.mention``: recipients: the people newly mentioned in a comment.
+* ``comment_thread.resolve`` / ``comment_thread.reopen``: recipients: the participants.
+
+A person is notified once per comment: a mention wins over the other reasons.
+``comment.edit`` and ``comment.delete`` (audited) carry no recipients.
+"""
+
+import uuid
+from collections.abc import Collection, Iterable
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from fastapi import status
+from sqlalchemy import Select, delete, exists, func, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from syna import events
+from syna.auth.models import User
+from syna.comments import targets
+from syna.comments.models import Comment, CommentReaction, CommentThread
+from syna.comments.schemas import (
+    CommentCitedItem,
+    CommentCount,
+    CommentOut,
+    CommentReactionCount,
+    CommentReferences,
+    CommentThreadOut,
+    CommentUser,
+    MyCommentThread,
+)
+from syna.comments.targets import Target
+from syna.errors import ApiError, raise_on_unique
+from syna.memory import access
+from syna.memory.schemas import RelatedItem
+from syna.pages.references import resolve_mentions
+from syna.permissions import Principal, Role
+from syna.workspaces.models import WorkspaceMember
+
+Status = Literal["open", "resolved", "all"]
+
+# Open threads looked at for "my threads" before keeping those the caller can read.
+MY_THREADS_WINDOW = 200
+
+
+def _not_found(what: Literal["comment_thread", "comment", "comment_target"]) -> ApiError:
+    detail = {
+        "comment_thread": "Comment thread not found",
+        "comment": "Comment not found",
+        "comment_target": "There is nothing to comment on here",
+    }[what]
+    return ApiError(status.HTTP_404_NOT_FOUND, f"{what}.not_found", detail)
+
+
+def _forbidden(code: str, detail: str) -> ApiError:
+    return ApiError(status.HTTP_403_FORBIDDEN, code, detail)
+
+
+# --- Finding ----------------------------------------------------------------
+
+
+async def get_target(
+    session: AsyncSession, principal: Principal, target_type: str, target_id: uuid.UUID
+) -> Target:
+    """The target, when the caller can read it now; otherwise 404."""
+    if targets.get_type(target_type) is None:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "comment_target.unknown_type",
+            "Comments cannot be added to this kind of content",
+            params={"types": targets.types()},
+        )
+    found = await targets.find(session, principal, target_type, [target_id])
+    if target_id not in found:
+        raise _not_found("comment_target")
+    return found[target_id]
+
+
+async def get_thread(
+    session: AsyncSession, principal: Principal, thread_id: uuid.UUID, *, lock: bool = False
+) -> tuple[CommentThread, Target]:
+    """A thread whose target the caller can read now; otherwise 404."""
+    thread = await session.get(
+        CommentThread, thread_id, with_for_update=lock, populate_existing=True
+    )
+    if thread is None:
+        raise _not_found("comment_thread")
+    found = await targets.find(session, principal, thread.target_type, [thread.target_id])
+    if thread.target_id not in found:
+        raise _not_found("comment_thread")
+    return thread, found[thread.target_id]
+
+
+async def get_comment(
+    session: AsyncSession, principal: Principal, comment_id: uuid.UUID
+) -> tuple[Comment, CommentThread, Target]:
+    """A comment (not deleted) of a thread the caller can read; otherwise 404.
+
+    The thread is locked: changes to its comments are serialized.
+    """
+    thread_id = await session.scalar(select(Comment.thread_id).where(Comment.id == comment_id))
+    if thread_id is None:
+        raise _not_found("comment")
+    try:
+        thread, target = await get_thread(session, principal, thread_id, lock=True)
+    except ApiError:
+        raise _not_found("comment") from None
+    comment = await session.get(Comment, comment_id, populate_existing=True)
+    if comment is None or comment.deleted_at is not None:
+        raise _not_found("comment")
+    return comment, thread, target
+
+
+# --- Bodies -----------------------------------------------------------------
+
+
+def _ids(body: Iterable[dict[str, Any]] | None, node_type: str, attribute: str) -> list[uuid.UUID]:
+    found = []
+    for node in body or []:
+        if node.get("type") == node_type:
+            found.append(uuid.UUID(str(node["attrs"][attribute])))
+    return found
+
+
+def _mentioned(body: list[dict[str, Any]]) -> set[uuid.UUID]:
+    return set(_ids(body, "userMention", "userId"))
+
+
+async def _check_mentions(
+    session: AsyncSession, target: Target, body: list[dict[str, Any]]
+) -> set[uuid.UUID]:
+    """The people a body mentions; they must be members of the target's workspace."""
+    mentioned = _mentioned(body)
+    if not mentioned:
+        return mentioned
+    members = set(
+        await session.scalars(
+            select(WorkspaceMember.user_id).where(
+                WorkspaceMember.workspace_id == target.workspace_id,
+                WorkspaceMember.user_id.in_(mentioned),
+            )
+        )
+    )
+    if members != mentioned:
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "comment.unknown_person",
+            "Only members of the workspace can be mentioned",
+            params={"user_ids": sorted(str(user_id) for user_id in mentioned - members)},
+        )
+    return mentioned
+
+
+async def _users(session: AsyncSession, user_ids: Iterable[uuid.UUID | None]) -> dict:
+    ids = {user_id for user_id in user_ids if user_id is not None}
+    if not ids:
+        return {}
+    rows = await session.execute(select(User.id, User.name).where(User.id.in_(ids)))
+    return {row.id: CommentUser(id=row.id, name=row.name) for row in rows}
+
+
+def _unique(ids: Iterable[uuid.UUID]) -> list[uuid.UUID]:
+    return list(dict.fromkeys(ids))
+
+
+async def references(
+    session: AsyncSession, principal: Principal, target: Target, comments: Iterable[Comment]
+) -> CommentReferences:
+    """The people, pages and memory items the comments mention, as the caller may see them.
+
+    Pages and items of another workspace than the target's are shown as if they did
+    not exist, like those the caller cannot read.
+    """
+    bodies = [comment.body for comment in comments if comment.body]
+    user_ids = _unique(i for body in bodies for i in _ids(body, "userMention", "userId"))
+    page_ids = _unique(i for body in bodies for i in _ids(body, "pageMention", "pageId"))
+    item_ids = _unique(i for body in bodies for i in _ids(body, "memoryCitation", "itemId"))
+    users = await _users(session, user_ids)
+    resolved = await access.resolve_references(
+        session, principal, item_ids, workspace_id=target.workspace_id
+    )
+    return CommentReferences(
+        users=[users[user_id] for user_id in user_ids if user_id in users],
+        pages=await resolve_mentions(
+            session, principal, page_ids, workspace_id=target.workspace_id
+        ),
+        items=[
+            CommentCitedItem(item_id=item_id, item=RelatedItem.of(resolved[item_id]))
+            for item_id in item_ids
+        ],
+    )
+
+
+# --- Output -----------------------------------------------------------------
+
+
+def _can_delete(principal: Principal, comment: Comment, target: Target) -> bool:
+    return comment.author_id == principal.user_id or target.role.at_least(Role.ADMIN)
+
+
+def _can_resolve(principal: Principal, thread: CommentThread, target: Target) -> bool:
+    return thread.created_by_id == principal.user_id or target.role.at_least(Role.EDITOR)
+
+
+async def comments_out(
+    session: AsyncSession, principal: Principal, target: Target, comments: list[Comment]
+) -> list[CommentOut]:
+    if not comments:
+        return []
+    ids = [comment.id for comment in comments]
+    rows = await session.execute(
+        select(
+            CommentReaction.comment_id,
+            CommentReaction.emoji,
+            func.count(),
+            func.bool_or(CommentReaction.user_id == principal.user_id),
+        )
+        .where(CommentReaction.comment_id.in_(ids))
+        .group_by(CommentReaction.comment_id, CommentReaction.emoji)
+        .order_by(CommentReaction.comment_id, func.min(CommentReaction.created_at))
+    )
+    reactions: dict[uuid.UUID, list[CommentReactionCount]] = {}
+    for comment_id, emoji, count, mine in rows:
+        reactions.setdefault(comment_id, []).append(
+            CommentReactionCount(emoji=emoji, count=count, mine=mine)
+        )
+    users = await _users(session, (comment.author_id for comment in comments))
+    return [
+        CommentOut(
+            id=comment.id,
+            thread_id=comment.thread_id,
+            author=users.get(comment.author_id),
+            body=comment.body,
+            deleted=comment.deleted_at is not None,
+            edited_at=comment.edited_at,
+            created_at=comment.created_at,
+            reactions=reactions.get(comment.id, []),
+            can_edit=comment.deleted_at is None and comment.author_id == principal.user_id,
+            can_delete=comment.deleted_at is None and _can_delete(principal, comment, target),
+        )
+        for comment in comments
+    ]
+
+
+async def threads_out(
+    session: AsyncSession,
+    principal: Principal,
+    target: Target,
+    threads: list[CommentThread],
+    *,
+    comments_limit: int,
+) -> tuple[list[CommentThreadOut], CommentReferences]:
+    """The threads with their first comments, and what those comments mention."""
+    if not threads:
+        return [], await references(session, principal, target, [])
+    thread_ids = [thread.id for thread in threads]
+    ranked = select(
+        Comment,
+        func.row_number()
+        .over(partition_by=Comment.thread_id, order_by=(Comment.created_at, Comment.id))
+        .label("n"),
+    ).where(Comment.thread_id.in_(thread_ids))
+    ranked = ranked.subquery()
+    row = aliased(Comment, ranked)
+    loaded = list(
+        await session.scalars(
+            select(row)
+            .where(ranked.c.n <= comments_limit + 1)
+            .order_by(ranked.c.thread_id, ranked.c.n)
+        )
+    )
+    counts = dict(
+        (
+            await session.execute(
+                select(Comment.thread_id, func.count())
+                .where(Comment.thread_id.in_(thread_ids), Comment.deleted_at.is_(None))
+                .group_by(Comment.thread_id)
+            )
+        ).all()
+    )
+    by_thread: dict[uuid.UUID, list[Comment]] = {}
+    for comment in loaded:
+        by_thread.setdefault(comment.thread_id, []).append(comment)
+    shown = [c for thread_id in thread_ids for c in by_thread.get(thread_id, [])[:comments_limit]]
+    rendered = {c.id: c for c in await comments_out(session, principal, target, shown)}
+    users = await _users(
+        session,
+        [thread.created_by_id for thread in threads]
+        + [thread.resolved_by_id for thread in threads],
+    )
+    target_type = targets.get_type(target.type)
+    detached = await target_type.detached(session, target, threads) if target_type else set()
+    out = []
+    for thread in threads:
+        comments = by_thread.get(thread.id, [])
+        out.append(
+            CommentThreadOut(
+                id=thread.id,
+                target_type=thread.target_type,
+                target_id=thread.target_id,
+                anchored=thread.anchored,
+                quote=thread.quote,
+                detached=thread.id in detached,
+                status="resolved" if thread.resolved_at else "open",
+                created_by=users.get(thread.created_by_id),
+                created_at=thread.created_at,
+                resolved_at=thread.resolved_at,
+                resolved_by=users.get(thread.resolved_by_id),
+                last_activity_at=thread.last_activity_at,
+                comment_count=counts.get(thread.id, 0),
+                comments=[rendered[c.id] for c in comments[:comments_limit]],
+                more_comments=len(comments) > comments_limit,
+                can_resolve=_can_resolve(principal, thread, target),
+            )
+        )
+    return out, await references(session, principal, target, shown)
+
+
+async def thread_out(
+    session: AsyncSession,
+    principal: Principal,
+    thread: CommentThread,
+    target: Target,
+    *,
+    comments_limit: int = 20,
+) -> tuple[CommentThreadOut, CommentReferences]:
+    out, refs = await threads_out(
+        session, principal, target, [thread], comments_limit=comments_limit
+    )
+    return out[0], refs
+
+
+# --- Reading ----------------------------------------------------------------
+
+
+def _status_filter(stmt: Select, status_: Status) -> Select:
+    if status_ == "open":
+        return stmt.where(CommentThread.resolved_at.is_(None))
+    if status_ == "resolved":
+        return stmt.where(CommentThread.resolved_at.is_not(None))
+    return stmt
+
+
+async def list_threads(
+    session: AsyncSession,
+    target: Target,
+    *,
+    status_: Status,
+    cursor: uuid.UUID | None,
+    limit: int,
+) -> tuple[list[CommentThread], uuid.UUID | None]:
+    """Threads of a target the caller can read, newest first."""
+    stmt = select(CommentThread).where(
+        CommentThread.target_type == target.type, CommentThread.target_id == target.id
+    )
+    stmt = _status_filter(stmt, status_)
+    if cursor is not None:
+        after = (
+            await session.execute(
+                select(CommentThread.created_at, CommentThread.id).where(
+                    CommentThread.id == cursor,
+                    CommentThread.target_type == target.type,
+                    CommentThread.target_id == target.id,
+                )
+            )
+        ).one_or_none()
+        if after is not None:
+            stmt = stmt.where(tuple_(CommentThread.created_at, CommentThread.id) < tuple_(*after))
+    rows = list(
+        await session.scalars(
+            stmt.order_by(CommentThread.created_at.desc(), CommentThread.id.desc()).limit(limit + 1)
+        )
+    )
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return rows, rows[-1].id if more else None
+
+
+async def list_comments(
+    session: AsyncSession, thread: CommentThread, *, after: uuid.UUID | None, limit: int
+) -> tuple[list[Comment], uuid.UUID | None]:
+    """Comments of a thread, oldest first, tombstones included."""
+    stmt = select(Comment).where(Comment.thread_id == thread.id)
+    if after is not None:
+        start = (
+            await session.execute(
+                select(Comment.created_at, Comment.id).where(
+                    Comment.id == after, Comment.thread_id == thread.id
+                )
+            )
+        ).one_or_none()
+        if start is not None:
+            stmt = stmt.where(tuple_(Comment.created_at, Comment.id) > tuple_(*start))
+    rows = list(
+        await session.scalars(stmt.order_by(Comment.created_at, Comment.id).limit(limit + 1))
+    )
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return rows, rows[-1].id if more else None
+
+
+async def count_threads(
+    session: AsyncSession, principal: Principal, target_type: str, target_ids: list[uuid.UUID]
+) -> list[CommentCount]:
+    """Open and resolved threads of each target the caller can read; the others are left out."""
+    if targets.get_type(target_type) is None:
+        return []
+    found = await targets.find(session, principal, target_type, target_ids)
+    if not found:
+        return []
+    rows = await session.execute(
+        select(
+            CommentThread.target_id,
+            func.count().filter(CommentThread.resolved_at.is_(None)),
+            func.count().filter(CommentThread.resolved_at.is_not(None)),
+        )
+        .where(CommentThread.target_type == target_type, CommentThread.target_id.in_(found))
+        .group_by(CommentThread.target_id)
+    )
+    counts = {row[0]: (row[1], row[2]) for row in rows}
+    return [
+        CommentCount(
+            target_type=target_type,
+            target_id=target_id,
+            open=counts.get(target_id, (0, 0))[0],
+            resolved=counts.get(target_id, (0, 0))[1],
+        )
+        for target_id in _unique(target_ids)
+        if target_id in found
+    ]
+
+
+async def my_threads(
+    session: AsyncSession, principal: Principal, *, workspace_id: uuid.UUID | None, limit: int
+) -> list[MyCommentThread]:
+    """Open threads the caller opened, replied to or was mentioned in, latest activity first.
+
+    Only threads whose target the caller can read now are returned.
+    """
+    me = principal.user_id
+    live = Comment.deleted_at.is_(None)
+    took_part = exists().where(Comment.thread_id == CommentThread.id, Comment.author_id == me, live)
+    mentioned = exists().where(
+        Comment.thread_id == CommentThread.id, Comment.mentioned_user_ids.contains([me]), live
+    )
+    stmt = (
+        select(CommentThread, mentioned.label("mentioned"))
+        .where(
+            CommentThread.resolved_at.is_(None),
+            or_(CommentThread.created_by_id == me, took_part, mentioned),
+        )
+        .order_by(CommentThread.last_activity_at.desc(), CommentThread.id)
+        .limit(MY_THREADS_WINDOW)
+    )
+    if workspace_id is not None:
+        stmt = stmt.where(CommentThread.workspace_id == workspace_id)
+    rows = (await session.execute(stmt)).all()
+    readable: dict[str, dict[uuid.UUID, Target]] = {}
+    for target_type in {row.CommentThread.target_type for row in rows}:
+        ids = [
+            row.CommentThread.target_id
+            for row in rows
+            if row.CommentThread.target_type == target_type
+        ]
+        readable[target_type] = await targets.find(session, principal, target_type, ids)
+    result = []
+    for row in rows:
+        thread = row.CommentThread
+        if thread.target_id not in readable.get(thread.target_type, {}):
+            continue
+        result.append(
+            MyCommentThread(
+                id=thread.id,
+                target_type=thread.target_type,
+                target_id=thread.target_id,
+                workspace_id=thread.workspace_id,
+                mentioned=row.mentioned,
+                last_activity_at=thread.last_activity_at,
+            )
+        )
+        if len(result) == limit:
+            break
+    return result
+
+
+# --- Notifications ----------------------------------------------------------
+
+
+async def _participants(session: AsyncSession, thread: CommentThread) -> set[uuid.UUID]:
+    authors = await session.scalars(
+        select(Comment.author_id).where(
+            Comment.thread_id == thread.id,
+            Comment.deleted_at.is_(None),
+            Comment.author_id.is_not(None),
+        )
+    )
+    participants = set(authors)
+    if thread.created_by_id is not None:
+        participants.add(thread.created_by_id)
+    return participants
+
+
+async def _notify(
+    session: AsyncSession,
+    action: str,
+    target: Target,
+    thread: CommentThread,
+    *,
+    comment_id: uuid.UUID | None,
+    recipients: Collection[uuid.UUID],
+) -> None:
+    """Announce a change to the thread. Ids only: the payload never carries text or titles."""
+    actor = events.request_context().user_id
+    await events.emit(
+        session,
+        action,
+        workspace_id=target.workspace_id,
+        target_type="comment" if action.startswith("comment.") else "comment_thread",
+        target_id=comment_id if action.startswith("comment.") else thread.id,
+        metadata={"target_type": target.type, "target_id": target.id, "thread_id": thread.id},
+        payload={
+            "thread_id": str(thread.id),
+            "comment_id": str(comment_id) if comment_id else None,
+            "target_type": target.type,
+            "target_id": str(target.id),
+            "project_id": str(target.project_id),
+            "actor_id": str(actor) if actor else None,
+            "recipient_ids": sorted(str(user_id) for user_id in recipients),
+        },
+        audit=False,
+    )
+
+
+async def _announce(
+    session: AsyncSession,
+    action: str,
+    principal: Principal,
+    target: Target,
+    thread: CommentThread,
+    comment: Comment,
+    *,
+    others: set[uuid.UUID],
+    new_mentions: set[uuid.UUID],
+) -> list[CommentUser]:
+    """Notify the readers among ``others`` and ``new_mentions``; returns the mentioned
+    people of the comment who cannot read the target, for the author."""
+    me = principal.user_id
+    mentioned = set(comment.mentioned_user_ids)
+    can_read = await targets.readers(session, target, (others | mentioned) - {me})
+    mention_recipients = (new_mentions & can_read) - {me}
+    if action:
+        recipients = (others & can_read) - mention_recipients - {me}
+        await _notify(session, action, target, thread, comment_id=comment.id, recipients=recipients)
+    if mention_recipients:
+        await _notify(
+            session,
+            "comment.mention",
+            target,
+            thread,
+            comment_id=comment.id,
+            recipients=mention_recipients,
+        )
+    hidden = mentioned - can_read - {me}
+    users = await _users(session, hidden)
+    return sorted((users[user_id] for user_id in hidden if user_id in users), key=lambda u: u.name)
+
+
+# --- Writing ----------------------------------------------------------------
+
+
+def _new_comment(
+    principal: Principal, thread_id: uuid.UUID, body: list[dict[str, Any]], mentioned: set
+) -> Comment:
+    return Comment(
+        thread_id=thread_id,
+        author_id=principal.user_id,
+        body=body,
+        mentioned_user_ids=sorted(mentioned),
+        # Not the transaction time: comments keep the order in which they were written.
+        created_at=datetime.now(UTC),
+    )
+
+
+async def create_thread(
+    session: AsyncSession,
+    principal: Principal,
+    target: Target,
+    *,
+    body: list[dict[str, Any]],
+    quote: str | None,
+    thread_id: uuid.UUID | None = None,
+) -> tuple[CommentThread, list[CommentUser]]:
+    """Open a thread with its first comment. Anyone who can read the target may."""
+    mentioned = await _check_mentions(session, target, body)
+    now = datetime.now(UTC)
+    thread = CommentThread(
+        workspace_id=target.workspace_id,
+        target_type=target.type,
+        target_id=target.id,
+        anchored=quote is not None,
+        quote=quote,
+        anchor_version=target.version if quote is not None else None,
+        created_by_id=principal.user_id,
+        last_activity_at=now,
+        created_at=now,
+    )
+    if thread_id is not None:
+        thread.id = thread_id
+    session.add(thread)
+    taken = {
+        "pk_comment_threads": lambda: ApiError(
+            status.HTTP_409_CONFLICT, "comment_thread.id_taken", "This thread id is already used"
+        )
+    }
+    with raise_on_unique(taken):
+        await session.flush()
+    comment = _new_comment(principal, thread.id, body, mentioned)
+    session.add(comment)
+    await session.flush()
+    owner = {target.owner_id} if target.owner_id else set()
+    hidden = await _announce(
+        session,
+        "comment_thread.create",
+        principal,
+        target,
+        thread,
+        comment,
+        others=owner,
+        new_mentions=mentioned,
+    )
+    return thread, hidden
+
+
+async def reply(
+    session: AsyncSession,
+    principal: Principal,
+    thread: CommentThread,
+    target: Target,
+    body: list[dict[str, Any]],
+) -> tuple[Comment, list[CommentUser]]:
+    """Add a comment to a thread; a resolved thread opens again."""
+    mentioned = await _check_mentions(session, target, body)
+    participants = await _participants(session, thread)
+    comment = _new_comment(principal, thread.id, body, mentioned)
+    session.add(comment)
+    thread.last_activity_at = comment.created_at
+    thread.resolved_at = None
+    thread.resolved_by_id = None
+    await session.flush()
+    hidden = await _announce(
+        session,
+        "comment.reply",
+        principal,
+        target,
+        thread,
+        comment,
+        others=participants,
+        new_mentions=mentioned,
+    )
+    return comment, hidden
+
+
+async def edit(
+    session: AsyncSession,
+    principal: Principal,
+    comment: Comment,
+    thread: CommentThread,
+    target: Target,
+    body: list[dict[str, Any]],
+) -> list[CommentUser]:
+    """Change the text of one's own comment; people newly mentioned are notified."""
+    if comment.author_id != principal.user_id:
+        raise _forbidden("comment.not_author", "Only the author can edit a comment")
+    mentioned = await _check_mentions(session, target, body)
+    new_mentions = mentioned - set(comment.mentioned_user_ids)
+    comment.body = body
+    comment.mentioned_user_ids = sorted(mentioned)
+    comment.edited_at = datetime.now(UTC)
+    await session.flush()
+    await _notify(session, "comment.edit", target, thread, comment_id=comment.id, recipients=())
+    return await _announce(
+        session, "", principal, target, thread, comment, others=set(), new_mentions=new_mentions
+    )
+
+
+async def delete_comment(
+    session: AsyncSession,
+    principal: Principal,
+    comment: Comment,
+    thread: CommentThread,
+    target: Target,
+) -> None:
+    """Delete one's own comment, or any comment as an admin of the target's project.
+
+    The first comment of a thread that has replies stays as a tombstone; a
+    thread without any comment left goes.
+    """
+    if not _can_delete(principal, comment, target):
+        raise _forbidden(
+            "comment.not_author", "Only the author or an admin of the project can delete it"
+        )
+    first = await session.scalar(
+        select(Comment.id)
+        .where(Comment.thread_id == thread.id)
+        .order_by(Comment.created_at, Comment.id)
+        .limit(1)
+    )
+    others = await session.scalar(
+        select(func.count()).where(
+            Comment.thread_id == thread.id, Comment.id != comment.id, Comment.deleted_at.is_(None)
+        )
+    )
+    if comment.id == first and others:
+        comment.body = None
+        comment.mentioned_user_ids = []
+        comment.deleted_at = datetime.now(UTC)
+        await session.execute(
+            delete(CommentReaction).where(CommentReaction.comment_id == comment.id)
+        )
+    else:
+        await session.delete(comment)
+    thread_deleted = not others
+    if thread_deleted:
+        await session.delete(thread)
+    await session.flush()
+    await events.emit(
+        session,
+        "comment.delete",
+        workspace_id=target.workspace_id,
+        target_type="comment",
+        target_id=comment.id,
+        metadata={
+            "thread_id": thread.id,
+            "target_type": target.type,
+            "target_id": target.id,
+            "own": comment.author_id == principal.user_id,
+            "thread_deleted": thread_deleted,
+        },
+    )
+
+
+async def set_resolved(
+    session: AsyncSession,
+    principal: Principal,
+    thread: CommentThread,
+    target: Target,
+    resolved: bool,
+) -> None:
+    """Resolve or reopen: the author of the thread, or an editor of the target."""
+    if not _can_resolve(principal, thread, target):
+        raise _forbidden(
+            "comment_thread.cannot_resolve",
+            "Only who opened the thread or an editor can resolve or reopen it",
+        )
+    if (thread.resolved_at is not None) == resolved:
+        return
+    now = datetime.now(UTC)
+    thread.resolved_at = now if resolved else None
+    thread.resolved_by_id = principal.user_id if resolved else None
+    thread.last_activity_at = now
+    await session.flush()
+    participants = await _participants(session, thread)
+    can_read = await targets.readers(session, target, participants - {principal.user_id})
+    await _notify(
+        session,
+        "comment_thread.resolve" if resolved else "comment_thread.reopen",
+        target,
+        thread,
+        comment_id=None,
+        recipients=can_read,
+    )
+
+
+async def react(
+    session: AsyncSession, principal: Principal, comment: Comment, emoji: str, *, add: bool
+) -> None:
+    if add:
+        await session.execute(
+            insert(CommentReaction)
+            .values(comment_id=comment.id, user_id=principal.user_id, emoji=emoji)
+            .on_conflict_do_nothing()
+        )
+    else:
+        await session.execute(
+            delete(CommentReaction).where(
+                CommentReaction.comment_id == comment.id,
+                CommentReaction.user_id == principal.user_id,
+                CommentReaction.emoji == emoji,
+            )
+        )
+
+
+# --- Lifecycle --------------------------------------------------------------
+
+
+async def forget(session: AsyncSession, target_type: str, target_ids: Iterable[Any]) -> None:
+    """Delete the threads of targets that were purged."""
+    ids = {uuid.UUID(str(target_id)) for target_id in target_ids}
+    if ids:
+        await session.execute(
+            delete(CommentThread).where(
+                CommentThread.target_type == target_type, CommentThread.target_id.in_(ids)
+            )
+        )
+
+
+async def _on_page_purge(session: AsyncSession, event: events.Event) -> None:
+    await forget(session, "page", event.payload.get("page_ids") or [event.target_id])
+
+
+async def _on_memory_item_purge(session: AsyncSession, event: events.Event) -> None:
+    await forget(session, "memory_item", [event.target_id])
+
+
+events.subscribe(_on_page_purge, actions=["page.purge"])
+events.subscribe(_on_memory_item_purge, actions=["memory_item.purge"])

@@ -30,19 +30,23 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # Debian trixie, pinned: its postgresql-client-17 matches the server (pgvector/pgvector:pg17).
 FROM python:3.12-slim-trixie
-# pg_dump and pg_restore for `syna backup`, of the server's major version.
+# git: the Git repository connector reads repositories with it. pg_dump and pg_restore
+# for `syna backup`, of the server's major version.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends postgresql-client-17 \
+    && apt-get install -y --no-install-recommends git postgresql-client-17 \
     && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 syna \
     && useradd --system --uid 10001 --gid syna --home-dir /app --no-create-home syna \
-    && mkdir -p /var/lib/syna/storage \
-    && chown syna:syna /var/lib/syna/storage
+    && mkdir -p /var/lib/syna/storage /var/cache/syna/connectors \
+    && chown syna:syna /var/lib/syna/storage \
+    && chown syna:syna /var/cache/syna/connectors \
+    && chmod 700 /var/cache/syna/connectors
 COPY --from=build --chown=root:root /app /app
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/syna-entrypoint
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
-    SYNA_STORAGE_DIR=/var/lib/syna/storage
+    SYNA_STORAGE_DIR=/var/lib/syna/storage \
+    SYNA_CONNECTOR_CACHE_DIR=/var/cache/syna/connectors
 WORKDIR /app/backend
 USER syna
 ENTRYPOINT ["syna-entrypoint"]

@@ -1,0 +1,60 @@
+# Database dell'azienda di esempio. Le righe danno i valori per nome della proprietà;
+# una persona è un personaggio, una data è un numero di giorni fa.
+
+databases:
+  - key: pilot-feedback
+    project: launch
+    parent: launch-plan
+    by: writer
+    title: Riscontri dal pilota
+    description: Tutto quello che i clienti del pilota ci hanno detto su Squadra 3.0, e cosa abbiamo fatto.
+    properties:
+      - {name: Area, type: select, options: [Modalità offline, Bacheca, Percorsi suggeriti, Esportazioni, App dei tecnici]}
+      - {name: Cliente, type: select, options: [Lagunare, Brentella, Gestioni Euganee]}
+      - name: Stato
+        type: status
+        options:
+          - {name: Da fare, group: to_do}
+          - {name: In corso, group: in_progress}
+          - {name: Fatto, group: complete}
+      - {name: Referente, type: person}
+      - {name: Segnalato il, type: date}
+      - {name: Cliente avvisato, type: checkbox}
+      - {name: Tecnici coinvolti, type: number}
+    views:
+      - {name: Per stato, layout: board, group_by: Stato}
+    rows:
+      - title: Lo stesso intervento compare due volte dopo la riconnessione
+        values: {Area: Modalità offline, Cliente: Lagunare, Stato: Fatto, Referente: writer, Segnalato il: 53, Cliente avvisato: true, Tecnici coinvolti: 14}
+        body: |
+          Lagunare ce l'ha segnalato il secondo giorno del pilota: i tecnici che lavoravano negli scantinati, appena il telefono tornava in linea, si ritrovavano lo stesso intervento di follow-up due volte.
+          Il problema era un nuovo tentativo di invio senza chiave di idempotenza nell'app dei tecnici. La correzione è uscita con la rc2 e Lagunare ha confermato che da allora non ci sono più stati doppioni.
+          Se un cliente lo segnala di nuovo, controllate prima la versione dell'app: i telefoni ancora sulla 2.9 si comportano come prima.
+      - title: La bacheca è lenta con molti interventi aperti
+        values: {Area: Bacheca, Cliente: Lagunare, Stato: In corso, Referente: writer, Segnalato il: 30, Cliente avvisato: true, Tecnici coinvolti: 60}
+      - title: I percorsi suggeriti non tengono conto delle competenze
+        values: {Area: Percorsi suggeriti, Cliente: Lagunare, Stato: Da fare, Referente: writer, Segnalato il: 33, Cliente avvisato: true, Tecnici coinvolti: 22}
+      - title: Le foto non si possono allegare offline
+        values: {Area: App dei tecnici, Cliente: Gestioni Euganee, Stato: Da fare, Referente: support, Segnalato il: 21, Cliente avvisato: false, Tecnici coinvolti: 35}
+      - title: Link di esportazione aperto senza accesso
+        values: {Area: Esportazioni, Cliente: Lagunare, Stato: Fatto, Referente: support, Segnalato il: 26, Cliente avvisato: true, Tecnici coinvolti: 0}
+      - title: Vogliono vedere quante modifiche aspettano di partire
+        values: {Area: Modalità offline, Cliente: Lagunare, Stato: Fatto, Referente: writer, Segnalato il: 44, Cliente avvisato: true, Tecnici coinvolti: 14}
+      - title: La scheda del suggerimento non spiega l'ordine proposto
+        values: {Area: Percorsi suggeriti, Cliente: Lagunare, Stato: Da fare, Referente: writer, Segnalato il: 33, Cliente avvisato: false, Tecnici coinvolti: 22}
+      - title: Spostando un intervento tra giorni si perde la fascia oraria
+        values: {Area: Bacheca, Cliente: Brentella, Stato: In corso, Referente: writer, Segnalato il: 12, Cliente avvisato: false, Tecnici coinvolti: 0}
+      - title: La modalità offline consuma la batteria dei telefoni più vecchi
+        values: {Area: Modalità offline, Cliente: Gestioni Euganee, Stato: In corso, Referente: support, Segnalato il: 9, Cliente avvisato: true, Tecnici coinvolti: 8}
+      - title: Il timer dello SLA corre anche con l'intervento sospeso
+        values: {Area: App dei tecnici, Cliente: Brentella, Stato: Da fare, Referente: support, Segnalato il: 15, Cliente avvisato: true, Tecnici coinvolti: 0}
+      - title: Nell'esportazione degli interventi chiusi mancano le note del tecnico
+        values: {Area: Esportazioni, Cliente: Gestioni Euganee, Stato: Fatto, Referente: support, Segnalato il: 18, Cliente avvisato: true, Tecnici coinvolti: 0}
+      - title: I pianificatori vogliono filtrare la bacheca per zona
+        values: {Area: Bacheca, Cliente: Brentella, Stato: Da fare, Referente: writer, Segnalato il: 7, Cliente avvisato: false, Tecnici coinvolti: 0}
+      - title: La fascia della sincronizzazione resta visibile dopo l'invio
+        values: {Area: Modalità offline, Cliente: Gestioni Euganee, Stato: Fatto, Referente: writer, Segnalato il: 5, Cliente avvisato: true, Tecnici coinvolti: 6}
+      # Condizioni commerciali: sopra quello che il customer success può leggere.
+      - title: Due zone in più se i pianificatori hanno l'accesso unico
+        level: 20
+        values: {Area: Bacheca, Cliente: Brentella, Stato: Da fare, Referente: admin, Segnalato il: 11, Cliente avvisato: false, Tecnici coinvolti: 120}

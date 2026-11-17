@@ -1,0 +1,34 @@
+# Comment threads on pages. A thread with a quote is anchored to that passage of the
+# page; {{mention:<persona>}} mentions a person.
+
+threads:
+  - page: launch-plan
+    by: reader
+    days_ago: 4
+    quote: Planner board loads in under 3 seconds for Harbourline
+    text: Harbourline's planners open the board with about 60 technicians and 500 open jobs. Is the 3 seconds measured at that size?
+    replies:
+      - by: writer
+        days_ago: 3
+        text: "Yes, we test with a copy of their account. {{mention:support}} can you warn their planners that the first load after the upgrade will be slower?"
+      - by: support
+        days_ago: 3
+        text: Will do, I'll add it to the rollout email.
+  - page: release-notes
+    by: support
+    days_ago: 6
+    text: Can we say which version of the technician app offline mode needs? Half of the duplicate reports came from phones still on 2.9.
+    replies:
+      - by: writer
+        days_ago: 5
+        text: Good point, I will add it under Known limitations.
+    resolved_by: writer
+  # On a Restricted page: customer success never sees this thread.
+  - page: pricing
+    by: writer
+    days_ago: 2
+    text: Finance is fine with 12 months of grandfathering. Do we also offer Brightwell Pro at the Standard price?
+    replies:
+      - by: admin
+        days_ago: 1
+        text: Only if they sign the two extra regions before general availability.

@@ -18,9 +18,11 @@ conversation) is read only by the members of that audience, whatever their role.
 * ``readable_items(principal, workspace_id=, project_id=)``: ``SELECT`` of the
   items the principal can read, ready for more filters.
 * ``get_readable(session, principal, item_id)``: one item or ``ItemNotFound``.
-* ``resolve_references(session, principal, item_ids)``: for citations and
-  links: each id becomes ``AVAILABLE`` (with the item), ``RESTRICTED`` or
-  ``REMOVED``. Render the last two as placeholders with no title, snippet or count.
+* ``resolve_references(session, principal, item_ids, workspace_id=)``: for
+  citations and links: each id becomes ``AVAILABLE`` (with the item),
+  ``REMOVED`` (in a trash the caller can read) or ``RESTRICTED`` (anything else,
+  missing ids included). Render the last two as placeholders with no title,
+  snippet or count.
 * ``evidence_of(session, principal, fact_ids)`` / ``facts_of(session, principal,
   item_id)``: evidence of facts and facts derived from an item, with at most one
   placeholder for what the caller cannot see.
@@ -50,6 +52,7 @@ Trusted callers (no principal: the caller decided the audience):
 * ``mirror_page(session, page_id=, project_id=, level_rank=, title=, body=, ...)``
   / ``remove_page_mirror(session, page_id, purge=False)``: the index mirror of a page.
 * ``set_summary(session, item_id, summary)``: store an automation's summary.
+* ``set_labels(session, item_id, add=, remove=)``: labels an automation assigns.
 * ``set_extracted_text(session, item_id, body, body_format=)``: store the text
   extracted from the file of an item (``syna.files``).
 * ``purge_item(session, item_id)`` / ``purge_expired(session, now=, limit=)``:

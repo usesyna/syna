@@ -32,6 +32,7 @@ from syna_connector_sdk import (
     Checkpoint,
     Connector,
     Context,
+    InvalidConfigurationError,
     Item,
     ItemDelete,
     ItemEvent,
@@ -42,12 +43,14 @@ from syna_connector_sdk import (
     open_context,
 )
 
-from syna import crypto, events, permissions
+from syna import crypto, events, net, permissions
 from syna.audiences.service import delete_audience
 from syna.auth.models import User
-from syna.auth.principal import Principal
+from syna.auth.principal import principal_of_user
+from syna.config import get_settings
 from syna.connections import registry
 from syna.connections.errors import (
+    EngineError,
     Problem,
     ProblemCode,
     connector_missing,
@@ -68,6 +71,7 @@ from syna.connections.models import (
 from syna.db import SessionLocal
 from syna.memory import service as memory
 from syna.memory.content import SourceItem
+from syna.memory.models import MemoryItem
 from syna.memory.service import UpsertOutcome
 from syna.permissions import Role
 from syna.workspaces.models import ConfidentialityLevel
@@ -115,6 +119,42 @@ def has_capability(connection: Connection, capability: Capability) -> bool:
     return connector is not None and capability in connector.manifest.capabilities
 
 
+def destination_allowlist() -> net.Allowlist:
+    """Where a connection may reach besides public addresses (SYNA_CONNECTOR_ALLOWED_HOSTS)."""
+    return net.Allowlist.parse(get_settings().connector_allowed_hosts)
+
+
+class _GuardedTransport(httpx.AsyncBaseTransport):
+    """The transport of every connector request: public addresses and allowed hosts only.
+
+    Every request is checked, the hops of a redirect included, and the address is
+    checked again when the connection opens (see ``syna.net``). A client on an
+    explicit transport ignores the proxy settings of the environment.
+    """
+
+    def __init__(self, allow: net.Allowlist) -> None:
+        self._allow = allow
+        self._inner = net.guarded_transport(allow)
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        try:
+            net.check_url(str(request.url), allow=self._allow)
+            return await self._inner.handle_async_request(request)
+        except net.BlockedDestination:
+            raise InvalidConfigurationError(
+                f"Syna did not connect to {request.url.host}: connections may only reach "
+                "public addresses over https.",
+                fix=(
+                    "Check the address in the connection settings. If the source runs on a "
+                    "private network, the operator of this instance can allow its host with "
+                    "SYNA_CONNECTOR_ALLOWED_HOSTS."
+                ),
+            ) from None
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+
 @asynccontextmanager
 async def connection_context(
     connection: Connection,
@@ -123,9 +163,12 @@ async def connection_context(
     transport: httpx.AsyncBaseTransport | None = None,
     sleep: Sleep | None = None,
 ) -> AsyncIterator[tuple[Connector, Context]]:
-    """The connector of a connection and a context with its settings and secrets."""
+    """The connector of a connection and a context with its settings and secrets.
+
+    Requests go through :class:`_GuardedTransport` unless a test passes its own transport.
+    """
     connector = get_connector(connection)
-    options: dict[str, Any] = {"transport": transport}
+    options: dict[str, Any] = {"transport": transport or _GuardedTransport(destination_allowlist())}
     if sleep is not None:
         options["sleep"] = sleep
     async with open_context(
@@ -168,11 +211,29 @@ async def top_level_rank(session: AsyncSession, workspace_id: uuid.UUID) -> int:
     )
 
 
+class NotStored(EngineError):
+    """An item could not be stored: what was not committed is rolled back and tried again."""
+
+    def __init__(self, external_id: str | None) -> None:
+        name = f"The source object {external_id}" if external_id else "An item of the source"
+        super().__init__(
+            Problem.of(
+                ProblemCode.INTERNAL_ERROR,
+                f"{name} could not be stored.",
+                "Nothing to do: it is tried again automatically. If it keeps failing, an "
+                "operator finds the details in the server log.",
+            )
+        )
+
+
 class Writer:
     """Applies item events of one connection through the memory service.
 
-    Each event runs in a savepoint: an item that cannot be stored is counted as
-    failed and the others go on. The caller owns the transaction.
+    Each event runs in a savepoint. An item the source sends invalid is counted
+    as failed and the others go on; its stored version, if any, counts as seen so
+    that a sweep keeps it. Any other failure raises :class:`NotStored`, so the
+    caller rolls back what it has not committed and tries it all again later:
+    nothing is skipped for good. The caller owns the transaction.
     """
 
     def __init__(self, connection: Connection, top_rank: int, seen_at: datetime) -> None:
@@ -200,9 +261,22 @@ class Writer:
                     raise TypeError(f"not an item event: {type(event).__name__}")
         except ValidationError as exc:
             self.counts.fail(external_id, _validation_message(exc))
-        except Exception:
+            if external_id is not None:
+                await self._seen(session, external_id)
+        except Exception as exc:
             logger.exception("Could not store an item of connection %s", self.connection_id)
-            self.counts.fail(external_id, "This item could not be stored.")
+            raise NotStored(external_id) from exc
+
+    async def _seen(self, session: AsyncSession, external_id: str) -> None:
+        """The source still has the item, although its new version is invalid."""
+        await session.execute(
+            update(MemoryItem)
+            .where(
+                MemoryItem.connection_id == self.connection_id,
+                MemoryItem.external_id == external_id,
+            )
+            .values(last_seen_at=self.seen_at, updated_at=MemoryItem.updated_at)
+        )
 
     async def _upsert(self, session: AsyncSession, item: Item) -> None:
         source = SourceItem.model_validate(item, from_attributes=True)
@@ -336,7 +410,7 @@ async def owner_problem(session: AsyncSession, connection: Connection) -> str | 
         return None
     active = await session.scalar(select(User.is_active).where(User.id == connection.owner_id))
     access = await permissions.get_project_access(
-        session, Principal(user_id=connection.owner_id), connection.project_id
+        session, await principal_of_user(session, connection.owner_id), connection.project_id
     )
     if (
         not active
@@ -349,6 +423,41 @@ async def owner_problem(session: AsyncSession, connection: Connection) -> str | 
             "at this level."
         )
     return None
+
+
+async def pause_if_owner_lost(session: AsyncSession, connection: Connection) -> bool:
+    """Pause a personal connection whose owner can no longer feed it; True when paused.
+
+    Checked when a pull starts and when a webhook delivery is accepted or applied.
+    """
+    problem = await owner_problem(session, connection)
+    if problem is None:
+        return False
+    await pause(session, connection, problem, reason="owner_access")
+    return True
+
+
+async def pause_unfit_owners(
+    workspace_id: uuid.UUID,
+    *,
+    owner_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+) -> None:
+    """After a change of permissions: pause the personal connections their owners can no
+    longer feed, among those of ``owner_id`` or targeting ``project_id``."""
+    async with SessionLocal() as session:
+        stmt = select(Connection).where(
+            Connection.workspace_id == workspace_id,
+            Connection.owner_id.is_not(None),
+            Connection.state.in_((ConnectionState.ACTIVE, ConnectionState.ERROR)),
+        )
+        if owner_id is not None:
+            stmt = stmt.where(Connection.owner_id == owner_id)
+        if project_id is not None:
+            stmt = stmt.where(Connection.project_id == project_id)
+        for connection in await session.scalars(stmt.with_for_update()):
+            await pause_if_owner_lost(session, connection)
+        await session.commit()
 
 
 async def _start(connection_id: uuid.UUID, trigger: RunTrigger, force: bool) -> _Run | None:
@@ -376,9 +485,7 @@ async def _start(connection_id: uuid.UUID, trigger: RunTrigger, force: bool) -> 
             connection.lease_token = connection.lease_until = connection.next_sync_at = None
             await session.commit()
             return None
-        problem = await owner_problem(session, connection)
-        if problem is not None:
-            await pause(session, connection, problem, reason="owner_access")
+        if await pause_if_owner_lost(session, connection):
             connection.lease_token = connection.lease_until = None
             await session.commit()
             return None
@@ -422,10 +529,7 @@ async def _checkpoint(
     )
     if connection is None or connection.lease_token != run.token:
         await session.rollback()
-        raise _Stop(
-            RunStatus.INTERRUPTED,
-            "Stopped because another import of this connection took over.",
-        )
+        raise _lost(connection.lease_token if connection else None)
     if connection.state is not ConnectionState.ACTIVE:
         await session.rollback()
         raise _Stop(RunStatus.CANCELLED, "Stopped because the connection was paused.")
@@ -435,6 +539,41 @@ async def _checkpoint(
         update(ConnectionRun).where(ConnectionRun.id == run.id).values(**_run_counts(counts))
     )
     await session.commit()
+
+
+def _lost(token: uuid.UUID | None) -> _Stop:
+    """Why a run no longer owns its connection: new settings (see ``release_lease``) or a
+    run that took over after its lease expired."""
+    if token is None:
+        return _Stop(
+            RunStatus.INTERRUPTED,
+            "Stopped because the settings of the connection changed. "
+            "A new import starts with them.",
+        )
+    return _Stop(
+        RunStatus.INTERRUPTED, "Stopped because another import of this connection took over."
+    )
+
+
+async def _ensure_lease(session: AsyncSession, run: _Run) -> None:
+    """Before a write: stop early when the connection changed hands or settings.
+
+    Not under a lock: the checkpoint checks again under one before anything is committed.
+    """
+    token = await session.scalar(
+        select(Connection.lease_token).where(Connection.id == run.connection.id)
+    )
+    if token != run.token:
+        await session.rollback()
+        raise _lost(token)
+
+
+def release_lease(connection: Connection) -> bool:
+    """New settings or target: a running sync stops at its next write or checkpoint and
+    its pending items are rolled back. Returns whether a sync was running."""
+    running = connection.lease_token is not None
+    connection.lease_token = connection.lease_until = None
+    return running
 
 
 def _run_counts(counts: Counts) -> dict[str, Any]:
@@ -486,6 +625,7 @@ async def run_sync(
                         cursor = event.cursor
                         committed = writer.counts.copy()
                     else:
+                        await _ensure_lease(session, run)
                         await writer.apply(session, event)
             # Items after the last checkpoint are kept; the cursor stays where it was.
             await _checkpoint(session, run, cursor, writer.counts)
@@ -674,6 +814,24 @@ def _decode(raw: Mapping[str, Any]) -> ItemEvent:
     return ItemDelete(raw["delete"])
 
 
+# Rejected requests recorded per connection and hour; the others are only answered.
+REJECTED_DELIVERIES_PER_HOUR = 20
+
+
+async def _recent_rejections(session: AsyncSession, connection_id: uuid.UUID) -> int:
+    recent = (
+        select(WebhookDelivery.id)
+        .where(
+            WebhookDelivery.connection_id == connection_id,
+            WebhookDelivery.status == DeliveryStatus.REJECTED,
+            WebhookDelivery.created_at > func.now() - timedelta(hours=1),
+        )
+        .limit(REJECTED_DELIVERIES_PER_HOUR)
+        .subquery()
+    )
+    return await session.scalar(select(func.count()).select_from(recent))
+
+
 async def receive_webhook(
     session: AsyncSession, connection: Connection, request: WebhookRequest
 ) -> Received:
@@ -687,14 +845,16 @@ async def receive_webhook(
             result = await connector.handle_webhook(ctx, request)
     except Exception as exc:
         problem = problem_of(exc)
-        session.add(
-            WebhookDelivery(
-                connection_id=connection.id,
-                status=DeliveryStatus.REJECTED,
-                message=problem.message,
+        # Anyone can send requests to the address: a few rejections an hour show the cause.
+        if await _recent_rejections(session, connection.id) < REJECTED_DELIVERIES_PER_HOUR:
+            session.add(
+                WebhookDelivery(
+                    connection_id=connection.id,
+                    status=DeliveryStatus.REJECTED,
+                    message=problem.message,
+                )
             )
-        )
-        await session.flush()
+            await session.flush()
         raise
     pending = bool(result.events)
     stored = await session.scalar(
@@ -744,25 +904,34 @@ async def apply_delivery(delivery_id: uuid.UUID) -> None:
             .where(Connection.id == delivery.connection_id)
             .with_for_update(read=True, key_share=True)
         )
-        delivery.processed_at = _now()
-        if connection is None or connection.state not in (
-            ConnectionState.ACTIVE,
-            ConnectionState.ERROR,
+        if (
+            connection is None
+            or connection.state not in (ConnectionState.ACTIVE, ConnectionState.ERROR)
+            or await pause_if_owner_lost(session, connection)
         ):
+            delivery.processed_at = _now()
             delivery.status = DeliveryStatus.DROPPED
             delivery.events = None
             delivery.message = "Not imported: the connection was paused or removed meanwhile."
             await session.commit()
             return
         writer = Writer(connection, await top_level_rank(session, connection.workspace_id), _now())
-        for raw in delivery.events or []:
-            try:
-                event = _decode(raw)
-            except (ValidationError, KeyError, TypeError):
-                writer.counts.fail(None, "This item could not be read.")
-                continue
-            await writer.apply(session, event)
+        try:
+            async with session.begin_nested():
+                for raw in delivery.events or []:
+                    try:
+                        event = _decode(raw)
+                    except (ValidationError, KeyError, TypeError):
+                        writer.counts.fail(None, "This item could not be read.")
+                        continue
+                    await writer.apply(session, event)
+        except NotStored as failure:
+            # Kept pending with its content: the sweeper applies it again until it expires.
+            delivery.message = f"{failure.problem.message} The delivery is tried again later."
+            await session.commit()
+            return
         counts = writer.counts
+        delivery.processed_at = _now()
         delivery.status = DeliveryStatus.PROCESSED
         delivery.events = None
         delivery.message = _summary(_run_counts(counts))

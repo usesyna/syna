@@ -48,6 +48,65 @@ The editor lets a person pick the target with ``GET /references/lookup``.
 The server finds them again on every stored change (:func:`references`) and
 keeps them in ``page_references``. An id that is not a UUID is ignored.
 
+``userMention {userId: "<user id>"}`` mentions a person, with the same shape
+(``{"type": "userMention", "attrs": {"userId": ...}}`` in the snapshot): only
+the id, and nothing in the plain text. Comments use the same three shapes.
+
+Comment anchors
+---------------
+A comment thread anchored to a passage (``syna.comments``) marks that passage
+with the formatting attribute ``commentAnchor`` on its text runs, holding the
+thread id as a string::
+
+    paragraph
+      text ("Due ", then "Friday" with {"commentAnchor": {"threadId": "<thread id>"}})
+
+In the snapshot it reads as a mark: ``{"type": "text", "text": "Friday",
+"marks": [{"type": "commentAnchor", "attrs": {"threadId": ...}}]}``. Threads can
+overlap: a mark that does not exclude itself is stored by y-prosemirror under
+the key ``commentAnchor--<hash>``, one per thread, and is read the same way
+(:func:`is_comment_anchor`). The mark carries no comment text, adds
+nothing to the plain text and so never reaches the memory mirror; public share
+links strip it. When it disappears from the document the thread stays, shown
+as detached with the passage quoted when it was created.
+
+Attachments
+-----------
+A media block (``image``, ``file``, ``video``, ``audio``) that shows an
+attachment of ``syna.storage`` has the attachment's download path in its
+``url`` attribute: ``/api/v1/attachments/<attachment id>/content``, relative or
+prefixed with the public base URL.
+
+Living blocks
+-------------
+A region of a page that an automation rule keeps up to date
+(``syna.automations``). It is a block of type ``livingBlock`` (content
+``none``) whose nested blocks are what the rule generated::
+
+    blockContainer {id}
+      livingBlock {ruleId, updatedAt, sources, status, contentHash}
+      blockGroup
+        blockContainer {id}
+          bulletListItem
+            text ("The launch moved to May ")
+            memoryCitation {itemId}
+        ...
+
+All attributes are strings: ``ruleId`` is the rule that owns the block,
+``updatedAt`` the ISO 8601 time of the last change of its content,
+``sources`` a JSON array of the memory item ids it cites, ``status`` is
+``pending`` (not generated yet), ``ready`` or ``empty`` (nothing found: the
+nested block says so) and ``contentHash`` identifies the generated content, so
+an unchanged result is not written again. In ProseMirror JSON the block reads
+``{"type": "livingBlock", "attrs": {"ruleId": ..., ...}}`` followed by the
+``blockGroup`` of its content.
+
+The rule rewrites only the nested blocks and the attributes of its own block,
+as one change that connected editors receive; the rest of the page is never
+touched. People may edit the nested blocks, which the next refresh replaces.
+Detaching replaces the block by its nested blocks, which become ordinary
+content. A ``livingBlock`` without a rule that owns it is ignored.
+
 Other kinds of page (whiteboards, databases) lay out their document on their
 own; the server stores and synchronizes it without interpreting it.
 """
@@ -65,6 +124,11 @@ MEMORY_CITATION = "memoryCitation"
 CITATION_ATTRIBUTE = "itemId"
 PAGE_MENTION = "pageMention"
 MENTION_ATTRIBUTE = "pageId"
+USER_MENTION = "userMention"
+USER_ATTRIBUTE = "userId"
+# The mark of a passage a comment thread is anchored to (see "Comment anchors").
+COMMENT_ANCHOR = "commentAnchor"
+ANCHOR_ATTRIBUTE = "threadId"
 
 # Attributes that hold text a reader sees, on nodes without text content (media blocks).
 _TEXT_ATTRIBUTES = ("caption",)
@@ -79,6 +143,13 @@ _PARAGRAPH_ATTRIBUTES = {
 
 type Json = dict[str, Any]
 type _Node = XmlElement | XmlFragment | XmlText
+
+
+def is_comment_anchor(mark_type: Any) -> bool:
+    """Whether a mark of the snapshot is a comment anchor (see "Comment anchors")."""
+    return isinstance(mark_type, str) and (
+        mark_type == COMMENT_ANCHOR or mark_type.startswith(f"{COMMENT_ANCHOR}--")
+    )
 
 
 def load(state: bytes | None) -> Doc:
@@ -255,6 +326,42 @@ def replace_content(doc: Doc, content: Json) -> None:
     with doc.transaction():
         del fragment.children[:]
         _append(fragment, content.get("content", []))
+
+
+def append_content(doc: Doc, content: Json) -> None:
+    """Add the blocks of a ProseMirror JSON document after the blocks of the page, as one change.
+
+    What the page holds is left untouched, so connected editors keep their place.
+    """
+    fragment = _fragment(doc)
+    nodes = content.get("content", [])
+    with doc.transaction():
+        group = next(
+            (
+                child
+                for child in fragment.children
+                if isinstance(child, XmlElement) and child.tag == "blockGroup"
+            ),
+            None,
+        )
+        if group is None:
+            _append(fragment, nodes)
+            return
+        for node in nodes:
+            if node.get("type") == "blockGroup":
+                _append(group, node.get("content", []))
+            else:
+                _append(group, [node])
+
+
+def node_json(node: XmlElement) -> Json:
+    """One element of the document as ProseMirror JSON."""
+    return _element(node)
+
+
+def append_nodes(parent: XmlElement | XmlFragment, nodes: list[Json]) -> None:
+    """Append ProseMirror JSON nodes to an element of the document; call inside a transaction."""
+    _append(parent, nodes)
 
 
 def _append(parent: XmlElement | XmlFragment, nodes: list[Json]) -> None:

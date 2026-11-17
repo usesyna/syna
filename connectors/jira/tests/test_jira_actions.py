@@ -1,16 +1,22 @@
 import json
 
 import pytest
-from jira_fakes import API, connect
+from jira_fakes import API, SITE, comment, connect, issue
 from pydantic import ValidationError
 from syna_connector_jira import AddedComment, CreatedIssue, JiraConnector, TransitionedIssue
+from syna_connector_jira.actions import (
+    AddCommentInput,
+    CreateIssueInput,
+    TransitionIssueInput,
+)
+from syna_connector_jira.mapping import comment_item, issue_item
 from syna_connector_sdk import (
     ConnectorError,
     InvalidConfigurationError,
     PermissionLostError,
     TransientError,
 )
-from syna_connector_sdk.testing import MockSource
+from syna_connector_sdk.testing import MockSource, target_finds
 
 ISSUE = f"{API}/issue"
 COMMENTS = f"{API}/issue/DOCS-12/comment"
@@ -254,3 +260,18 @@ async def test_a_short_rate_limit_on_a_write_is_waited_out():
     output = await run.action("add_comment", {"issue": "DOCS-12", "body": "Hello"})
     assert output.id == "10077"
     assert run.sleeps == [5.0]
+
+
+def test_comments_and_transitions_name_the_imported_issue_they_change():
+    actions = {spec.name: spec for spec in JiraConnector.actions()}
+    imported = issue_item(SITE, issue(12))
+    reply = comment_item(SITE, "20012", "DOCS-12", comment(1))
+    for name, payload in (
+        ("add_comment", AddCommentInput(issue="docs-12", body="Hi")),
+        ("transition_issue", TransitionIssueInput(issue="DOCS-12", transition="Done")),
+    ):
+        (target,) = actions[name].targets(payload)
+        assert target_finds(target, imported)
+        assert not target_finds(target, reply)
+        assert not target_finds(target, issue_item(SITE, issue(13)))
+    assert actions["create_issue"].targets(CreateIssueInput(project="DOCS", summary="x")) == ()

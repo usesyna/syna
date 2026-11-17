@@ -1,0 +1,36 @@
+# L'azienda di esempio: Larice Software, Padova, sviluppa Squadra, l'app con cui
+# le imprese di manutenzione pianificano e seguono gli interventi dei tecnici.
+
+name: Larice Software
+
+# Nomi dei livelli di riservatezza predefiniti, per rango.
+levels:
+  0: Pubblico
+  10: Interno
+  20: Riservato
+  30: Confidenziale
+
+people:
+  admin: {name: Giulia Ferraresi, title: Direttrice operativa}
+  writer: {name: Marco Bellotti, title: Product manager}
+  reader: {name: Chiara Russo, title: Customer success manager}
+  support: {name: Luca Moretti, title: Responsabile supporto}
+  solo: {name: Anna Galli, title: Consulente freelance}
+  operator: {name: Gestore dell'istanza, title: Amministra questa installazione di Syna}
+
+projects:
+  - key: launch
+    name: Lancio di Squadra 3.0
+    default_level: 10
+  - key: support
+    name: Assistenza clienti
+    default_level: 10
+    # I fatti estratti dai ticket aspettano una persona prima di essere usati.
+    fact_review: queue
+  - key: engineering
+    name: Sviluppo
+    default_level: 10
+  - key: people
+    name: Persone e amministrazione
+    visibility: private
+    default_level: 10

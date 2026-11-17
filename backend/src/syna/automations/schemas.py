@@ -1,0 +1,436 @@
+"""The shapes of a rule (trigger, conditions, action) and the API models.
+
+The same models validate what the API receives and what the database holds, so a
+stored rule always reads back as one of these shapes.
+"""
+
+import re
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Any, Literal, get_args
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+Weekday = Literal["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+WEEKDAYS: tuple[str, ...] = get_args(Weekday)
+_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+class _Shape(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# --- Triggers ---------------------------------------------------------------
+
+
+class RuleMemoryTrigger(_Shape):
+    """A memory item was created or its content changed (debounced)."""
+
+    type: Literal["memory_item"] = "memory_item"
+    events: list[Literal["created", "updated"]] = Field(
+        default_factory=lambda: ["created", "updated"], min_length=1
+    )
+    debounce_seconds: int = Field(default=30, ge=0, le=3600)
+
+
+class RulePageTrigger(_Shape):
+    """A page changed (debounced: edits are continuous). Changes made by rules do not count."""
+
+    type: Literal["page"] = "page"
+    page_id: uuid.UUID | None = Field(default=None, description="Only this page; null: any page.")
+    debounce_seconds: int = Field(default=120, ge=10, le=86400)
+
+
+class RuleScheduleTrigger(_Shape):
+    """Daily or weekly at a time of the workspace's time zone, or every few minutes."""
+
+    type: Literal["schedule"] = "schedule"
+    every: Literal["daily", "weekly", "interval"]
+    time: str | None = Field(default=None, description="`HH:MM`, for daily and weekly.")
+    weekday: Weekday | None = None
+    interval_minutes: int | None = Field(default=None, ge=15, le=10080)
+
+    @model_validator(mode="after")
+    def _complete(self) -> "RuleScheduleTrigger":
+        if self.every == "interval":
+            if self.interval_minutes is None:
+                raise ValueError("An interval schedule needs interval_minutes")
+            return self
+        if self.time is None or not _TIME.match(self.time):
+            raise ValueError("A daily or weekly schedule needs a time as HH:MM")
+        if self.every == "weekly" and self.weekday is None:
+            raise ValueError("A weekly schedule needs a weekday")
+        return self
+
+
+class RuleManualTrigger(_Shape):
+    """Only when someone asks: run now."""
+
+    type: Literal["manual"] = "manual"
+
+
+RuleTrigger = Annotated[
+    RuleMemoryTrigger | RulePageTrigger | RuleScheduleTrigger | RuleManualTrigger,
+    Field(discriminator="type"),
+]
+
+
+# --- Conditions -------------------------------------------------------------
+
+
+class RuleConditions(_Shape):
+    """Typed filters on the item a rule acts on; empty lists match everything."""
+
+    project_ids: list[uuid.UUID] = Field(default_factory=list)
+    kinds: list[Literal["source", "fact", "page"]] = Field(default_factory=list)
+    source_types: list[Annotated[str, StringConstraints(max_length=32)]] = Field(
+        default_factory=list
+    )
+    exclude_source_types: list[Annotated[str, StringConstraints(max_length=32)]] = Field(
+        default_factory=list
+    )
+    connection_ids: list[uuid.UUID] = Field(default_factory=list)
+    min_level_rank: int | None = Field(default=None, ge=0)
+    max_level_rank: int | None = Field(default=None, ge=0)
+    labels: list[Label] = Field(default_factory=list, description="Any of these labels.")
+    text_contains: str | None = Field(
+        default=None, max_length=200, description="In the title or the text, ignoring case."
+    )
+
+
+# --- Actions ----------------------------------------------------------------
+
+
+class RuleSummariseAction(_Shape):
+    """Write a short summary on items longer than ``min_chars``."""
+
+    type: Literal["summarise"] = "summarise"
+    min_chars: int = Field(default=1500, ge=0, le=1_000_000)
+    max_words: int = Field(default=60, ge=10, le=300)
+
+
+class RuleExtractFactsAction(_Shape):
+    """Propose atomic facts with the item as evidence; the project's review setting applies."""
+
+    type: Literal["extract_facts"] = "extract_facts"
+    min_chars: int = Field(default=200, ge=0, le=1_000_000)
+    max_facts: int = Field(default=8, ge=1, le=30)
+
+
+class RuleClassifyAction(_Shape):
+    """Assign labels from a closed set; the model may answer that none applies."""
+
+    type: Literal["classify"] = "classify"
+    labels: list[Label] = Field(min_length=1, max_length=30)
+    multiple: bool = Field(default=False, description="Allow more than one label per item.")
+
+    @model_validator(mode="after")
+    def _distinct(self) -> "RuleClassifyAction":
+        if len({label.casefold() for label in self.labels}) != len(self.labels):
+            raise ValueError("Labels must be distinct")
+        if any(label.casefold() == "none" for label in self.labels):
+            raise ValueError("'none' is the answer when no label applies, not a label")
+        return self
+
+
+class RuleDigestAction(_Shape):
+    """Write what changed in the scope since the last run into a page, with citations.
+
+    ``target`` is ``page`` for now; posting to a conversation is a later target.
+    With ``per_project`` a workspace-wide rule keeps one page per project.
+    """
+
+    type: Literal["digest"] = "digest"
+    target: Literal["page"] = "page"
+    page_id: uuid.UUID | None = Field(
+        default=None, description="Null: the rule creates its page on the first run."
+    )
+    per_project: bool = False
+    title: Name = "Weekly digest"
+    max_items: int = Field(default=40, ge=1, le=200)
+
+
+class RuleNotifyAction(_Shape):
+    """Emit a notification for these people (those who can read the item) when the rule matches."""
+
+    type: Literal["notify"] = "notify"
+    user_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
+
+
+# Fields of an item a connection action may interpolate, and the ones a model wrote.
+TEMPLATE_FIELDS = frozenset(
+    {
+        "item.id",
+        "item.title",
+        "item.url",
+        "item.source_type",
+        "item.item_type",
+        "item.author_name",
+        "item.occurred_at",
+        "item.project_id",
+    }
+)
+MODEL_TEMPLATE_FIELDS = frozenset({"item.summary", "item.labels"})
+PLACEHOLDER = re.compile(r"\{\{\s*([a-z_.]+)\s*\}\}")
+
+
+class RuleConnectionAction(_Shape):
+    """Call a write-back action of a connection with inputs templated from the item.
+
+    Inputs are strings with ``{{item.title}}``-style placeholders, limited to
+    whitelisted fields. Text written by a model (``item.summary``, ``item.labels``)
+    is interpolated only into the inputs listed in ``model_text_inputs``.
+    """
+
+    type: Literal["connection_action"] = "connection_action"
+    connection_id: uuid.UUID
+    action: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    inputs: dict[Annotated[str, StringConstraints(max_length=64)], str] = Field(max_length=20)
+    model_text_inputs: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _whitelisted(self) -> "RuleConnectionAction":
+        for name, template in self.inputs.items():
+            if len(template) > 4000:
+                raise ValueError(f"The input '{name}' is too long")
+            for field in PLACEHOLDER.findall(template):
+                if field in MODEL_TEMPLATE_FIELDS:
+                    if name not in self.model_text_inputs:
+                        raise ValueError(
+                            f"'{field}' is written by a model: list '{name}' in "
+                            "model_text_inputs to allow it"
+                        )
+                elif field not in TEMPLATE_FIELDS:
+                    raise ValueError(f"'{field}' cannot be used in a connection action")
+        unknown = set(self.model_text_inputs) - set(self.inputs)
+        if unknown:
+            raise ValueError(f"model_text_inputs names unknown inputs: {sorted(unknown)}")
+        return self
+
+
+class RuleLivingBlockAction(_Shape):
+    """Keep a block of a page answering an instruction, grounded with citations."""
+
+    type: Literal["living_block"] = "living_block"
+    page_id: uuid.UUID
+    instruction: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3)] = Field(
+        max_length=500
+    )
+    project_ids: list[uuid.UUID] = Field(
+        default_factory=list, description="Where to look; empty: every project the page allows."
+    )
+    max_statements: int = Field(default=8, ge=1, le=30)
+
+
+RuleAction = Annotated[
+    RuleSummariseAction
+    | RuleExtractFactsAction
+    | RuleClassifyAction
+    | RuleDigestAction
+    | RuleNotifyAction
+    | RuleConnectionAction
+    | RuleLivingBlockAction,
+    Field(discriminator="type"),
+]
+
+# Actions that act on one memory item at a time; the others write a page region.
+ITEM_ACTIONS = frozenset({"summarise", "extract_facts", "classify", "notify", "connection_action"})
+PAGE_ACTIONS = frozenset({"digest", "living_block"})
+# Actions that call a model; a digest uses one when there is one.
+MODEL_ACTIONS = frozenset({"summarise", "extract_facts", "classify", "living_block"})
+
+
+class RuleDefinition(_Shape):
+    """What a rule does; checked as a whole."""
+
+    trigger: RuleTrigger
+    conditions: RuleConditions = Field(default_factory=RuleConditions)
+    action: RuleAction
+
+    @model_validator(mode="after")
+    def _consistent(self) -> "RuleDefinition":
+        if self.action.type in ("notify", "connection_action") and self.trigger.type not in (
+            "memory_item",
+            "page",
+        ):
+            raise ValueError("Notifications and connection actions react to a memory or page event")
+        low, high = self.conditions.min_level_rank, self.conditions.max_level_rank
+        if low is not None and high is not None and low > high:
+            raise ValueError("min_level_rank is above max_level_rank")
+        return self
+
+
+# --- API --------------------------------------------------------------------
+
+RuleState = Literal["active", "disabled", "paused", "waiting_for_model"]
+
+
+class AutomationRuleCreate(BaseModel):
+    name: Name
+    project_id: uuid.UUID | None = Field(
+        default=None, description="Null: a workspace-wide rule (admins only)."
+    )
+    enabled: bool = True
+    trigger: RuleTrigger
+    conditions: RuleConditions = Field(default_factory=RuleConditions)
+    action: RuleAction
+
+
+class AutomationRuleUpdate(BaseModel):
+    """Fields to change; the others keep their value."""
+
+    name: Name | None = None
+    enabled: bool | None = None
+    trigger: RuleTrigger | None = None
+    conditions: RuleConditions | None = None
+    action: RuleAction | None = None
+
+
+class AutomationRuleOut(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    project_id: uuid.UUID | None
+    name: str
+    enabled: bool
+    trigger: RuleTrigger
+    conditions: RuleConditions
+    action: RuleAction
+    owner_id: uuid.UUID | None
+    default_key: str | None = Field(description="Set for a rule shipped by default.")
+    is_default: bool
+    edited: bool = Field(description="A default rule that differs from its default.")
+    state: RuleState = Field(
+        description="`waiting_for_model`: the rule needs a model and none is configured."
+    )
+    paused_at: datetime | None
+    pause_code: str | None = Field(
+        description=(
+            "`owner_lost_access`, `two_step_required` (the workspace requires two-step "
+            "verification and the owner has not turned it on), `repeated_failures` or "
+            "`block_removed`."
+        )
+    )
+    pause_reason: str | None
+    next_run_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+    can_edit: bool = Field(description="Whether the caller may change this rule.")
+
+
+class AutomationRunOut(BaseModel):
+    id: uuid.UUID
+    rule_id: uuid.UUID
+    trigger: str
+    status: Literal["running", "succeeded", "skipped", "failed"]
+    target_type: str | None
+    target_id: uuid.UUID | None
+    read_count: int
+    written_count: int
+    skipped: dict[str, int] = Field(
+        description=(
+            "Reason to count: confidentiality (above the external processing ceiling), "
+            "no_access, conditions, unchanged, duplicate, rejected_output, too_short, "
+            "budget, waiting_for_model, page_unavailable."
+        )
+    )
+    model_calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: Decimal | None
+    attempts: int
+    error: str | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class AutomationRunQueued(BaseModel):
+    rule_id: uuid.UUID
+    queued: bool = Field(description="False when a run of this rule is already waiting.")
+
+
+class AutomationDryRunRequest(BaseModel):
+    item_id: uuid.UUID | None = Field(
+        default=None, description="The item to try an item rule on; page rules ignore it."
+    )
+
+
+class AutomationDryRunFact(BaseModel):
+    statement: str
+    evidence_ids: list[uuid.UUID]
+
+
+class AutomationDryRunStatement(BaseModel):
+    text: str
+    source_ids: list[uuid.UUID]
+
+
+class AutomationDryRun(BaseModel):
+    """What the rule would do, without saving anything."""
+
+    action: str
+    status: Literal["would_write", "nothing_to_do", "skipped"]
+    skipped: dict[str, int]
+    summary: str | None = None
+    facts: list[AutomationDryRunFact] = Field(default_factory=list)
+    labels: list[str] = Field(default_factory=list)
+    recipient_ids: list[uuid.UUID] = Field(default_factory=list)
+    connection_inputs: dict[str, Any] | None = None
+    statements: list[AutomationDryRunStatement] = Field(default_factory=list)
+    model_calls: int = 0
+
+
+class AutomationOverviewRule(BaseModel):
+    id: uuid.UUID
+    name: str
+    project_id: uuid.UUID | None
+    action: str
+    trigger: str
+    state: RuleState
+    is_default: bool
+    last_run_at: datetime | None
+    last_status: str | None
+    failures_24h: int
+    runs_24h: int
+
+
+class AutomationOverview(BaseModel):
+    model_configured: bool
+    model_calls_24h: int
+    model_call_budget: int
+    cost_usd_24h: Decimal | None
+    rules: list[AutomationOverviewRule]
+
+
+class AutomationLivingBlockCreate(BaseModel):
+    instruction: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3)] = Field(
+        max_length=500, description="The question or instruction the block answers."
+    )
+    name: Name | None = Field(default=None, description="Defaults to the instruction.")
+    project_ids: list[uuid.UUID] = Field(default_factory=list)
+    trigger: RuleTrigger = Field(
+        default_factory=lambda: RuleScheduleTrigger(every="daily", time="07:00"),
+        description="A schedule, `memory_item` (when sources change) or `manual`.",
+    )
+
+
+class AutomationBlockSource(BaseModel):
+    """A cited item as the reader may see it: no title when restricted or removed."""
+
+    item_id: uuid.UUID
+    state: Literal["available", "restricted", "removed"]
+    title: str | None = None
+
+
+class AutomationLivingBlockOut(BaseModel):
+    rule_id: uuid.UUID
+    page_id: uuid.UUID
+    name: str
+    instruction: str | None
+    action: Literal["living_block", "digest"]
+    state: RuleState
+    generated_at: datetime | None
+    sources: list[AutomationBlockSource]

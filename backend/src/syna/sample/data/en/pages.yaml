@@ -1,0 +1,754 @@
+# Pages, in tree order: a parent comes before its children. In a body,
+# {{page:<key>}} mentions another page and {{cite:<key>}} cites a memory item.
+# "versions" are earlier states of the page, each kept as a named version.
+
+pages:
+  # --- General -------------------------------------------------------------
+  - key: welcome
+    project: general
+    by: admin
+    level: 0
+    title: Start here
+    body: |
+      # Welcome to the Larchwood workspace
+
+      This is where we write down what we know: plans, decisions, how-tos and what customers tell us. If you are new, read {{page:onboarding}} first, then come back here.
+
+      ## How it is organised
+
+      | Project | What lives there | Who can open it |
+      | --- | --- | --- |
+      | General | This page, onboarding, how we write | Everyone |
+      | Dispatch 3.0 launch | Plan, decisions, weekly updates, pricing | Everyone |
+      | Customer support | Handbook, runbooks, customer contracts | Everyone; support edits |
+      | Engineering | Runbooks, architecture, incident reviews | Everyone |
+      | People and operations | Pay, hiring, reviews | Maya and the people team only |
+
+      Besides pages, the workspace keeps what our tools send it: helpdesk tickets, the Dispatch repository, chat threads, meeting recordings, email threads and documents from the drive. Search finds all of it, and a page can cite any of it, so a statement always points to where it comes from. For example, the reason we added idempotency keys is in {{cite:fact-duplicates-cause}}.
+
+      ## Confidentiality levels
+
+      Every page and every item has a level, shown next to its title:
+
+      - **Public**: fine to share outside the company, like {{page:release-notes}}.
+      - **Internal**: the default for almost everything.
+      - **Restricted**: customer contracts, pricing before it is announced, incident details. For example {{page:contract-harbourline}}.
+      - **Confidential**: pay and personal matters, for example {{page:salary-bands}}.
+
+      You only see what your clearance allows. If a link above shows as restricted, that is expected: it is there, you just cannot open it. Ask Maya if you think you need access.
+
+      ## Where to start
+
+      - Launch status: {{page:launch-plan}} and the latest {{page:weekly-go-no-go}}.
+      - Something is broken: {{page:runbook-sync}} or {{page:escalation}}.
+      - Why we did something: {{page:decisions}}.
+  - key: onboarding
+    project: general
+    by: admin
+    title: Onboarding guide
+    body: |
+      # Onboarding guide
+
+      Welcome aboard. Your manager has a copy of this list too; go through it together on your first Friday.
+
+      Larchwood makes Dispatch, the app maintenance companies use to plan and track work orders. Technicians use the phone app on site, often without signal; planners use the board in the browser. Our customers range from a 12-person building services firm to Harbourline Facilities with 140 technicians.
+
+      ## Your first days
+
+      Start with {{page:first-week}}. Then read {{page:writing-guide}}, because most of what you need to know is written down somewhere and that page tells you where.
+
+      Before your first customer call, read the {{page:support-handbook}} even if you are not in support. Everybody takes a support shift once a quarter.
+
+      ## Who to ask
+
+      - Product and the launch: Daniel Okafor
+      - Engineering: Lena Brooks
+      - Customers and accounts: Priya Raman
+      - Support: Tomás Ferreira
+      - Contracts, pay and everything else: Maya Lindqvist
+
+      > Decisions are written down as decision records. Two of the last new joiners only found them in week three, so here they are: {{page:decisions}}.
+  - key: first-week
+    project: general
+    by: admin
+    parent: onboarding
+    title: Your first week
+    body: |
+      # Your first week
+
+      - [ ] Sign in to the workspace and set your profile picture
+      - [ ] Read {{page:welcome}} and {{page:writing-guide}}
+      - [ ] Watch the recording of the last Harbourline pilot review {{cite:transcript-pilot-review}}
+      - [ ] Install the technician app on your phone and complete a job in the demo account, once online and once in airplane mode
+      - [ ] Shadow a support shift with Tomás
+      - [ ] Have a coffee with someone from each team
+      - [ ] Write down one thing that confused you and add it to this page
+
+      ## Things people asked last time
+
+      **Where is the staging environment?** In the engineering handbook: {{page:engineering-handbook}}.
+
+      **Can I share a page with a customer?** Only if it is Public. Everything else stays inside.
+  - key: writing-guide
+    project: general
+    by: admin
+    title: How we write things down
+    body: |
+      # How we write things down
+
+      We are a small team spread over three cities. If something is only in someone's head or in a chat thread, it is lost the day that person is on holiday.
+
+      ## Pages or memory?
+
+      Write a **page** when people will come back to it: a plan, a runbook, a decision. Leave **notes** and imported items in the memory when they are a record of what happened: a call, a ticket, a thread. Pages cite the memory instead of copying it, so the source is one click away.
+
+      ## Decision records
+
+      One page per decision under {{page:decisions}}. Keep the same headings every time:
+
+      ```
+      # DR-NNN: <the decision, in one sentence>
+      Status: proposed | accepted | replaced by DR-MMM
+      Context: what forced a decision
+      Decision: what we do
+      Consequences: what gets easier, what gets harder
+      ```
+
+      ## Meeting notes
+
+      Recordings are imported automatically. Write a page only for what was decided and who does what; cite the recording for the rest.
+
+      ## Levels
+
+      Pick the level when you create the page. When in doubt, choose the higher one: lowering it later is easy, unsharing something is not.
+
+  # --- Dispatch 3.0 launch -------------------------------------------------
+  - key: launch-plan
+    project: launch
+    by: writer
+    title: Dispatch 3.0 launch plan
+    versions:
+      - label: First draft
+        body: |
+          # Dispatch 3.0 launch plan
+
+          Dispatch 3.0 brings offline mode to the technician app and a new planner board. Route suggestions are also in scope.
+
+          ## Dates
+
+          - Release candidate 1: after the Harbourline pilot
+          - General availability: four weeks after rc1
+
+          ## Open questions
+
+          - Do route suggestions go to everyone?
+          - Pricing for existing customers
+      - label: After the pilot review
+        body: |
+          # Dispatch 3.0 launch plan
+
+          Dispatch 3.0 brings offline mode to the technician app and a new planner board. Route suggestions stay in beta.
+
+          ## Dates
+
+          - Release candidate 2: once the duplicate fix is merged
+          - General availability: three weeks after rc2 reaches all pilot accounts
+
+          ## Open questions
+
+          - Pricing for existing customers
+          - Planner board performance for large accounts
+    body: |
+      # Dispatch 3.0 launch plan
+
+      Owner: Daniel Okafor. Status: on track for the go/no-go meeting.
+
+      ## What ships
+
+      - **Offline mode** for every account. Technicians work without signal and changes sync when the phone reconnects. See {{page:dr-offline}}.
+      - **New planner board** with drag and drop between technicians and days.
+      - **Sync status banner** in the technician app {{cite:gh-419}}.
+      - **Route suggestions** as a beta, off by default {{cite:fact-routes-beta}}. The reasons are in {{page:dr-routes}}.
+
+      ## Dates
+
+      | Milestone | When | Status |
+      | --- | --- | --- |
+      | Harbourline pilot | Six weeks | Done, see {{page:retro-pilot}} |
+      | Release candidate 2 | After the duplicate fix {{cite:gh-412}} | Done |
+      | Go/no-go | Thursday | Planned {{cite:chat-launch-date}} |
+      | General availability | The Tuesday after | Planned |
+
+      ## Go/no-go criteria
+
+      1. No duplicated jobs reported on rc2 or later.
+      2. Planner board loads in under 3 seconds for Harbourline, or the issue is listed in {{page:known-issues}}.
+      3. Support has the macros and the {{page:sales-faq}} has been reviewed by sales.
+
+      ## Customer rollout
+
+      Harbourline first, office buildings before hospital sites, as agreed on the call {{cite:note-harbourline-call}}. Pricing for existing customers is in {{page:pricing}}.
+
+      Everything left to do is in the {{page:launch-checklist}}.
+  - key: launch-checklist
+    project: launch
+    by: writer
+    parent: launch-plan
+    title: Launch checklist
+    body: |
+      # Launch checklist
+
+      ## Product
+
+      - [x] Duplicate fix merged and in rc2 {{cite:gh-412}}
+      - [x] Export link fix deployed {{cite:gh-423}}
+      - [ ] Planner board pagination {{cite:gh-430}}
+      - [ ] Release notes final, see {{page:release-notes}}
+
+      ## Customers
+
+      - [x] Harbourline rollout order agreed
+      - [ ] Brightwell told that single sign-on is not part of 3.0
+      - [ ] Kestrel told about photos offline, with a date if we have one
+
+      ## Sales and support
+
+      - [x] Support macros updated {{cite:file-support-macros}}
+      - [ ] {{page:sales-faq}} reviewed by Ruth
+      - [ ] Pricing frozen (Monday)
+
+      ## Apps
+
+      - [ ] Technician app submitted to both stores three days before general availability
+  - key: pricing
+    project: launch
+    by: writer
+    parent: launch-plan
+    level: 20
+    title: Pricing and packaging
+    body: |
+      # Pricing and packaging
+
+      Not to be shared outside Larchwood until general availability.
+
+      | Plan | Price per seat per month | Includes |
+      | --- | --- | --- |
+      | Standard | 19 EUR | Offline mode, planner board, exports |
+      | Pro | 29 EUR | Standard plus route suggestions (beta), SLA reports, single sign-on |
+
+      ## Existing customers
+
+      Existing customers keep their current price for 12 months after moving to 3.0. Accounts that already pay less than the new Standard keep their price until their renewal {{cite:fact-grandfathering}}. Finance estimates the first-year revenue impact at about 2% below plan {{cite:email-pricing-finance}}.
+
+      ## Open point
+
+      Brightwell asks for single sign-on {{cite:fact-brightwell-sso}}. It is in Pro; Ruth to decide whether we offer them Pro at the Standard price for the first year.
+  - key: sales-faq
+    project: launch
+    by: writer
+    parent: launch-plan
+    title: Launch FAQ for sales and success
+    body: |
+      # Launch FAQ for sales and success
+
+      **Does offline mode cost extra?**
+      No. It is in every plan.
+
+      **A customer had duplicated jobs during the pilot. Is that fixed?**
+      Yes, since rc2. If it happens again the technician's app is probably out of date {{cite:fact-old-app}}.
+
+      **Can route suggestions be switched on?**
+      Yes, on request, as a beta. Be honest that they do not take skills into account yet {{cite:gh-405}}.
+
+      **Can technicians attach photos offline?**
+      Not yet. Don't promise a date.
+
+      **What do existing customers pay?**
+      See {{page:pricing}}. Don't send the table to customers before general availability.
+  - key: release-notes
+    project: launch
+    by: writer
+    level: 0
+    title: "Release notes: Dispatch 3.0 (draft)"
+    body: |
+      # Dispatch 3.0
+
+      ## Work without signal
+
+      The technician app now works fully offline. Open jobs, update them, add notes and complete them in a basement or on a roof; everything is sent as soon as the phone reconnects. A banner shows how many changes are waiting.
+
+      ## A new planner board
+
+      Plan the week by dragging jobs between technicians and days. The board shows who is offline and when their last changes arrived.
+
+      ## Safer exports
+
+      Export download links now expire after 15 minutes and can only be opened by people signed in to your account.
+
+      ## Route suggestions (beta)
+
+      Dispatch can suggest a better order for a technician's jobs. The feature is off by default; ask us to switch it on for your account.
+
+      ## Known limitations
+
+      Photos can be attached only while the app is online.
+  - key: decisions
+    project: launch
+    by: writer
+    title: Decision records
+    body: |
+      # Decision records
+
+      Every decision that changes what we build or how we sell it. The format is in {{page:writing-guide}}.
+
+      | Record | Status |
+      | --- | --- |
+      | {{page:dr-offline}} | Accepted |
+      | {{page:dr-routes}} | Accepted |
+  - key: dr-offline
+    project: launch
+    by: writer
+    parent: decisions
+    title: "DR-007: Offline mode is on for every account"
+    body: |
+      # DR-007: Offline mode is on for every account
+
+      Status: accepted.
+
+      ## Context
+
+      Offline mode was built for the Harbourline pilot behind a switch. The pilot met its target {{cite:fact-pilot-sync}} once duplicated jobs were fixed {{cite:fact-duplicates-cause}}. Keeping two behaviours in the app doubles the testing for every release.
+
+      ## Decision
+
+      Offline mode is on for every account from 3.0. There is no switch to turn it off.
+
+      ## Consequences
+
+      - Every customer needs technicians on 3.0 or later; support checks app versions first {{cite:chat-support-rollout}}.
+      - Photos offline become the most visible gap {{cite:ticket-2310}}.
+  - key: dr-routes
+    project: launch
+    by: writer
+    parent: decisions
+    title: "DR-008: Route suggestions stay in beta"
+    body: |
+      # DR-008: Route suggestions stay in beta
+
+      Status: accepted.
+
+      ## Context
+
+      In the pilot only a third of technicians found route suggestions useful {{cite:file-pilot-survey}}. Planners switched them off for jobs that need a specific skill, because suggestions ignore skills {{cite:gh-405}}. Kestrel reported the same after trying them {{cite:ticket-2330}}.
+
+      > Nobody uses them. They don't know who is an electrician.
+      > (Rachel Moss, Harbourline, in the pilot review)
+
+      ## Decision
+
+      Route suggestions ship in 3.0 as a beta, off by default, on request only. Skills matching is planned after 3.0.
+
+      ## Consequences
+
+      Sales does not mention route suggestions in demos. Pro keeps them, see {{page:pricing}}.
+  - key: weekly
+    project: launch
+    by: writer
+    title: Weekly updates
+    body: |
+      # Weekly updates
+
+      Every Friday, five minutes to read. Newest first:
+
+      - {{page:weekly-go-no-go}}
+      - {{page:weekly-rc2}}
+  - key: weekly-rc2
+    project: launch
+    by: writer
+    parent: weekly
+    title: "Weekly update: rc2 in the field"
+    body: |
+      # Weekly update: rc2 in the field
+
+      **Status: on track.**
+
+      - rc2 reached every pilot account on Monday. Two duplicate reports since, both on phones still on 2.9 {{cite:ticket-2304}}.
+      - The sync banner is live {{cite:gh-419}} and Harbourline's planners noticed it straight away.
+      - Pricing proposal for existing customers is with finance.
+
+      **Risks:** Harbourline's managed devices update slowly. Tomás is following up with their IT.
+
+      **Next week:** decide pricing, start the release notes.
+  - key: weekly-go-no-go
+    project: launch
+    by: writer
+    parent: weekly
+    title: "Weekly update: go/no-go week"
+    body: |
+      # Weekly update: go/no-go week
+
+      **Status: on track, one risk.**
+
+      - Go/no-go is on Thursday {{cite:chat-launch-date}}.
+      - No duplicate reports on rc2 for three weeks.
+      - Export link fix deployed and customers informed; details are in the incident review (restricted).
+      - Harbourline is ready to renew if offline mode reaches all its technicians this quarter.
+
+      **Risk:** the planner board is still slow for large accounts {{cite:fact-planner-threshold}}. Jonas has a fix in review {{cite:gh-430}}. If it is not merged by Wednesday, it goes into {{page:known-issues}} and we launch anyway.
+  - key: retro-pilot
+    project: launch
+    by: writer
+    title: "Retrospective: Harbourline pilot"
+    body: |
+      # Retrospective: Harbourline pilot
+
+      Six weeks, 140 technicians, 6 planners. Plan and success criteria: {{cite:doc-pilot-plan}}. Recording of the review with the customer: {{cite:transcript-pilot-review}}.
+
+      ## What went well
+
+      - Offline sync met the target with room to spare {{cite:fact-pilot-sync}}.
+      - Technicians at underground sites stopped writing notes on paper.
+      - The weekly call with Rachel kept surprises small.
+
+      ## What did not
+
+      - Duplicated jobs in the first weeks. Planners cancelled about forty jobs by hand before the fix {{cite:ticket-2291}}.
+      - We found the duplicates through the customer, not through our own tests. Our test plan never kept a phone offline for more than a few seconds.
+      - Route suggestions were ignored {{cite:chat-routes-feedback}}.
+
+      ## What we change
+
+      - [x] Reconnect tests with long offline periods in the release checklist
+      - [x] Sync status visible to the technician
+      - [ ] Survey technicians in week two of every pilot, not only at the end
+  - key: launch-date-options
+    project: launch
+    by: writer
+    title: Launch date options (old)
+    trash: true
+    body: |
+      # Launch date options
+
+      Option A: four weeks after rc1. Option B: wait for the pilot review. Superseded by the launch plan.
+
+  # --- Customer support ----------------------------------------------------
+  - key: support-handbook
+    project: support
+    by: support
+    title: Support handbook
+    body: |
+      # Support handbook
+
+      How we answer customers. Coverage and response targets are in {{cite:doc-support-hours}}.
+
+      - {{page:triage}}: how to set the priority of a ticket
+      - {{page:escalation}}: when and how to call engineering
+      - {{page:credits}}: what we can offer when we got it wrong
+      - {{page:known-issues}}: what is broken right now and what to tell people
+
+      Ready-made answers are in the macros file {{cite:file-support-macros}}.
+
+      > Answer the question the customer asked, then the one they will ask next.
+  - key: triage
+    project: support
+    by: support
+    parent: support-handbook
+    title: Triage and priorities
+    body: |
+      # Triage and priorities
+
+      | Priority | When | Example |
+      | --- | --- | --- |
+      | Urgent | Data exposed, or nobody can work | Export link opened without login {{cite:ticket-2322}} |
+      | High | Many technicians blocked or wrong data | Duplicated jobs {{cite:ticket-2291}} |
+      | Normal | One feature does not work as expected | Photos offline {{cite:ticket-2310}} |
+      | Low | Questions, requests, billing | Bulk reassignment {{cite:ticket-2347}} |
+
+      Anything that might involve customer data being seen by the wrong people is **urgent**, even if only one person reported it. Call the on-call engineer and follow {{page:escalation}}.
+  - key: escalation
+    project: support
+    by: support
+    parent: support-handbook
+    title: Escalation runbook
+    versions:
+      - label: Before the export link incident
+        body: |
+          # Escalation runbook
+
+          1. Check the ticket has the account, the app version and the time it happened.
+          2. Post in #eng-dispatch with the ticket number.
+          3. If nobody answers within an hour, call the on-call engineer.
+    body: |
+      # Escalation runbook
+
+      ## Normal and high priority
+
+      1. Check the ticket has the account, the app version and the time it happened. For sync problems ask for the app version first {{cite:fact-old-app}}.
+      2. Post in #eng-dispatch with the ticket number.
+      3. If nobody answers within an hour during working hours, call the on-call engineer.
+
+      ## Urgent, and anything about data exposure
+
+      1. Call the on-call engineer immediately, whatever the time.
+      2. Tell Maya. She decides who informs the customer.
+      3. Don't write details of the exposure in the ticket: the customer can read the ticket. Keep them in the incident review.
+      4. Reply to the customer within the hour with what we know and when they will hear from us next.
+
+      The second part was added after the export link incident. Engineering's side of an outage is in {{page:runbook-sync}}.
+  - key: credits
+    project: support
+    by: support
+    parent: support-handbook
+    title: Credits and refunds
+    body: |
+      # Credits and refunds
+
+      Support can offer, without asking:
+
+      - a credit of up to one month for seats billed by mistake, like Brightwell's deactivated users {{cite:ticket-2334}};
+      - an extension of a trial by up to 30 days.
+
+      Anything else, including service credits for downtime, goes to Maya. Contract-specific credits are in the contract summaries, for example {{page:contract-harbourline}}.
+  - key: known-issues
+    project: support
+    by: support
+    parent: support-handbook
+    title: Known issues in the 3.0 release candidates
+    body: |
+      # Known issues in the 3.0 release candidates
+
+      ## Photos cannot be attached offline
+
+      The camera button is greyed out without signal {{cite:ticket-2310}}. Tell the customer to attach the photo from the job history once online. Do not promise a date.
+
+      ## SLA timer counts time on hold
+
+      The timer only stops when a job is closed {{cite:note-sla-timer}}. Customers whose contract excludes hold time, like Calder Valley Health {{cite:ticket-2341}}, need the workaround in the note.
+
+      ## Planner board slow for large accounts
+
+      Above about 500 open jobs {{cite:gh-427}}. Fix in progress.
+  - key: help-faq
+    project: support
+    by: support
+    level: 0
+    title: "Help centre: offline mode"
+    body: |
+      # Offline mode: questions and answers
+
+      **Do I need to do anything to work offline?**
+      No. Open the app before you lose signal and keep working as usual.
+
+      **How do I know my changes were sent?**
+      A banner at the top of the job list shows how many changes are waiting. It says "All changes synced" once they are sent.
+
+      **Can I take photos without signal?**
+      Not yet. Attach them from the job history when you are back online.
+
+      **What happens if I edit a job a planner also changed?**
+      Your notes are kept and the planner sees both versions.
+  - key: contract-harbourline
+    project: support
+    by: writer
+    level: 20
+    title: "Contract summary: Harbourline Facilities"
+    body: |
+      # Contract summary: Harbourline Facilities
+
+      | | |
+      | --- | --- |
+      | Customer since | Four years |
+      | Seats | 146 (140 technicians, 6 planners) |
+      | Plan | Legacy, moving to Pro at 3.0 |
+      | Renewal | End of the quarter |
+      | Service credits | 5% of the monthly fee per full hour of unavailability, capped at 30% |
+
+      ## Renewal
+
+      Procurement will renew for 24 months at the current price if offline mode is live for all technicians before the end of the quarter {{cite:fact-harbourline-renewal}}. Thread: {{cite:email-harbourline-renewal}}.
+
+      ## Things to know
+
+      - Hospital sites use devices managed by the hospital's IT; updates take about a week.
+      - Named contact for the hospital rollout: Tomás Ferreira.
+      - They were affected by the export link incident and were informed directly.
+  - key: support-review
+    project: support
+    by: support
+    title: "Support review: last month"
+    body: |
+      # Support review: last month
+
+      **Tickets:** 214 received, 198 solved. Median first response 52 minutes.
+
+      ## Themes
+
+      1. **Duplicated jobs**: gone since rc2, apart from old app versions {{cite:fact-old-app}}.
+      2. **Photos offline**: three customers asked. Waiting for review in the memory: {{cite:fact-photos-offline}}.
+      3. **SLA on hold**: one hospital customer, but it affects their monthly report {{cite:fact-sla-hold}}.
+
+      ## For product
+
+      - Bulk reassignment asked by Harbourline {{cite:ticket-2347}}.
+      - Single sign-on asked by Brightwell {{cite:note-brightwell-sso}}.
+
+  # --- Engineering ---------------------------------------------------------
+  - key: engineering-handbook
+    project: engineering
+    by: writer
+    title: Engineering handbook
+    body: |
+      # Engineering handbook
+
+      - {{page:architecture}}: how a change travels from the phone to the planner
+      - {{page:release-process}}: from pull request to the app stores
+      - {{page:runbook-sync}}: what to do when sync falls behind
+      - {{page:oncall}}: handover notes, newest first
+
+      Staging is at `staging.dispatch.larchwood.example`; ask Lena for an account. Our rules for customer data are in {{cite:doc-data-policy}}.
+  - key: architecture
+    project: engineering
+    by: writer
+    parent: engineering-handbook
+    title: "Architecture: offline sync"
+    body: |
+      # Architecture: offline sync
+
+      The diagram is on the whiteboard {{cite:board-sync}}.
+
+      The technician app keeps a queue of changes. When the phone reconnects, the queue is sent to the sync API in order. Each change carries an idempotency key generated when it was queued, so a retried request is answered with the stored result instead of being applied twice {{cite:gh-412}}.
+
+      ```
+      POST /sync/changes
+      Idempotency-Key: 7f3c9b2e-...
+      { "job": 88412, "op": "complete", "at": "..." }
+      ```
+
+      Keys are kept for 72 hours and scoped to the account. A phone offline for longer than that sends its queue as new changes, which is safe because the work order service rejects a second completion of the same job.
+
+      The planner board reads from the work order service. Large boards are slow today {{cite:gh-427}}.
+  - key: release-process
+    project: engineering
+    by: writer
+    parent: engineering-handbook
+    title: Release process
+    body: |
+      # Release process
+
+      1. Every pull request needs one review and green tests. Offline changes also need the reconnect test with a long offline period, added after the pilot.
+      2. Release candidates go to pilot accounts first, then to everyone a week later.
+      3. The mobile apps go to the stores three days before a server release that needs them.
+      4. The release checklist lives in the repository {{cite:gh-431}}.
+
+      ```
+      make release-candidate VERSION=3.0.0-rc3
+      make promote VERSION=3.0.0-rc3 TARGET=all
+      ```
+  - key: runbook-sync
+    project: engineering
+    by: writer
+    parent: engineering-handbook
+    title: "Runbook: sync falls behind"
+    versions:
+      - label: First version
+        body: |
+          # Runbook: sync falls behind
+
+          1. Check the queue depth on the sync dashboard.
+          2. Restart the sync workers.
+    body: |
+      # Runbook: sync falls behind
+
+      **Symptoms:** technicians see "changes waiting" for more than ten minutes, planners see stale jobs.
+
+      1. Check the queue depth on the sync dashboard. Normal is under 100.
+      2. Look for a failing deploy or a database alert first.
+      3. Restart the sync workers **one at a time**, waiting for the queue to drop under 100 before the next {{cite:note-sync-workers}}.
+      4. If the queue keeps growing, page Lena and tell support, who will follow {{page:escalation}}.
+
+      Retries from phones are harmless since idempotency keys {{cite:fact-duplicates-cause}}, but a mass restart makes every phone retry at once.
+  - key: oncall
+    project: engineering
+    by: writer
+    parent: engineering-handbook
+    title: On-call handover notes
+    body: |
+      # On-call handover notes
+
+      ## Jonas to Felix
+
+      - Quiet week. One sync backlog on Tuesday night during the database maintenance, cleared in 20 minutes.
+      - Watch the planner board latency for Harbourline on Monday mornings {{cite:gh-427}}.
+
+      ## Felix to Jonas
+
+      - Export link fix deployed, old links revoked {{cite:gh-423}}. Expect questions from customers who bookmarked exports.
+      - Nothing else open.
+  - key: incident-export-links
+    project: engineering
+    by: writer
+    level: 20
+    title: "Incident review: export links without login"
+    body: |
+      # Incident review: export links without login
+
+      Severity: high. Status: closed.
+
+      ## What happened
+
+      Work order exports were downloaded through signed links valid for seven days, and the download did not check who was signed in. A Harbourline supervisor forwarded an export to a subcontractor, who opened it without an account {{cite:ticket-2322}}. The export contained site addresses and key safe codes.
+
+      ## Timeline
+
+      | When | What |
+      | --- | --- |
+      | Day 0, 16:47 | Ticket from Harbourline, marked urgent |
+      | Day 0, 17:30 | Incident call {{cite:transcript-incident-call}} |
+      | Day 0, 21:40 | Fix ready {{cite:gh-423}} |
+      | Day 1, 08:05 | Fix deployed, 214 links revoked |
+      | Day 1, 11:00 | Access log review done |
+
+      ## Impact
+
+      Access logs show downloads from unknown addresses for three accounts: Harbourline, Kestrel Estates and one smaller customer. All three were informed by Maya the same day.
+
+      ## What we change
+
+      - [x] Links expire after 15 minutes and need a session {{cite:fact-export-links}}
+      - [x] Our policy already required this {{cite:doc-data-policy}}: security review added to the release checklist for anything that creates a link
+      - [ ] Same review for attachment links in the technician app
+
+  # --- People and operations (private project) -----------------------------
+  - key: salary-bands
+    project: people
+    by: admin
+    level: 30
+    title: Salary bands
+    body: |
+      # Salary bands
+
+      Gross yearly salary, before the annual review. Principles: {{cite:doc-comp-philosophy}}.
+
+      | Role | Level 1 | Level 2 | Level 3 |
+      | --- | --- | --- | --- |
+      | Software engineer | 48,000 to 56,000 | 58,000 to 70,000 | 72,000 to 86,000 |
+      | Product manager | 52,000 to 60,000 | 62,000 to 74,000 | 76,000 to 90,000 |
+      | Support specialist | 34,000 to 40,000 | 41,000 to 48,000 | 49,000 to 56,000 |
+      | Customer success manager | 42,000 to 50,000 | 51,000 to 60,000 | 61,000 to 70,000 |
+
+      Budget for this year's review: {{cite:note-salary-review}}.
+  - key: hiring-plan
+    project: people
+    by: admin
+    level: 20
+    title: Hiring plan for the next two quarters
+    body: |
+      # Hiring plan for the next two quarters
+
+      | Role | Team | When | Why |
+      | --- | --- | --- | --- |
+      | Mobile engineer | Engineering | Now | Photos offline and the next offline features |
+      | Support specialist | Support | After general availability | Hospital rollouts, longer coverage |
+      | Solutions engineer | Sales | Next quarter | Single sign-on and larger customers |
+
+      Budget is approved for the first two. The third depends on the Harbourline and Brightwell renewals.

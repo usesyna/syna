@@ -15,6 +15,7 @@ from syna_connector_sdk import (
     ItemUpsert,
     WebhookRejectedError,
     WebhookRequest,
+    WebhookResponse,
     hmac_sha256,
 )
 from syna_connector_sdk.testing import ConnectorTester
@@ -285,6 +286,12 @@ async def test_url_verification_is_accepted_when_signed_and_exposes_its_challeng
     assert url_verification_challenge(request) == "3eZbrw1aBm2rZgRN"
     assert url_verification_challenge(signed(event(new_message("1.0")))) is None
     assert url_verification_challenge(WebhookRequest(body=b"not json")) is None
+
+
+async def test_a_signed_url_verification_is_answered_with_its_challenge():
+    request = signed({"type": "url_verification", "challenge": "3eZbrw1aBm2rZgRN", "token": "x"})
+    result = await workspace().tester().webhook(request)
+    assert result.response == WebhookResponse(body="3eZbrw1aBm2rZgRN", content_type="text/plain")
 
 
 async def test_url_verification_is_not_answered_without_a_valid_signature():

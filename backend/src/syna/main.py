@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from syna import errors, openapi
 from syna.api import api_router
 from syna.config import get_settings
+from syna.cross_site import CrossSiteMiddleware
 from syna.crypto import verify_secret_key
 from syna.db import SessionLocal, engine
 from syna.events import RequestContextMiddleware
@@ -16,6 +17,7 @@ from syna.extensions import load_extensions, registry
 from syna.files import service as files_service
 from syna.instance.setup import announce_setup_token
 from syna.limits import MB, MULTIPART_ENVELOPE, BodySizeLimitMiddleware
+from syna.mcp import server as mcp_server
 
 API_PREFIX = "/api/v1"
 
@@ -56,7 +58,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "Cannot use the database: check that it is running, that SYNA_DATABASE_URL is "
             "right and that migrations are applied (`make migrate`)."
         ) from exc
-    yield
+    async with mcp_server.endpoint.running():
+        yield
     await engine.dispose()
 
 
@@ -82,9 +85,19 @@ def create_app() -> FastAPI:
             allow_headers=["*"],
         )
     errors.install(app)
+    app.add_middleware(
+        CrossSiteMiddleware, exempt_prefixes=(f"{API_PREFIX}/public/", f"{API_PREFIX}/hooks/")
+    )
     # Added last, so it runs first: nothing reads a body it refuses.
     app.add_middleware(BodySizeLimitMiddleware, route_limits=BODY_LIMITS)
     app.include_router(api_router, prefix=API_PREFIX)
+    # The MCP server, outside the versioned API: agents connect to <public URL>/mcp.
+    app.add_route(
+        mcp_server.PATH,
+        mcp_server.endpoint,
+        methods=["GET", "POST", "DELETE"],
+        include_in_schema=False,
+    )
     load_extensions()
     for router in registry.routers:
         app.include_router(router, prefix=API_PREFIX)

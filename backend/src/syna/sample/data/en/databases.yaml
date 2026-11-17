@@ -1,0 +1,60 @@
+# Databases of the sample company. Rows give their values by property name; a person
+# is a persona, a date is a number of days ago.
+
+databases:
+  - key: pilot-feedback
+    project: launch
+    parent: launch-plan
+    by: writer
+    title: Pilot feedback tracker
+    description: Everything the pilot customers told us about Dispatch 3.0, and what we did about it.
+    properties:
+      - {name: Area, type: select, options: [Offline mode, Planner board, Route suggestions, Exports, Technician app]}
+      - {name: Customer, type: select, options: [Harbourline, Brightwell, Kestrel]}
+      - name: Status
+        type: status
+        options:
+          - {name: Not started, group: to_do}
+          - {name: In progress, group: in_progress}
+          - {name: Done, group: complete}
+      - {name: Owner, type: person}
+      - {name: Reported, type: date}
+      - {name: Customer told, type: checkbox}
+      - {name: Technicians affected, type: number}
+    views:
+      - {name: By status, layout: board, group_by: Status}
+    rows:
+      - title: Same job appears twice after reconnecting
+        values: {Area: Offline mode, Customer: Harbourline, Status: Done, Owner: writer, Reported: 53, Customer told: true, Technicians affected: 14}
+        body: |
+          Harbourline reported it on the second day of the pilot: technicians who worked in basements saw the same follow-up job twice once their phone was back online.
+          The cause was a retry without an idempotency key in the technician app. The fix shipped in rc2 and Harbourline confirmed that no duplicate appeared since.
+          If a customer reports it again, check the app version first: phones still on 2.9 keep the old behaviour.
+      - title: Planner board is slow with many open jobs
+        values: {Area: Planner board, Customer: Harbourline, Status: In progress, Owner: writer, Reported: 30, Customer told: true, Technicians affected: 60}
+      - title: Route suggestions ignore technician skills
+        values: {Area: Route suggestions, Customer: Harbourline, Status: Not started, Owner: writer, Reported: 33, Customer told: true, Technicians affected: 22}
+      - title: Photos cannot be attached offline
+        values: {Area: Technician app, Customer: Kestrel, Status: Not started, Owner: support, Reported: 21, Customer told: false, Technicians affected: 35}
+      - title: Export link opened without signing in
+        values: {Area: Exports, Customer: Harbourline, Status: Done, Owner: support, Reported: 26, Customer told: true, Technicians affected: 0}
+      - title: Wants to see how many changes are still waiting to sync
+        values: {Area: Offline mode, Customer: Harbourline, Status: Done, Owner: writer, Reported: 44, Customer told: true, Technicians affected: 14}
+      - title: Suggestion card does not explain the proposed order
+        values: {Area: Route suggestions, Customer: Harbourline, Status: Not started, Owner: writer, Reported: 33, Customer told: false, Technicians affected: 22}
+      - title: Drag and drop between days loses the time slot
+        values: {Area: Planner board, Customer: Brightwell, Status: In progress, Owner: writer, Reported: 12, Customer told: false, Technicians affected: 0}
+      - title: Offline mode drains the battery on older phones
+        values: {Area: Offline mode, Customer: Kestrel, Status: In progress, Owner: support, Reported: 9, Customer told: true, Technicians affected: 8}
+      - title: SLA timer keeps running while a job is on hold
+        values: {Area: Technician app, Customer: Brightwell, Status: Not started, Owner: support, Reported: 15, Customer told: true, Technicians affected: 0}
+      - title: Export of closed jobs misses the technician's notes
+        values: {Area: Exports, Customer: Kestrel, Status: Done, Owner: support, Reported: 18, Customer told: true, Technicians affected: 0}
+      - title: Planners want to filter the board by region
+        values: {Area: Planner board, Customer: Brightwell, Status: Not started, Owner: writer, Reported: 7, Customer told: false, Technicians affected: 0}
+      - title: Sync banner stays visible after everything is sent
+        values: {Area: Offline mode, Customer: Kestrel, Status: Done, Owner: writer, Reported: 5, Customer told: true, Technicians affected: 6}
+      # Commercial terms: above what customer success can read.
+      - title: Two more regions if planners get single sign-on
+        level: 20
+        values: {Area: Planner board, Customer: Brightwell, Status: Not started, Owner: admin, Reported: 11, Customer told: false, Technicians affected: 120}
