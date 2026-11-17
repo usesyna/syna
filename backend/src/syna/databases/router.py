@@ -11,6 +11,7 @@ from syna.auth.principal import PrincipalDep
 from syna.databases import csvio, formula, rows, service, views
 from syna.databases.access import (
     DatabaseAccess,
+    Reader,
     RowAccess,
     get_database,
     get_row,
@@ -113,8 +114,13 @@ def _view(view: DatabaseView) -> DatabaseViewOut:
     return DatabaseViewOut.model_validate(view, from_attributes=True)
 
 
-def _template(template: DatabaseTemplate) -> DatabaseTemplateOut:
-    return DatabaseTemplateOut.model_validate(template, from_attributes=True)
+async def _template(
+    session: SessionDep, principal: Principal, schema: Schema, template: DatabaseTemplate
+) -> DatabaseTemplateOut:
+    """A template as the caller may see it: links they cannot read are left out."""
+    out = DatabaseTemplateOut.model_validate(template, from_attributes=True)
+    out.values = await rows.visible_values(session, Reader(principal), schema, template.values)
+    return out
 
 
 async def _database_out(
@@ -136,7 +142,10 @@ async def _database_out(
         deleted_properties=[_property(prop) for prop in schema.all if prop.deleted_at],
         schema_version=found.database.schema_version,
         views=[_view(view) for view in await views.list_views(session, page.id)],
-        templates=[_template(t) for t in await rows.list_templates(session, page.id)],
+        templates=[
+            await _template(session, principal, schema, t)
+            for t in await rows.list_templates(session, page.id)
+        ],
         role=found.access.role,
         breadcrumbs=await pages.breadcrumbs(session, principal, page),
         created_at=page.created_at,
@@ -617,9 +626,13 @@ async def _template_and_database(
 
 @router.get("/databases/{database_id}/templates")
 async def list_database_templates(
-    found: ReadableDatabase, session: SessionDep
+    found: ReadableDatabase, principal: PrincipalDep, session: SessionDep
 ) -> list[DatabaseTemplateOut]:
-    return [_template(template) for template in await rows.list_templates(session, found.id)]
+    schema = Schema(found.database.properties)
+    return [
+        await _template(session, principal, schema, template)
+        for template in await rows.list_templates(session, found.id)
+    ]
 
 
 @router.post("/databases/{database_id}/templates", status_code=status.HTTP_201_CREATED)
@@ -631,7 +644,7 @@ async def create_database_template(
 ) -> DatabaseTemplateOut:
     template = await rows.save_template(session, principal, found, None, payload.model_dump())
     await session.commit()
-    return _template(template)
+    return await _template(session, principal, Schema(found.database.properties), template)
 
 
 @router.patch("/database-templates/{template_id}")
@@ -647,7 +660,7 @@ async def update_database_template(
     )
     await session.commit()
     await session.refresh(template)
-    return _template(template)
+    return await _template(session, principal, Schema(found.database.properties), template)
 
 
 @router.delete("/database-templates/{template_id}", status_code=status.HTTP_204_NO_CONTENT)
