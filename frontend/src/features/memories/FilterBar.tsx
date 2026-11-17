@@ -71,7 +71,7 @@ function FilterMenu({
             type="button"
             aria-label={t('filters.remove', { name: label })}
             onClick={() => onChange(undefined)}
-            className="grid h-6 w-5.5 cursor-pointer place-items-center rounded-r-sm border-l border-surface/60 bg-secondary-soft text-secondary-text transition-colors duration-(--duration-fast) hover:bg-secondary hover:text-on-secondary"
+            className="grid h-(--control-sm) w-6 cursor-pointer place-items-center rounded-r-sm bg-secondary-soft text-secondary-text shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-secondary-text)_28%,transparent)] transition-colors duration-(--duration-fast) ease-out hover:bg-secondary hover:text-on-secondary"
           >
             <X aria-hidden className={iconXs} />
           </button>
