@@ -23,7 +23,9 @@
     "nameHelpPersonal": "Lo vedi solo tu. Finché coincide con il tuo nome, compare come “Personale”.",
     "nameRequired": "Dai un nome allo spazio di lavoro.",
     "save": "Salva",
-    "saved": "Spazio di lavoro rinominato in “{{name}}”"
+    "saved": "Spazio di lavoro rinominato in “{{name}}”",
+    "securityTitle": "Sicurezza",
+    "securityLead": "Le regole con cui le persone accedono a questo spazio di lavoro."
   },
   "projects": {
     "title": "Progetti",
@@ -311,5 +313,19 @@
     "embeddings": "Prepara di nuovo tutto anche per la ricerca per significato (usa il modello di embedding, che può avere un costo)",
     "confirm": "Ricostruisci",
     "started": "Sto ricostruendo l'indice di ricerca"
+  },
+  "twoStep": {
+    "label": "Richiedi la verifica in due passaggi",
+    "effect": "I membri che non hanno attivato la verifica in due passaggi non possono aprire questo spazio di lavoro, e le loro sessioni e i loro token di accesso non lo raggiungono, finché non la attivano. Vedono una breve spiegazione e possono configurarla in circa un minuto. Chi accede con l'accesso unico la soddisfa già.",
+    "advice": "Avvisa prima il tuo team, così nessuno viene colto di sorpresa. Ruoli, livelli di accesso e contenuti restano esattamente come sono.",
+    "nowRequired": "La verifica in due passaggi ora è obbligatoria",
+    "nowOptional": "La verifica in due passaggi non è più obbligatoria",
+    "firstLabel": "Prima tocca a te.",
+    "first": "Devi avere la verifica in due passaggi attiva sul tuo account prima di poterla richiedere, altrimenti perderesti l'accesso a questo spazio di lavoro.",
+    "firstLink": "Attivala nel tuo account",
+    "confirmTitle": "Richiedere la verifica in due passaggi?",
+    "confirmBody": "Da ora, ogni membro senza verifica in due passaggi perde l'accesso a questo spazio di lavoro finché non la attiva. Questo vale anche per i suoi token di accesso.",
+    "confirmKeep": "Non viene eliminato nulla e nessun ruolo cambia. Puoi disattivarla in qualsiasi momento.",
+    "confirm": "Richiedila"
   }
 }

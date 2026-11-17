@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/Input'
 import { useCurrentWorkspace } from '@/features/shell/WorkspaceContext'
 import { useToast } from '@/lib/toast'
 import { SettingsPage } from './SettingsPage'
+import { TwoStepRequirement } from './TwoStepRequirement'
 
 export function GeneralPage() {
   const { t } = useTranslation('settings')
@@ -24,6 +25,15 @@ export function GeneralPage() {
     >
       {/* A new key per workspace starts the form from its current name. */}
       <NameForm key={workspace.id} />
+      {isPersonal ? null : (
+        <section aria-labelledby="security-title" className="mt-12 border-t border-border pt-8">
+          <h2 id="security-title" className="font-display text-xl font-semibold tracking-heading">
+            {t('general.securityTitle')}
+          </h2>
+          <p className="mt-1 mb-5 text-fg-muted">{t('general.securityLead')}</p>
+          <TwoStepRequirement />
+        </section>
+      )}
     </SettingsPage>
   )
 }
