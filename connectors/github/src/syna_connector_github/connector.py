@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import AsyncIterator
 from typing import Any, NamedTuple
@@ -37,7 +38,14 @@ from syna_connector_sdk import (
 
 from .actions import AddCommentInput, AddedComment, CreatedIssue, CreateIssueInput, commented
 from .config import GitHubConfig, GitHubSecrets
-from .files import PathFilter, describe_skipped, file_external_id, file_item, select_files
+from .files import (
+    PathFilter,
+    describe_skipped,
+    eligible_files,
+    file_external_id,
+    file_item,
+    select_files,
+)
 from .mapping import (
     Repository,
     comment_item,
@@ -49,6 +57,7 @@ from .mapping import (
     release_item,
     releases_scope,
     restricts,
+    revoke,
 )
 from .version import __version__
 from .webhook import is_imported, webhook_events
@@ -56,8 +65,9 @@ from .webhook import is_imported, webhook_events
 PER_PAGE = 100
 #: Files read between two checkpoints of a full sync.
 BATCH = 25
-#: GitHub lists at most 300 files in a comparison of two commits.
-COMPARE_PAGES = 3
+#: GitHub lists at most 300 files in a comparison of two commits, all on its first page:
+#: further pages only carry more commits. A list this long may be cut short.
+COMPARE_FILES = 300
 NO_TOKEN_LIMIT = (
     "Without an access token only public repositories can be read, and GitHub allows just 60 "
     "requests per hour. Add an access token in the connection secrets to raise the limit "
@@ -311,7 +321,13 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         self, ctx: GitHubContext, name: str, cursor: dict[str, Any]
     ) -> AsyncIterator[Event]:
         config = ctx.config
-        repository = Repository.from_api((await self._read(ctx, name)).json())
+        try:
+            found = await self._read(ctx, name)
+        except PermissionLostError:
+            async for event in self._revoke_unreadable(name, cursor):
+                yield event
+            raise
+        repository = Repository.from_api(found.json())
         state = dict(cursor["repositories"].get(name.lower(), {}))
         cursor["repositories"][name.lower()] = state
         # The name returned by GitHub is the current one, even after a rename.
@@ -321,11 +337,16 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
             async for event in self._forget(ctx, repository, state, cursor):
                 yield event
             return
-        if "skipped" in state or "forgetting" in state:
-            # The repository was left out while it was private and is importable again.
+        if "skipped" in state or "forgetting" in state or "revoked" in state:
+            # The repository was left out while it was private or unreadable, and is
+            # importable again.
             state.clear()
         restricted = restricts(config, repository)
         if bool(state.get("restricted")) != restricted:
+            if restricted and state:
+                # Stored openly until now: removed first, then imported again as restricted.
+                for event in revoke(repository.id):
+                    yield event
             # What was imported must be stored again with the new confidentiality.
             state.pop("issues", None)
             state.pop("comments", None)
@@ -336,7 +357,12 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
             else:
                 state.pop("restricted")
 
+        state["id"] = repository.id
         if config.issues or config.pull_requests:
+            if not state.get("scoped"):
+                # Issues stored before they had the repository as parent get it, once.
+                state.pop("issues", None)
+                state["scoped"] = True
             # This listing returns issues and pull requests alike.
             start = state.get("issues") or _start(config)
             async for records, since in self._changed(ctx, name, "/issues", start, state="all"):
@@ -411,7 +437,12 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         if "skipped" in state:
             return
         if state:
-            # Issues are deleted one by one, and their comments go with them.
+            # Everything goes at once, without reading GitHub.
+            for event in revoke(repository.id):
+                yield event
+        if state and not state.get("scoped"):
+            # Issues stored before they had the repository as parent are deleted one by one,
+            # and their comments go with them.
             async for records, since in self._changed(
                 ctx, repository.full_name, "/issues", state.get("forgetting"), state="all"
             ):
@@ -420,10 +451,24 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
                 if since:
                     state["forgetting"] = since
                 yield Checkpoint(cursor)
-            yield ItemDelete(files_scope(repository.id))
-            yield ItemDelete(releases_scope(repository.id))
         state.clear()
         state["skipped"] = True
+        yield Checkpoint(cursor)
+
+    async def _revoke_unreadable(self, name: str, cursor: dict[str, Any]) -> AsyncIterator[Event]:
+        """Remove what a repository left when it can no longer be read: it may be private now.
+
+        Nothing is asked from GitHub. The next sync that can read it imports it again.
+        """
+        known = cursor["repositories"].get(name.lower(), {})
+        if "id" not in known:
+            return
+        for event in revoke(known["id"]):
+            yield event
+        state = {"id": known["id"], "revoked": True}
+        if known.get("scoped"):
+            state["scoped"] = True
+        cursor["repositories"][name.lower()] = state
         yield Checkpoint(cursor)
 
     async def _pull_releases(
@@ -504,7 +549,7 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
             if changes is not None:
                 skipped: Counter[str] = Counter()
                 async for event in self._file_events(
-                    ctx, repository, head.branch, changes, restricted, skipped
+                    ctx, repository, head.branch, head.commit, changes, restricted, skipped
                 ):
                     yield event
                 files["head"] = head.commit
@@ -562,12 +607,33 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         ctx: GitHubContext,
         repository: Repository,
         branch: str,
+        commit: str,
         changes: list[dict[str, Any]],
         restricted: bool,
         skipped: Counter[str],
     ) -> AsyncIterator[ItemEvent]:
-        """Events for the files of a comparison: added, modified, removed and renamed."""
-        filter_ = PathFilter(ctx.config)
+        """Events for the files of a comparison: added, modified, removed and renamed.
+
+        What is imported is decided as in a full read: the tree of ``commit`` is listed and the
+        first files in path order are kept, up to the cap. A changed file is imported when it
+        is kept and deleted otherwise. An unchanged file is touched only when the changes may
+        have moved it across the cap: files added before it push it out, files removed before
+        it let it in. Only the files to import are downloaded.
+        """
+        config = ctx.config
+        filter_ = PathFilter(config)
+        found, _ = eligible_files(await self._blobs(ctx, repository, commit), config)
+        cap = config.max_files_per_repository
+        kept = {entry["path"]: entry for entry in found[:cap]}
+        added, removed = set(), set()
+        for change in changes:
+            if change["status"] != "removed":
+                added.add(change["filename"])
+            if change["status"] == "renamed":
+                removed.add(change["previous_filename"])
+            elif change["status"] not in ("added", "copied"):
+                removed.add(change["filename"])
+
         for change in changes:
             path = change["filename"]
             if change["status"] == "renamed" and filter_.classify(change["previous_filename"]):
@@ -576,15 +642,36 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
             if not kind:
                 continue
             item = None
-            if change["status"] != "removed":
+            if change["status"] != "removed" and path in kept:
                 item = await self._file_item(
-                    ctx, repository, branch, path, change["sha"], kind, restricted, skipped
+                    ctx, repository, branch, path, kept[path]["sha"], kind, restricted, skipped
                 )
             if item:
                 yield ItemUpsert(item)
             else:
-                # Removed, or no longer readable (grown too large, turned binary).
+                # Removed, beyond the cap, or no longer readable (too large, turned binary).
                 yield ItemDelete(file_external_id(repository, path))
+
+        removed_before = sorted(path for path in removed if filter_.classify(path))
+        changed = 0
+        for rank, entry in enumerate(found):
+            path = entry["path"]
+            if path in added:
+                changed += 1
+                continue
+            # Unchanged files before this one, the same before and after the changes. Its
+            # rank before was that, plus at most the changed files that came before it then.
+            unchanged = rank - changed
+            if unchanged >= cap:
+                break
+            kind = filter_.classify(path)
+            if rank >= cap:
+                yield ItemDelete(file_external_id(repository, path))
+            elif kind and unchanged + bisect_left(removed_before, path) >= cap:
+                item = await self._file_item(
+                    ctx, repository, branch, path, entry["sha"], kind, restricted, skipped
+                )
+                yield ItemUpsert(item) if item else ItemDelete(file_external_id(repository, path))
 
     async def _file_item(
         self,
@@ -670,24 +757,21 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
         That is the case when the base commit is gone, when the history was rewritten so that
         ``head`` does not descend from it, and when more files changed than GitHub lists.
         """
-        changes: list[dict[str, Any]] = []
-        for page in range(1, COMPARE_PAGES + 1):
-            response = await self._request(
-                ctx,
-                "GET",
-                f"/repos/{repository.full_name}/compare/{base}...{head}",
-                params={"per_page": PER_PAGE, "page": page},
-                allow=(404, 422),
-            )
-            if response.status_code != 200:
-                return None
-            comparison = response.json()
-            if comparison["status"] not in ("ahead", "identical"):
-                return None
-            changes += comparison.get("files", [])
-            if len(comparison.get("files", [])) < PER_PAGE:
-                return changes
-        return None
+        response = await self._request(
+            ctx,
+            "GET",
+            f"/repos/{repository.full_name}/compare/{base}...{head}",
+            allow=(404, 422),
+        )
+        if response.status_code != 200:
+            return None
+        comparison = response.json()
+        if comparison["status"] not in ("ahead", "identical"):
+            return None
+        changes = comparison.get("files", [])
+        if len(changes) >= COMPARE_FILES:
+            return None
+        return changes
 
     async def _push_events(self, ctx: GitHubContext, payload: dict[str, Any]) -> list[ItemEvent]:
         """Files changed by a push to the branch in use. The next sync fixes whatever is missed."""
@@ -710,7 +794,13 @@ class GitHubConnector(Connector[GitHubConfig, GitHubSecrets]):
             return [
                 event
                 async for event in self._file_events(
-                    ctx, repository, branch, changes, restricts(config, repository), Counter()
+                    ctx,
+                    repository,
+                    branch,
+                    payload["after"],
+                    changes,
+                    restricts(config, repository),
+                    Counter(),
                 )
             ]
         except ConnectorError as error:

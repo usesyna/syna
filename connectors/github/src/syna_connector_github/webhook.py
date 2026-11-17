@@ -9,14 +9,13 @@ from .mapping import (
     Repository,
     comment_external_id,
     comment_item,
-    files_scope,
     hides,
     issue_external_id,
     issue_item,
     release_external_id,
     release_item,
-    releases_scope,
     restricts,
+    revoke,
 )
 
 #: Events decided here. ``push`` needs the API to learn what changed, so the connector reads it.
@@ -92,15 +91,14 @@ def is_imported(config: GitHubConfig, repository: Repository) -> bool:
 def _repository_events(
     config: GitHubConfig, repository: Repository, action: str
 ) -> list[ItemEvent]:
-    """Files and releases leave at once when a repository is deleted or turns private.
+    """Everything the repository left goes at once when it is deleted or turns private.
 
-    The issues of the repository cannot be listed from here: the next sync removes them, or
-    stores them at the highest confidentiality level when the settings ask for that. What
-    comes back as private content is imported again by that sync, as the settings say.
-    A repository made public changes nothing until the next sync.
+    One delete per scope (issues and pull requests with their comments, files, releases)
+    removes it all without asking GitHub anything. Under ``restricted`` the next sync stores it
+    again as restricted. A repository made public changes nothing until the next sync.
     """
     if action == "deleted" or (
         action == "privatized" and config.private_repositories != "connection_level"
     ):
-        return [ItemDelete(files_scope(repository.id)), ItemDelete(releases_scope(repository.id))]
+        return list(revoke(repository.id))
     return []
