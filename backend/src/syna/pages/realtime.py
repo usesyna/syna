@@ -144,8 +144,9 @@ class _Denied(Exception):
 # What an ``authorize`` function raises to refuse a connection with a close code.
 Denied = _Denied
 
-# What a server-side write commits together with its change (see `RoomManager.write`).
-type Record = Callable[[AsyncSession], Awaitable[None]]
+# What a server-side write commits together with its change, given the transaction and
+# the version the change makes (see `RoomManager.write`).
+type Record = Callable[[AsyncSession, int], Awaitable[None]]
 
 
 class Connection:
@@ -584,7 +585,7 @@ class Room:
                 restored_from_id=restored_from_id,
             )
             if version is not None and record is not None:
-                await record(session)
+                await record(session, version)
             await session.commit()
         return version
 

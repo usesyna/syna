@@ -391,6 +391,48 @@ async def test_a_room_edit_is_audited_with_it_and_reported_once_stored(
         assert stored.endswith("Late")
 
 
+@pytest.mark.parametrize("kind", ["page", "whiteboard"])
+async def test_a_room_edit_whose_announcement_fails_is_still_reported_as_made(
+    api: Api, world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """The edit and its ``mcp.write`` entry are committed by the room before the other
+    processes are told: when telling them fails, the edit still happened, and the call
+    says so by id and version instead of answering that the server failed."""
+    from syna.pages import realtime
+
+    if kind == "page":
+        target = await _page(api, world, level_rank=0)
+        tool, arguments = "update_page", {"id": target["id"], "markdown": "Late", "mode": "append"}
+    else:
+        target = await board(world.editor, world.general, "Plans")
+        tool = "add_whiteboard_elements"
+        arguments = {
+            "whiteboard_id": target["id"],
+            "elements": [{"kind": "rectangle", "x": 0, "y": 0, "text": "Late"}],
+        }
+    _, created = await api.token(world.editor)
+
+    async def unreachable(target_id: uuid.UUID) -> None:
+        raise ConnectionError("the other processes cannot be told")
+
+    monkeypatch.setattr(realtime, "announce_stored", unreachable)
+    async with connect(created["token"]) as client:
+        await client.list_tools()
+        result = await ok(client, tool, **arguments)
+
+    assert result.data[kind]["id"] == target["id"]
+    assert result.data[kind]["version"] >= 1
+    audited = (
+        await db.scalars(
+            select(AuditEvent.target_id).where(
+                AuditEvent.action == "mcp.write",
+                AuditEvent.details["token_id"].astext == created["id"],
+            )
+        )
+    ).all()
+    assert audited == [target["id"]]
+
+
 @pytest.mark.parametrize("change", ["suspended", "revoked"])
 async def test_a_write_that_waited_and_merged_another_process_is_still_checked(
     api: Api,

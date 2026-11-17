@@ -22,7 +22,7 @@ from typing import Annotated, Any, Literal
 
 from pycrdt import Doc
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, permissions
@@ -407,7 +407,7 @@ async def _room_write(
     """
     recorded: list[bool] = []
 
-    async def record(session: AsyncSession) -> None:
+    async def record(session: AsyncSession, version: int) -> None:
         await _audit_entry(
             call,
             session,
@@ -418,6 +418,20 @@ async def _room_write(
         )
         recorded.append(True)
 
+        def committed(_: object) -> None:
+            # From the commit itself: telling the other processes comes after it, and
+            # failing there does not undo the change either.
+            label = target_type.replace("_", " ")
+            call.committed.append(
+                Outcome(
+                    {target_type: {"id": str(target_id), "version": version}},
+                    f"Changed the {label} {target_id} (now version {version}); "
+                    "nothing else of this call was applied.",
+                )
+            )
+
+        event.listen(session.sync_session, "after_commit", committed, once=True)
+
     version = await manager.write(
         target_id,
         change,
@@ -426,15 +440,6 @@ async def _room_write(
         authorize=lambda: still_authorized(call, writes=True),
         record=record,
     )
-    if recorded:
-        label = target_type.replace("_", " ")
-        call.committed.append(
-            Outcome(
-                {target_type: {"id": str(target_id), "version": version}},
-                f"Changed the {label} {target_id} (now version {version}); "
-                "nothing else of this call was applied.",
-            )
-        )
     return version, bool(recorded)
 
 

@@ -71,7 +71,7 @@ class WhiteboardRoom(Room):
                 editor_id=self.last_editor_id,
             )
             if version is not None and record is not None:
-                await record(session)
+                await record(session, version)
             await session.commit()
         return version
 
