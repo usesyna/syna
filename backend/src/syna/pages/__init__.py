@@ -11,6 +11,9 @@ What other domains may use:
   page with a version check.
 * ``syna.pages.document``: the layout of the Yjs document and the conversions
   to plain text and ProseMirror JSON.
+* ``syna.pages.markdown``: ``markdown_to_page_content`` (Markdown, optionally
+  with Obsidian wikilinks, to the ProseMirror JSON that
+  ``document.replace_content`` writes) and ``page_content_to_markdown``.
 
 Events (``syna.events``): ``page.create``, ``page.rename``, ``page.move``,
 ``page.change_level``, ``page.trash``, ``page.restore``, ``page.purge``,
