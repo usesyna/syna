@@ -14,6 +14,7 @@ import {
   useSourceName,
   useTypeName,
 } from '@/features/memories/marks'
+import { PageIcon } from '@/features/pages/PageIcon'
 import { cn } from '@/lib/cn'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import type { SearchHit } from './api'
@@ -138,7 +139,11 @@ function ResultRow({
         </Link>
       ) : null}
       <div className="pointer-events-none relative grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 px-4 py-3 sm:px-8">
-        <ItemIcon item={hit} className="mt-0.5 shrink-0" />
+        {hit.page_id && hit.icon ? (
+          <PageIcon kind="doc" icon={hit.icon} className="mt-0.5 shrink-0" />
+        ) : (
+          <ItemIcon item={hit} className="mt-0.5 shrink-0" />
+        )}
         <div className="min-w-0">
           <p
             aria-hidden
