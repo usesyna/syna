@@ -384,8 +384,9 @@ async def purge_expired(
 ) -> int:
     """Purge what has been in the trash longer than ``SYNA_TRASH_RETENTION_DAYS``.
 
-    For a scheduler: call it periodically and commit. At most ``limit`` trashed
-    items are purged per call; call again while it returns that many or more.
+    Run daily by the task ``memory.purge_trash``; the caller commits. At most
+    ``limit`` trashed items are purged per call; call again while it returns
+    that many or more.
     """
     cutoff = (now or datetime.now(UTC)) - timedelta(days=get_settings().trash_retention_days)
     expired = await session.scalars(

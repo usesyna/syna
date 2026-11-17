@@ -13,8 +13,8 @@ Public API
 * :mod:`syna.storage.service`: ``create_attachment`` (streams an upload into the
   store with the size limit, checks the level against the caller's clearance),
   ``get_visible`` / ``list_visible`` (through the access scope), ``trash``,
-  ``usage``. Trashed attachments are purged after 30 days by the
-  ``storage.purge_trash`` job.
+  ``usage``. Trashed attachments are purged after ``SYNA_TRASH_RETENTION_DAYS``
+  by the ``storage.purge_trash`` job.
 
 Uploads are limited to ``SYNA_UPLOAD_MAX_MB``. File names are sanitized for
 display and never used as paths: storage keys are generated.

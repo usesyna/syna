@@ -49,7 +49,8 @@ Trusted callers (no principal: the caller decided the audience):
   / ``remove_page_mirror(session, page_id, purge=False)``: the index mirror of a page.
 * ``set_summary(session, item_id, summary)``: store an automation's summary.
 * ``purge_item(session, item_id)`` / ``purge_expired(session, now=, limit=)``:
-  delete for good; the second is what a scheduler calls for the trash retention.
+  delete for good; the second is what the daily ``memory.purge_trash`` task calls
+  for the trash retention.
 * ``create_fact(session, None, origin=FactOrigin.AUTO, ...)``: a fact from an
   automation (see below).
 

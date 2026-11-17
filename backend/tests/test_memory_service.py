@@ -9,9 +9,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events
+from syna import events, jobs
 from syna.config import get_settings
-from syna.memory import access, service
+from syna.memory import access, service, tasks
 from syna.memory.access import ReferenceState
 from syna.memory.content import Author, Provenance, SourceItem
 from syna.memory.errors import ItemNotFound, RuleViolation
@@ -707,6 +707,26 @@ async def test_expired_trash_is_purged_and_recent_trash_is_kept(
     assert purged == 3
     assert set(await db.scalars(select(MemoryItem.id))) == {recent.id, live.id}
     assert await reload(db, fact) is None
+
+
+async def test_the_trash_is_purged_on_a_schedule(
+    db: AsyncSession, github: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tasks, "PURGE_BATCH", 2)
+    for external_id in ("one", "two", "three", "kept"):
+        await github.upsert(external_id)
+    for external_id in ("one", "two", "three"):
+        await service.delete_source_item(db, connection_id=github.id, external_id=external_id)
+    retention = timedelta(days=get_settings().trash_retention_days, minutes=1)
+    await db.execute(update(MemoryItem).values(trashed_at=MemoryItem.trashed_at - retention))
+    await db.commit()
+
+    # In batches, each committed, until nothing expired is left.
+    await tasks.purge_trash.func()
+
+    assert set(await github.items(trashed=None)) == {"kept"}
+    jobs.load_tasks()
+    assert ("memory.purge_trash", "") in jobs.app.periodic_registry.periodic_tasks
 
 
 async def test_removing_a_connection_can_purge_what_it_imported(

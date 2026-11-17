@@ -12,10 +12,11 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from syna import events
+from syna import events, jobs
+from syna.config import get_settings
 from syna.events import Event
 from syna.extensions import registry
-from syna.pages import document, service
+from syna.pages import document, service, tasks
 from syna.pages.models import Page, PageRevision
 
 from .conftest import Actor, Api, World, wait_until_blocked
@@ -696,6 +697,30 @@ async def test_expired_trash_is_purged_by_the_scheduler_function(
     assert set((await db.scalars(select(Page.title))).all()) == {"Recent", "Kept"}
     assert {event.metadata["reason"] for event in received} == {"expired"}
     assert {event.workspace_id for event in received} == {uuid.UUID(world.acme)}
+
+
+async def test_the_trash_is_purged_on_a_schedule_after_the_retention_of_the_instance(
+    world: World, db: AsyncSession
+) -> None:
+    old = await create(world.editor, world.general, "Old")
+    await world.editor.client.delete(f"/pages/{old['id']}")
+    retention = timedelta(days=get_settings().trash_retention_days)
+    trash = (await world.editor.client.get(f"/projects/{world.general}/trash")).json()
+    assert (
+        datetime.fromisoformat(trash[0]["purge_at"])
+        - datetime.fromisoformat(trash[0]["trashed_at"])
+        == retention
+    )
+
+    await tasks.purge_trash.func()
+    assert (await db.scalars(select(Page.title))).all() == ["Old"]
+    await db.execute(update(Page).values(trashed_at=Page.trashed_at - retention))
+    await db.commit()
+    await tasks.purge_trash.func()
+
+    assert (await db.scalars(select(Page.title))).all() == []
+    jobs.load_tasks()
+    assert ("pages.purge_trash", "") in jobs.app.periodic_registry.periodic_tasks
 
 
 # --- Content over HTTP ------------------------------------------------------

@@ -21,7 +21,7 @@ from syna.storage.models import Attachment
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Project
 
-TRASH_RETENTION = timedelta(days=30)
+TRASH_RETENTION = timedelta(days=get_settings().trash_retention_days)
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
 
 _CONTENT_TYPE = re.compile(r"[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*")

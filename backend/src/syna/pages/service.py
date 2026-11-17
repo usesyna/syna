@@ -22,6 +22,7 @@ from sqlalchemy.orm import aliased, undefer
 
 from syna import events, permissions
 from syna.auth.models import User
+from syna.config import get_settings
 from syna.pages.models import Page, PageKind, PageRevision, PageRevisionKind
 from syna.pages.schemas import (
     PageAudienceMember,
@@ -37,7 +38,7 @@ from syna.workspaces.models import Project, Role
 from syna.workspaces.service import ensure_level_exists
 
 # How long a page stays in the trash before `purge_expired_trash` deletes it.
-TRASH_RETENTION = timedelta(days=30)
+TRASH_RETENTION = timedelta(days=get_settings().trash_retention_days)
 # While a page is edited, the state it had is kept as a revision at most this often.
 AUTO_REVISION_INTERVAL = timedelta(minutes=10)
 
@@ -742,7 +743,8 @@ async def purge_page(session: AsyncSession, found: PageAccess) -> list[uuid.UUID
 async def purge_expired_trash(session: AsyncSession, *, now: datetime | None = None) -> int:
     """Delete for good the pages trashed more than `TRASH_RETENTION` ago.
 
-    For a scheduler: the caller commits. Returns the number of pages deleted.
+    Run daily by the task ``pages.purge_trash``; the caller commits. Returns the
+    number of pages deleted.
     """
     cutoff = (now or datetime.now(UTC)) - TRASH_RETENTION
     rows = (

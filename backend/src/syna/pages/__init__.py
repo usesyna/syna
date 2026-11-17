@@ -5,7 +5,8 @@ What other domains may use:
 * ``syna.pages.service``: :func:`~syna.pages.service.visible_pages` (pages a
   principal can read, as a ``Select`` to compose), ``get_page`` (one page with
   the caller's access, or 404), ``breadcrumbs`` and
-  :func:`~syna.pages.service.purge_expired_trash` (for a scheduler).
+  :func:`~syna.pages.service.purge_expired_trash` (run daily by the
+  ``pages.purge_trash`` task).
 * ``syna.pages.realtime.rooms``: ``flush(page_id)`` stores the pending edits of
   a page that is being edited, ``update_text`` replaces the content of a doc
   page with a version check.
