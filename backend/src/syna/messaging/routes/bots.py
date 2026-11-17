@@ -198,11 +198,12 @@ async def list_conversation_bots(access: ConversationDep, session: SessionDep) -
 
 @router.put("/conversations/{conversation_id}/bots/{bot_id}", responses=responses(403, 404, 409))
 async def add_conversation_bot(
-    bot_id: uuid.UUID, access: ConversationDep, session: SessionDep
+    bot_id: uuid.UUID, access: ConversationDep, principal: PrincipalDep, session: SessionDep
 ) -> BotProfile:
     """Add a bot of the workspace: managers of a channel (and admins who read it), or a
-    participant of a direct conversation. The bot then reads the whole history."""
-    bot = await bots.add_to_conversation(session, access, bot_id)
+    participant of a direct conversation. The bot then reads the whole history. In a private
+    channel or a direct conversation it takes a browser session."""
+    bot = await bots.add_to_conversation(session, principal, access, bot_id)
     await session.commit()
     return bots.profile(bot)
 

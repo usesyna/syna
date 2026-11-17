@@ -435,11 +435,16 @@ async def list_in_conversation(session: AsyncSession, conversation: Conversation
 
 
 async def add_to_conversation(
-    session: AsyncSession, access: ConversationAccess, bot_id: uuid.UUID
+    session: AsyncSession, principal: Principal, access: ConversationAccess, bot_id: uuid.UUID
 ) -> Bot:
-    """Add a bot of the workspace to the conversation. Adding it twice changes nothing."""
+    """Add a bot of the workspace to the conversation. Adding it twice changes nothing.
+
+    Opening a private audience to it is a grant: a browser session only, as for a member.
+    """
     conversation = access.conversation
     _require_can_add(access)
+    if conversation.is_private:
+        permissions.ensure_browser_session(principal)
     if conversation.archived_at is not None:
         raise ApiError(
             status.HTTP_409_CONFLICT, "conversation.archived", "This conversation is archived"

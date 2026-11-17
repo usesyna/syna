@@ -18,7 +18,7 @@ from syna.permissions import Principal
 
 from .bot_support import add_bot, bot_token, install_bot
 from .conftest import Actor, Api, World
-from .messaging import create_channel, post
+from .messaging import add_member, create_channel, open_direct, post
 from .search_support import note
 from .test_guests import invite_guest
 from .test_messaging_assistant import ASK, answer_all
@@ -177,3 +177,32 @@ async def test_no_memory_text_reaches_a_channel_with_a_guest(
     assert SECRET not in replies[after["id"]]
     assert str(item_id) not in replies[after["id"]]
     assert replies[after["id"]] == assistant.REPLIES["not_covered"]
+
+
+async def test_tokens_add_no_bot_or_guest_to_a_private_audience(api: Api, world: World) -> None:
+    """Granting a private channel or a direct conversation to someone takes a browser
+    session, as adding a member does."""
+    private = await create_channel(
+        world.editor, world.general, "inner", is_private=True, level_rank=0
+    )
+    public = await create_channel(world.editor, world.general, "open", level_rank=0)
+    direct = await open_direct(world.editor, world.acme, world.viewer)
+    bot = await install_bot(world.admin, world.acme)
+    editor, _ = await api.token(world.editor, include_conversations=True)
+    for conversation in (private, direct):
+        refused = await editor.put(f"/conversations/{conversation['id']}/bots/{bot['id']}")
+        assert refused.json()["code"] == "auth.session_required", conversation["id"]
+    assert (await editor.put(f"/conversations/{public['id']}/bots/{bot['id']}")).is_success
+    assert (await add_bot(world.editor, private, bot)).status_code == 200
+
+    assert (await add_member(world.editor, private, world.admin)).status_code == 200
+    admin, _ = await api.token(world.admin, include_conversations=True)
+    body = {"emails": ["gina@partner.example.com"]}
+    refused = await admin.post(
+        f"/workspaces/{world.acme}/guests", json={**body, "conversation_ids": [private["id"]]}
+    )
+    assert refused.json()["code"] == "auth.session_required"
+    allowed = await admin.post(
+        f"/workspaces/{world.acme}/guests", json={**body, "conversation_ids": [public["id"]]}
+    )
+    assert allowed.status_code == 201, allowed.text

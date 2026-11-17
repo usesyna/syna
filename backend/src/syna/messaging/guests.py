@@ -197,6 +197,9 @@ async def invite_guests(
         access.user_id,
         manages=all(channel.can_manage for channel in channels),
     )
+    if any(channel.conversation.is_private for channel in channels):
+        # Opening a private channel to someone is a grant, as adding a member is.
+        permissions.ensure_browser_session(principal)
     highest = max(channel.conversation.level_rank or 0 for channel in channels)
     clearance = highest if payload.clearance_rank is None else payload.clearance_rank
     if clearance < highest:
