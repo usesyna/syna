@@ -7,7 +7,7 @@ Syna uses language models to answer questions, to run rules such as summaries an
 
 Syna works without any model: pages, imports, connections and full-text search keep working, and what needs a model says so. See [what leaves the instance](../concepts/what-leaves.md).
 
-All routes are under `/api/v1`, and all need the admin role of the workspace.
+In the app, all of this is **Settings**, **Models and usage**: the three models (**Answers model**, **Automations model** and **Search model**, the slots `chat`, `fast` and `embedding` below) with **Provider**, **Model**, **Base URL** and **API key**, a test button, the **External processing limit** and the **Usage** of the workspace. A warning at the top says what is missing while no model is set up. Every route below is under `/api/v1`, and all need the admin role of the workspace.
 
 ## Slots and providers
 
@@ -52,7 +52,7 @@ Changes to a slot are audited as `workspace.change_models`. The event says wheth
 
 ## The external processing ceiling
 
-The ceiling is the highest confidentiality level that may be sent to a model provider. It is the setting `external_processing_max_rank` in the workspace settings: the rank of an existing level, or null for no ceiling, which is the default.
+On screen it is the **External processing limit**, with **Content sent to model providers** set to "No limit" or "Up to" a level, and a sentence that says which levels stay on the server. The ceiling is the highest confidentiality level that may be sent to a model provider. It is the setting `external_processing_max_rank` in the workspace settings: the rank of an existing level, or null for no ceiling, which is the default.
 
 Content above the ceiling is never embedded, so search finds it by its words only. It is never put in a prompt: Ask Syna leaves it out and says that readable sources were left out without saying which. Rules skip it and record why. The ceiling holds whatever the endpoint is, hosted or local. Changing it, or the embedding model, makes Syna reconcile the vectors: those of content above the new ceiling are removed, and content now within it is embedded.
 
