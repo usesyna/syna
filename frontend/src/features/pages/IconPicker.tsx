@@ -109,7 +109,17 @@ export function IconPicker({ value, onChange, children, open, onOpenChange }: Ic
         <DialogPrimitive.Trigger asChild>{children}</DialogPrimitive.Trigger>
         <DialogPrimitive.Portal>
           <DialogPrimitive.Overlay className={veilClasses} />
-          <DialogPrimitive.Content aria-describedby={undefined} className={sheetClasses}>
+          <DialogPrimitive.Content
+            aria-describedby={undefined}
+            className={sheetClasses}
+            // No keyboard rising over the grid, and no action under the first tap: the sheet
+            // itself takes the focus.
+            onOpenAutoFocus={(event) => {
+              event.preventDefault()
+              const sheet = event.currentTarget as HTMLElement
+              sheet.focus()
+            }}
+          >
             <DialogPrimitive.Title className="sr-only">{t('icon.label')}</DialogPrimitive.Title>
             <ModalLayer>{body}</ModalLayer>
           </DialogPrimitive.Content>
