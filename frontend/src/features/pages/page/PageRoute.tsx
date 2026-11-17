@@ -295,11 +295,14 @@ function PageView({
       <TopBarSlot slot="actions">
         {trashed ? null : <ShareControl workspace={workspace} page={page} />}
         <CommentsButton />
-        <IconButton
-          label={t('versions.title')}
-          icon={<History aria-hidden />}
-          onClick={() => setVersionsOpen(true)}
-        />
+        {/* On a phone the history is in the menu: the title needs the room. */}
+        {phone ? null : (
+          <IconButton
+            label={t('versions.title')}
+            icon={<History aria-hidden />}
+            onClick={() => setVersionsOpen(true)}
+          />
+        )}
         {
           <DropdownMenu onOpenChange={() => setWidthFailed(false)}>
             <DropdownMenuTrigger asChild>
@@ -307,6 +310,14 @@ function PageView({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <ShowInGraphItem type="page" id={page.id} />
+              {phone && !canEdit ? (
+                <DropdownMenuItem
+                  icon={<History aria-hidden />}
+                  onSelect={() => setVersionsOpen(true)}
+                >
+                  {t('versions.title')}
+                </DropdownMenuItem>
+              ) : null}
               {canEdit ? (
                 <>
                   <DropdownMenuSeparator />

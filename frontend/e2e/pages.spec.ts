@@ -415,3 +415,23 @@ test('move a page under another one, with the keyboard dialog and by dragging', 
     tree.getByRole('button', { name: /(Expand|Collapse) Onboarding guide/ }),
   ).toHaveCount(0)
 })
+
+test('on a phone the title keeps its room in the top bar and the history moves to the menu', async () => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(pageUrl)
+  const bar = page.getByRole('banner')
+  const title = bar.locator('[aria-current="page"]')
+  await expect(title).toHaveText('Onboarding guide')
+  // The whole title shows, and the bell stays inside the screen.
+  await expect
+    .poll(() => title.evaluate((element) => element.scrollWidth <= element.clientWidth))
+    .toBe(true)
+  const bell = bar.getByRole('button', { name: /^Notifications/ })
+  await expect(bell).toBeVisible()
+  expect((await bell.boundingBox())!.x + (await bell.boundingBox())!.width).toBeLessThanOrEqual(390)
+  await expect(bar.getByRole('button', { name: 'Versions' })).toHaveCount(0)
+  await bar.getByRole('button', { name: 'Page actions' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Versions' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1280, height: 720 })
+})

@@ -9,6 +9,7 @@ import {
   Lightbulb,
   Link2,
   Paperclip,
+  Share2,
 } from 'lucide-react'
 import type { TFunction } from 'i18next'
 import { useState } from 'react'
@@ -81,10 +82,12 @@ export function ShareControl({ workspace, page }: { workspace: Workspace; page: 
           // What waits for a review, or a pause, may have changed since the page opened.
           void state.refetch()
         }}
-        className={cn(published && 'text-secondary-text')}
+        className={cn('max-sm:px-2', published && 'text-secondary-text')}
       >
+        {/* On a phone it is an icon: the title needs the room. */}
         {published ? <Globe aria-hidden className={iconSm} /> : null}
-        {published ? t('button.public') : t('button.share')}
+        {published ? null : <Share2 aria-hidden className={cn(iconSm, 'sm:hidden')} />}
+        <span className="max-sm:sr-only">{published ? t('button.public') : t('button.share')}</span>
       </Button>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-130 flex-col">
         <DialogHeader title={t('dialog.title')} />

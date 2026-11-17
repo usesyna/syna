@@ -104,8 +104,13 @@ export function TopBar({ breadcrumb, level, levelControl, presence, actions, bel
         ) : null}
       </nav>
 
-      {level ? <LevelBadge level={level} className="shrink-0" /> : null}
-      {levelControl}
+      {/* On a phone the level is its shield alone: the title is what says where you are. */}
+      {level || levelControl ? (
+        <div className="contents max-sm:[&_[data-level-label]]:sr-only">
+          {level ? <LevelBadge level={level} className="shrink-0" /> : null}
+          {levelControl}
+        </div>
+      ) : null}
 
       <div className="ml-auto flex shrink-0 items-center gap-2">
         {presence ? <div className="hidden sm:contents">{presence}</div> : null}
