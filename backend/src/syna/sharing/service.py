@@ -11,16 +11,21 @@ the workspace setting ``public_links`` for the caller's role in the project
 (``admins`` or ``editors``), with a clearance that covers the page. Workspace
 owners and admins can also list and revoke every link of the workspace.
 
-What is served is decided at every view from the current state, never copied
-(see ``syna.sharing.content``). On top of that, changes that would stop a page
-from being publishable are recorded on the link in their own transaction, so
-that undoing them does not publish again silently:
+A link stores what was confirmed: the shared page, the sub-pages and the files
+shown in the preview. What is served is decided at every view from the current
+state, and is never more than that (see ``syna.sharing.content``): a page
+created, moved or restored under the shared page, or a file added to one of its
+pages, stays private until someone who may publish previews and confirms the
+link again (``resume``). Edits to the content of confirmed pages are served at
+once. On top of that, changes that would stop a page from being publishable are
+recorded on the link in their own transaction, so that undoing them does not
+publish again silently:
 
 * the shared page raised above the confirmed level, trashed, or moved to
   another project: the link is suspended until someone resumes it with a new
   confirmation;
 * a sub-page raised above the shared page, or trashed: it is withdrawn from the
-  link (with its subtree) until the link is resumed;
+  link (with its subtree) until the link is confirmed again;
 * the workspace setting turned ``off``: every link of the workspace is suspended.
 
 A link also stops serving, without being suspended, when it expires, when the
@@ -215,6 +220,26 @@ async def _people(session: AsyncSession, *user_ids: uuid.UUID | None) -> dict:
     return {row.id: PublicLinkPerson(id=row.id, name=row.name) for row in rows}
 
 
+async def _pending(session: AsyncSession, link: PublicLink) -> tuple[int, int]:
+    """Sub-pages and files that qualify for the link now but were never confirmed."""
+    ceiling = await session.scalar(select(Page.level_rank).where(Page.id == link.page_id))
+    eligible = await _eligible(
+        session,
+        page_id=link.page_id,
+        workspace_id=link.workspace_id,
+        project_id=link.project_id,
+        ceiling=ceiling or 0,
+        include_subpages=link.include_subpages,
+    )
+    if eligible is None:
+        return 0, 0
+    served, _ = eligible
+    return (
+        len(served.page_ids - set(link.confirmed_page_ids)),
+        len(served.attachments - set(link.confirmed_attachment_ids)),
+    )
+
+
 async def link_info(session: AsyncSession, link: PublicLink, *, manager: bool) -> PublicLinkInfo:
     people = await _people(session, link.created_by_id, link.confirmed_by_id)
     token = None
@@ -223,9 +248,11 @@ async def link_info(session: AsyncSession, link: PublicLink, *, manager: bool) -
             token = crypto.decrypt(link.token_encrypted)
         except crypto.DecryptionError:
             token = None
+    current = await link_status(session, link)
+    pending = await _pending(session, link) if manager and current == "active" else None
     return PublicLinkInfo(
         id=link.id,
-        status=await link_status(session, link),
+        status=current,
         suspended_reason=link.suspended_reason,
         include_subpages=link.include_subpages,
         level_rank=link.level_rank,
@@ -238,6 +265,8 @@ async def link_info(session: AsyncSession, link: PublicLink, *, manager: bool) -
         view_count=link.view_count,
         token=token,
         url=url_of(token) if token else None,
+        pending_subpages=pending[0] if pending else None,
+        pending_attachments=pending[1] if pending else None,
     )
 
 
@@ -318,7 +347,8 @@ async def _publication(session: AsyncSession, link: PublicLink) -> Publication |
         project_id=link.project_id,
         ceiling=page.level_rank,
         include_subpages=link.include_subpages,
-        excluded=link.excluded_page_ids,
+        confirmed_pages=link.confirmed_page_ids,
+        confirmed_attachments=link.confirmed_attachment_ids,
     )
 
 
@@ -389,35 +419,59 @@ async def served_attachment(
 # --- Preview, create, change, revoke ---------------------------------------
 
 
-async def preview(
+async def _eligible(
     session: AsyncSession,
-    found: PageAccess,
     *,
+    page_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    project_id: uuid.UUID,
+    ceiling: int,
     include_subpages: bool,
-    excluded: list[uuid.UUID],
-) -> PublicLinkPreview:
-    """What a link on the page would make public now, computed as the public endpoints do."""
-    workspace = await ensure_can_publish(session, found)
-    page = found.page
+) -> tuple[Publication, dict[uuid.UUID, Any]] | None:
+    """Everything a link on the page could serve now, with its rendered pages."""
     served = await content.publication(
         session,
-        page_id=page.id,
-        project_id=page.project_id,
-        ceiling=page.level_rank,
+        page_id=page_id,
+        project_id=project_id,
+        ceiling=ceiling,
         include_subpages=include_subpages,
-        excluded=excluded,
     )
     if served is None:
-        raise not_found()
+        return None
     rendered = await content.render(
         session,
         served,
         served.page_ids,
         token="",
+        workspace_id=workspace_id,
+        project_id=project_id,
+        ceiling=ceiling,
+    )
+    return served, rendered
+
+
+async def preview(
+    session: AsyncSession,
+    found: PageAccess,
+    *,
+    include_subpages: bool,
+    link: PublicLink | None = None,
+) -> PublicLinkPreview:
+    """What confirming a link on the page would make public now, computed as the public
+    endpoints do; with the page's ``link``, also what it does not serve yet."""
+    workspace = await ensure_can_publish(session, found)
+    page = found.page
+    eligible = await _eligible(
+        session,
+        page_id=page.id,
         workspace_id=page.workspace_id,
         project_id=page.project_id,
         ceiling=page.level_rank,
+        include_subpages=include_subpages,
     )
+    if eligible is None:
+        raise not_found()
+    served, rendered = eligible
     counts = dict.fromkeys(content.PLACEHOLDERS, 0)
     for body in rendered.values():
         for name, count in content.placeholders(body).items():
@@ -432,7 +486,30 @@ async def preview(
         page_mentions=counts[content.MENTION_PLACEHOLDER],
         people=counts[content.PERSON_PLACEHOLDER],
         workspace_name_shown=workspace_settings.get_settings(workspace).public_links_show_workspace,
+        page_ids=[shared.id for shared in served.pages],
+        attachment_ids=sorted(served.attachments),
+        new_subpages=len(served.page_ids - set(link.confirmed_page_ids)) if link else None,
+        new_attachments=(
+            len(served.attachments - set(link.confirmed_attachment_ids)) if link else None
+        ),
     )
+
+
+def _confirmed_scope(
+    shown: PublicLinkPreview,
+    page_ids: list[uuid.UUID] | None,
+    attachment_ids: list[uuid.UUID] | None,
+) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
+    """What a confirmation publishes: the preview, narrowed to the ids the caller saw."""
+    pages = shown.page_ids
+    if page_ids is not None:
+        wanted = set(page_ids)
+        pages = [pages[0], *(page_id for page_id in pages[1:] if page_id in wanted)]
+    files = shown.attachment_ids
+    if attachment_ids is not None:
+        wanted = set(attachment_ids)
+        files = [file_id for file_id in files if file_id in wanted]
+    return pages, files
 
 
 def _ensure_confirmed(confirm: bool) -> None:
@@ -471,10 +548,13 @@ async def create_link(
     include_subpages: bool,
     expires_at: datetime | None,
     confirm: bool,
+    page_ids: list[uuid.UUID] | None = None,
+    attachment_ids: list[uuid.UUID] | None = None,
 ) -> tuple[PublicLink, PublicLinkPreview]:
     """Publish the page after an explicit confirmation of the preview."""
-    shown = await preview(session, found, include_subpages=include_subpages, excluded=[])
+    shown = await preview(session, found, include_subpages=include_subpages)
     _ensure_confirmed(confirm)
+    confirmed_pages, confirmed_files = _confirmed_scope(shown, page_ids, attachment_ids)
     _ensure_future(expires_at)
     if await live_link(session, found.page.id) is not None:
         raise _conflict("public_link.exists", "This page already has a public link")
@@ -486,7 +566,8 @@ async def create_link(
         project_id=page.project_id,
         level_rank=page.level_rank,
         include_subpages=include_subpages,
-        excluded_page_ids=[],
+        confirmed_page_ids=confirmed_pages,
+        confirmed_attachment_ids=confirmed_files,
         expires_at=expires_at,
         token_hash=hash_token(token),
         token_encrypted=crypto.encrypt(token),
@@ -509,8 +590,8 @@ async def create_link(
         level_rank=link.level_rank,
         include_subpages=include_subpages,
         expires_at=expires_at,
-        subpages=shown.subpages,
-        attachments=shown.attachments,
+        subpages=len(confirmed_pages) - 1,
+        attachments=len(confirmed_files),
     )
     return link, shown
 
@@ -523,12 +604,17 @@ async def update_link(
     *,
     resume: bool,
     confirm: bool,
+    page_ids: list[uuid.UUID] | None = None,
+    attachment_ids: list[uuid.UUID] | None = None,
 ) -> None:
-    """Change a link. Anything that shows more, resuming included, needs ``confirm``."""
+    """Change a link. Anything that shows more, resuming included, needs ``confirm``.
+
+    Resuming and turning sub-pages on confirm again what is published: the
+    pages and files of the preview, narrowed to ``page_ids`` and ``attachment_ids``.
+    """
     await ensure_can_publish(session, found)
-    widening = resume
-    if changes.get("include_subpages") and not link.include_subpages:
-        widening = True
+    reconfirm = resume or bool(changes.get("include_subpages") and not link.include_subpages)
+    widening = reconfirm
     if "expires_at" in changes:
         new = changes["expires_at"]
         _ensure_future(new)
@@ -536,6 +622,18 @@ async def update_link(
             widening = True
     if widening:
         _ensure_confirmed(confirm)
+    scope: dict[str, Any] = {}
+    if reconfirm:
+        shown = await preview(
+            session,
+            found,
+            include_subpages=changes.get("include_subpages", link.include_subpages),
+            link=link,
+        )
+        pages, files = _confirmed_scope(shown, page_ids, attachment_ids)
+        link.confirmed_page_ids = pages
+        link.confirmed_attachment_ids = files
+        scope = {"subpages": len(pages) - 1, "attachments": len(files)}
     before = {"include_subpages": link.include_subpages, "expires_at": link.expires_at}
     for name, value in changes.items():
         setattr(link, name, value)
@@ -545,7 +643,6 @@ async def update_link(
         link.suspended_reason = None
         link.project_id = page.project_id
         link.level_rank = page.level_rank
-        link.excluded_page_ids = []
         link.confirmed_by_id = found.access.user_id
         link.confirmed_at = _now()
     await session.flush()
@@ -555,9 +652,9 @@ async def update_link(
         if before[name] != value
     }
     if resume:
-        await _emit(session, "resume", link, level_rank=link.level_rank, changes=changed)
+        await _emit(session, "resume", link, level_rank=link.level_rank, changes=changed, **scope)
     elif changed:
-        await _emit(session, "update", link, changes=changed)
+        await _emit(session, "update", link, changes=changed, **scope)
 
 
 async def revoke(session: AsyncSession, link: PublicLink) -> None:
@@ -628,12 +725,14 @@ async def _suspend(session: AsyncSession, link: PublicLink, reason: SuspendReaso
 async def _withdraw(
     session: AsyncSession, link: PublicLink, page_ids: set[uuid.UUID], reason: str
 ) -> None:
-    added = sorted(page_ids - set(link.excluded_page_ids))
-    if not added:
+    withdrawn = sorted(page_ids & set(link.confirmed_page_ids))
+    if not withdrawn:
         return
-    link.excluded_page_ids = [*link.excluded_page_ids, *added]
+    link.confirmed_page_ids = [
+        page_id for page_id in link.confirmed_page_ids if page_id not in page_ids
+    ]
     await session.flush()
-    await _emit(session, "update", link, withdrawn_page_ids=added, reason=reason)
+    await _emit(session, "update", link, withdrawn_page_ids=withdrawn, reason=reason)
 
 
 def _subtree(root_id: uuid.UUID) -> CTE:

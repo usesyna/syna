@@ -5,10 +5,11 @@ a link is created and the public endpoints, so the preview always says exactly
 what is served.
 
 * The pages: the shared page, and with sub-pages its descendants that are not
-  in the trash, are in the same project, are not above the level of the shared
-  page as it is now, and were not withdrawn since the link was confirmed. A
-  sub-page is reached only through its parent, so a withdrawn page hides its
-  subtree.
+  in the trash, are in the same project and are not above the level of the
+  shared page as it is now. For a link, only those that were confirmed: a page
+  created or moved under the shared page later is not served until someone
+  confirms the link again. A sub-page is reached only through its parent, so a
+  page that is not served hides its subtree.
 * The content (:func:`sanitize`), from the stored JSON snapshot: memory
   citations become placeholders without an id; mentions of pages outside the
   link become placeholders; a mention of a person becomes the person's name
@@ -16,12 +17,14 @@ what is served.
   comment anchors are removed; attachments keep a link (through the token)
   only when they qualify, otherwise their address is emptied.
 * The attachments: those referenced by the pages above, in the trash of
-  nobody, in the same project and not above the level of the shared page.
+  nobody, in the same project and not above the level of the shared page; for
+  a link, only those that were confirmed. Any other file keeps its block with
+  an empty address, whatever the reason, so the reader cannot tell why.
 """
 
 import re
 import uuid
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -68,6 +71,8 @@ class Publication:
     # The root first, then the sub-pages in tree order.
     pages: list[SharedPage]
     attachments: set[uuid.UUID] = field(default_factory=set)
+    # The attachments confirmed for a link; None for a preview, which shows all.
+    confirmed_attachments: frozenset[uuid.UUID] | None = None
 
     @property
     def page_ids(self) -> set[uuid.UUID]:
@@ -200,13 +205,16 @@ async def publication(
     project_id: uuid.UUID,
     ceiling: int,
     include_subpages: bool,
-    excluded: list[uuid.UUID],
+    confirmed_pages: Collection[uuid.UUID] | None = None,
+    confirmed_attachments: Collection[uuid.UUID] | None = None,
 ) -> Publication | None:
     """The pages and attachments a link on ``page_id`` makes public now.
 
     ``ceiling`` is the highest level served: the current level of the shared
-    page, which must itself be within what was confirmed. None when the shared
-    page cannot be published at all (gone, trashed, elsewhere, above the ceiling).
+    page, which must itself be within what was confirmed. ``confirmed_pages``
+    and ``confirmed_attachments`` are what a link confirmed; None (for a
+    preview) means everything that qualifies now. None when the shared page
+    cannot be published at all (gone, trashed, elsewhere, above the ceiling).
     """
     columns = (Page.id, Page.parent_id, Page.title, Page.kind, Page.position)
     tree = (
@@ -222,8 +230,8 @@ async def publication(
     if include_subpages:
         child = aliased(Page)
         qualifies = [child.trashed_at.is_(None), child.level_rank <= ceiling]
-        if excluded:
-            qualifies.append(child.id.not_in(excluded))
+        if confirmed_pages is not None:
+            qualifies.append(child.id.in_(list(confirmed_pages)))
         tree = tree.union_all(
             select(child.id, child.parent_id)
             .join(tree, child.parent_id == tree.c.id)
@@ -247,7 +255,13 @@ async def publication(
         ordered.append(page)
         kids = sorted(children.get(page.id, []), key=lambda p: (p.position, str(p.id)))
         pending[:0] = kids
-    return Publication(root=shared[page_id], pages=ordered)
+    return Publication(
+        root=shared[page_id],
+        pages=ordered,
+        confirmed_attachments=(
+            frozenset(confirmed_attachments) if confirmed_attachments is not None else None
+        ),
+    )
 
 
 async def snapshots(
@@ -307,6 +321,8 @@ async def render(
     allowed = await qualifying_attachments(
         session, referenced, workspace_id=workspace_id, project_id=project_id, ceiling=ceiling
     )
+    if publication.confirmed_attachments is not None:
+        allowed &= publication.confirmed_attachments
     publication.attachments |= allowed
     names = await user_names(
         session, {i for snapshot, _ in stored.values() for i in mentioned_users(snapshot)}

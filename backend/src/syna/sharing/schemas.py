@@ -38,6 +38,16 @@ class PublicLinkInfo(BaseModel):
     token: str | None = Field(
         description="Only for people who can manage the link (who could create it now)."
     )
+    pending_subpages: int | None = Field(
+        description="Sub-pages that would qualify but are not public because nobody confirmed "
+        "them yet (created, moved or restored under the shared page after the confirmation). "
+        "Only for people who can manage the link, and only while it is active; else null."
+    )
+    pending_attachments: int | None = Field(
+        description="Files shown in the pages that are not public because nobody confirmed them "
+        "yet; same rule as `pending_subpages`. Confirm both with a preview, then "
+        "`PATCH` with `resume` and `confirm`."
+    )
     url: str | None = Field(description="The address to share; same rule as `token`.")
 
 
@@ -60,12 +70,12 @@ class PublicLinkPreviewRequest(BaseModel):
     include_subpages: bool = False
     resume: bool = Field(
         default=False,
-        description="Preview resuming the existing link: withdrawn sub-pages are counted again.",
+        description="Ignored: the preview always shows what confirming now would publish.",
     )
 
 
 class PublicLinkPreview(BaseModel):
-    """Exactly what would become public, as of now."""
+    """Exactly what would become public, as of now, if the caller confirmed it."""
 
     title: str
     level_rank: int
@@ -76,9 +86,36 @@ class PublicLinkPreview(BaseModel):
     page_mentions: int = Field(description="Mentions of pages outside the link, as placeholders.")
     people: int = Field(description="Mentions of people shown as a placeholder.")
     workspace_name_shown: bool
+    page_ids: list[uuid.UUID] = Field(
+        description="The pages confirming publishes, the shared page first: send them back "
+        "with the confirmation so that nothing else is published."
+    )
+    attachment_ids: list[uuid.UUID] = Field(
+        description="The files confirming makes downloadable; send them back the same way."
+    )
+    new_subpages: int | None = Field(
+        description="When the page already has a link: sub-pages of this preview that it does "
+        "not serve yet. Null without a link."
+    )
+    new_attachments: int | None = Field(
+        description="When the page already has a link: files of this preview that it does not "
+        "serve yet. Null without a link."
+    )
 
 
-class PublicLinkCreate(BaseModel):
+class _ConfirmedScope(BaseModel):
+    page_ids: list[uuid.UUID] | None = Field(
+        default=None,
+        description="The `page_ids` of the preview being confirmed: pages not in it stay "
+        "unpublished. Omitted: every page that qualifies at the time of the call.",
+    )
+    attachment_ids: list[uuid.UUID] | None = Field(
+        default=None,
+        description="The `attachment_ids` of the preview being confirmed; same rule.",
+    )
+
+
+class PublicLinkCreate(_ConfirmedScope):
     include_subpages: bool = False
     expires_at: AwareDatetime | None = None
     confirm: bool = Field(
@@ -87,14 +124,20 @@ class PublicLinkCreate(BaseModel):
     )
 
 
-class PublicLinkUpdate(BaseModel):
-    """Fields absent keep their value. A change that shows more needs ``confirm``."""
+class PublicLinkUpdate(_ConfirmedScope):
+    """Fields absent keep their value. A change that shows more needs ``confirm``.
+
+    Resuming and turning sub-pages on confirm again what is published: the pages
+    and files of the preview (``page_ids``, ``attachment_ids``), and nothing else.
+    """
 
     include_subpages: bool | None = None
     expires_at: AwareDatetime | None = None
     resume: bool = Field(
         default=False,
-        description="Serve a suspended link again, for the page as it is now (new confirmation).",
+        description="Confirm the link again for the page as it is now: a suspended link serves "
+        "again, pending sub-pages and files become public, and the caller becomes who "
+        "confirmed it. Needs `confirm`.",
     )
     confirm: bool = False
 

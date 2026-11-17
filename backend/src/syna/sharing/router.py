@@ -88,11 +88,12 @@ async def get_public_link(
 async def preview_public_link(
     payload: PublicLinkPreviewRequest, found: Publishable, session: SessionDep
 ) -> PublicLinkPreview:
-    """Exactly what a link would make public now: show it before creating or resuming."""
+    """Exactly what confirming a link would make public now: show it before creating,
+    resuming or turning sub-pages on, and send its ``page_ids`` and ``attachment_ids`` back
+    with the confirmation. With a link, also what it does not serve yet."""
     link = await service.live_link(session, found.page.id)
-    excluded = link.excluded_page_ids if link is not None and not payload.resume else []
     return await service.preview(
-        session, found, include_subpages=payload.include_subpages, excluded=excluded
+        session, found, include_subpages=payload.include_subpages, link=link
     )
 
 
@@ -118,6 +119,8 @@ async def create_public_link(
         include_subpages=payload.include_subpages,
         expires_at=payload.expires_at,
         confirm=payload.confirm,
+        page_ids=payload.page_ids,
+        attachment_ids=payload.attachment_ids,
     )
     await session.commit()
     return await _state(session, principal, found)
@@ -130,8 +133,8 @@ async def update_public_link(
     principal: SessionPrincipalDep,
     session: SessionDep,
 ) -> PublicLinkState:
-    """Change or resume the link. Including sub-pages, extending or removing the expiry and
-    resuming need ``confirm: true``."""
+    """Change or confirm again the link. Including sub-pages, extending or removing the expiry
+    and resuming need ``confirm: true``; resuming also publishes what is pending."""
     link = await service.live_link(session, found.page.id, lock=True)
     if link is None:
         raise service.not_found()
@@ -143,7 +146,14 @@ async def update_public_link(
     if changes.get("include_subpages", False) is None:
         del changes["include_subpages"]
     await service.update_link(
-        session, found, link, changes, resume=payload.resume, confirm=payload.confirm
+        session,
+        found,
+        link,
+        changes,
+        resume=payload.resume,
+        confirm=payload.confirm,
+        page_ids=payload.page_ids,
+        attachment_ids=payload.attachment_ids,
     )
     await session.commit()
     return await _state(session, principal, found)

@@ -28,9 +28,9 @@ class SuspendReason(enum.StrEnum):
 class PublicLink(UpdatedAtMixin, Base):
     """A page published with a link. At most one link per page is not revoked.
 
-    What was confirmed is stored (project, level, sub-pages); what is served is
-    computed at every view from the current state of the pages, and never goes
-    beyond what was confirmed.
+    What was confirmed is stored (project, level, the pages and the files shown
+    in the preview); what is served is computed at every view from the current
+    state of the pages, and never goes beyond what was confirmed.
     """
 
     __tablename__ = "public_links"
@@ -50,8 +50,12 @@ class PublicLink(UpdatedAtMixin, Base):
     project_id: Mapped[uuid.UUID] = mapped_column()
     level_rank: Mapped[int] = mapped_column(Integer)
     include_subpages: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
-    # Sub-pages that were raised, trashed or moved since: never served again until resumed.
-    excluded_page_ids: Mapped[list[uuid.UUID]] = mapped_column(
+    # The pages (the shared page and its sub-pages) and the files confirmed. A sub-page
+    # raised or trashed since leaves this list; nothing joins it until a new confirmation.
+    confirmed_page_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), server_default=text("'{}'")
+    )
+    confirmed_attachment_ids: Mapped[list[uuid.UUID]] = mapped_column(
         ARRAY(Uuid), server_default=text("'{}'")
     )
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -318,6 +318,11 @@ async def test_the_preview_says_exactly_what_the_public_reads(
         # The viewer's name is not written in the page; the editor's is.
         "people": 1,
         "workspace_name_shown": False,
+        "page_ids": [root["id"], child["id"], grandchild["id"]],
+        "attachment_ids": [shown],
+        # Only for a page that already has a link.
+        "new_subpages": None,
+        "new_attachments": None,
     }
     without = await preview(world.editor, root["id"])
     assert (without["subpages"], without["citations"], without["page_mentions"]) == (0, 1, 3)
@@ -431,22 +436,21 @@ async def test_sub_pages_follow_the_level_of_the_shared_page_at_view_time(
     root = await page(owner, world.general, "Root", level_rank=0)
     low = await page(owner, world.general, "Low", parent_id=root["id"], level_rank=0)
     mid = await page(owner, world.general, "Mid", parent_id=root["id"], level_rank=10)
+    extra = await page(owner, world.general, "Extra", parent_id=root["id"], level_rank=0)
     token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
 
     def titles(response: Response) -> list[str]:
         return [p["title"] for p in response.json()["pages"]]
 
-    assert titles(await read(anonymous, token)) == ["Root", "Low"]
+    assert titles(await read(anonymous, token)) == ["Root", "Low", "Extra"]
     # A sub-page raised above the shared page leaves the link at once...
     await level(owner, low["id"], 10)
-    assert titles(await read(anonymous, token)) == ["Root"]
+    assert titles(await read(anonymous, token)) == ["Root", "Extra"]
     await assert_gone(anonymous, token, f"/pages/{low['id']}")
     # ...and lowering it again does not publish it again.
     await level(owner, low["id"], 0)
-    assert titles(await read(anonymous, token)) == ["Root"]
-    # Nor does restoring a trashed sub-page.
-    extra = await page(owner, world.general, "Extra", parent_id=root["id"], level_rank=0)
     assert titles(await read(anonymous, token)) == ["Root", "Extra"]
+    # Nor does restoring a trashed sub-page.
     await owner.client.delete(f"/pages/{extra['id']}")
     await owner.client.post(f"/pages/{extra['id']}/restore")
     assert titles(await read(anonymous, token)) == ["Root"]
@@ -461,6 +465,88 @@ async def test_sub_pages_follow_the_level_of_the_shared_page_at_view_time(
     await change(world.editor, root["id"], resume=True, confirm=True)
     assert titles(await read(anonymous, token)) == ["Root", "Low", "Extra"]
     assert (await state(world.viewer, low["id"]))["published_via_page_id"] == root["id"]
+
+
+async def test_pages_and_files_added_after_publishing_wait_for_a_new_confirmation(
+    world: World, anonymous: AsyncClient
+) -> None:
+    await allow(world)
+    owner = world.owner
+    root = await page(owner, world.general, "Root", level_rank=0)
+    child = await page(owner, world.general, "Child", parent_id=root["id"], level_rank=0)
+    shown = await upload(owner, world.general, 0, "shown.png")
+    await store(root["id"], paragraph(t("Version one")), image(attachment_url(shown)))
+    token = (await publish(world.editor, root["id"], include_subpages=True))["link"]["token"]
+
+    def titles(response: Response) -> list[str]:
+        return [p["title"] for p in response.json()["pages"]]
+
+    def urls(response: Response) -> list[str]:
+        blocks = response.json()["content"]["content"][0]["content"]
+        return [
+            b["content"][0]["attrs"]["url"] for b in blocks if b["content"][0]["type"] == "image"
+        ]
+
+    # A page created under the shared page, one moved there and a file pasted later.
+    created = await page(owner, world.general, "Created later", parent_id=root["id"], level_rank=0)
+    elsewhere = await page(owner, world.general, "Moved later", level_rank=0)
+    moved = await owner.client.post(
+        f"/pages/{elsewhere['id']}/move", json={"parent_id": child["id"]}
+    )
+    assert moved.status_code == 200, moved.text
+    pasted = await upload(owner, world.general, 0, "pasted.png")
+    await store(
+        root["id"],
+        paragraph(t("Version two")),
+        image(attachment_url(shown)),
+        image(attachment_url(pasted)),
+    )
+
+    served = await read(anonymous, token)
+    assert titles(served) == ["Root", "Child"]
+    # Edits of a confirmed page stay live; the new file is an empty address, like any file
+    # the link does not serve.
+    assert "Version two" in json.dumps(served.json()["content"])
+    assert urls(served) == [f"/api/v1/public/shares/{token}/attachments/{shown}", ""]
+    await assert_gone(anonymous, token, f"/pages/{created['id']}")
+    await assert_gone(anonymous, token, f"/pages/{elsewhere['id']}")
+    await assert_gone(anonymous, token, f"/attachments/{pasted}")
+    assert (await state(world.viewer, created["id"]))["published"] is False
+
+    # Who manages the link sees what is waiting; readers of the page do not.
+    link = (await state(world.editor, root["id"]))["link"]
+    assert (link["pending_subpages"], link["pending_attachments"]) == (2, 1)
+    link = (await state(world.viewer, root["id"]))["link"]
+    assert (link["pending_subpages"], link["pending_attachments"]) == (None, None)
+    shown_preview = await preview(world.editor, root["id"], include_subpages=True)
+    assert (shown_preview["new_subpages"], shown_preview["new_attachments"]) == (2, 1)
+    assert set(shown_preview["page_ids"]) == {
+        root["id"],
+        child["id"],
+        created["id"],
+        elsewhere["id"],
+    }
+    assert set(shown_preview["attachment_ids"]) == {shown, pasted}
+
+    # Confirming publishes exactly the pages and files of the preview it echoes.
+    assert (await change(world.editor, root["id"], 409, resume=True))["code"] == (
+        "public_link.confirmation_required"
+    )
+    await page(owner, world.general, "After the preview", parent_id=root["id"], level_rank=0)
+    await change(
+        world.editor,
+        root["id"],
+        resume=True,
+        confirm=True,
+        page_ids=shown_preview["page_ids"],
+        attachment_ids=shown_preview["attachment_ids"],
+    )
+    served = await read(anonymous, token)
+    assert titles(served) == ["Root", "Child", "Moved later", "Created later"]
+    assert urls(served)[1] == f"/api/v1/public/shares/{token}/attachments/{pasted}"
+    assert (await read(anonymous, token, f"/attachments/{pasted}")).status_code == 200
+    link = (await state(world.editor, root["id"]))["link"]
+    assert (link["pending_subpages"], link["pending_attachments"]) == (1, 0)
 
 
 @pytest.mark.parametrize("how", ["raise", "trash", "move", "setting"])
