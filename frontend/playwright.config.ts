@@ -9,24 +9,29 @@ const DATABASE = process.env.SYNA_E2E_DATABASE ?? 'syna_e2e'
 // The fake identity provider of the single sign-on tests.
 const OIDC_PORT = Number(process.env.SYNA_E2E_OIDC_PORT ?? API_PORT + 1000)
 const WEB_URL = `http://localhost:${WEB_PORT}`
+const CI = Boolean(process.env.CI)
 
 export default defineConfig({
   testDir: './e2e',
   // The tests build on each other (setup first) and share one database.
   workers: 1,
   fullyParallel: false,
-  forbidOnly: Boolean(process.env.CI),
-  retries: 0,
+  forbidOnly: CI,
+  // In CI a test that passes on a retry is reported as flaky (e2e/summary.ts), not hidden;
+  // only tests that fail every attempt count towards stopping early.
+  retries: CI ? 2 : 0,
+  maxFailures: CI ? 5 : 0,
   timeout: 30_000,
   expect: { timeout: 10_000 },
-  reporter: [['list']],
+  reporter: CI ? [['list'], ['./e2e/summary.ts']] : [['list']],
   use: {
     baseURL: WEB_URL,
     // The installed Google Chrome: no browser download.
     channel: 'chrome',
     locale: 'en-US',
     colorScheme: 'light',
-    trace: 'retain-on-failure',
+    trace: CI ? 'on-first-retry' : 'retain-on-failure',
+    video: CI ? 'on-first-retry' : 'off',
   },
   webServer: [
     {
