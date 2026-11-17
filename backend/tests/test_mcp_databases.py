@@ -9,6 +9,7 @@ from syna.databases import access as database_access
 from syna.databases import calculations, compute, rows
 from syna.mcp import content
 from syna.mcp.server import rate_limit
+from syna.pages.realtime import CLOSE_FORBIDDEN
 
 from .ask_support import FakeChat, install_models
 from .conftest import Api, World
@@ -17,6 +18,7 @@ from .mcp_support import call, connect, ok
 from .search_support import run_jobs
 from .test_database_memory import sync_marked
 from .test_mcp_conversations import revoke
+from .test_pages_realtime import Collaborator, Server, eventually, server  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
@@ -1103,3 +1105,23 @@ async def test_a_token_revoked_during_a_call_writes_nothing(
     assert "Late" not in rows_now.dump() + database.dump() + body.dump()
     for tool in ("create_rows", "update_row", "create_view", "update_page"):
         assert await mcp_writes(api, world, tool) == []
+
+
+async def test_people_with_a_row_open_follow_what_an_agent_does_to_it(
+    api: Api,
+    world: World,
+    tasks: dict,
+    server: Server,  # noqa: F811
+) -> None:
+    """The body of a row is a page with a room: people who have it open receive what an
+    agent appends to it, and are disconnected when the agent trashes the row."""
+    spec = tasks["spec"]["id"]
+    person = await Collaborator.join(server, world.admin, spec)
+    await person.synced.wait()
+    await person.type("Typed live")
+    async with connect(await token(api, world.editor)) as client:
+        await ok(client, "update_page", id=spec, markdown="From the agent", mode="append")
+        await eventually(lambda: "From the agent" in person.text)
+        assert "Typed live" in person.text
+        await ok(client, "trash_rows", database_id=tasks["database"]["id"], row_ids=[spec])
+    assert await person.closed() == CLOSE_FORBIDDEN
