@@ -295,7 +295,7 @@ class ItemUpdate(BaseModel):
         return self
 
 
-class LevelUpdate(BaseModel):
+class MemoryLevelUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     level_rank: int

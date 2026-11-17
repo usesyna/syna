@@ -32,9 +32,9 @@ from syna.memory.schemas import (
     ItemFilters,
     ItemUpdate,
     LevelChangeOut,
-    LevelUpdate,
     MemoryItemDetail,
     MemoryItemOut,
+    MemoryLevelUpdate,
     MemoryPage,
     PageFilters,
     RelatedItem,
@@ -230,7 +230,7 @@ async def preview_memory_item_level(
 
 @router.put("/memory/items/{item_id}/level")
 async def change_memory_item_level(
-    item_id: uuid.UUID, payload: LevelUpdate, principal: PrincipalDep, session: SessionDep
+    item_id: uuid.UUID, payload: MemoryLevelUpdate, principal: PrincipalDep, session: SessionDep
 ) -> LevelChangeOut:
     """Raise the level (editors, within their clearance) or, with `lowering`, lower it.
 
