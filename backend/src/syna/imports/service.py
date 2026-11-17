@@ -308,6 +308,19 @@ def _set_state(row: Import, state: ImportState) -> None:
     row.state_changed_at = datetime.now(UTC)
 
 
+_RUN_STATES = (ImportState.QUEUED, ImportState.RUNNING)
+
+
+async def _lock(session: AsyncSession, row: Import) -> None:
+    """Lock the import and read it again before a transition checks its state.
+
+    Transitions wait for each other here, so each sees the outcome of the
+    previous one: a cancelled import is never confirmed, a confirmed one never
+    changes its target.
+    """
+    await session.refresh(row, with_for_update=True)
+
+
 async def change_target(
     session: AsyncSession,
     principal: Principal,
@@ -320,6 +333,7 @@ async def change_target(
     parent's. Only an explicit lower ``level_rank`` lowers it, for someone
     cleared for both levels, and the change is recorded with who gains access.
     """
+    await _lock(session, row)
     if row.state is not ImportState.ANALYZED:
         raise _conflict("Only an import that is not confirmed yet can change its target")
     access = await permissions.require_project_access(
@@ -363,6 +377,7 @@ async def _lock_project(session: AsyncSession, project_id: uuid.UUID) -> None:
 
 async def confirm(session: AsyncSession, principal: Principal, row: Import) -> None:
     """Start the import in the background; a failed one can be started again."""
+    await _lock(session, row)
     if row.state not in (ImportState.ANALYZED, ImportState.FAILED):
         raise _conflict("This import was already started")
     if row.archive_id is None:
@@ -388,6 +403,7 @@ async def _enqueue(session: AsyncSession, import_id: uuid.UUID) -> None:
 
 async def cancel(session: AsyncSession, row: Import) -> None:
     """Drop an import that was not run (or failed) together with its archive."""
+    await _lock(session, row)
     if row.state not in (ImportState.ANALYZED, ImportState.FAILED):
         raise _conflict("Only an import that is not running or done can be cancelled")
     await _drop_archive(session, row)
@@ -404,6 +420,7 @@ async def _drop_archive(session: AsyncSession, row: Import) -> None:
 
 async def undo(session: AsyncSession, principal: Principal, row: Import) -> list[uuid.UUID]:
     """Move everything the import created to the trash, as one restorable batch."""
+    await _lock(session, row)
     if undo_until(row) is None:
         raise _conflict("Only an import that finished in the last 7 days can be undone")
     found = (
@@ -426,6 +443,10 @@ class _ImportFailed(Exception):
     """Stops the run with a reason shown to the person."""
 
 
+class _Stopped(Exception):
+    """The import is no longer queued or running (cancelled meanwhile): the run keeps nothing."""
+
+
 class _Bytes:
     def __init__(self, data: bytes) -> None:
         self._data = memoryview(data)
@@ -439,11 +460,14 @@ class _Bytes:
 
 
 async def _progress(import_id: uuid.UUID, step: str, done: int, total: int) -> None:
-    """Record the progress in its own transaction, so that it is visible while the run lasts."""
+    """Record the progress in its own transaction, so that it is visible while the run lasts.
+
+    Only while the import is queued or running: otherwise the run stops.
+    """
     async with SessionLocal() as session:
-        await session.execute(
+        result = await session.execute(
             update(Import)
-            .where(Import.id == import_id)
+            .where(Import.id == import_id, Import.state.in_(_RUN_STATES))
             .values(
                 state=ImportState.RUNNING,
                 state_changed_at=func.now(),
@@ -451,6 +475,8 @@ async def _progress(import_id: uuid.UUID, step: str, done: int, total: int) -> N
             )
         )
         await session.commit()
+    if result.rowcount == 0:
+        raise _Stopped
 
 
 async def _spool(attachment: Attachment) -> IO[bytes]:
@@ -568,6 +594,10 @@ async def _execute(session: AsyncSession, row: Import, written: list[str]) -> No
     finally:
         handle.close()
 
+    # The end of the run waits for a transition in progress and sees its outcome.
+    await session.refresh(row, with_for_update=True)
+    if row.state not in _RUN_STATES:
+        raise _Stopped
     summary = plan.summary()
     titles = {page.key: page.title for page in plan.pages}
     parents = {page.key: page.parent for page in plan.pages}
@@ -604,9 +634,10 @@ async def _execute(session: AsyncSession, row: Import, written: list[str]) -> No
 
 
 async def _fail(import_id: uuid.UUID, reason: str) -> None:
+    """Record why the run stopped, unless the import left the run meanwhile."""
     async with SessionLocal() as session:
         row = await session.get(Import, import_id, with_for_update=True)
-        if row is None:
+        if row is None or row.state not in _RUN_STATES:
             return
         _set_state(row, ImportState.FAILED)
         row.error = reason
@@ -620,12 +651,14 @@ async def run_import(import_id: uuid.UUID) -> ImportState | None:
     """The background run: everything is created in one transaction, or nothing.
 
     Runs once at a time per import (an advisory lock); does nothing when the
-    import is not queued or running. Returns the final state.
+    import is not queued or running, and stops without keeping anything when
+    it is no longer (cancelled meanwhile). Returns the final state.
     """
     written: list[str] = []
+    stopped = False
     async with SessionLocal() as session:
         row = await session.get(Import, import_id)
-        if row is None or row.state not in (ImportState.QUEUED, ImportState.RUNNING):
+        if row is None or row.state not in _RUN_STATES:
             return None
         lock = func.pg_try_advisory_xact_lock(func.hashtextextended(f"imports.run:{row.id}", 0))
         if not await session.scalar(select(lock)):
@@ -636,7 +669,9 @@ async def run_import(import_id: uuid.UUID) -> ImportState | None:
             return ImportState.DONE
         except Exception as exc:
             await session.rollback()
-            if isinstance(exc, _ImportFailed):
+            if isinstance(exc, _Stopped):
+                stopped, reason = True, ""
+            elif isinstance(exc, _ImportFailed):
                 reason = str(exc)
             elif isinstance(exc, HTTPException):
                 reason = f"The import stopped: {exc.detail}"
@@ -645,6 +680,8 @@ async def run_import(import_id: uuid.UUID) -> ImportState | None:
                 reason = "An unexpected error stopped the import; nothing was created"
     for key in written:
         await get_storage().delete(key)
+    if stopped:
+        return None
     await _fail(import_id, reason)
     return ImportState.FAILED
 
@@ -656,7 +693,7 @@ async def sweep(session: AsyncSession) -> int:
         await session.scalars(
             select(Import.id)
             .where(
-                Import.state.in_((ImportState.QUEUED, ImportState.RUNNING)),
+                Import.state.in_(_RUN_STATES),
                 Import.state_changed_at < now - STALE_RUN,
             )
             .limit(100)

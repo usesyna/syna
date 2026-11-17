@@ -1,7 +1,9 @@
 """Notion and Obsidian imports: dry run, run, links, attachments, undo, safety and permissions."""
 
+import asyncio
 import io
 import os
+import time
 import uuid
 import zipfile
 from datetime import UTC, datetime, timedelta
@@ -13,10 +15,12 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
+from syna.db import engine
 from syna.imports import archive as archive_module
-from syna.imports import tasks
+from syna.imports import service, tasks
 from syna.imports.archive import ArchiveRejected, Limits, read_archive
 from syna.imports.models import Import, ImportState
+from syna.pages.models import Page
 from syna.storage import tasks as storage_tasks
 from syna.storage.models import Attachment
 
@@ -730,6 +734,108 @@ async def test_unpacked_size_limit(world: World, monkeypatch: pytest.MonkeyPatch
 
     assert response.status_code == 422
     assert "unpacks to more than 1 MB" in response.json()["detail"]
+
+
+# --- Concurrent transitions -------------------------------------------------
+
+
+async def _wait_for_waiters(count: int) -> None:
+    """Wait (up to 5 seconds) until ``count`` transactions wait for a lock."""
+    deadline = time.monotonic() + 5
+    async with engine.connect() as conn:
+        while time.monotonic() < deadline:
+            waiting = await conn.scalar(text("SELECT count(*) FROM pg_locks WHERE NOT granted"))
+            await conn.rollback()
+            if waiting >= count:
+                return
+            await asyncio.sleep(0.01)
+
+
+async def _hold(db: AsyncSession, import_id: str) -> None:
+    await db.execute(select(Import.id).where(Import.id == uuid.UUID(import_id)).with_for_update())
+
+
+async def test_confirm_and_cancel_at_the_same_time_have_one_outcome(
+    world: World, db: AsyncSession
+) -> None:
+    import_id = (await analyze(world.editor, world.general, notion_export())).json()["id"]
+    await _hold(db, import_id)
+
+    confirming = asyncio.create_task(world.editor.client.post(f"/imports/{import_id}/confirm"))
+    await _wait_for_waiters(1)
+    cancelling = asyncio.create_task(world.editor.client.post(f"/imports/{import_id}/cancel"))
+    await _wait_for_waiters(2)
+    await db.commit()
+
+    assert (await confirming).status_code == 200
+    assert (await cancelling).status_code == 409
+    row = await db.get(Import, uuid.UUID(import_id), populate_existing=True)
+    assert row.state is ImportState.QUEUED
+    archive = await db.get(Attachment, row.archive_id)
+    assert archive is not None
+    assert archive.trashed_at is None
+
+
+async def test_a_target_change_waiting_for_a_confirmation_is_refused(
+    world: World, db: AsyncSession
+) -> None:
+    import_id = (await analyze(world.admin, world.general, notion_export())).json()["id"]
+    await _hold(db, import_id)
+
+    confirming = asyncio.create_task(world.admin.client.post(f"/imports/{import_id}/confirm"))
+    await _wait_for_waiters(1)
+    changing = asyncio.create_task(
+        world.admin.client.patch(f"/imports/{import_id}", json={"level_rank": 20})
+    )
+    await _wait_for_waiters(2)
+    await db.commit()
+
+    confirmed = await confirming
+    assert confirmed.status_code == 200
+    assert confirmed.json()["target"]["level_rank"] == 10
+    assert (await changing).status_code == 409
+    row = await db.get(Import, uuid.UUID(import_id), populate_existing=True)
+    assert row.level_rank == 10
+    assert await db.scalar(select(Attachment.level_rank)) == 10
+
+
+async def test_a_run_stops_when_its_import_was_cancelled_meanwhile(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, storage_dir: Path
+) -> None:
+    import_id = (await analyze(world.editor, world.general, notion_export())).json()["id"]
+    assert (await world.editor.client.post(f"/imports/{import_id}/confirm")).status_code == 200
+    reached, release = asyncio.Event(), asyncio.Event()
+    progress = service._progress
+
+    async def pausing(import_id: uuid.UUID, step: str, done: int, total: int) -> None:
+        await progress(import_id, step, done, total)
+        if step == "attachments" and done == 0:
+            reached.set()
+            await release.wait()
+
+    monkeypatch.setattr(service, "_progress", pausing)
+    run = asyncio.create_task(tasks.run.func(import_id=import_id))
+    await asyncio.wait_for(reached.wait(), 5)
+
+    # While it runs, the import cannot be cancelled...
+    refused = await world.editor.client.post(f"/imports/{import_id}/cancel")
+    assert refused.status_code == 409
+    assert (await world.editor.client.get(f"/imports/{import_id}")).json()["state"] == "running"
+    # ...and a run that finds it cancelled all the same keeps nothing.
+    await db.execute(
+        update(Import).where(Import.id == uuid.UUID(import_id)).values(state=ImportState.CANCELLED)
+    )
+    await db.commit()
+    release.set()
+    await run
+
+    row = await db.get(Import, uuid.UUID(import_id), populate_existing=True)
+    assert row.state is ImportState.CANCELLED
+    assert row.root_page_id is None
+    assert await db.scalar(select(Page.id)) is None
+    assert await db.scalar(select(Attachment.id).where(Attachment.id != row.archive_id)) is None
+    stored = await asyncio.to_thread(lambda: [p for p in storage_dir.rglob("*") if p.is_file()])
+    assert len(stored) == 1  # the uploaded archive only
 
 
 async def test_state_is_recorded(world: World, db: AsyncSession) -> None:
