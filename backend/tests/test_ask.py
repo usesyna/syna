@@ -1,0 +1,412 @@
+"""Ask Syna: grounded answers, citations, streaming, follow-ups, degraded modes, the ceiling."""
+
+import uuid
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events
+from syna.ask import router as ask_router
+from syna.ask import service
+from syna.llm.models import LlmUsage
+
+from .ask_support import CHAT_MODEL, FAST_MODEL, FakeChat, ask, ask_stream, install_models
+from .conftest import World
+from .search_support import note, run_jobs
+
+NEST = "The falcon nests on the north tower of the castle."
+DIET = "The falcon eats mice and small birds caught in the fields."
+
+
+@pytest.fixture
+def fake(monkeypatch: pytest.MonkeyPatch) -> FakeChat:
+    return install_models(monkeypatch)
+
+
+@pytest.fixture
+async def falcon(db: AsyncSession, world: World, fake: FakeChat) -> dict[str, uuid.UUID]:
+    items = {
+        "nest": await note(db, world.owner, world.general, "Falcon nesting", NEST, level_rank=0),
+        "diet": await note(db, world.owner, world.general, "Falcon diet", DIET, level_rank=0),
+    }
+    await run_jobs()
+    return {name: item.id for name, item in items.items()}
+
+
+async def test_a_grounded_answer_cites_its_sources(
+    db: AsyncSession, world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    fake.reply = "It nests on the north tower [1]."
+
+    turn = await ask(world.viewer.client, "Where does the falcon nest?", workspace_id=world.acme)
+
+    assert turn["outcome"] == "answered"
+    assert turn["answer"] == "It nests on the north tower [1]."
+    assert turn["withheld"] is False
+    [source] = turn["sources"]
+    assert source["number"] == 1
+    assert source["state"] == "available"
+    assert source["item_id"] == str(falcon["nest"])
+    assert source["title"] == "Falcon nesting"
+    assert source["excerpt"] == NEST
+    assert (source["kind"], source["level_rank"], source["verified"]) == ("source", 0, False)
+    assert source["chunk_id"]
+    assert turn["model"] == CHAT_MODEL
+    # The prompt held the sources and the question, with the rules in the system prompt.
+    [body] = fake.calls()
+    assert body["messages"][0]["role"] == "system"
+    assert "[NOT_COVERED]" in body["messages"][0]["content"]
+    assert NEST in body["messages"][1]["content"]
+    assert "Where does the falcon nest?" in body["messages"][1]["content"]
+    usage = (await db.scalars(select(LlmUsage).where(LlmUsage.feature == "ask.answer"))).one()
+    assert (str(usage.workspace_id), usage.user_id) == (world.acme, world.viewer.id)
+
+
+async def test_nothing_relevant_is_not_covered_without_a_model_call(
+    world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    turn = await ask(
+        world.owner.client, "Refund policy for enterprise customers?", workspace_id=world.acme
+    )
+
+    assert turn["outcome"] == "not_covered"
+    assert turn["answer"] == service.NOT_COVERED_TEXT
+    assert turn["sources"] == []
+    assert fake.calls() == []
+
+
+async def test_insufficient_sources_end_as_not_covered(
+    world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    fake.reply = "[NOT_COVERED]"
+
+    turn = await ask(world.owner.client, "How old is the falcon?", workspace_id=world.acme)
+
+    assert len(fake.calls()) == 1
+    assert (turn["outcome"], turn["answer"], turn["sources"]) == (
+        "not_covered",
+        service.NOT_COVERED_TEXT,
+        [],
+    )
+
+
+async def test_an_answer_without_a_valid_citation_is_not_grounded(
+    world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    fake.reply = "Falcons usually live for about fifteen years [9]."
+
+    turn = await ask(world.owner.client, "How long does a falcon live?", workspace_id=world.acme)
+
+    assert turn["outcome"] == "not_covered"
+    assert turn["answer"] == service.NOT_COVERED_TEXT
+
+
+async def test_citations_of_sources_not_given_are_dropped(
+    world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    fake.reply = "It nests on the tower [1][7]. It eats mice [2, 12]. It is fast [99]."
+
+    turn = await ask(world.owner.client, "Tell me about the falcon", workspace_id=world.acme)
+
+    assert turn["outcome"] == "answered"
+    assert turn["answer"] == "It nests on the tower [1]. It eats mice [2]. It is fast."
+    assert sorted(source["number"] for source in turn["sources"]) == [1, 2]
+
+
+def test_the_output_filter_keeps_valid_citations_and_removes_links() -> None:
+    cleaned = service.clean_answer(
+        "See [the docs](https://evil.example/?d=secret) ![x](https://evil.example/p.png) "
+        "and <https://evil.example/a> or https://evil.example/b or www.evil.example now [1, 1; 3] "
+        "[4] [NOT_COVERED]",
+        3,
+    )
+
+    assert cleaned.text == "See the docs and or or now [1, 3]"
+    assert cleaned.cited == [1, 3]
+    assert cleaned.dropped == 2
+
+
+def test_the_stream_holds_back_what_is_half_written() -> None:
+    raw = "It nests [1] near [the tower](https://evil"
+    end = service._stable_end(raw)
+
+    assert raw[:end] == "It nests [1] near "
+    assert service._stable_end("see https://evil.example/") == 3
+
+
+async def test_the_stream_sends_start_tokens_then_the_saved_result(
+    world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    fake.piece = 3
+    fake.reply = (
+        "It nests on the north tower [1]. Click [here](https://evil.example/?q=x) [5]. "
+        "It eats mice [2]."
+    )
+
+    events_ = await ask_stream(
+        world.owner.client, "Tell me about the falcon", project_id=world.general
+    )
+
+    names = [name for name, _ in events_]
+    assert names[0] == "start"
+    assert names[-1] == "result"
+    assert set(names[1:-1]) == {"token"}
+    start = events_[0][1]
+    assert {source["title"] for source in start["sources"]} == {"Falcon nesting", "Falcon diet"}
+    streamed = "".join(data["text"] for name, data in events_ if name == "token")
+    result = events_[-1][1]
+    assert result["answer"] == "It nests on the north tower [1]. Click here. It eats mice [2]."
+    assert result["answer"].startswith(streamed.strip()) or streamed.startswith(result["answer"])
+    assert "evil" not in streamed
+    assert "[5]" not in streamed
+    # The result is the saved turn.
+    saved = await world.owner.client.get(f"/ask/conversations/{result['conversation_id']}")
+    assert [turn["id"] for turn in saved.json()["turns"]] == [result["id"]]
+
+
+async def test_a_failure_in_the_middle_of_the_stream_ends_cleanly(
+    world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    fake.reply = "It nests on the north tower of the castle, far from people [1]."
+    fake.fail_after = 3
+
+    events_ = await ask_stream(world.owner.client, "Where does the falcon nest?")
+
+    name, result = events_[-1]
+    assert name == "result"
+    assert result["outcome"] == "provider_error"
+    assert result["retryable"] is True
+    assert result["answer"] is None
+    assert result["sources"] == []
+
+
+async def test_a_refused_call_is_a_provider_error(
+    world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    fake.status = 401
+
+    turn = await ask(world.owner.client, "Where does the falcon nest?")
+
+    assert (turn["outcome"], turn["retryable"]) == ("provider_error", False)
+
+
+async def test_a_follow_up_is_rewritten_then_retrieved_again(
+    world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    def reply(prompt: str) -> str:
+        asked = prompt.split("Question:")[1]
+        wanted = "eats mice" if "eat" in asked else "nests"
+        [number] = [n for n, _, text in FakeChat.sources_of(prompt) if wanted in text]
+        return f"It {wanted} [{number}]."
+
+    fake.reply = reply
+    first = await ask(world.owner.client, "Where does the falcon nest?", workspace_id=world.acme)
+    fake.rewrite = "What does the falcon eat?"
+
+    second = await ask(
+        world.owner.client, "And what does it eat?", conversation_id=first["conversation_id"]
+    )
+
+    [rewrite] = fake.prompts(FAST_MODEL)
+    assert "Where does the falcon nest?" in rewrite
+    assert "It nests [" in rewrite
+    assert "And what does it eat?" in rewrite
+    assert "What does the falcon eat?" in fake.prompts()[-1]
+    assert second["outcome"] == "answered"
+    assert second["conversation_id"] == first["conversation_id"]
+    assert [source["title"] for source in second["sources"]] == ["Falcon diet"]
+    detail = (await world.owner.client.get(f"/ask/conversations/{first['conversation_id']}")).json()
+    assert [turn["question"] for turn in detail["turns"]] == [
+        "Where does the falcon nest?",
+        "And what does it eat?",
+    ]
+
+
+async def test_a_conversation_keeps_its_scope(
+    world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    first = await ask(world.owner.client, "Where does the falcon nest?", project_id=world.general)
+
+    response = await world.owner.client.post(
+        "/ask",
+        json={
+            "question": "And in the other workspace?",
+            "conversation_id": first["conversation_id"],
+            "workspace_id": world.other,
+        },
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == "ask.scope_mismatch"
+
+
+async def test_without_a_chat_model_the_best_passages_are_returned(
+    monkeypatch: pytest.MonkeyPatch, db: AsyncSession, world: World
+) -> None:
+    fake = install_models(monkeypatch, chat=False)
+    await note(db, world.owner, world.general, "Falcon nesting", NEST, level_rank=0)
+    await run_jobs()
+
+    turn = await ask(world.owner.client, "Where does the falcon nest?")
+
+    assert turn["outcome"] == "no_model"
+    assert turn["answer"] is None
+    assert [source["excerpt"] for source in turn["sources"]] == [NEST]
+    assert fake.requests == []
+
+
+async def test_sources_only_never_calls_a_model(
+    world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    turn = await ask(world.owner.client, "falcon", mode="sources_only")
+
+    assert turn["outcome"] == "sources_only"
+    assert {source["title"] for source in turn["sources"]} == {"Falcon nesting", "Falcon diet"}
+    assert fake.requests == []
+
+
+async def set_ceiling(world: World, rank: int | None) -> None:
+    response = await world.owner.client.patch(
+        f"/workspaces/{world.acme}/settings", json={"external_processing_max_rank": rank}
+    )
+    assert response.status_code == 200, response.text
+
+
+async def test_content_above_the_ceiling_never_reaches_the_provider(
+    db: AsyncSession, world: World, fake: FakeChat
+) -> None:
+    await set_ceiling(world, 10)
+    await note(db, world.owner, world.general, "Falcon public", "The falcon is grey.", level_rank=0)
+    await note(
+        db,
+        world.owner,
+        world.general,
+        "Falcon restricted",
+        "The falcon carries the vault code 4471.",
+        level_rank=20,
+    )
+    await run_jobs()
+
+    turn = await ask(world.owner.client, "falcon", workspace_id=world.acme)
+
+    assert turn["outcome"] == "answered"
+    assert turn["ceiling_limited"] is True
+    assert "restricted" not in str(turn).lower()
+    assert not fake.sent("4471")
+    assert not fake.sent("Falcon restricted")
+    # Sources only: nothing is sent, so readable content above the ceiling may be shown.
+    listed = await ask(world.owner.client, "falcon", workspace_id=world.acme, mode="sources_only")
+    assert "Falcon restricted" in {source["title"] for source in listed["sources"]}
+    assert not fake.sent("4471")
+
+
+async def test_only_content_above_the_ceiling_is_not_covered_with_the_flag(
+    db: AsyncSession, world: World, fake: FakeChat
+) -> None:
+    await set_ceiling(world, 0)
+    await note(db, world.owner, world.general, "Vault", "The vault code is 4471.", level_rank=20)
+    await run_jobs()
+
+    turn = await ask(world.owner.client, "vault code", workspace_id=world.acme)
+
+    assert (turn["outcome"], turn["ceiling_limited"]) == ("not_covered", True)
+    assert fake.requests == []
+
+
+async def test_follow_up_history_follows_the_ceiling(
+    db: AsyncSession, world: World, fake: FakeChat
+) -> None:
+    await note(db, world.owner, world.general, "Falcon nesting", NEST, level_rank=10)
+    await run_jobs()
+    fake.reply = "It nests on the north tower [1]."
+    first = await ask(world.owner.client, "Where does the falcon nest?", workspace_id=world.acme)
+    assert first["outcome"] == "answered"
+    # The answer was written from level 10, which may no longer leave the instance.
+    await set_ceiling(world, 0)
+    fake.rewrite = "Where exactly does the falcon nest?"
+
+    second = await ask(
+        world.owner.client, "Where exactly?", conversation_id=first["conversation_id"]
+    )
+
+    [rewrite] = fake.prompts(FAST_MODEL)
+    assert "Where does the falcon nest?" in rewrite
+    assert "north tower" not in rewrite
+    assert (second["outcome"], second["ceiling_limited"]) == ("not_covered", True)
+    assert len(fake.calls()) == 1
+
+
+async def test_the_rate_limit_applies_per_person(
+    monkeypatch: pytest.MonkeyPatch, world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    monkeypatch.setattr(ask_router.AskThrottle, "max_questions", 2)
+    for _ in range(2):
+        await ask(world.owner.client, "falcon", mode="sources_only")
+
+    refused = await world.owner.client.post("/ask", json={"question": "falcon"})
+    assert refused.status_code == 429
+    assert refused.json()["code"] == "ask.rate_limited"
+    assert refused.json()["params"]["retry_after"] > 0
+    await ask(world.viewer.client, "falcon", mode="sources_only")
+
+
+async def test_answers_are_signalled_with_ids_only(
+    world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    received: list[events.Event] = []
+
+    async def handler(session, event: events.Event) -> None:
+        received.append(event)
+
+    events.subscribe(handler, actions=["ask.answer", "ask.unanswered"])
+    try:
+        turn = await ask(world.owner.client, "Where does the falcon nest?", workspace_id=world.acme)
+        await ask(
+            world.owner.client, "Refund policy for enterprise customers?", workspace_id=world.acme
+        )
+    finally:
+        events.unsubscribe(handler)
+
+    assert [event.action for event in received] == ["ask.answer", "ask.unanswered", "ask.answer"]
+    assert received[0].target_id == turn["id"]
+    for event in received:
+        assert "falcon" not in str(event).lower()
+        assert "refund" not in str(event).lower()
+    audit = await world.owner.client.get(f"/workspaces/{world.acme}/audit", params={"limit": 200})
+    assert not [item for item in audit.json()["items"] if item["action"].startswith("ask.")]
+
+
+async def test_suggestions_are_recent_readable_pages(world: World, fake: FakeChat) -> None:
+    for title, level in (("Onboarding", 0), ("Salaries", 20)):
+        response = await world.owner.client.post(
+            f"/projects/{world.general}/pages", json={"title": title, "level_rank": level}
+        )
+        assert response.status_code == 201, response.text
+
+    viewer = await world.viewer.client.get(f"/projects/{world.general}/ask/suggestions")
+    owner = await world.owner.client.get(f"/projects/{world.general}/ask/suggestions")
+
+    assert [item["title"] for item in viewer.json()["items"]] == ["Onboarding"]
+    assert {item["title"] for item in owner.json()["items"]} == {"Onboarding", "Salaries"}
+    assert all(item["page_id"] for item in owner.json()["items"])
+    hidden = await world.viewer.client.get(f"/projects/{world.secret}/ask/suggestions")
+    assert hidden.status_code == 404
+
+
+async def test_the_instance_offers_ask(anonymous) -> None:
+    assert "ask" in (await anonymous.get("/instance")).json()["capabilities"]
+
+
+async def test_an_internal_failure_ends_the_stream_with_an_error_event(
+    monkeypatch: pytest.MonkeyPatch, world: World, fake: FakeChat, falcon: dict[str, uuid.UUID]
+) -> None:
+    async def broken(*args, **kwargs):
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr(ask_router.conversations, "record", broken)
+
+    events_ = await ask_stream(world.owner.client, "Where does the falcon nest?")
+
+    assert [name for name, _ in events_][-1] == "error"
+    assert events_[-1][1]["code"] == "ask.failed"
+    assert (await world.owner.client.get("/ask/conversations")).json()["total"] == 0

@@ -14,6 +14,7 @@ from .conftest import BACKEND_DIR
 
 def test_every_domain_is_discovered() -> None:
     assert domains.names() == [
+        "ask",
         "audiences",
         "audit",
         "auth",
@@ -31,7 +32,7 @@ def test_every_domain_is_discovered() -> None:
         "whiteboards",
         "workspaces",
     ]
-    assert len(domains.routers()) == 14
+    assert len(domains.routers()) == 15
     assert {
         "audit_events",
         "users",
