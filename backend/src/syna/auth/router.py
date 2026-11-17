@@ -246,6 +246,7 @@ async def create_token(
         expires_at=payload.expires_at,
         project_ids=payload.project_ids,
         max_level_rank=payload.max_level_rank,
+        include_conversations=payload.include_conversations,
     )
     await session.commit()
     return TokenCreated(**TokenOut.model_validate(pat).model_dump(), token=token)
