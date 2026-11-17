@@ -7,18 +7,25 @@ messaging services and ``syna.messaging.access`` (a token limited to some
 projects or capped at a level never reaches a direct conversation). A
 conversation out of reach is answered exactly like one that does not exist.
 
-Posting (read-write token) posts as the person, like the messaging API with a
-token: it counts against their message rate limit, posting in a public channel
-joins it, and it is audited as ``mcp.write`` on the conversation. Nothing that
-needs a person at a browser is offered: no channel is created, no member is
-added or removed, no setting is changed.
+With a read-write token the person takes part as they do in the messaging API
+with the same token, through the same services and checks: posting (their
+message rate limit applies, posting in a public channel joins it), editing and
+deleting their own messages, reacting, pinning, saving, marking as read,
+scheduling messages (sent only while the token that scheduled them still works),
+creating channels (never below the project's default level), renaming and
+archiving the channels they manage, joining and leaving public channels and
+opening direct conversations. Every write is audited as ``mcp.write`` on the
+conversation. Nothing changes who can read a conversation: no member of a
+private channel or a group is added or removed, no level, visibility or memory
+setting changes, no guest, bot or webhook is touched; those, like everything
+the API keeps for a person at a browser, are not offered.
 
 Everything returned is stored content written by people, bots and
 integrations: labelled untrusted like every other result.
 
-The token is read again right before content is returned, and before a post
-is written, under the lock of the conversation, together with the access to
-the conversation (``syna.mcp.tools.still_authorized``): a token revoked during
+The token is read again right before content is returned, and before a write,
+under the lock of the conversation, together with the access to the
+conversation (``syna.mcp.tools.still_authorized``): a token revoked during
 a call gets nothing and writes nothing.
 """
 
@@ -26,7 +33,7 @@ import uuid
 from typing import Annotated
 
 from pydantic import AwareDatetime, Field, StringConstraints
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from syna import permissions
 from syna.auth.models import User
@@ -57,6 +64,8 @@ from syna.messaging.models import (
     ConversationKind,
     ConversationMember,
     Message,
+    Notification,
+    NotificationKind,
 )
 from syna.messaging.scheduled import ScheduledCreate, ScheduledOut, ScheduledUpdate
 from syna.messaging.schemas import (
@@ -70,6 +79,7 @@ from syna.messaging.schemas import (
     Topic,
 )
 from syna.messaging.search import search_messages as search_conversations
+from syna.notifications import service as notification_service
 from syna.permissions import Role
 from syna.workspaces.models import Project
 
@@ -205,6 +215,10 @@ class ListConversations(Arguments):
         default=False,
         description="Only the channels you joined and your direct conversations.",
     )
+    unread_only: bool = Field(
+        default=False,
+        description="Only the conversations with messages or mentions you have not read.",
+    )
     limit: int = Field(default=50, ge=1, le=200)
 
 
@@ -216,12 +230,15 @@ class ListConversations(Arguments):
     description=(
         "List the team conversations you can read, the most recently active first: channels "
         "(with their project and confidentiality level; a private channel only when you are "
-        "a member) and your direct conversations. Read one with read_conversation."
+        "a member) and your direct conversations, with what you have not read in those you "
+        "are in (unread_only=true: what you missed). Read one with read_conversation."
     ),
 )
 async def list_conversations(call: Call, args: ListConversations) -> Outcome:
+    unread, mentioned = channels.unread_count(), channels.mention_count()
     stmt = (
         readable_conversations(call.principal, workspace_id=args.workspace_id)
+        .add_columns(unread, mentioned)
         .where(Conversation.archived_at.is_(None))
         .order_by(
             func.coalesce(Conversation.last_message_at, Conversation.created_at).desc(),
@@ -231,7 +248,11 @@ async def list_conversations(call: Call, args: ListConversations) -> Outcome:
     )
     if args.joined_only:
         stmt = stmt.where(ConversationMember.id.is_not(None))
-    accesses = [access_from_row(call.principal, row) for row in await call.session.execute(stmt)]
+    if args.unread_only:
+        stmt = stmt.where(or_(unread > 0, mentioned > 0))
+    rows = (await call.session.execute(stmt)).all()
+    accesses = [access_from_row(call.principal, row) for row in rows]
+    counts = {row[0].id: (row[4], row[5]) for row in rows}
     found = [access.conversation for access in accesses]
     names = await Names.load(
         call.session,
@@ -253,6 +274,8 @@ async def list_conversations(call: Call, args: ListConversations) -> Outcome:
                 "name": names.workspaces.get(conversation.workspace_id),
             },
             "joined": access.member is not None,
+            "unread_count": counts[conversation.id][0],
+            "mention_count": counts[conversation.id][1],
             "last_message_at": conversation.last_message_at,
             "untrusted": True,
         }
@@ -283,6 +306,9 @@ async def list_conversations(call: Call, args: ListConversations) -> Outcome:
             entry["participants"] = participants
             label = "Direct: " + ", ".join(p["name"] or str(p["id"]) for p in participants)
         out.append(entry)
+        unread_count, mention_count = counts[conversation.id]
+        if unread_count or mention_count:
+            label += f" ({unread_count} unread, {mention_count} mentions)"
         lines.append(f"- {label} id={conversation.id}")
     return Outcome(
         {"conversations": out},
@@ -1123,4 +1149,173 @@ async def list_conversation_members(call: Call, args: ListConversationMembers) -
     return Outcome(
         {"members": members, "has_more": len(found) > args.limit},
         "\n".join(["Members:", *lines]),
+    )
+
+
+# --- Catching up --------------------------------------------------------------
+
+
+class ListMentions(Arguments):
+    workspace_id: Id | None = Field(default=None, description="Only this workspace.")
+    unread_only: bool = Field(default=False, description="Only the ones you have not read.")
+    limit: int = Field(default=20, ge=1, le=50)
+
+
+@tool(
+    "list_mentions",
+    ListMentions,
+    target="workspace",
+    conversations=True,
+    description=(
+        "The messages that mention you in the conversations you can read, newest first, "
+        "with whether you read them."
+    ),
+)
+async def list_mentions(call: Call, args: ListMentions) -> Outcome:
+    [visible] = notification_service.visible(call.principal, args.workspace_id, only="conversation")
+    stmt = (
+        select(Notification, Message)
+        .join(Message, Message.id == Notification.message_id)
+        .where(
+            visible,
+            Notification.kind == NotificationKind.MENTION,
+            Message.deleted_at.is_(None),
+        )
+        .order_by(Notification.created_at.desc(), Notification.id.desc())
+        .limit(args.limit + 1)
+    )
+    if args.unread_only:
+        stmt = stmt.where(Notification.read_at.is_(None))
+    rows = (await call.session.execute(stmt)).all()
+    page = rows[: args.limit]
+    shown = await _messages(
+        call, await messages.serialize(call.session, [row[1] for row in page], call.principal)
+    )
+    await still_authorized(call)
+    found = [
+        {"read": row[0].read_at is not None, "message": message}
+        for row, message in zip(page, shown, strict=True)
+    ]
+    lines = [
+        ("  " if entry["read"] else "* ")
+        + _message_line(entry["message"])[2:]
+        + f" conversation={entry['message']['conversation_id']}"
+        for entry in found
+    ]
+    return Outcome(
+        {"mentions": found, "has_more": len(rows) > args.limit},
+        "\n".join(["Mentions of you, newest first (* unread):", *lines])
+        if found
+        else "Nobody mentioned you in what you can read.",
+    )
+
+
+class ListMyThreads(Arguments):
+    workspace_id: Id
+    cursor: Id | None = Field(default=None, description="next_cursor of the previous page.")
+    limit: int = Field(default=20, ge=1, le=50)
+
+
+@tool(
+    "list_my_threads",
+    ListMyThreads,
+    target="workspace",
+    conversations=True,
+    description=(
+        "The threads you started, replied in or follow in a workspace, latest activity "
+        "first, with their newest reply and how many replies you have not read."
+    ),
+)
+async def list_my_threads(call: Call, args: ListMyThreads) -> Outcome:
+    await permissions.require_workspace_access(
+        call.session, call.principal, args.workspace_id, Role.VIEWER
+    )
+    page = await messages.list_my_threads(
+        call.session, call.principal, args.workspace_id, cursor=args.cursor, limit=args.limit
+    )
+    every = [item.root for item in page.items] + [
+        item.last_reply for item in page.items if item.last_reply is not None
+    ]
+    shown = {message["id"]: message for message in await _messages(call, every)}
+    await still_authorized(call)
+    threads = [
+        {
+            "conversation_id": item.conversation_id,
+            "root": shown[item.root.id],
+            "reply_count": item.reply_count,
+            "last_reply_at": item.last_reply_at,
+            "last_reply": shown[item.last_reply.id] if item.last_reply else None,
+            "following": item.following,
+            "unread_count": item.unread_count,
+        }
+        for item in page.items
+    ]
+    lines = []
+    for thread in threads:
+        lines.append(_message_line(thread["root"]) + f" ({thread['unread_count']} unread)")
+        if thread["last_reply"] is not None:
+            lines.append("  latest " + _message_line(thread["last_reply"]))
+    if page.next_cursor:
+        lines.append(f"More: call list_my_threads with cursor={page.next_cursor}")
+    return Outcome(
+        {"threads": threads, "next_cursor": page.next_cursor},
+        "\n".join(["Your threads:", *lines]) if threads else "You are in no thread here.",
+    )
+
+
+@tool(
+    "list_pinned_messages",
+    ConversationRef,
+    target="conversation",
+    conversations=True,
+    description="The pinned messages of a conversation you can read, the latest pinned first.",
+)
+async def list_pinned_messages(call: Call, args: ConversationRef) -> Outcome:
+    access = await require_access(call.session, call.principal, args.conversation_id)
+    pins = await messages.list_pins(call.session, access.conversation, call.principal)
+    found = await _messages(call, pins)
+    await still_authorized(call)
+    return Outcome(
+        {"conversation_id": access.conversation.id, "messages": found},
+        "\n".join(["Pinned messages:", *map(_message_line, found)])
+        if found
+        else "No pinned message.",
+    )
+
+
+class ListSavedMessages(Arguments):
+    workspace_id: Id
+    limit: int = Field(default=20, ge=1, le=50)
+    offset: int = Field(default=0, ge=0, le=10_000)
+
+
+@tool(
+    "list_saved_messages",
+    ListSavedMessages,
+    target="workspace",
+    conversations=True,
+    description=(
+        "Your saved messages in a workspace that you can still read, the latest saved first."
+    ),
+)
+async def list_saved_messages(call: Call, args: ListSavedMessages) -> Outcome:
+    await permissions.require_workspace_access(
+        call.session, call.principal, args.workspace_id, Role.GUEST
+    )
+    page = await messages.list_saved(
+        call.session, call.principal, args.workspace_id, limit=args.limit, offset=args.offset
+    )
+    shown = await _messages(call, [entry.message for entry in page])
+    await still_authorized(call)
+    saved = [
+        {"saved_at": entry.saved_at, "message": message}
+        for entry, message in zip(page, shown, strict=True)
+    ]
+    lines = [
+        _message_line(entry["message"]) + f" conversation={entry['message']['conversation_id']}"
+        for entry in saved
+    ]
+    return Outcome(
+        {"saved": saved},
+        "\n".join(["Your saved messages:", *lines]) if saved else "No saved message here.",
     )

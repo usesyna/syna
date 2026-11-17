@@ -292,6 +292,10 @@ INTERNAL_TOOLS = {
     "leave_channel",
     "open_direct_conversation",
     "list_conversation_members",
+    "list_mentions",
+    "list_my_threads",
+    "list_pinned_messages",
+    "list_saved_messages",
 }
 
 
