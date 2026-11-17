@@ -74,7 +74,9 @@ export function CodeEntry({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [error])
 
-  const message = errorText ?? (error ? errorMessage(error) : undefined)
+  // Switching between the two kinds of code starts over: the last refusal was about the other one.
+  const [dismissed, setDismissed] = useState<unknown>(undefined)
+  const message = errorText ?? (error && error !== dismissed ? errorMessage(error) : undefined)
   const shownError = message ?? (empty ? t('code.incomplete') : undefined)
   const busy = pending || disabled
 
@@ -93,6 +95,7 @@ export function CodeEntry({
   function toggle() {
     setRecovery((value) => !value)
     setEmpty(false)
+    setDismissed(error)
   }
 
   return (

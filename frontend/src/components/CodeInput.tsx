@@ -51,7 +51,7 @@ export function CodeInput({
   }
 
   return (
-    <div className={cn('relative grid max-w-72 grid-cols-6 gap-1.5 sm:gap-2', className)}>
+    <div className={cn('relative grid max-w-80 grid-cols-6 gap-1.5 sm:gap-2', className)}>
       {Array.from({ length: CODE_LENGTH }, (_, index) => {
         const current = focused && !disabled && index === active
         return (

@@ -149,13 +149,7 @@ export function LoginPage() {
           pending={verify.isPending}
           disabled={waiting}
           error={verify.error}
-          errorText={
-            waiting
-              ? t('throttledWait', { time: formatWait(wait.remaining) })
-              : verify.isError
-                ? errorMessage(verify.error)
-                : undefined
-          }
+          errorText={waiting ? t('throttledWait', { time: formatWait(wait.remaining) }) : undefined}
           onSubmit={(code) => verify.mutate(code)}
           block
         />
