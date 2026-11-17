@@ -1,12 +1,17 @@
 """A workspace that requires two-step verification, seen from every content domain."""
 
+import uuid
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
+from syna.search.models import EmbeddingState, IndexedItem
 
 from .conftest import Api, World
+from .search_support import install_embeddings, run_jobs, search, titles
 from .test_imports import obsidian_vault, run_import
 from .test_pages_realtime import Collaborator, Server, create
 from .test_pages_realtime import server as server
@@ -71,3 +76,28 @@ async def test_background_work_started_by_a_verified_person_still_runs(world: Wo
     result = await run_import(world.editor, world.general, obsidian_vault())
 
     assert result["state"] == "done", result
+
+
+async def test_embeddings_are_computed_in_a_workspace_that_requires_two_step(
+    db: AsyncSession, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The embedding job acts for no person, so the requirement never holds it out."""
+    embedder = install_embeddings(monkeypatch)
+    await require_two_step(world)
+    created = await world.owner.client.post(
+        "/memory/items",
+        json={"project_id": world.general, "title": "Car maintenance", "body": "Oil yearly"},
+    )
+    assert created.status_code == 201, created.text
+
+    await run_jobs()
+
+    state = await db.scalar(
+        select(IndexedItem.embedding_state).where(
+            IndexedItem.item_id == uuid.UUID(created.json()["id"])
+        )
+    )
+    assert state is EmbeddingState.EMBEDDED
+    assert embedder.sent("Oil yearly")
+    found = await search(world.owner.client, "automobile", path=f"/workspaces/{world.acme}/search")
+    assert (found["mode"], titles(found)) == ("hybrid", ["Car maintenance"])
