@@ -24,7 +24,7 @@ import {
 import { Skeleton } from '@/components/ui/Skeleton'
 import { cn } from '@/lib/cn'
 import { useToast } from '@/lib/toast'
-import { usePageChildren, useMovePage, useMovePreview, wideningOf } from '../api'
+import { isPageNode, usePageChildren, useMovePage, useMovePreview, wideningOf } from '../api'
 import type { PageNode } from '../api'
 import { PageIcon } from '../PageIcon'
 import { canEditIn } from '../roles'
@@ -202,6 +202,7 @@ function Choices({
     return <p className="ml-8 text-xs text-danger-text">{t('tree.loadFailed')}</p>
   }
   return children.data
+    .filter(isPageNode)
     .filter((page) => page.id !== excludeId)
     .map((page) => {
       const name = page.title || t('untitled')

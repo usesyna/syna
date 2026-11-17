@@ -4,6 +4,11 @@ import { api, isApiError, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
 
 export type PageNode = Schemas['PageNode']
+export type WhiteboardNode = Schemas['WhiteboardNode']
+/** What the tree holds under a page: sub-pages and whiteboards (leaves). */
+export type TreeNode = PageNode | WhiteboardNode
+
+export const isPageNode = (node: TreeNode): node is PageNode => node.node === 'page'
 export type PageOut = Schemas['PageOut']
 export type PageKind = Schemas['PageKind']
 export type TrashedPage = Schemas['TrashedPage']
@@ -27,7 +32,7 @@ export const pageKeys = {
 export async function fetchChildren(
   projectId: string,
   parentId: string | null,
-): Promise<PageNode[]> {
+): Promise<TreeNode[]> {
   if (parentId === null) {
     return unwrap(
       api.GET('/api/v1/projects/{project_id}/pages', {
@@ -70,23 +75,23 @@ export function invalidatePages(queryClient: QueryClient): Promise<void> {
 // The tree answers at once; the server's answer replaces the guess when it
 // arrives, and an error puts the server's state back.
 
-type ChildLists = [readonly unknown[], PageNode[] | undefined][]
+type ChildLists = [readonly unknown[], TreeNode[] | undefined][]
 
 function childLists(queryClient: QueryClient): ChildLists {
-  return queryClient.getQueriesData<PageNode[]>({ queryKey: ['pages', 'children'] })
+  return queryClient.getQueriesData<TreeNode[]>({ queryKey: ['pages', 'children'] })
 }
 
 function findNode(queryClient: QueryClient, pageId: string): PageNode | undefined {
   for (const [, list] of childLists(queryClient)) {
     const found = list?.find((node) => node.id === pageId)
-    if (found) return found
+    if (found && isPageNode(found)) return found
   }
   return undefined
 }
 
 function updateLists(
   queryClient: QueryClient,
-  change: (list: PageNode[], key: readonly unknown[]) => PageNode[],
+  change: (list: TreeNode[], key: readonly unknown[]) => TreeNode[],
 ): void {
   for (const [key, list] of childLists(queryClient)) {
     if (list) queryClient.setQueryData(key, change(list, key))
@@ -96,7 +101,7 @@ function updateLists(
 /** Renames and icon changes show in the tree and the page before the server confirms. */
 function patchNode(queryClient: QueryClient, pageId: string, patch: Partial<PageNode>): void {
   updateLists(queryClient, (list) =>
-    list.map((node) => (node.id === pageId ? { ...node, ...patch } : node)),
+    list.map((node) => (node.id === pageId && isPageNode(node) ? { ...node, ...patch } : node)),
   )
   queryClient.setQueryData<PageOut>(pageKeys.page(pageId), (page) =>
     page ? { ...page, ...patch } : page,
@@ -115,7 +120,7 @@ function moveNode(queryClient: QueryClient, pageId: string, target: MoveTarget):
     if (!isTarget) {
       // The new parent shows its chevron even if its children are not loaded.
       return without.map((item) =>
-        item.id === target.parentId ? { ...item, has_children: true } : item,
+        item.id === target.parentId && isPageNode(item) ? { ...item, has_children: true } : item,
       )
     }
     const index = target.beforeId ? without.findIndex((item) => item.id === target.beforeId) : -1

@@ -18,7 +18,7 @@ import {
 import { useState } from 'react'
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { errorMessage } from '@/api/errors'
 import type { Project, Workspace } from '@/api/hooks'
 import { Avatar } from '@/components/ui/Avatar'
@@ -33,11 +33,20 @@ import {
 import { iconSm } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { importPaths } from '@/features/imports/paths'
+import { BoardIcon } from '@/features/whiteboards/BoardIcon'
+import { whiteboardIdIn, whiteboardPaths } from '@/features/whiteboards/paths'
 import { cn } from '@/lib/cn'
 import { paths } from '@/lib/paths'
 import { useToast } from '@/lib/toast'
-import { usePage, usePageChildren, useMovePage, previewMove, useUpdatePage } from '../api'
-import type { MoveTarget, PageNode } from '../api'
+import {
+  isPageNode,
+  usePage,
+  usePageChildren,
+  useMovePage,
+  previewMove,
+  useUpdatePage,
+} from '../api'
+import type { MoveTarget, PageNode, WhiteboardNode } from '../api'
 import { PageIcon } from '../PageIcon'
 import { pagePaths } from '../paths'
 import { pageIdIn, usePageActions } from '../usePageActions'
@@ -382,7 +391,8 @@ function PageList({
     )
   }
 
-  const siblingIds = pages.map((page) => page.id)
+  // Whiteboards under a page are leaves: they are not dragged, and nothing is dropped around them.
+  const siblingIds = pages.filter(isPageNode).map((page) => page.id)
   return (
     <div className="relative">
       <span
@@ -390,17 +400,23 @@ function PageList({
         className="pointer-events-none absolute inset-y-0.5 border-l border-border-canvas"
         style={{ left: guide }}
       />
-      {pages.slice(0, shown).map((page, index) => (
-        <PageRow
-          key={page.id}
-          context={context}
-          page={page}
-          depth={depth}
-          ancestorIds={ancestorIds}
-          nextSiblingId={pages[index + 1]?.id ?? null}
-          siblingIds={siblingIds}
-        />
-      ))}
+      {pages
+        .slice(0, shown)
+        .map((page, index) =>
+          isPageNode(page) ? (
+            <PageRow
+              key={page.id}
+              context={context}
+              page={page}
+              depth={depth}
+              ancestorIds={ancestorIds}
+              nextSiblingId={pages.slice(index + 1).find(isPageNode)?.id ?? null}
+              siblingIds={siblingIds}
+            />
+          ) : (
+            <BoardLeaf key={page.id} context={context} board={page} depth={depth} />
+          ),
+        )}
       {pages.length > shown ? (
         <button
           type="button"
@@ -411,6 +427,36 @@ function PageList({
           {t('tree.showMore', { count: Math.min(BATCH, pages.length - shown) })}
         </button>
       ) : null}
+    </div>
+  )
+}
+
+/** A whiteboard nested under a page: a leaf that opens the board, without menus or dragging. */
+function BoardLeaf({
+  context,
+  board,
+  depth,
+}: {
+  context: TreeContext
+  board: WhiteboardNode
+  depth: number
+}) {
+  const { t } = useTranslation('whiteboards')
+  const { pathname } = useLocation()
+  const title = board.title || t('untitled')
+  return (
+    <div className={rowClasses} style={{ paddingLeft: 26 + depth * INDENT }}>
+      <BoardIcon className="text-fg-subtle group-has-[a[aria-current=page]]/row:text-fg" />
+      <Link
+        to={whiteboardPaths.board(context.workspace.slug, context.project.slug, board.id)}
+        aria-current={board.id === whiteboardIdIn(pathname) ? 'page' : undefined}
+        className={cn(
+          'min-w-0 flex-1 self-stretch truncate leading-(--row-height) outline-offset-[-2px]',
+          !board.title && 'text-fg-subtle',
+        )}
+      >
+        {title}
+      </Link>
     </div>
   )
 }
