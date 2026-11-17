@@ -210,6 +210,7 @@ async def test_invited_person_creates_an_account_and_joins(
         "email": "new.person@example.com",
         "name": "Nia New",
         "is_instance_admin": False,
+        "language": None,
     }
     by_kind = {workspace["kind"]: workspace for workspace in body["workspaces"]}
     assert by_kind["personal"]["role"] == "owner"
@@ -407,6 +408,128 @@ async def test_one_person_accepting_two_invites_at_once_gets_a_conflict(
     response = await racing
     assert (response.status_code, response.json()["code"]) == (409, "invite.account_exists")
     assert (await anonymous.get(f"/auth/invites/{token}")).status_code == 200
+
+
+# --- Profile and sessions ---------------------------------------------------
+
+
+async def test_profile_name_and_language_can_be_changed(api: Api) -> None:
+    owner = await api.setup()
+    assert (await owner.client.get("/auth/me")).json()["user"]["language"] is None
+
+    renamed = await owner.client.patch("/auth/me", json={"name": "  Olivia O.  ", "language": "it"})
+    assert renamed.status_code == 200
+    user = renamed.json()["user"]
+    assert (user["name"], user["language"]) == ("Olivia O.", "it")
+
+    kept = (await owner.client.patch("/auth/me", json={})).json()["user"]
+    assert (kept["name"], kept["language"]) == ("Olivia O.", "it")
+    reset = (await owner.client.patch("/auth/me", json={"language": None})).json()["user"]
+    assert (reset["name"], reset["language"]) == ("Olivia O.", None)
+    unsupported = await owner.client.patch("/auth/me", json={"language": "fr"})
+    assert unsupported.status_code == 422
+
+    [event, *_] = await api.audit(owner, action="user.update_profile")
+    assert event["metadata"]["changes"] == {"language": {"from": "it", "to": None}}
+
+
+async def test_profile_is_changed_only_from_a_browser_session(api: Api) -> None:
+    owner = await api.setup()
+    token_client, _ = await api.token(owner)
+
+    for response in (
+        await token_client.patch("/auth/me", json={"name": "Bot"}),
+        await token_client.post(
+            "/auth/me/password",
+            json={"current_password": PASSWORD, "new_password": "another-password"},
+        ),
+        await token_client.get("/auth/sessions"),
+        await token_client.delete("/auth/sessions"),
+    ):
+        assert (response.status_code, response.json()["code"]) == (403, "auth.session_required")
+
+
+async def test_changing_the_password_ends_the_other_sessions(api: Api) -> None:
+    owner = await api.setup()
+    other = api.client()
+    login = {"email": owner.email, "password": PASSWORD}
+    assert (await other.post("/auth/login", json=login)).status_code == 200
+    token_client, _ = await api.token(owner)
+
+    changed = await owner.client.post(
+        "/auth/me/password",
+        json={"current_password": PASSWORD, "new_password": "another-password"},
+    )
+
+    assert changed.status_code == 204
+    assert (await owner.client.get("/auth/me")).status_code == 200
+    assert (await other.get("/auth/me")).status_code == 401
+    # Tokens are not sessions: they keep working.
+    assert (await token_client.get("/auth/me")).status_code == 200
+    relogin = api.client()
+    assert (await relogin.post("/auth/login", json=login)).status_code == 401
+    assert (
+        await relogin.post("/auth/login", json={**login, "password": "another-password"})
+    ).status_code == 200
+    [event] = await api.audit(owner, action="user.change_password")
+    assert (event["outcome"], event["metadata"]) == ("success", {"ended_sessions": 1})
+
+
+async def test_changing_the_password_needs_the_current_one(api: Api) -> None:
+    owner = await api.setup()
+
+    for _ in range(5):
+        wrong = await owner.client.post(
+            "/auth/me/password",
+            json={"current_password": "not-the-password", "new_password": "another-password"},
+        )
+        assert (wrong.status_code, wrong.json()["code"]) == (422, "auth.wrong_password")
+    throttled = await owner.client.post(
+        "/auth/me/password",
+        json={"current_password": PASSWORD, "new_password": "another-password"},
+    )
+
+    assert (throttled.status_code, throttled.json()["code"]) == (429, "auth.throttled")
+    assert throttled.json()["params"]["retry_after"] > 0
+    events = await api.audit(owner, action="user.change_password")
+    assert {event["outcome"] for event in events} == {"failure"}
+    assert len(events) == 5
+    weak = await owner.client.post(
+        "/auth/me/password", json={"current_password": PASSWORD, "new_password": "short"}
+    )
+    assert weak.json()["code"] == "request.invalid"
+
+
+async def test_sessions_can_be_listed_and_ended(api: Api, world: World) -> None:
+    owner = world.outsider
+    second, third = api.client(), api.client()
+    for client in (second, third):
+        login = {"email": owner.email, "password": PASSWORD}
+        assert (await client.post("/auth/login", json=login)).status_code == 200
+
+    sessions = (await owner.client.get("/auth/sessions")).json()
+    assert len(sessions) == 3
+    assert [session["current"] for session in sessions].count(True) == 1
+    [current] = [session for session in sessions if session["current"]]
+    second_id = next(
+        session["id"]
+        for session in (await second.get("/auth/sessions")).json()
+        if session["current"]
+    )
+
+    assert (await owner.client.delete(f"/auth/sessions/{second_id}")).status_code == 204
+    assert (await second.get("/auth/me")).status_code == 401
+    again = await owner.client.delete(f"/auth/sessions/{second_id}")
+    assert (again.status_code, again.json()["code"]) == (404, "session.not_found")
+    # Nobody ends the session of someone else.
+    foreign = await world.editor.client.delete(f"/auth/sessions/{current['id']}")
+    assert foreign.status_code == 404
+
+    assert (await owner.client.delete("/auth/sessions")).status_code == 204
+    assert (await third.get("/auth/me")).status_code == 401
+    assert [s["id"] for s in (await owner.client.get("/auth/sessions")).json()] == [current["id"]]
+    actions = [event["action"] for event in await api.audit(world.owner)]
+    assert {"session.end", "session.end_others"} <= set(actions)
 
 
 # --- Personal access tokens -------------------------------------------------

@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events
@@ -22,6 +22,9 @@ from syna.auth.schemas import (
     InviteInfo,
     LoginRequest,
     Me,
+    PasswordChange,
+    ProfileUpdate,
+    SessionOut,
     SetupRequest,
     TokenCreate,
     TokenCreated,
@@ -33,6 +36,7 @@ from syna.config import get_settings
 from syna.db import SessionDep
 from syna.errors import ApiError, raise_on_unique, responses
 from syna.instance import setup as instance_setup
+from syna.security import hash_token
 from syna.workspaces import invites
 from syna.workspaces import service as workspaces
 from syna.workspaces.models import Workspace
@@ -178,6 +182,127 @@ async def logout(request: Request, response: Response, session: SessionDep) -> N
 @router.get("/me")
 async def get_me(principal: PrincipalDep, session: SessionDep) -> Me:
     return await _me(session, principal)
+
+
+# --- Profile and sessions ---------------------------------------------------
+
+
+@router.patch("/me")
+async def update_profile(
+    payload: ProfileUpdate, principal: SessionPrincipalDep, session: SessionDep
+) -> Me:
+    """Change the name or the preferred language of the caller."""
+    user = await session.get_one(User, principal.user_id)
+    changes = {}
+    if payload.name is not None and payload.name != user.name:
+        changes["name"] = {"from": user.name, "to": payload.name}
+        user.name = payload.name
+    if "language" in payload.model_fields_set and payload.language != user.language:
+        changes["language"] = {"from": user.language, "to": payload.language}
+        user.language = payload.language
+    if changes:
+        await session.flush()
+        await events.emit(
+            session,
+            "user.update_profile",
+            target_type="user",
+            target_id=user.id,
+            metadata={"changes": changes},
+        )
+        await session.commit()
+    return await _me(session, principal)
+
+
+@router.post("/me/password", status_code=status.HTTP_204_NO_CONTENT, responses=responses(429))
+async def change_password(
+    payload: PasswordChange, request: Request, principal: SessionPrincipalDep, session: SessionDep
+) -> None:
+    """Replace the password of the caller and end their other sessions.
+
+    The current password is checked and throttled like a sign-in.
+    """
+    email = await session.scalar(select(User.email).where(User.id == principal.user_id))
+    ip = events.request_context().ip
+    retry_after = login_throttle.attempt(email, ip)
+    if retry_after is not None:
+        raise _throttled(retry_after)
+    user = await service.check_password(session, email, payload.current_password)
+    if user is None:
+        await events.emit(
+            session,
+            "user.change_password",
+            outcome="failure",
+            target_type="user",
+            target_id=principal.user_id,
+            metadata={"reason": "wrong_password"},
+        )
+        await session.commit()
+        raise ApiError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "auth.wrong_password",
+            "The current password is not right",
+        )
+    login_throttle.record_success(email, ip)
+    ended = await service.set_password(
+        session, user, payload.new_password, keep_token=request.cookies.get(SESSION_COOKIE)
+    )
+    await events.emit(
+        session,
+        "user.change_password",
+        target_type="user",
+        target_id=user.id,
+        metadata={"ended_sessions": ended},
+    )
+    await session.commit()
+
+
+@router.get("/sessions")
+async def list_sessions(
+    request: Request, principal: SessionPrincipalDep, session: SessionDep
+) -> list[SessionOut]:
+    """The browser sessions of the caller that have not expired, newest first."""
+    token = request.cookies.get(SESSION_COOKIE)
+    current = hash_token(token) if token else None
+    return [
+        SessionOut(
+            id=row.id,
+            created_at=row.created_at,
+            expires_at=row.expires_at,
+            current=row.token_hash == current,
+        )
+        for row in await service.list_sessions(session, principal.user_id)
+    ]
+
+
+@router.delete(
+    "/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT, responses=responses(404)
+)
+async def end_session(
+    session_id: uuid.UUID, principal: SessionPrincipalDep, session: SessionDep
+) -> None:
+    """End one session of the caller, for example on a lost device."""
+    if not await service.end_sessions(session, principal.user_id, session_id=session_id):
+        raise ApiError(status.HTTP_404_NOT_FOUND, "session.not_found", "Session not found")
+    await events.emit(session, "session.end", target_type="session", target_id=session_id)
+    await session.commit()
+
+
+@router.delete("/sessions", status_code=status.HTTP_204_NO_CONTENT)
+async def end_other_sessions(
+    request: Request, principal: SessionPrincipalDep, session: SessionDep
+) -> None:
+    """End every session of the caller except the one making this request."""
+    ended = await service.end_sessions(
+        session, principal.user_id, keep_token=request.cookies.get(SESSION_COOKIE)
+    )
+    await events.emit(
+        session,
+        "session.end_others",
+        target_type="user",
+        target_id=principal.user_id,
+        metadata={"ended_sessions": ended},
+    )
+    await session.commit()
 
 
 # --- Invites ----------------------------------------------------------------
