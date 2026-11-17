@@ -169,11 +169,50 @@ test('the sidebar collapses with the shortcut and stays collapsed after a reload
   await page.keyboard.press('Escape')
   await expect.poll(() => widthOf(column(page))).toBeGreaterThan(WINDOW.width - 40)
 
-  // The pointer at the left edge brings the sidebar over the page, and away again.
+  // A click near the edge of a full-width page reaches the page: nothing covers it.
   await page.mouse.move(400, 400)
-  await page.mouse.move(2, 400)
+  await page.evaluate(() => {
+    document.addEventListener(
+      'click',
+      (event) => {
+        ;(window as unknown as { clicked: boolean }).clicked = Boolean(
+          (event.target as Element).closest('main'),
+        )
+      },
+      { once: true, capture: true },
+    )
+  })
+  await page.mouse.click(20, 400)
+  expect(await page.evaluate(() => (window as unknown as { clicked: boolean }).clicked)).toBe(true)
+
+  // Crossing the zone quickly and going back to the page never shows it.
+  await page.mouse.move(400, 400)
+  await page.evaluate(() => {
+    const aside = document.querySelector('aside[inert]')!
+    const seen = { shown: false }
+    ;(window as unknown as { seen: typeof seen }).seen = seen
+    new MutationObserver(() => {
+      if (!aside.hasAttribute('inert')) seen.shown = true
+    }).observe(aside, { attributes: true })
+  })
+  await page.mouse.move(12, 400)
+  await page.mouse.move(400, 400)
+  await page.waitForTimeout(400)
+  expect(
+    await page.evaluate(() => (window as unknown as { seen: { shown: boolean } }).seen.shown),
+  ).toBe(false)
+  await expect(sidebar(page)).toHaveAttribute('inert')
+
+  // Near the left edge, a moment's rest brings the sidebar over the page, and away again.
+  await page.mouse.move(16, 400)
   await expect(sidebar(page)).not.toHaveAttribute('inert')
   await expect(sidebar(page).getByRole('link', { name: 'Home' })).toBeVisible()
+  await page.mouse.move(900, 400)
+  await expect(sidebar(page)).toHaveAttribute('inert')
+
+  // Resting on the top bar's control floats it in too.
+  await page.getByRole('button', { name: 'Show sidebar' }).hover()
+  await expect(sidebar(page)).not.toHaveAttribute('inert')
   await page.mouse.move(900, 400)
   await expect(sidebar(page)).toHaveAttribute('inert')
 

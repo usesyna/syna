@@ -1,5 +1,5 @@
 import { Menu, PanelLeftOpen, PanelRightOpen } from 'lucide-react'
-import { Fragment } from 'react'
+import { Fragment, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -8,6 +8,7 @@ import type { Level } from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/Button'
 import { modKeyLabel } from '@/components/ui/Kbd'
 import { cn } from '@/lib/cn'
+import { EDGE_INTENT_MS } from './edgeIntent'
 import { useShell } from './ShellContext'
 
 export interface Crumb {
@@ -41,11 +42,14 @@ export function TopBar({ breadcrumb, level, levelControl, presence, actions, bel
     setSidebarOpen,
     sidebarCollapsed,
     setSidebarCollapsed,
+    peekSidebar,
     hasPanel,
     panelOpen,
     setPanelOpen,
     panelLabel,
   } = useShell()
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(peekTimer.current), [])
   const ancestors = breadcrumb.slice(0, -1)
   const current = breadcrumb.at(-1)
 
@@ -70,7 +74,17 @@ export function TopBar({ breadcrumb, level, levelControl, presence, actions, bel
           label={t('shell.showSidebar')}
           shortcut={`${modKeyLabel()}\\`}
           icon={<PanelLeftOpen aria-hidden />}
-          onClick={() => setSidebarCollapsed(false)}
+          onClick={() => {
+            clearTimeout(peekTimer.current)
+            setSidebarCollapsed(false)
+          }}
+          // Resting on it floats the sidebar in; a click keeps it open.
+          onPointerEnter={(event) => {
+            if (event.pointerType === 'touch') return
+            clearTimeout(peekTimer.current)
+            peekTimer.current = setTimeout(peekSidebar, EDGE_INTENT_MS)
+          }}
+          onPointerLeave={() => clearTimeout(peekTimer.current)}
         />
       ) : null}
 
