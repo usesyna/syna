@@ -9,7 +9,8 @@
     "automation": "Automation",
     "transcripts": "Meeting transcripts",
     "other": "Other source",
-    "upload": "Uploaded file"
+    "upload": "Uploaded file",
+    "conversations": "Conversations"
   },
   "type": {
     "note": "Note",
