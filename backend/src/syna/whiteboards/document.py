@@ -66,8 +66,8 @@ skipped, never an error: the state is still stored and synchronized. A value
 nested deeper than `MAX_DEPTH` is left out of the scene.
 
 A scene replaced over HTTP is checked first (:func:`element_problem`): the
-fields the server reads have their type, and every value is one a document
-and PostgreSQL can hold.
+fields the server reads have their type, card metadata has the form above, and
+every value is one a document and PostgreSQL can hold.
 """
 
 import contextlib
@@ -172,7 +172,26 @@ def element_problem(element: Json) -> tuple[str, str] | None:
     for field, value in element.items():
         if not _storable(field) or not _storable(value, 1):
             return field, f"holds values nested deeper than {MAX_DEPTH} or that JSON cannot hold"
+    if _card_metadata_problem(element.get("customData")):
+        return "customData", "the card needs a kind among page, database, whiteboard and an id"
     return None
+
+
+def _card_metadata_problem(data: Any) -> bool:
+    """Whether ``customData.syna`` (the app's card metadata) is there without the card's form."""
+    if not isinstance(data, dict) or "syna" not in data:
+        return False
+    syna = data["syna"]
+    if not isinstance(syna, dict):
+        return True
+    kind, raw = syna.get("kind"), syna.get("id")
+    if not isinstance(kind, str) or kind not in CARD_PATHS or not isinstance(raw, str):
+        return True
+    try:
+        uuid.UUID(raw)
+    except ValueError:
+        return True
+    return False
 
 
 # --- Reading ----------------------------------------------------------------
@@ -258,7 +277,10 @@ def card_of(element: Json) -> Card | None:
     if not isinstance(syna, dict):
         return None
     kind, raw, link = syna.get("kind"), syna.get("id"), element.get("link")
-    if kind not in CARD_PATHS or not isinstance(raw, str) or not isinstance(link, str):
+    # Types first: a client may have written anything, unhashable values included.
+    if not isinstance(kind, str) or not isinstance(raw, str) or not isinstance(link, str):
+        return None
+    if kind not in CARD_PATHS:
         return None
     try:
         target = uuid.UUID(raw)
