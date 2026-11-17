@@ -6,8 +6,8 @@ can read:
 
 * a relation cell lists the readable related rows and nothing else (no count
   of the hidden ones);
-* a rollup aggregates over the readable related rows and says ``partial``
-  when some related rows exist but are hidden;
+* a rollup aggregates over the readable related rows only, and nothing in its
+  result tells a related row that is hidden from one that does not exist;
 * a formula sees the same values, so it cannot reveal more than the cells.
 
 Formulas and rollups can depend on each other across relations. Every
@@ -210,7 +210,6 @@ class Computer:
         self.users: dict[uuid.UUID, str] = {}
         self.files: dict[uuid.UUID, dict[str, Any] | None] = {}
         self.results: dict[tuple[uuid.UUID, str], tuple[bool, Any]] = {}
-        self.partial: dict[tuple[uuid.UUID, str], bool] = {}
         self.parsed: dict[str, formula.Node | FormulaError] = {}
 
     # --- Loading ----------------------------------------------------------
@@ -300,19 +299,16 @@ class Computer:
         await self.load_files(files)
         await self.load_rows(related)
 
-    async def related(self, row: RowData, relation: Property) -> tuple[list[RowData], bool]:
-        """The readable rows a relation cell points to, and whether some are hidden."""
+    async def related(self, row: RowData, relation: Property) -> list[RowData]:
+        """The readable rows a relation cell points to; hidden ones are left out silently."""
         ids = _uuids(row.values.get(relation.id))
         await self.load_rows(ids)
         target = relation.config.get("database_id")
-        readable, hidden = [], False
-        for row_id in ids:
-            found = self.rows.get(row_id)
-            if found is HIDDEN:
-                hidden = True
-            elif isinstance(found, RowData) and str(found.database_id) == str(target):
-                readable.append(found)
-        return readable, hidden
+        return [
+            found
+            for found in (self.rows.get(row_id) for row_id in ids)
+            if isinstance(found, RowData) and str(found.database_id) == str(target)
+        ]
 
     async def readable_files(self, value: Any) -> list[dict[str, Any]]:
         ids = _uuids(value)
@@ -354,9 +350,9 @@ class Computer:
         if kind is T.FILES:
             return await self.readable_files(stored)
         if kind is T.RELATION:
-            readable, _ = await self.related(row, prop)
             return [
-                {"id": str(item.id), "title": item.title, "icon": item.icon} for item in readable
+                {"id": str(item.id), "title": item.title, "icon": item.icon}
+                for item in await self.related(row, prop)
             ]
         if kind is T.CREATED_TIME:
             return iso(row.created_at)
@@ -368,17 +364,11 @@ class Computer:
             return str(row.updated_by_id) if row.updated_by_id else None
         if kind is T.UNIQUE_ID:
             return row.number
-        if kind is T.FORMULA:
+        if kind in COMPUTED:
             try:
                 return formula.to_json(await self.value(row, schema, prop))
             except FormulaError as error:
                 return {"error": error.message}
-        if kind is T.ROLLUP:
-            try:
-                value = await self.value(row, schema, prop)
-            except FormulaError as error:
-                return {"error": error.message}
-            return {**formula.to_json(value), "partial": self.partial.get((row.id, prop.id), False)}
         return stored
 
     async def text(self, row: RowData, schema: Schema, prop: Property) -> str:
@@ -410,8 +400,7 @@ class Computer:
         elif kind is T.FILES:
             names = {file["id"]: file["file_name"] for file in await self.readable_files(stored)}
         elif kind is T.RELATION:
-            readable, _ = await self.related(row, prop)
-            names = {str(item.id): item.title for item in readable}
+            names = {str(item.id): item.title for item in await self.related(row, prop)}
         return render(prop, stored, names)
 
     # --- Values, as formulas and rollups read them -------------------------
@@ -493,10 +482,8 @@ class Computer:
         target = target_schema.get(prop.config.get("target_property_id") or "")
         if target is None:
             raise FormulaError("The property this rollup reads no longer exists")
-        related, hidden = await self.related(row, relation)
-        self.partial[(row.id, prop.id)] = hidden
         values = []
-        for item in related:
+        for item in await self.related(row, relation):
             try:
                 values.append(await self.value(item, target_schema, target, chain))
             except FormulaError as error:
@@ -526,8 +513,7 @@ class Computer:
         if kind is T.FILES:
             return [file["file_name"] for file in await self.readable_files(stored)]
         if kind is T.RELATION:
-            readable, _ = await self.related(row, prop)
-            return [item.title for item in readable]
+            return [item.title for item in await self.related(row, prop)]
         if kind is T.CREATED_TIME:
             return row.created_at
         if kind is T.LAST_EDITED_TIME:

@@ -269,16 +269,16 @@ async def test_relations_and_rollups_only_use_readable_rows(world: World, linked
     assert mine[linked["relation"]["id"]] == [
         {"id": linked["alpha"]["id"], "title": "Alpha", "icon": None}
     ]
-    assert mine[rollups["Count"]["id"]] == {"type": "number", "value": 1, "partial": True}
-    assert mine[rollups["Sum"]["id"]] == {"type": "number", "value": 10, "partial": True}
-    assert mine[rollups["Names"]["id"]] == {"type": "list", "value": ["Alpha"], "partial": True}
-    assert mine[rollups["Checked"]["id"]] == {"type": "number", "value": 0, "partial": True}
+    assert mine[rollups["Count"]["id"]] == {"type": "number", "value": 1}
+    assert mine[rollups["Sum"]["id"]] == {"type": "number", "value": 10}
+    assert mine[rollups["Names"]["id"]] == {"type": "list", "value": ["Alpha"]}
+    assert mine[rollups["Checked"]["id"]] == {"type": "number", "value": 0}
     assert mine[linked["names"]["id"]] == {"type": "text", "value": "Alpha"}
     assert mine[linked["size"]["id"]] == {"type": "number", "value": 1}
     assert "Falcon" not in str(mine)
 
     owner = (await get_row(world.owner, linked["task"]))["values"]
-    assert owner[rollups["Count"]["id"]] == {"type": "number", "value": 2, "partial": False}
+    assert owner[rollups["Count"]["id"]] == {"type": "number", "value": 2}
     assert owner[rollups["Sum"]["id"]]["value"] == 1010
 
     # A cell pointing only at hidden rows looks empty, and filters agree with what is shown.
@@ -304,6 +304,23 @@ async def test_relations_and_rollups_only_use_readable_rows(world: World, linked
     assert "Falcon" not in export.text
 
 
+async def test_a_relation_to_hidden_rows_reads_exactly_like_an_empty_one(
+    world: World, linked: dict
+) -> None:
+    empty = await create_row(world.owner, linked["tasks"], "Nothing linked")
+    computed = [
+        prop["id"] for prop in (*linked["rollups"].values(), linked["names"], linked["size"])
+    ]
+
+    def cells(row: dict) -> dict:
+        return {key: row["values"][key] for key in [linked["relation"]["id"], *computed]}
+
+    lonely = await get_row(world.editor, linked["lonely"])
+    assert cells(lonely) == cells(await get_row(world.editor, empty))
+    queried = {row["id"]: row for row in (await run_query(world.editor, linked["tasks"]))["rows"]}
+    assert cells(queried[linked["lonely"]["id"]]) == cells(queried[empty["id"]])
+
+
 async def test_relations_into_a_private_project_stay_hidden(world: World) -> None:
     vault = await create_database(world.owner, world.secret, "Vault", level_rank=0)
     gold = await create_row(world.owner, vault, "Gold bars")
@@ -322,7 +339,7 @@ async def test_relations_into_a_private_project_stay_hidden(world: World) -> Non
 
     values = (await get_row(world.editor, task))["values"]
     assert values[relation["id"]] == []
-    assert values[count["id"]] == {"type": "number", "value": 0, "partial": True}
+    assert values[count["id"]] == {"type": "number", "value": 0}
     # The editor cannot add a relation to the vault either.
     refused = await world.editor.client.patch(
         f"/database-rows/{task['id']}",

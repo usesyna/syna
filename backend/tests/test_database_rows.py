@@ -471,7 +471,7 @@ async def test_rollups(
     )
 
     cell = (await get_row(world.editor, rollup_setup["alpha"]))["values"][prop["id"]]
-    assert cell == {**expected, "partial": False}
+    assert cell == expected
 
 
 async def test_rollup_functions_must_fit_the_target(world: World, rollup_setup: dict) -> None:
