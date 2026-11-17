@@ -21,6 +21,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs
+from syna.ask import conversations as ask_conversations
 from syna.auth.models import User
 from syna.errors import ApiError, raise_on_unique
 from syna.sample import content, documents, memory
@@ -191,9 +192,13 @@ async def remove_sample_workspace(session: AsyncSession, workspace_id: uuid.UUID
     """Delete a sample workspace with everything in it, files included. The caller commits.
 
     Only a workspace created as a sample can be removed this way. Its content
-    goes with it (the database cascades from its projects), the blobs of its
+    goes with it (the database cascades from its projects and from the
+    workspace: pages with their databases, rows, views and templates, comment
+    threads, public links, saved answers and the unanswered questions, rules
+    with their runs and living blocks, tokens limited to it), the blobs of its
     files first: deleting a blob is idempotent, so a failure leaves a
-    workspace that can be removed again.
+    workspace that can be removed again. Saved answers asked elsewhere keep no
+    excerpt or answer built on its items, as when an item is purged.
     """
     workspace = await session.scalar(
         select(Workspace).where(Workspace.id == workspace_id).with_for_update()
@@ -211,6 +216,7 @@ async def remove_sample_workspace(session: AsyncSession, workspace_id: uuid.UUID
         select(Attachment.storage_key).where(Attachment.workspace_id == workspace_id)
     ):
         await storage.delete(key)
+    await ask_conversations.forget_workspace(session, workspace_id)
     name = workspace.name
     session.expunge(workspace)
     # Content first (it cascades from its project), then the workspace with its levels,

@@ -24,6 +24,7 @@ When an item is purged for good, the excerpts saved from it and the answers
 that depended on it are blanked in storage (:func:`forget_item`).
 """
 
+import itertools
 import uuid
 from collections.abc import Sequence
 from typing import Any
@@ -305,24 +306,43 @@ async def forget_item(session: AsyncSession, item_id: uuid.UUID) -> None:
 
     The turn stays, with the question; showing it gives a "removed" placeholder.
     """
-    turns = await session.scalars(
-        select(AskTurn)
-        .where(
-            or_(
-                AskTurn.item_ids.contains([item_id]),
-                AskTurn.sources.contains([{"item_id": str(item_id)}]),
+    await forget_items(session, [item_id])
+
+
+async def forget_items(session: AsyncSession, item_ids: Sequence[uuid.UUID]) -> None:
+    """:func:`forget_item` for several items at once."""
+    gone = {str(item_id) for item_id in item_ids}
+    for batch in itertools.batched(sorted(gone), 200):
+        turns = await session.scalars(
+            select(AskTurn)
+            .where(
+                or_(
+                    AskTurn.item_ids.overlap([uuid.UUID(item_id) for item_id in batch]),
+                    *(AskTurn.sources.contains([{"item_id": item_id}]) for item_id in batch),
+                )
             )
+            .with_for_update()
         )
-        .with_for_update()
-    )
-    for turn in turns:
-        if item_id in turn.item_ids:
-            turn.answer = None
-        turn.sources = [
-            {**source, "excerpt": ""} if source["item_id"] == str(item_id) else source
-            for source in turn.sources
-        ]
+        for turn in turns:
+            if any(str(item_id) in gone for item_id in turn.item_ids):
+                turn.answer = None
+            turn.sources = [
+                {**source, "excerpt": ""} if source["item_id"] in gone else source
+                for source in turn.sources
+            ]
     await session.flush()
+
+
+async def forget_workspace(session: AsyncSession, workspace_id: uuid.UUID) -> None:
+    """Before a workspace is deleted with its items, which emits no purge for each of them."""
+    await forget_items(
+        session,
+        list(
+            await session.scalars(
+                select(MemoryItem.id).where(MemoryItem.workspace_id == workspace_id)
+            )
+        ),
+    )
 
 
 async def _on_memory_item_purge(session: AsyncSession, event: events.Event) -> None:
