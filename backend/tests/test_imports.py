@@ -1,7 +1,9 @@
 """Notion and Obsidian imports: dry run, run, links, attachments, undo, safety and permissions."""
 
+import asyncio
 import io
 import os
+import time
 import uuid
 import zipfile
 from datetime import UTC, datetime, timedelta
@@ -13,12 +15,16 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.config import get_settings
-from syna.imports import tasks
+from syna.db import engine
+from syna.imports import archive as archive_module
+from syna.imports import service, tasks
+from syna.imports.archive import ArchiveRejected, Limits, read_archive
 from syna.imports.models import Import, ImportState
+from syna.pages.models import Page
 from syna.storage import tasks as storage_tasks
 from syna.storage.models import Attachment
 
-from .conftest import Actor, World
+from .conftest import Actor, Api, World
 from .documents import PNG, make_pdf, make_zip
 
 WIKI = "0123456789abcdef0123456789abcdef"
@@ -285,13 +291,63 @@ async def test_an_obsidian_vault_keeps_wikilinks_embeds_and_front_matter(world: 
     assert links(apollo) == {"Start": f"/pages/{home_id}", "home": f"/pages/{home_id}"}
     [image] = [block for block in blocks(apollo) if block["type"] == "image"]
     home_image = next(block for block in home_blocks if block["type"] == "image")
-    assert image["attrs"]["url"] == home_image["attrs"]["url"]  # stored once
+    # Each page has its own copy, which follows that page.
+    assert image["attrs"]["url"] != home_image["attrs"]["url"]
 
     # A file nobody links to is listed on the page of its folder.
     folder = await content(world.editor, top["attachments"])
     assert list(links(folder)) == ["loose.txt"]
     broken = await content(world.editor, top["Broken"])
     assert broken["text"] == "Body survives."
+
+
+async def test_an_image_shared_by_two_pages_follows_each_page(
+    world: World, db: AsyncSession
+) -> None:
+    vault = make_zip(
+        {
+            "Vault/A.md": "First ![[shared.png]]",
+            "Vault/B.md": "Second ![[shared.png]]",
+            "Vault/shared.png": PNG,
+        }
+    )
+    result = await run_import(world.admin, world.general, vault, name="vault.zip")
+    assert result["state"] == "done", result["error"]
+    top = await children(world.admin, result["root_page_id"])
+
+    async def image_url(page_id: str) -> str:
+        [image] = [
+            block
+            for block in blocks(await content(world.admin, page_id))
+            if block["type"] == "image"
+        ]
+        return image["attrs"]["url"].removeprefix("/api/v1")
+
+    first, second = await image_url(top["A"]), await image_url(top["B"])
+
+    async def status(actor: Actor, url: str) -> int:
+        return (await actor.client.get(url)).status_code
+
+    assert (await world.admin.client.delete(f"/pages/{top['A']}")).status_code == 204
+    assert await status(world.editor, first) == 404
+    assert await status(world.editor, second) == 200
+
+    assert (await world.admin.client.post(f"/pages/{top['A']}/purge")).status_code == 204
+    await db.rollback()
+    await storage_tasks.purge.func()
+    assert await status(world.admin, second) == 200
+    assert (await world.admin.client.get(second.replace("/content", ""))).status_code == 200
+
+    raised = await world.admin.client.put(f"/pages/{top['B']}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+    assert await status(world.editor, second) == 404
+    assert await status(world.admin, second) == 200
+
+    assert (await world.admin.client.post(f"/imports/{result['id']}/undo")).status_code == 200
+    assert await status(world.admin, second) == 404
+    restored = await world.admin.client.post(f"/pages/{result['root_page_id']}/restore")
+    assert restored.status_code == 200, restored.text
+    assert await status(world.admin, second) == 200
 
 
 # --- Undo, duplicates, failures ---------------------------------------------
@@ -402,7 +458,128 @@ async def test_the_target_can_change_before_confirming_and_cancel_drops_the_arch
     assert (await world.admin.client.post(f"/imports/{import_id}/confirm")).status_code == 409
 
 
+async def test_a_new_parent_never_lowers_the_level_of_an_import(
+    world: World, api: Api, db: AsyncSession
+) -> None:
+    public = await world.owner.client.post(
+        f"/projects/{world.general}/pages",
+        json={"title": "Public", "kind": "doc", "level_rank": 0},
+    )
+    restricted = await world.owner.client.post(
+        f"/projects/{world.general}/pages",
+        json={"title": "Restricted", "kind": "doc", "level_rank": 20},
+    )
+    analysis = await analyze(world.owner, world.general, notion_export(), level_rank=30)
+    import_id = analysis.json()["id"]
+
+    moved = await world.owner.client.patch(
+        f"/imports/{import_id}", json={"parent_page_id": public.json()["id"]}
+    )
+
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["target"]["level_rank"] == 30
+    assert moved.json()["target"]["audience"] == 1
+    assert await db.scalar(select(Attachment.level_rank)) == 30
+    listed = await world.viewer.client.get(f"/projects/{world.general}/attachments")
+    assert listed.json() == []
+
+    # A parent that requires more raises it; lowering is an explicit, recorded choice.
+    low = await analyze(world.owner, world.general, obsidian_vault(), level_rank=10)
+    raised = await world.owner.client.patch(
+        f"/imports/{low.json()['id']}", json={"parent_page_id": restricted.json()["id"]}
+    )
+    assert raised.json()["target"]["level_rank"] == 20
+
+    lowered = await world.owner.client.patch(f"/imports/{import_id}", json={"level_rank": 0})
+    assert lowered.status_code == 200, lowered.text
+    assert lowered.json()["target"] == {
+        "parent_page_id": public.json()["id"],
+        "level_rank": 0,
+        "audience": 4,
+    }
+    [recorded, *_] = await api.audit(world.owner, world.acme, action="import.change_target")
+    assert recorded["target_id"] == import_id
+    assert recorded["metadata"]["from"] == 30
+    assert recorded["metadata"]["to"] == 0
+    assert recorded["metadata"]["gained_access"] == 3
+
+
+async def test_lowering_an_import_needs_clearance_for_both_levels(world: World, api: Api) -> None:
+    analysis = await analyze(world.admin, world.general, notion_export(), level_rank=20)
+    import_id = analysis.json()["id"]
+    capped, _ = await api.token(world.admin, max_level_rank=10)
+
+    # The import is above the token's level: it does not exist for it.
+    assert (await capped.patch(f"/imports/{import_id}", json={"level_rank": 0})).status_code == 404
+    lowered = await world.admin.client.patch(f"/imports/{import_id}", json={"level_rank": 10})
+    assert lowered.status_code == 200, lowered.text
+    assert lowered.json()["target"]["level_rank"] == 10
+
+
+async def test_confirming_checks_the_parent_as_it_is_now(world: World) -> None:
+    parent = await world.admin.client.post(
+        f"/projects/{world.general}/pages", json={"title": "Imports", "kind": "doc"}
+    )
+    parent_id = parent.json()["id"]
+    analysis = await analyze(world.admin, world.general, notion_export(), parent_page_id=parent_id)
+    import_id = analysis.json()["id"]
+    assert analysis.json()["target"]["level_rank"] == 10
+
+    raised = await world.admin.client.put(f"/pages/{parent_id}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+    refused = await world.admin.client.post(f"/imports/{import_id}/confirm")
+    assert refused.status_code == 409
+    assert (await world.admin.client.get(f"/imports/{import_id}")).json()["state"] == "analyzed"
+
+    # Confirmed, then the parent goes to the trash before the run: nothing is created.
+    assert (
+        await world.admin.client.patch(f"/imports/{import_id}", json={"parent_page_id": parent_id})
+    ).json()["target"]["level_rank"] == 20
+    assert (await world.admin.client.post(f"/imports/{import_id}/confirm")).status_code == 200
+    assert (await world.admin.client.delete(f"/pages/{parent_id}")).status_code in (200, 204)
+    await tasks.run.func(import_id=import_id)
+    failed = (await world.admin.client.get(f"/imports/{import_id}")).json()
+    assert failed["state"] == "failed"
+    assert failed["root_page_id"] is None
+
+
 # --- Permissions ------------------------------------------------------------
+
+
+async def test_earlier_imports_are_reported_only_to_who_may_open_them(
+    world: World, api: Api
+) -> None:
+    restricted = await run_import(world.admin, world.general, notion_export(), level_rank=20)
+    assert restricted["state"] == "done", restricted["error"]
+
+    lower = await analyze(world.editor, world.general, notion_export())
+    assert lower.status_code == 201, lower.text
+    assert lower.json()["duplicates"] == []
+
+    capped, _ = await api.token(world.admin, max_level_rank=10)
+    through_token = await capped.post(
+        f"/projects/{world.general}/imports",
+        files={"file": ("export.zip", notion_export(), "application/zip")},
+    )
+    assert through_token.status_code == 201, through_token.text
+    assert through_token.json()["duplicates"] == []
+    listed = await capped.get(f"/projects/{world.general}/imports")
+    assert [row["id"] for row in listed.json()] == [through_token.json()["id"]]
+
+    own = await analyze(world.admin, world.general, notion_export())
+    assert [row["import_id"] for row in own.json()["duplicates"]] == [restricted["id"]]
+
+
+async def test_the_report_lists_only_the_pages_the_reader_can_open(world: World) -> None:
+    result = await run_import(world.editor, world.general, notion_export())
+    wiki_id = (await children(world.editor, result["root_page_id"]))["Team Wiki"]
+    onboarding_id = (await children(world.editor, wiki_id))["Onboarding"]
+    raised = await world.admin.client.put(f"/pages/{onboarding_id}/level", json={"level_rank": 20})
+    assert raised.status_code == 200, raised.text
+
+    report = (await world.editor.client.get(f"/imports/{result['id']}")).json()["report"]
+    titles = {page["title"] for page in report["created"]}
+    assert titles == {"Notion import", "Team Wiki", "Tasks", "Ship"}
 
 
 async def test_who_can_import_and_see_an_import(world: World) -> None:
@@ -471,6 +648,16 @@ def _bomb() -> bytes:
         (b"not a zip at all", "This file is not a ZIP archive"),
         (_bomb(), "compressed suspiciously"),
         (make_zip({f"n{i}.md": "x" for i in range(6)}), "more than 5 files"),
+        (make_zip({**{f"d{i}/": "" for i in range(2000)}, "Note.md": "x"}), "more than 5 files"),
+        (
+            make_zip(
+                {
+                    "Part-1.zip": make_zip({f"d{i}/": "" for i in range(3)}),
+                    "Part-2.zip": make_zip({f"e{i}/": "" for i in range(3)}),
+                }
+            ),
+            "more than 5 files",
+        ),
     ],
 )
 async def test_dangerous_archives_are_refused(
@@ -485,6 +672,34 @@ async def test_dangerous_archives_are_refused(
     assert await db.scalar(select(Attachment.id)) is None
 
 
+def test_the_table_of_contents_is_bounded_before_the_archive_is_opened(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    many = make_zip({f"d{i}/": "" for i in range(50)})
+    long_names = make_zip({f"{'n' * 2000}{i}.md": "x" for i in range(3)})
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("the archive was opened")
+
+    monkeypatch.setattr(archive_module.zipfile, "ZipFile", refuse)
+    with pytest.raises(ArchiveRejected, match="more than 5 files"):
+        read_archive(many, Limits(max_files=5, max_unpacked_bytes=2**20))
+    with pytest.raises(ArchiveRejected, match="list of files is too large"):
+        read_archive(long_names, Limits(max_files=5, max_unpacked_bytes=2**20))
+
+
+def test_entries_with_a_very_long_path_are_skipped() -> None:
+    name = "n" * 2000 + ".md"
+    result = read_archive(
+        make_zip({name: "x", "Note.md": "y"}), Limits(max_files=10, max_unpacked_bytes=2**20)
+    )
+
+    assert list(result.entries) == ["Note.md"]
+    [issue] = result.skipped
+    assert issue.reason == "The path is too long"
+    assert len(issue.path) <= 256
+
+
 async def test_an_archive_over_the_size_limit_is_refused(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -496,6 +711,21 @@ async def test_an_archive_over_the_size_limit_is_refused(
     assert response.status_code == 413, response.text
 
 
+async def test_copies_of_a_widely_linked_file_count_against_the_unpacked_limit(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "import_max_unpacked_mb", 1)
+    picture = PNG + os.urandom(300_000)
+    vault = make_zip(
+        {**{f"Note {i}.md": "![[picture.png]]" for i in range(4)}, "picture.png": picture}
+    )
+
+    response = await analyze(world.editor, world.general, vault)
+
+    assert response.status_code == 422
+    assert "would store more than 1 MB" in response.json()["detail"]
+
+
 async def test_unpacked_size_limit(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(get_settings(), "import_max_unpacked_mb", 1)
     archive = make_zip({"a.md": uuid.uuid4().hex * 70_000})
@@ -504,6 +734,108 @@ async def test_unpacked_size_limit(world: World, monkeypatch: pytest.MonkeyPatch
 
     assert response.status_code == 422
     assert "unpacks to more than 1 MB" in response.json()["detail"]
+
+
+# --- Concurrent transitions -------------------------------------------------
+
+
+async def _wait_for_waiters(count: int) -> None:
+    """Wait (up to 5 seconds) until ``count`` transactions wait for a lock."""
+    deadline = time.monotonic() + 5
+    async with engine.connect() as conn:
+        while time.monotonic() < deadline:
+            waiting = await conn.scalar(text("SELECT count(*) FROM pg_locks WHERE NOT granted"))
+            await conn.rollback()
+            if waiting >= count:
+                return
+            await asyncio.sleep(0.01)
+
+
+async def _hold(db: AsyncSession, import_id: str) -> None:
+    await db.execute(select(Import.id).where(Import.id == uuid.UUID(import_id)).with_for_update())
+
+
+async def test_confirm_and_cancel_at_the_same_time_have_one_outcome(
+    world: World, db: AsyncSession
+) -> None:
+    import_id = (await analyze(world.editor, world.general, notion_export())).json()["id"]
+    await _hold(db, import_id)
+
+    confirming = asyncio.create_task(world.editor.client.post(f"/imports/{import_id}/confirm"))
+    await _wait_for_waiters(1)
+    cancelling = asyncio.create_task(world.editor.client.post(f"/imports/{import_id}/cancel"))
+    await _wait_for_waiters(2)
+    await db.commit()
+
+    assert (await confirming).status_code == 200
+    assert (await cancelling).status_code == 409
+    row = await db.get(Import, uuid.UUID(import_id), populate_existing=True)
+    assert row.state is ImportState.QUEUED
+    archive = await db.get(Attachment, row.archive_id)
+    assert archive is not None
+    assert archive.trashed_at is None
+
+
+async def test_a_target_change_waiting_for_a_confirmation_is_refused(
+    world: World, db: AsyncSession
+) -> None:
+    import_id = (await analyze(world.admin, world.general, notion_export())).json()["id"]
+    await _hold(db, import_id)
+
+    confirming = asyncio.create_task(world.admin.client.post(f"/imports/{import_id}/confirm"))
+    await _wait_for_waiters(1)
+    changing = asyncio.create_task(
+        world.admin.client.patch(f"/imports/{import_id}", json={"level_rank": 20})
+    )
+    await _wait_for_waiters(2)
+    await db.commit()
+
+    confirmed = await confirming
+    assert confirmed.status_code == 200
+    assert confirmed.json()["target"]["level_rank"] == 10
+    assert (await changing).status_code == 409
+    row = await db.get(Import, uuid.UUID(import_id), populate_existing=True)
+    assert row.level_rank == 10
+    assert await db.scalar(select(Attachment.level_rank)) == 10
+
+
+async def test_a_run_stops_when_its_import_was_cancelled_meanwhile(
+    world: World, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, storage_dir: Path
+) -> None:
+    import_id = (await analyze(world.editor, world.general, notion_export())).json()["id"]
+    assert (await world.editor.client.post(f"/imports/{import_id}/confirm")).status_code == 200
+    reached, release = asyncio.Event(), asyncio.Event()
+    progress = service._progress
+
+    async def pausing(import_id: uuid.UUID, step: str, done: int, total: int) -> None:
+        await progress(import_id, step, done, total)
+        if step == "attachments" and done == 0:
+            reached.set()
+            await release.wait()
+
+    monkeypatch.setattr(service, "_progress", pausing)
+    run = asyncio.create_task(tasks.run.func(import_id=import_id))
+    await asyncio.wait_for(reached.wait(), 5)
+
+    # While it runs, the import cannot be cancelled...
+    refused = await world.editor.client.post(f"/imports/{import_id}/cancel")
+    assert refused.status_code == 409
+    assert (await world.editor.client.get(f"/imports/{import_id}")).json()["state"] == "running"
+    # ...and a run that finds it cancelled all the same keeps nothing.
+    await db.execute(
+        update(Import).where(Import.id == uuid.UUID(import_id)).values(state=ImportState.CANCELLED)
+    )
+    await db.commit()
+    release.set()
+    await run
+
+    row = await db.get(Import, uuid.UUID(import_id), populate_existing=True)
+    assert row.state is ImportState.CANCELLED
+    assert row.root_page_id is None
+    assert await db.scalar(select(Page.id)) is None
+    assert await db.scalar(select(Attachment.id).where(Attachment.id != row.archive_id)) is None
+    stored = await asyncio.to_thread(lambda: [p for p in storage_dir.rglob("*") if p.is_file()])
+    assert len(stored) == 1  # the uploaded archive only
 
 
 async def test_state_is_recorded(world: World, db: AsyncSession) -> None:

@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     extract_max_mb: int = Field(default=20, gt=0)
     extract_max_pages: int = Field(default=1000, gt=0)
     extract_max_chars: int = Field(default=1_000_000, gt=0)
+    # Extraction runs in a separate process: stopped after this many seconds,
+    # and limited to this much memory where the system enforces it (Linux).
+    extract_timeout_seconds: float = Field(default=60, gt=0)
+    extract_memory_mb: int = Field(default=1024, gt=0)
     # Notion and Obsidian imports: size of the archive, number of files and
     # total size once unpacked.
     import_max_mb: int = Field(default=500, gt=0)
