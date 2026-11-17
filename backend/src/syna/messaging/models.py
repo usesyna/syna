@@ -51,6 +51,10 @@ class NotificationKind(enum.StrEnum):
     CONVERSATION_ADDED = "conversation_added"
 
 
+# The ``source`` of what automation rules post as integrations: ``automation:<rule id>``.
+RULE_SOURCE_PREFIX = "automation:"
+
+
 class AuthorKind(enum.StrEnum):
     """Who wrote a message. Text of bots and integrations is untrusted input."""
 

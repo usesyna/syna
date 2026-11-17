@@ -30,6 +30,9 @@ connection imports: its lines name the author with ``(bot)`` or
 ``(integration)``, and the item carries the label ``integration`` and the
 metadata ``untrusted_authors: true``.
 
+What automation rules post (``syna.messaging.models.RULE_SOURCE_PREFIX``) is left
+out: it comes from the memory already, and so it never triggers a rule.
+
 Answers of the assistant are part of the item of their thread; one is left
 out once the conversation is read by more people than the answer was computed
 for (``syna.messaging.assistant.widened_answers``).
@@ -67,7 +70,13 @@ from syna.memory import service as memory
 from syna.memory.content import Author, SourceItem
 from syna.memory.errors import RuleViolation
 from syna.memory.models import MemoryItem
-from syna.messaging.models import AuthorKind, Conversation, ConversationKind, Message
+from syna.messaging.models import (
+    RULE_SOURCE_PREFIX,
+    AuthorKind,
+    Conversation,
+    ConversationKind,
+    Message,
+)
 from syna.messaging.references import mentioned_users, with_names
 from syna.workspaces.models import Project, Workspace, WorkspaceMember
 from syna.workspaces.settings import get_settings
@@ -343,6 +352,10 @@ def _live(conversation_id: uuid.UUID):
             Message.conversation_id == conversation_id,
             Message.deleted_at.is_(None),
             Message.body != "",
+            # What automation rules post comes from the memory: it is not mirrored back.
+            func.coalesce(Message.integration["source"].astext, "").not_like(
+                f"{RULE_SOURCE_PREFIX}%"
+            ),
         )
         .order_by(Message.seq)
     )

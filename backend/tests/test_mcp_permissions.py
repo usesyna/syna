@@ -268,6 +268,12 @@ INTERNAL_TOOLS = {
     "add_fact",
     "create_page",
     "update_page",
+    # Syna's own team conversations, with the conversations option.
+    "list_conversations",
+    "read_conversation",
+    "read_thread",
+    "search_messages",
+    "post_message",
 }
 
 

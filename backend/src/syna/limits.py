@@ -38,6 +38,9 @@ INCOMING_WEBHOOK_MAX_BYTES = 256 * 1024
 # being read for them at a time.
 CAPTURES_PER_HOUR_PER_PERSON = 200
 CAPTURE_PENDING_FETCHES_PER_PERSON = 20
+# Questions the assistant answers in the conversations of one workspace per day (UTC), on top
+# of the limits per person and per conversation (``syna.messaging.assistant``).
+ASSISTANT_ANSWERS_PER_DAY = 500
 
 
 class BodyTooLarge(HTTPException):

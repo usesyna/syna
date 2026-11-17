@@ -14,7 +14,9 @@ Only what it is given, nothing by role:
   direct or group conversation, by one of its participants. In them it reads
   the history, threads, pins and files, and posts, replies, edits and deletes
   its own messages, reacts and uploads files, through the messaging API;
-* its own identity (``GET /bots/me``) and the instance description.
+* its own identity (``GET /bots/me``), the display name of a member of one of
+  its conversations (``GET /bots/me/users/{user_id}``; anyone else, existing or
+  not, answers the same 404 ``user.not_found``) and the instance description.
 
 Every other route answers 401 ``bot.not_allowed`` to a bot token
 (``syna.auth.principal.allow_bots``): pages, memory, search, answers, member
@@ -58,7 +60,7 @@ from syna.messaging.integration_schemas import (
     BotTokenOut,
     BotUpdate,
 )
-from syna.messaging.models import Conversation, ConversationKind
+from syna.messaging.models import Conversation, ConversationKind, ConversationMember
 from syna.permissions import Principal, Role, WorkspaceAccess
 from syna.ratelimit import RateLimiter
 from syna.realtime.publishing import notify
@@ -361,6 +363,24 @@ async def bot_readers(
         )
     )
     return set(rows)
+
+
+async def member_name(session: AsyncSession, bot: Bot, user_id: uuid.UUID) -> str:
+    """The name of a member of a conversation the bot is in; 404 ``user.not_found`` for
+    anyone else, whether they exist or not. Counts one request of the bot."""
+    throttle.admit(requests, bot.user_id)
+    name = await session.scalar(
+        select(User.name)
+        .join(ConversationMember, ConversationMember.user_id == User.id)
+        .join(
+            ConversationBot, ConversationBot.conversation_id == ConversationMember.conversation_id
+        )
+        .where(ConversationBot.bot_id == bot.id, User.id == user_id)
+        .limit(1)
+    )
+    if name is None:
+        raise ApiError(status.HTTP_404_NOT_FOUND, "user.not_found", "Unknown user")
+    return name
 
 
 async def conversations_of(session: AsyncSession, bot: Bot) -> list[Conversation]:

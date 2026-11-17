@@ -184,6 +184,13 @@ class BotSelf(BotProfile):
     commands: list[CommandOut] = Field(description="The slash commands it registered.")
 
 
+class BotUserName(BaseModel):
+    """A person of one of the bot's conversations, as the bot may name them."""
+
+    id: uuid.UUID
+    name: str
+
+
 # --- Incoming webhooks ------------------------------------------------------
 
 WebhookName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]

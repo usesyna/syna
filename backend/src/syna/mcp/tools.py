@@ -8,7 +8,9 @@ structured content plus a compact text rendering; a refusal is a
 
 Tools are registered with :func:`tool`. A write tool (``writes=True``) is listed
 and callable only with a token that is not read-only; the services check the
-role in the target project on top of that.
+role in the target project on top of that. A conversation tool
+(``conversations=True``, :mod:`syna.mcp.conversations`) is listed and callable
+only with a token created with the conversations option.
 """
 
 import dataclasses
@@ -96,6 +98,8 @@ class ToolSpec:
     writes: bool
     # What a "not found" refers to when the service does not say: memory_item, page, ...
     target: str
+    # Returns or writes conversation text: only for tokens with the conversations option.
+    conversations: bool = False
 
     def input_schema(self) -> Json:
         return self.arguments.model_json_schema()
@@ -111,19 +115,27 @@ def tool(
     description: str,
     target: str,
     writes: bool = False,
+    conversations: bool = False,
 ) -> Callable[[Handler], Handler]:
     """Register a tool. Its input schema is the JSON schema of ``arguments``."""
 
     def register(handler: Handler) -> Handler:
-        TOOLS[name] = ToolSpec(name, description, arguments, handler, writes, target)
+        TOOLS[name] = ToolSpec(name, description, arguments, handler, writes, target, conversations)
         return handler
 
     return register
 
 
 def available(principal: Principal) -> list[ToolSpec]:
-    """The tools a token may call: write tools only with a token that is not read-only."""
-    return [spec for spec in TOOLS.values() if not spec.writes or not principal.read_only]
+    """The tools a token may call: write tools only with a token that is not read-only,
+    conversation tools only with one that reaches conversations."""
+    conversations = permissions.reaches_conversations(principal)
+    return [
+        spec
+        for spec in TOOLS.values()
+        if (not spec.writes or not principal.read_only)
+        and (not spec.conversations or conversations)
+    ]
 
 
 # --- Building blocks --------------------------------------------------------

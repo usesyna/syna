@@ -37,6 +37,9 @@ apart (the last :data:`REJECTED_LOG_SIZE`), so they never push the others out.
 For other domains
 -----------------
 :func:`post_integration_message` posts in a channel as a named integration.
+Posts of automation rules (source ``automation:<rule id>``,
+``models.RULE_SOURCE_PREFIX``) are left out of the memory (``mirror``): what a rule
+says comes from the memory already, and so nothing it posts triggers a rule.
 """
 
 import hashlib
@@ -53,7 +56,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from syna_connector_sdk import secrets_equal, verify_hmac_sha256
 
-from syna import crypto, events
+from syna import crypto, events, permissions
 from syna.config import get_settings
 from syna.errors import ApiError
 from syna.messaging import messages
@@ -249,10 +252,17 @@ async def _emit(session: AsyncSession, action: str, webhook: IncomingWebhook, **
 
 
 async def create_webhook(
-    session: AsyncSession, access: ConversationAccess, payload: IncomingWebhookCreate
+    session: AsyncSession,
+    principal: Principal,
+    access: ConversationAccess,
+    payload: IncomingWebhookCreate,
 ) -> IncomingWebhookCreated:
+    """Whoever holds the secret posts to the readers of the channel: for a private channel,
+    a person at a browser decides."""
     _require_manager(access)
     conversation = access.conversation
+    if conversation.is_private:
+        permissions.ensure_browser_session(principal)
     if conversation.archived_at is not None:
         raise ApiError(
             status.HTTP_409_CONFLICT, "conversation.archived", "This conversation is archived"
