@@ -33,6 +33,9 @@ class WorkspaceOut(BaseModel):
     is_sample: bool = Field(
         description="Filled with sample content, to try Syna; it can be removed in one action."
     )
+    time_zone: str = Field(
+        description="IANA time zone of the workspace (`Europe/Rome`), which schedules follow."
+    )
 
 
 class WorkspaceCreate(BaseModel):

@@ -48,6 +48,7 @@ from syna.workspaces.schemas import (
     Seats,
     WorkspaceOut,
 )
+from syna.workspaces.settings import get_settings
 
 # (name, rank, color)
 DEFAULT_LEVELS = (
@@ -241,6 +242,7 @@ def workspace_out(workspace: Workspace, role: Role, clearance_rank: int) -> Work
         role=role,
         clearance_rank=clearance_rank,
         is_sample=workspace.is_sample,
+        time_zone=get_settings(workspace).time_zone,
     )
 
 

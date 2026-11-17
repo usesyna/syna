@@ -1206,12 +1206,12 @@ async def test_run_history_and_overview_show_only_what_the_caller_may_know(
     await run_due()
     url = f"/automation-rules/{rule['id']}/runs"
 
-    everything = (await world.owner.client.get(url)).json()
+    everything = (await world.owner.client.get(url)).json()["items"]
     assert {run["target_id"] for run in everything} == {str(shared.id), str(hidden.id), None}
     # The editor (clearance 10) sees the run on what they can read, not the others.
     seen = await world.editor.client.get(url)
     assert seen.status_code == 200, seen.text
-    assert [run["target_id"] for run in seen.json()] == [str(shared.id)]
+    assert [run["target_id"] for run in seen.json()["items"]] == [str(shared.id)]
 
     overview = f"/workspaces/{world.acme}/automation-overview"
     full = (await world.owner.client.get(overview)).json()

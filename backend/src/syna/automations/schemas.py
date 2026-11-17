@@ -10,7 +10,16 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    computed_field,
+    model_validator,
+)
+
+from syna.memory.schemas import MemoryItemOut
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
@@ -266,6 +275,77 @@ class RuleDefinition(_Shape):
 
 # --- API --------------------------------------------------------------------
 
+# A response always carries every field of a rule: its own models, so that the schema tells
+# clients which variants a request takes and which a response returns.
+
+
+class _Complete(BaseModel):
+    model_config = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
+
+
+class RuleMemoryTriggerOut(RuleMemoryTrigger, _Complete):
+    pass
+
+
+class RulePageTriggerOut(RulePageTrigger, _Complete):
+    pass
+
+
+class RuleScheduleTriggerOut(RuleScheduleTrigger, _Complete):
+    pass
+
+
+class RuleManualTriggerOut(RuleManualTrigger, _Complete):
+    pass
+
+
+class RuleConditionsOut(RuleConditions, _Complete):
+    pass
+
+
+class RuleSummariseActionOut(RuleSummariseAction, _Complete):
+    pass
+
+
+class RuleExtractFactsActionOut(RuleExtractFactsAction, _Complete):
+    pass
+
+
+class RuleClassifyActionOut(RuleClassifyAction, _Complete):
+    pass
+
+
+class RuleDigestActionOut(RuleDigestAction, _Complete):
+    pass
+
+
+class RuleNotifyActionOut(RuleNotifyAction, _Complete):
+    pass
+
+
+class RuleConnectionActionOut(RuleConnectionAction, _Complete):
+    pass
+
+
+class RuleLivingBlockActionOut(RuleLivingBlockAction, _Complete):
+    pass
+
+
+RuleTriggerOut = Annotated[
+    RuleMemoryTriggerOut | RulePageTriggerOut | RuleScheduleTriggerOut | RuleManualTriggerOut,
+    Field(discriminator="type"),
+]
+RuleActionOut = Annotated[
+    RuleSummariseActionOut
+    | RuleExtractFactsActionOut
+    | RuleClassifyActionOut
+    | RuleDigestActionOut
+    | RuleNotifyActionOut
+    | RuleConnectionActionOut
+    | RuleLivingBlockActionOut,
+    Field(discriminator="type"),
+]
+
 RuleState = Literal["active", "disabled", "paused", "waiting_for_model"]
 
 
@@ -296,9 +376,9 @@ class AutomationRuleOut(BaseModel):
     project_id: uuid.UUID | None
     name: str
     enabled: bool
-    trigger: RuleTrigger
-    conditions: RuleConditions
-    action: RuleAction
+    trigger: RuleTriggerOut
+    conditions: RuleConditionsOut
+    action: RuleActionOut
     owner_id: uuid.UUID | None
     default_key: str | None = Field(description="Set for a rule shipped by default.")
     is_default: bool
@@ -346,6 +426,19 @@ class AutomationRunOut(BaseModel):
     created_at: datetime
     finished_at: datetime | None
 
+    @computed_field
+    @property
+    def unchanged(self) -> bool:
+        """The run produced what was there already, so it wrote nothing."""
+        return self.written_count == 0 and self.skipped.get("unchanged", 0) > 0
+
+
+class AutomationRunPage(BaseModel):
+    items: list[AutomationRunOut]
+    next_cursor: str | None = Field(
+        description="Pass it as `cursor` to get the next, older page. Null on the last page."
+    )
+
 
 class AutomationRunQueued(BaseModel):
     rule_id: uuid.UUID
@@ -353,6 +446,23 @@ class AutomationRunQueued(BaseModel):
 
 
 class AutomationDryRunRequest(BaseModel):
+    item_id: uuid.UUID | None = Field(
+        default=None, description="The item to try an item rule on; page rules ignore it."
+    )
+
+
+class AutomationRuleDraft(BaseModel):
+    """A rule that is not saved: what creating it would take."""
+
+    project_id: uuid.UUID | None = Field(
+        default=None, description="Null: a workspace-wide rule (admins only)."
+    )
+    trigger: RuleTrigger
+    conditions: RuleConditions = Field(default_factory=RuleConditions)
+    action: RuleAction
+
+
+class AutomationRuleDryRunRequest(AutomationRuleDraft):
     item_id: uuid.UUID | None = Field(
         default=None, description="The item to try an item rule on; page rules ignore it."
     )
@@ -374,6 +484,10 @@ class AutomationDryRun(BaseModel):
     action: str
     status: Literal["would_write", "nothing_to_do", "skipped"]
     skipped: dict[str, int]
+    unchanged: bool = Field(
+        default=False,
+        description="What the rule would write is what is there already: nothing would change.",
+    )
     summary: str | None = None
     facts: list[AutomationDryRunFact] = Field(default_factory=list)
     labels: list[str] = Field(default_factory=list)
@@ -381,6 +495,12 @@ class AutomationDryRun(BaseModel):
     connection_inputs: dict[str, Any] | None = None
     statements: list[AutomationDryRunStatement] = Field(default_factory=list)
     model_calls: int = 0
+
+
+class AutomationMatches(BaseModel):
+    """The latest items a rule would act on, as the caller may read them."""
+
+    items: list[MemoryItemOut]
 
 
 class AutomationOverviewRule(BaseModel):
@@ -421,6 +541,21 @@ class AutomationLivingBlockCreate(BaseModel):
         default_factory=lambda: RuleScheduleTrigger(every="daily", time="07:00"),
         description="A schedule, `memory_item` (when sources change) or `manual`.",
     )
+    after_block_id: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = Field(
+        default=None,
+        description=(
+            "The id of the block of the page after which the new block goes; it must be a "
+            "block of the page outside living blocks. Without it, and without `at_start`, "
+            "the block goes at the end."
+        ),
+    )
+    at_start: bool = Field(default=False, description="Put the block first on the page.")
+
+    @model_validator(mode="after")
+    def _one_place(self) -> "AutomationLivingBlockCreate":
+        if self.at_start and self.after_block_id is not None:
+            raise ValueError("Give a block to place the new one after, or the start, not both")
+        return self
 
 
 class AutomationBlockSource(BaseModel):
@@ -438,5 +573,12 @@ class AutomationLivingBlockOut(BaseModel):
     instruction: str | None
     action: Literal["living_block", "digest"]
     state: RuleState
+    content_state: Literal["preparing", "pending", "ready", "empty", "failed"] = Field(
+        description=(
+            "What the block shows, for clients to translate its text: waiting for its first "
+            "refresh, emptied and waiting for one, ready, nothing found, or its last refresh "
+            "failed (what is shown is from before)."
+        )
+    )
     generated_at: datetime | None
     sources: list[AutomationBlockSource]

@@ -33,10 +33,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import events, jobs, llm, permissions
 from syna.auth.principal import principal_of_user
-from syna.automations import actions
+from syna.automations import actions, living
 from syna.automations.actions import ActionFailed, BlockRemoved, BudgetExhausted, RunContext
 from syna.automations.living import human_hash
-from syna.automations.models import AutomationRule, AutomationRun, RunStatus
+from syna.automations.models import (
+    AutomationPageBlock,
+    AutomationRule,
+    AutomationRun,
+    RunStatus,
+)
 from syna.automations.origin import imported_echo
 from syna.automations.schemas import (
     ITEM_ACTIONS,
@@ -222,6 +227,44 @@ def matches(rule: AutomationRule, conditions: RuleConditions, item: MemoryItem) 
 
 
 # --- Targets --------------------------------------------------------------------
+
+# The latest items looked at to find examples of what a rule matches.
+MATCH_SCAN = 1000
+
+
+async def recent_matches(
+    session: AsyncSession, rule: AutomationRule, caller: Principal, limit: int
+) -> list[MemoryItem]:
+    """The latest items the rule's trigger and conditions match, newest first.
+
+    Only items the caller can read and the rule's owner can read (it acts with
+    their access, so it would not see the others): an example is never
+    something the caller is not shown, nor something the rule would not do.
+    """
+    owner, code, reason = await owner_access(session, rule)
+    if owner is None:
+        raise ApiError(409, f"automation_rule.{code}", reason)
+    definition = definition_of(rule)
+    stmt = readable_items(caller, workspace_id=rule.workspace_id, project_id=rule.project_id)
+    trigger = definition.trigger
+    if trigger.type == "page":
+        stmt = stmt.where(MemoryItem.kind == MemoryKind.PAGE)
+        if trigger.page_id is not None:
+            stmt = stmt.where(MemoryItem.external_id == str(trigger.page_id))
+    found = await session.scalars(
+        stmt.order_by(MemoryItem.updated_at.desc(), MemoryItem.id.desc()).limit(MATCH_SCAN)
+    )
+    matching = [item for item in found if matches(rule, definition.conditions, item)]
+    if not matching:
+        return []
+    owned = set(
+        await session.scalars(
+            readable_items(owner, workspace_id=rule.workspace_id, project_id=rule.project_id)
+            .where(MemoryItem.id.in_([item.id for item in matching]))
+            .with_only_columns(MemoryItem.id)
+        )
+    )
+    return [item for item in matching if item.id in owned][:limit]
 
 
 async def page_mirror(session: AsyncSession, page_id: uuid.UUID) -> MemoryItem | None:
@@ -562,6 +605,7 @@ async def run_rule(
             await session.commit()
             if retry and not paused:
                 raise RetryLater(message) from exc
+            await _mark_blocks_failed(session, rule_id)
             return
         status = (
             RunStatus.SKIPPED
@@ -586,6 +630,15 @@ async def run_rule(
             )
         await _finish(session, run, ctx, status, None)
         await session.commit()
+
+
+async def _mark_blocks_failed(session: AsyncSession, rule_id: uuid.UUID) -> None:
+    """The refresh failed for good: the blocks of the rule say so."""
+    page_ids = await session.scalars(
+        select(AutomationPageBlock.page_id).where(AutomationPageBlock.rule_id == rule_id)
+    )
+    for page_id in list(page_ids):
+        await living.mark_failed(page_id, rule_id)
 
 
 async def _failed(
@@ -717,6 +770,7 @@ async def dry_run(
         ],
         labels=preview.get("labels", []),
         recipient_ids=preview.get("recipient_ids", []),
+        unchanged=not ctx.written and ctx.skipped.get("unchanged", 0) > 0,
         connection_inputs=preview.get("connection_inputs"),
         statements=[
             AutomationDryRunStatement(text=text, source_ids=ids)

@@ -16,9 +16,12 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pycrdt import Doc, XmlElement, XmlFragment
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.automations.origin import rule_writes
 from syna.pages import document
+from syna.pages.models import Page
 from syna.pages.realtime import DocumentTooLarge, PageGone, rooms
 
 type Json = dict[str, Any]
@@ -27,7 +30,14 @@ BLOCK = "livingBlock"
 CONTAINER = "blockContainer"
 GROUP = "blockGroup"
 
-WriteOutcome = Literal["written", "unchanged", "missing", "gone", "too_large"]
+# The structural state of a block, in its ``state`` attribute, for clients to translate: the
+# text inside is for clients that only read text. ``preparing``: not generated yet;
+# ``pending``: emptied, waiting for a refresh; ``ready``; ``empty``: nothing found;
+# ``failed``: the last refresh failed, what is shown is from before.
+STATES = ("preparing", "pending", "ready", "empty", "failed")
+
+# ``recovered``: the content is the same, only a failed state ended.
+WriteOutcome = Literal["written", "unchanged", "recovered", "missing", "gone", "too_large"]
 
 
 # --- Content ----------------------------------------------------------------
@@ -98,9 +108,45 @@ def _find(
     return None
 
 
+def _find_container(
+    node: XmlElement | XmlFragment, block_id: str
+) -> tuple[XmlElement | XmlFragment, int] | None:
+    """The parent and position of the block of a page with this id, outside living blocks.
+
+    What a rule generated is replaced at every refresh, so nothing is placed in it.
+    """
+    for index, child in _children(node):
+        if child.tag != CONTAINER:
+            found = _find_container(child, block_id)
+            if found is not None:
+                return found
+            continue
+        if child.attributes.get("id") == block_id:
+            return node, index
+        if _owner_block(child) is None:
+            found = _find_container(child, block_id)
+            if found is not None:
+                return found
+    return None
+
+
 def find_block(doc: Doc, rule_id: uuid.UUID) -> XmlElement | None:
     found = _find(doc.get(document.FRAGMENT, type=XmlFragment), str(rule_id))
     return found[3] if found else None
+
+
+async def block_states(session: AsyncSession, page_id: uuid.UUID) -> dict[uuid.UUID, str]:
+    """The state of each living block in the stored document of a page, by rule."""
+    doc = document.load(await session.scalar(select(Page.state).where(Page.id == page_id)))
+    states = {}
+    for block in document.living_block_elements(doc):
+        state = block.attributes.get("state")
+        if state not in STATES:
+            # Written before blocks had a state: what their status says.
+            status = block.attributes.get("status")
+            state = status if status in ("ready", "empty") else "pending"
+        states[uuid.UUID(block.attributes["ruleId"])] = state
+    return states
 
 
 def strip_living(snapshot: Json | None) -> Json | None:
@@ -126,13 +172,23 @@ def human_hash(snapshot: Json | None) -> str:
 # --- Document changes (call inside the room's lock) -------------------------
 
 
-def _insert(doc: Doc, rule_id: uuid.UUID) -> None:
+def _insert(doc: Doc, rule_id: uuid.UUID, after: str | None, at_start: bool) -> None:
+    """Add the pending block: after the block with id ``after``, at the start, or at the end.
+
+    A place that is no longer in the document (someone removed it meanwhile) is the end.
+    """
     fragment = doc.get(document.FRAGMENT, type=XmlFragment)
     group = next((child for _, child in _children(fragment) if child.tag == GROUP), None)
     with doc.transaction():
         if group is None:
             group = fragment.children.append(XmlElement(GROUP))
-        attrs = {"ruleId": str(rule_id), "updatedAt": "", "sources": "[]", "status": "pending"}
+        attrs = {
+            "ruleId": str(rule_id),
+            "updatedAt": "",
+            "sources": "[]",
+            "status": "pending",
+            "state": "preparing",
+        }
         node = {
             "type": CONTAINER,
             "attrs": {"id": str(uuid.uuid4())},
@@ -141,7 +197,18 @@ def _insert(doc: Doc, rule_id: uuid.UUID) -> None:
                 {"type": GROUP, "content": message_blocks("This block is being prepared.")},
             ],
         }
-        document.append_nodes(group, [node])
+        place = _find_container(fragment, after) if after is not None else None
+        if place is not None:
+            parent, index = place
+            element = parent.children.insert(index + 1, XmlElement(node["type"]))
+        elif at_start:
+            element = group.children.insert(0, XmlElement(node["type"]))
+        else:
+            document.append_nodes(group, [node])
+            return
+        for key, value in node["attrs"].items():
+            element.attributes[key] = value
+        document.append_nodes(element, node["content"])
 
 
 def _replace(
@@ -160,6 +227,7 @@ def _replace(
         block.attributes["updatedAt"] = datetime.now(UTC).isoformat()
         block.attributes["sources"] = json.dumps([str(source) for source in sources])
         block.attributes["status"] = status
+        block.attributes["state"] = status
         block.attributes["contentHash"] = digest
         del group.children[:]
         document.append_nodes(group, blocks)
@@ -208,13 +276,33 @@ async def _write(page_id: uuid.UUID, change: Any) -> Any:
     return outcome
 
 
-async def insert_block(page_id: uuid.UUID, rule_id: uuid.UUID) -> bool:
-    """Add the (pending) block of a rule at the end of a page, unless it is already there."""
+async def has_place(page_id: uuid.UUID, block_id: str) -> bool:
+    """Whether the page has a block with this id that a living block can be placed after."""
+
+    def change(doc: Doc) -> str:
+        found = _find_container(doc.get(document.FRAGMENT, type=XmlFragment), block_id)
+        # Nothing is changed or stored either way.
+        return "unchanged" if found is not None else "missing"
+
+    return await _write(page_id, change) == "unchanged"
+
+
+async def insert_block(
+    page_id: uuid.UUID,
+    rule_id: uuid.UUID,
+    *,
+    after: str | None = None,
+    at_start: bool = False,
+) -> bool:
+    """Add the (pending) block of a rule to a page, unless it is already there.
+
+    After the block with id ``after``, at the start, or at the end of the page.
+    """
 
     def change(doc: Doc) -> bool:
         if find_block(doc, rule_id) is not None:
             return False
-        _insert(doc, rule_id)
+        _insert(doc, rule_id, after, at_start)
         return True
 
     return await _write(page_id, change) is True
@@ -236,11 +324,32 @@ async def write_block(
         if block is None:
             return "missing"
         if block.attributes.get("contentHash") == digest:
-            return "unchanged"
+            if block.attributes.get("state") == status:
+                return "unchanged"
+            # A refresh that fails leaves the content; this one finds it as it was.
+            with doc.transaction():
+                block.attributes["state"] = status
+            return "recovered"
         _replace(doc, block, blocks, sources, status, digest)
         return "written"
 
     return await _write(page_id, change)
+
+
+async def mark_failed(page_id: uuid.UUID, rule_id: uuid.UUID) -> bool:
+    """Say on the rule's block that its last refresh failed, leaving what it shows."""
+
+    def change(doc: Doc) -> WriteOutcome:
+        block = find_block(doc, rule_id)
+        if block is None:
+            return "missing"
+        if block.attributes.get("state") == "failed":
+            return "unchanged"
+        with doc.transaction():
+            block.attributes["state"] = "failed"
+        return "written"
+
+    return await _write(page_id, change) == "written"
 
 
 async def detach_block(page_id: uuid.UUID, rule_id: uuid.UUID) -> bool:
