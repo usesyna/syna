@@ -1,0 +1,39 @@
+[project]
+name = "syna-connector-gmail"
+dynamic = ["version"]
+description = "Syna connector for Gmail conversations"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "syna-connector-google-common>=0.1,<0.2",
+    "syna-connector-sdk>=0.1,<0.2",
+]
+
+[project.entry-points."syna.connectors"]
+gmail = "syna_connector_gmail:GmailConnector"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "ruff",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/syna_connector_gmail/version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/syna_connector_gmail"]
+
+[tool.uv.sources]
+syna-connector-google-common = { workspace = true }
+syna-connector-sdk = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
