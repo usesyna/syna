@@ -45,7 +45,7 @@ import { PresenceDot } from '../presence/PresenceDot'
 import { useCollapsedSections } from '../recent'
 import { prefetchTimeline } from '../view/useTimeline'
 
-const ghostOnCanvas = 'hover:not-disabled:bg-canvas-hover'
+const ghostOnCanvas = 'hover:not-disabled:bg-glass-hover active:not-disabled:bg-glass-active'
 
 /** What is waiting in a conversation for the person. */
 export function unreadOf(conversation: Conversation) {
@@ -151,14 +151,14 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
   const projectTag = (channel: Conversation, project: Project) => {
     if (channel.level_rank === project.default_level_rank) return null
     const level = levels?.find((item: Level) => item.rank === channel.level_rank)
-    return level ? <LevelTag level={level} className="h-4.5 shrink-0 px-1 text-2xs" /> : null
+    return level ? <LevelTag level={level} plain className="shrink-0 text-2xs" /> : null
   }
 
   const viewHref = (view: 'threads' | 'saved') => paths.conversations(ws, view)
 
   return (
     <>
-      <div className="mt-5 flex h-7 items-center justify-between pr-1 pl-2 text-xs font-semibold text-fg-subtle">
+      <div className="mt-4 flex h-6.5 items-center justify-between pr-1 pl-2 text-xs font-semibold text-fg-subtle">
         <h2>
           <Link to={paths.conversations(ws)} className="hover:text-fg">
             {t('nav.title')}
@@ -279,7 +279,7 @@ export function ConversationsSection({ workspace }: { workspace: Workspace }) {
                     <Avatar name={title} size="xs" decorative />
                     <PresenceDot
                       presence={people.presence(others[0]!)}
-                      className="absolute -right-0.5 -bottom-0.5 size-1.75 [--dot-ring:var(--color-canvas)]"
+                      className="absolute -right-0.5 -bottom-0.5 size-1.75"
                     />
                   </span>
                 ) : others.length === 0 ? (
