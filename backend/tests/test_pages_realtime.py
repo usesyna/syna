@@ -715,6 +715,29 @@ async def test_access_revoked_while_a_connection_joins_is_checked_before_anythin
     await admin.leave()
 
 
+async def test_the_recheck_after_a_change_waits_for_its_outer_commit_not_a_savepoint(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rechecks: list[None] = []
+    monkeypatch.setattr(realtime, "recheck_all_rooms", lambda: rechecks.append(None))
+
+    await events.emit(db, "member.remove", audit=False)
+    # Another subscriber of the same change works in a savepoint, as indexing does.
+    async with db.begin_nested():
+        await db.execute(select(1))
+    assert rechecks == []
+    await db.commit()
+    assert len(rechecks) == 1
+
+    # A change that is rolled back checks nothing, and the next change gets its own check.
+    await events.emit(db, "member.remove", audit=False)
+    await db.rollback()
+    assert len(rechecks) == 1
+    await events.emit(db, "member.remove", audit=False)
+    await db.commit()
+    assert len(rechecks) == 2
+
+
 async def test_a_demotion_to_viewer_makes_the_connection_read_only_at_once(
     world: World, server: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:

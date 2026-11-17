@@ -2,19 +2,21 @@
 
 Transactions are explicit: service functions add and flush, the route handler
 (or job) that owns the unit of work calls ``session.commit()``. A session that
-is closed without a commit rolls back.
+is closed without a commit rolls back. Work that must wait until a change is
+visible to other sessions goes through :func:`after_outer_commit`.
 """
 
 import enum
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import datetime
 from typing import Annotated
 
 from fastapi import Depends
 from sqlalchemy import DateTime, Enum, MetaData, Uuid, func, text
+from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, SessionTransaction, mapped_column
 
 from syna.config import get_settings
 
@@ -57,6 +59,40 @@ def string_enum(enum_cls: type[enum.StrEnum], name: str) -> Enum:
         create_constraint=True,
         values_callable=lambda cls: [member.value for member in cls],
     )
+
+
+_AFTER_COMMIT = "syna_after_outer_commit"
+
+
+def after_outer_commit(session: AsyncSession, key: str, callback: Callable[[], None]) -> None:
+    """Call ``callback`` once the outermost transaction of ``session`` is committed.
+
+    Releasing a savepoint is not a commit: the callback waits for the outer
+    transaction, and is dropped if that one rolls back. A callback registered
+    again under the same ``key`` before then runs once.
+    """
+    pending: dict[str, Callable[[], None]] | None = session.info.get(_AFTER_COMMIT)
+    if pending is None:
+        pending = session.info[_AFTER_COMMIT] = {}
+        sqlalchemy_event.listen(session.sync_session, "after_commit", _run_after_commit)
+        sqlalchemy_event.listen(session.sync_session, "after_transaction_end", _drop_after_end)
+    pending.setdefault(key, callback)
+
+
+def _run_after_commit(session: Session) -> None:
+    if session.in_nested_transaction():
+        return
+    pending = session.info[_AFTER_COMMIT]
+    callbacks = list(pending.values())
+    pending.clear()
+    for callback in callbacks:
+        callback()
+
+
+def _drop_after_end(session: Session, transaction: SessionTransaction) -> None:
+    # After a commit the callbacks already ran; after a rollback they must not.
+    if transaction.parent is None:
+        session.info[_AFTER_COMMIT].clear()
 
 
 engine = create_async_engine(get_settings().database_url)

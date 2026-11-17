@@ -48,11 +48,9 @@ from pycrdt import (
     handle_sync_message,
     read_message,
 )
-from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketState
 
 from syna import events
@@ -60,7 +58,7 @@ from syna.auth.models import User
 from syna.auth.principal import SESSION_COOKIE, principal_from_session_token
 from syna.config import get_settings
 from syna.cross_site import origin_allowed
-from syna.db import SessionLocal
+from syna.db import SessionLocal, after_outer_commit
 from syna.events import Event
 from syna.pages import document, service
 from syna.pages.models import DOCUMENT_KINDS, Page, PageKind
@@ -621,17 +619,10 @@ async def _on_access_change(session: AsyncSession, event: Event) -> None:
     """Check the clients again as soon as the change that revokes access is committed.
 
     The handler runs inside the transaction of the change, which the access
-    check made from another session cannot see yet: it waits for the commit.
+    check made from another session cannot see yet: it waits for the commit of
+    the outer transaction (a savepoint of another subscriber is not one).
     """
-    if session.info.get(_RECHECK_PENDING):
-        return
-    session.info[_RECHECK_PENDING] = True
-
-    def after_commit(_: Session) -> None:
-        session.info.pop(_RECHECK_PENDING, None)
-        recheck_all_rooms()
-
-    sqlalchemy_event.listen(session.sync_session, "after_commit", after_commit, once=True)
+    after_outer_commit(session, _RECHECK_PENDING, lambda: recheck_all_rooms())
 
 
 events.subscribe(_on_access_change, actions=ACCESS_EVENTS)
