@@ -73,7 +73,7 @@ export function FilterMenu({
             type="button"
             aria-label={t('filters.remove', { name: label })}
             onClick={() => onChange(undefined)}
-            className="grid h-6 w-5.5 cursor-pointer place-items-center rounded-r-sm border-l border-surface/60 bg-secondary-soft text-secondary-text transition-colors duration-(--duration-fast) hover:bg-secondary hover:text-on-secondary"
+            className="grid h-(--control-sm) w-6 cursor-pointer place-items-center rounded-r-sm bg-secondary-soft text-secondary-text shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-secondary-text)_28%,transparent)] transition-colors duration-(--duration-fast) ease-out hover:bg-secondary hover:text-on-secondary"
           >
             <X aria-hidden className={iconXs} />
           </button>
@@ -132,7 +132,11 @@ export function FilterBar({ filters, onChange, searchRef }: FilterBarProps) {
         onValueChange={(q) => set({ q: q || undefined })}
         className="w-full sm:w-64"
       />
-      <div role="group" aria-label={t('filters.label')} className="flex flex-wrap gap-1.5">
+      <div
+        role="group"
+        aria-label={t('filters.label')}
+        className="flex flex-wrap gap-1.5 max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4 max-sm:py-0.5 max-sm:[scrollbar-width:none] max-sm:*:shrink-0"
+      >
         {projects.length > 1 ? (
           <FilterMenu
             label={t('filters.project')}

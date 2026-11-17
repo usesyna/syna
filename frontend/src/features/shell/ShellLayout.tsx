@@ -338,7 +338,7 @@ export function ShellLayout() {
         }
         topBar={
           <TopBar
-            breadcrumb={[{ label: workspaceName, href: paths.workspace(ws) }, ...crumbs]}
+            breadcrumb={crumbs.length ? crumbs : [{ label: workspaceName }]}
             levelControl={<span ref={setLevelSlot} className="contents" />}
             presence={<span ref={setPresenceSlot} className="contents" />}
             actions={<span ref={setActionsSlot} className="contents" />}
@@ -360,15 +360,21 @@ export function ShellLayout() {
   )
 }
 
-/** On narrow screens the sidebar is a drawer: following one of its links closes it. */
 /** A project in the sidebar: its pages, then its whiteboards. */
 function ProjectNode(props: Omit<ComponentProps<typeof ProjectPageTree>, 'hasOtherRows'>) {
   const boards = useWhiteboards(props.project.id)
   return <ProjectPageTree {...props} hasOtherRows={Boolean(boards.data?.length)} />
 }
 
+/**
+ * On a phone the sidebar is a sheet: following one of its links closes it. A
+ * new page also starts at its top, since every page scrolls in the same sheet.
+ */
 function CloseDrawerOnNavigate({ pathname }: { pathname: string }) {
-  const { setSidebarOpen } = useShell()
+  const { setSidebarOpen, scrollElement } = useShell()
   useEffect(() => setSidebarOpen(false), [pathname, setSidebarOpen])
+  useEffect(() => {
+    scrollElement?.scrollTo({ top: 0 })
+  }, [pathname, scrollElement])
   return null
 }

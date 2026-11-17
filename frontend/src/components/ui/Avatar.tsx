@@ -5,12 +5,12 @@ import { cn } from '@/lib/cn'
 export type Identity = 1 | 2 | 3 | 4 | 5 | 6
 
 const identityClasses: Record<Identity, string> = {
-  1: 'bg-identity-1',
-  2: 'bg-identity-2',
-  3: 'bg-identity-3',
-  4: 'bg-identity-4',
-  5: 'bg-identity-5',
-  6: 'bg-identity-6',
+  1: '[--avatar-identity:var(--identity-1)] bg-(--avatar-identity)',
+  2: '[--avatar-identity:var(--identity-2)] bg-(--avatar-identity)',
+  3: '[--avatar-identity:var(--identity-3)] bg-(--avatar-identity)',
+  4: '[--avatar-identity:var(--identity-4)] bg-(--avatar-identity)',
+  5: '[--avatar-identity:var(--identity-5)] bg-(--avatar-identity)',
+  6: '[--avatar-identity:var(--identity-6)] bg-(--avatar-identity)',
 }
 
 const sizeClasses = {
@@ -38,7 +38,7 @@ export function initialsOf(name: string, max = 2): string {
 }
 
 const avatarBase =
-  'inline-grid size-(--avatar-size) shrink-0 place-items-center text-[calc(var(--avatar-size)*0.42)] leading-none font-bold tracking-[0.01em]'
+  'inline-grid size-(--avatar-size) shrink-0 place-items-center text-[max(8px,calc(var(--avatar-size)*0.4))] leading-none font-bold tracking-normal shadow-[inset_0_1px_0_var(--glass-rim)]'
 
 interface AvatarProps {
   name: string
@@ -51,6 +51,8 @@ interface AvatarProps {
   className?: string
   /** Hide from assistive technology when the name is already written next to it. */
   decorative?: boolean
+  /** Dimmed: in presence, someone who only watches. */
+  idle?: boolean
 }
 
 export function Avatar({
@@ -61,6 +63,7 @@ export function Avatar({
   shape = 'circle',
   className,
   decorative = false,
+  idle = false,
 }: AvatarProps) {
   return (
     <span
@@ -72,7 +75,9 @@ export function Avatar({
         avatarBase,
         sizeClasses[size],
         identityClasses[identity ?? identityFor(name)],
-        'text-on-identity',
+        idle
+          ? 'bg-[color-mix(in_srgb,var(--avatar-identity)_45%,var(--color-muted))] text-fg-muted'
+          : 'text-on-identity',
         shape === 'square' ? 'rounded-xs font-display' : 'rounded-full',
         className,
       )}
@@ -86,6 +91,8 @@ export interface Person {
   name: string
   initials?: string
   identity?: Identity
+  /** Only watching: drawn dimmed. */
+  idle?: boolean
 }
 
 interface AvatarStackProps {
@@ -100,7 +107,8 @@ export function AvatarStack({ people, max = 4, size = 'md', className }: AvatarS
   const { t } = useTranslation()
   const shown = people.length > max ? people.slice(0, max) : people
   const rest = people.length - shown.length
-  const ring = 'shadow-[0_0_0_1.5px_var(--stack-ring,var(--color-surface))]'
+  // Each avatar is cut out of the next by a ring in the colour behind the stack.
+  const ring = 'shadow-[0_0_0_2px_var(--stack-ring,var(--color-surface))]'
   return (
     <span className={cn('inline-flex items-center', className)}>
       {shown.map((person, index) => (
@@ -108,7 +116,7 @@ export function AvatarStack({ people, max = 4, size = 'md', className }: AvatarS
           key={`${person.name}-${index}`}
           {...person}
           size={size}
-          className={cn(ring, index > 0 && '-ml-0.5')}
+          className={cn(ring, index > 0 && '-ml-0.75')}
         />
       ))}
       {rest > 0 ? (
@@ -119,7 +127,7 @@ export function AvatarStack({ people, max = 4, size = 'md', className }: AvatarS
             avatarBase,
             sizeClasses[size],
             ring,
-            '-ml-0.5 rounded-full bg-muted text-fg-muted',
+            '-ml-0.75 rounded-full bg-muted text-fg-muted',
           )}
         >
           +{rest}

@@ -11,12 +11,12 @@ const toneClasses: Record<CalloutTone, { box: string; accent: string; icon: Reac
     icon: <FileText aria-hidden />,
   },
   decision: {
-    box: 'border-transparent bg-secondary-soft',
+    box: 'border-[color-mix(in_srgb,var(--color-secondary-text)_14%,transparent)] bg-secondary-soft',
     accent: 'text-secondary-text',
     icon: <Flag aria-hidden />,
   },
   warning: {
-    box: 'border-transparent bg-warning-soft',
+    box: 'border-[color-mix(in_srgb,var(--color-warning-text)_14%,transparent)] bg-warning-soft',
     accent: 'text-warning-text',
     icon: <TriangleAlert aria-hidden />,
   },
@@ -37,7 +37,7 @@ export function Callout({ tone = 'note', label, icon, children, className }: Cal
   return (
     <div
       className={cn(
-        'flex items-start gap-2.5 rounded-md border py-3 pr-4 pl-3 leading-normal',
+        'flex items-start gap-3 rounded-md border px-4 py-3 leading-normal',
         style.box,
         className,
       )}

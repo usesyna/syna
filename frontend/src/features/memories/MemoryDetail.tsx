@@ -8,7 +8,6 @@ import {
   Maximize2,
   Pencil,
   RotateCcw,
-  Shield,
   ShieldOff,
   Trash2,
   TriangleAlert,
@@ -23,6 +22,7 @@ import { errorMessage } from '@/api/errors'
 import { useMe, useProjects } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
 import { Button, IconButton, buttonVariants } from '@/components/ui/Button'
+import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import {
   DropdownMenu,
@@ -83,22 +83,27 @@ export function MemoryDetail({ itemId, ...props }: MemoryDetailProps) {
 function DetailSkeleton({ variant }: { variant: 'panel' | 'page' }) {
   const { t } = useTranslation()
   return (
-    <div aria-busy className={cn('grid gap-3', variant === 'panel' ? 'px-5 pt-4' : '')}>
+    <div aria-busy className={cn('grid gap-3', variant === 'panel' ? 'px-4' : '')}>
       <span className="sr-only">{t('ui.loading')}</span>
-      <span className="h-3 w-40 rounded-xs bg-muted" />
-      <span className={cn('rounded-xs bg-muted', variant === 'page' ? 'h-8 w-3/4' : 'h-6 w-4/5')} />
-      <span className="h-5 w-24 rounded-xs bg-muted" />
-      <span className="mt-4 h-3 w-full rounded-xs bg-muted" />
-      <span className="h-3 w-11/12 rounded-xs bg-muted" />
-      <span className="h-3 w-3/5 rounded-xs bg-muted" />
+      {/* Shaped like the panel head, so nothing moves when the memory arrives. */}
+      <span
+        className={cn('flex items-center', variant === 'panel' ? 'h-(--topbar-height)' : 'h-9')}
+      >
+        <Skeleton className="h-3 w-40" />
+      </span>
+      <Skeleton className={variant === 'page' ? 'h-8 w-3/4' : 'h-6 w-4/5'} />
+      <Skeleton className="h-5 w-24" />
+      <Skeleton className="mt-4 h-3 w-full" />
+      <Skeleton className="h-3 w-11/12" />
+      <Skeleton className="h-3 w-3/5" />
     </div>
   )
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="border-t border-border pt-4">
-      <h3 className="mb-2 text-xs font-semibold text-fg-subtle">{title}</h3>
+    <section>
+      <h3 className="mb-1.5 text-xs font-semibold text-fg-subtle">{title}</h3>
       <div className="text-sm text-fg">{children}</div>
     </section>
   )
@@ -209,8 +214,13 @@ function DetailBody({
 
   return (
     <article aria-labelledby="memory-title" className="flex min-h-full flex-col">
-      <header className={cn(variant === 'panel' ? 'px-5 pt-3' : 'pt-0')}>
-        <div className="flex h-9 items-center gap-1.5 text-xs text-fg-subtle">
+      <header className={cn(variant === 'panel' ? 'px-4' : 'pt-0')}>
+        <div
+          className={cn(
+            'flex items-center gap-1.5 text-xs text-fg-subtle',
+            variant === 'panel' ? '-mr-2 h-(--topbar-height)' : 'h-9',
+          )}
+        >
           <span
             className={cn(sourceVars(item.source_type), 'inline-flex min-w-0 items-center gap-1.5')}
           >
@@ -246,14 +256,28 @@ function DetailBody({
           id="memory-title"
           className={cn(
             'font-display font-semibold tracking-heading text-balance',
-            variant === 'page' ? 'mt-1 text-3xl leading-tight' : 'mt-1 text-xl leading-snug',
+            variant === 'page' ? 'mt-1 text-3xl leading-tight' : 'text-xl leading-tight',
             !item.title && 'text-fg-muted',
           )}
         >
           {label || t('list.untitled')}
         </TitleTag>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          {isPersonal ? null : <ItemLevel rank={item.level_rank} />}
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          {isPersonal ? null : canRelevel && !trashed ? (
+            <Tooltip content={t('detail.changeLevel')} shortcut="L">
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-label={t('detail.changeLevel')}
+                onClick={() => setLeveling(true)}
+                className="group/level inline-flex cursor-pointer rounded-xs focus-visible:shadow-focus focus-visible:outline-none"
+              >
+                <ItemLevel rank={item.level_rank} chevron />
+              </button>
+            </Tooltip>
+          ) : (
+            <ItemLevel rank={item.level_rank} />
+          )}
           <TrustMark item={item} />
           {item.kind === 'fact' && item.review_status !== 'approved' ? (
             <span className="text-xs font-semibold text-warning-text">
@@ -300,14 +324,6 @@ function DetailBody({
                   </Button>
                 </Tooltip>
               ) : null}
-              {canRelevel ? (
-                <Tooltip content={t('detail.changeLevel')} shortcut="L">
-                  <Button size="sm" onClick={() => setLeveling(true)}>
-                    <Shield aria-hidden />
-                    {t('detail.changeLevel')}
-                  </Button>
-                </Tooltip>
-              ) : null}
               {item.url ? (
                 <Tooltip content={t('detail.openSourceHint')} shortcut="O">
                   <Button asChild size="sm" variant="ghost">
@@ -347,7 +363,7 @@ function DetailBody({
         </div>
       </header>
 
-      <div className={cn('grid gap-5 pb-8', variant === 'panel' ? 'px-5 pt-5' : 'pt-6')}>
+      <div className={cn('grid gap-5 pb-8', variant === 'panel' ? 'px-4 pt-4' : 'pt-6')}>
         {trashed && item.purge_at ? (
           <Notice icon={<Trash2 aria-hidden />}>
             {t('detail.inTrash', { date: formatDate(item.purge_at, i18n.language) })}
@@ -383,11 +399,14 @@ function DetailBody({
                 {tFiles('detail.text')}
               </h3>
             ) : null}
-            {item.body_format === 'markdown' ? (
-              <Markdown>{item.body}</Markdown>
-            ) : (
-              <p className="text-md leading-relaxed whitespace-pre-wrap">{item.body}</p>
-            )}
+            {/* The memory's own words are read on paper, even inside the glass panel. */}
+            <div className={cn(variant === 'panel' && 'paper rounded-lg px-4 py-3')}>
+              {item.body_format === 'markdown' ? (
+                <Markdown>{item.body}</Markdown>
+              ) : (
+                <p className="text-md leading-relaxed whitespace-pre-wrap">{item.body}</p>
+              )}
+            </div>
           </>
         ) : isFile ? null : (
           <p className="text-fg-subtle">{t('detail.noText')}</p>
@@ -439,7 +458,7 @@ function Notice({
     <p
       className={cn(
         'flex items-start gap-2 rounded-md px-3 py-2 text-sm leading-snug',
-        warning ? 'bg-warning-soft text-warning-text' : 'bg-subtle text-fg-muted',
+        warning ? 'bg-warning-soft text-warning-text' : 'bg-glass-hover text-fg-muted',
         '[&>svg]:mt-px [&>svg]:shrink-0',
       )}
     >
@@ -583,7 +602,7 @@ export function RelatedList({
           {related.state === 'available' && related.id ? (
             <Link
               to={hrefFor(related.id)}
-              className="block rounded-md border border-border bg-surface px-3 py-2 transition-colors duration-(--duration-fast) hover:border-border-strong hover:bg-subtle"
+              className="block rounded-md border border-glass-divider bg-glass-control px-3 py-2 transition-colors duration-(--duration-fast) ease-out hover:border-border-strong hover:bg-glass-selected"
             >
               <span className="flex items-center gap-2">
                 <ItemIcon item={related} className={cn(iconSm, 'shrink-0')} />
@@ -605,7 +624,7 @@ export function RelatedList({
               ) : null}
             </Link>
           ) : (
-            <span className="flex items-center gap-2 rounded-md border border-dashed border-border px-3 py-2 text-fg-subtle">
+            <span className="flex items-center gap-2 rounded-md border border-dashed border-border-strong px-3 py-2 text-fg-subtle">
               {related.state === 'restricted' ? (
                 <ShieldOff aria-hidden className={iconSm} />
               ) : (

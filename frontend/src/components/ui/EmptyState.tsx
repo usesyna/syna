@@ -1,10 +1,9 @@
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/cn'
-import { iconLg } from './icon'
 
 interface EmptyStateProps {
-  /** A lucide icon component, drawn at the large size. */
+  /** Accepted for older callers and not drawn: empty states are typographic. */
   icon?: LucideIcon
   title: ReactNode
   /** What will appear here and how to get it there. */
@@ -15,9 +14,11 @@ interface EmptyStateProps {
   className?: string
 }
 
-/** No dead ends: says what the area is for and offers the next action. */
+/**
+ * No dead ends: says what the area is for and offers the next action. Left
+ * aligned and typographic: a title, one sentence, the actions. No icon tile.
+ */
 export function EmptyState({
-  icon: Icon,
   title,
   description,
   actions,
@@ -25,13 +26,12 @@ export function EmptyState({
   className,
 }: EmptyStateProps) {
   return (
-    <div className={cn('grid max-w-95 justify-items-start gap-1', className)}>
-      {Icon ? <Icon aria-hidden className={cn(iconLg, 'mb-2 text-fg-subtle')} /> : null}
-      <Title className="font-display text-xl leading-snug font-semibold tracking-heading">
+    <div className={cn('grid max-w-110 justify-items-start gap-2', className)}>
+      <Title className="font-display text-xl leading-tight font-semibold tracking-heading text-balance">
         {title}
       </Title>
-      <p className="text-fg-muted">{description}</p>
-      {actions ? <div className="mt-3 flex flex-wrap gap-2">{actions}</div> : null}
+      <p className="max-w-[48ch] text-sm leading-normal text-fg-muted">{description}</p>
+      {actions ? <div className="mt-2 flex flex-wrap gap-2">{actions}</div> : null}
     </div>
   )
 }

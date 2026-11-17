@@ -1,92 +1,95 @@
 /*
  * Syna design tokens
  *
- * Mirrors design/reference/tokens.css. The only difference is the font
- * stacks, which lead with the self-hosted fontsource families.
+ * Mirrors design/glass/tokens.css. The only difference is the font stacks,
+ * which lead with the self-hosted fontsource families.
  *
- * Light theme lives on :root, dark theme on :root[data-theme="dark"].
- * Components read role tokens only (never raw hex), so a theme is a
- * re-mapping of this file and nothing else.
+ * Light lives on :root (and on any [data-theme="light"] subtree), dark on
+ * [data-theme="dark"], so a subtree can carry its own theme. The theme
+ * provider sets data-theme on the root from the saved choice or, by default,
+ * from prefers-color-scheme. Components read role tokens only, never raw hex.
  *
- * Colour rules of thumb
- *   - Sage neutrals carry the interface. Depth comes from tone steps and
- *     hairlines; shadows are reserved for layers that really float.
- *   - Pine (secondary) is the working colour: primary buttons, links,
- *     checked controls, focus.
- *   - Coral (accent) is the spark: at most one or two per view. Send to
- *     Syna, unread counts, "happening now".
- *   - Source hues appear on small marks only: a glyph, a dot, a connector.
+ * Material rules of thumb
+ *   - Paper is solid: pages, memory text, table cells, form fields.
+ *   - Glass is chrome and floating layers only, in four weights:
+ *       chrome  sidebar and docked panels, always over the ambient canvas
+ *       bar     the top bar of the sheet, over scrolling content
+ *       float   menus, popovers, toolbars, toasts, over any content
+ *       modal   command palette, dialogs, sheets, always over the veil
+ *   - Text on glass uses --color-fg, --color-fg-muted and --glass-fg-subtle.
+ *   - Pine is the working colour. Coral is the single accent of a screen.
  */
 
-:root {
+:root,
+[data-theme='light'] {
   color-scheme: light;
 
-  /* ── Surfaces ─────────────────────────────────────────────── */
-  --color-canvas: #e3ece6; /* app chrome, sidebar */
-  --color-canvas-hover: #d7e2da; /* hovered row on the canvas */
-  --color-surface: #fcfdfb; /* the sheet: pages, tables, forms */
-  --color-panel: #f5f8f5; /* docked side panels */
-  --color-subtle: #f2f6f2; /* quiet fill on a surface: table head, hover */
+  /* Surfaces: solid, quiet, the places where people read and write */
+  --color-canvas: #d9e5dd; /* base tone of the ambient canvas */
+  --color-canvas-hover: #cddbd2; /* hovered row on the canvas */
+  --color-surface: #fcfdfb; /* paper: pages, tables, forms */
+  --color-panel: #f5f8f5; /* solid docked panels (fallback look) */
+  --color-subtle: #f2f6f2; /* quiet fill on paper: table head, hover */
   --color-muted: #e8eee9; /* stronger fill: tracks, kbd, skeletons */
-  --color-raised: #ffffff; /* popovers, menus, dialogs */
+  --color-raised: #ffffff; /* solid raised layer, inputs on glass */
   --color-inverse: #1b2622; /* tooltips */
-  --color-overlay: rgba(23, 34, 30, 0.42);
+  --color-overlay: rgba(214, 226, 218, 0.5); /* same as --glass-veil */
   --color-selection: #cde5db;
 
-  /* ── Borders ──────────────────────────────────────────────── */
-  --color-border: #dde5df; /* hairlines on a surface */
-  --color-border-strong: #c4cfc7; /* emphasised dividers, hovered outlines */
-  --color-border-control: #b3bfb7; /* inputs, checkboxes, outlined buttons */
-  --color-border-canvas: #cbd7ce; /* hairlines on the canvas */
+  /* Borders: hairlines on solid surfaces */
+  --color-border: #dde5df;
+  --color-border-strong: #c4cfc7;
+  --color-border-control: #b3bfb7;
+  --color-border-canvas: #cbd7ce;
 
-  /* ── Text ─────────────────────────────────────────────────── */
+  /* Text */
   --color-fg: #17221e;
   --color-fg-muted: #44524c; /* secondary copy */
-  --color-fg-subtle: #5c6a63; /* meta, placeholders, quiet icons */
+  --color-fg-subtle: #5c6a63; /* meta and placeholders, on paper only */
   --color-fg-disabled: #8b9790;
   --color-fg-inverse: #f2f6f3;
 
-  /* ── Accent: coral ────────────────────────────────────────── */
+  /* Accent, coral: one per screen */
   --color-accent: #f0593a;
   --color-accent-hover: #e24b2c;
   --color-accent-soft: #fce4dc;
-  --color-accent-text: #b93a1b; /* coral as text on light surfaces */
+  --color-accent-text: #b93a1b;
   --color-on-accent: #2a0d05;
 
-  /* ── Secondary: pine ──────────────────────────────────────── */
+  /* Secondary, pine: the working colour */
   --color-secondary: #0d5c4b;
   --color-secondary-hover: #0a4a3c;
   --color-secondary-soft: #d9eae2;
-  --color-secondary-text: #0d5c4b; /* pine as text or icon */
+  --color-secondary-text: #0d5c4b;
   --color-on-secondary: #f3faf7;
 
-  /* ── Semantic states ──────────────────────────────────────── */
+  /* Semantic states */
   --color-success: #1e8553;
-  --color-success-text: #196b41;
+  --color-success-text: #155c37;
   --color-success-soft: #dceee2;
   --color-warning: #c98a0b;
-  --color-warning-text: #855600;
+  --color-warning-text: #744a00;
   --color-warning-soft: #faeccb;
   --color-danger: #c22f3f;
   --color-danger-hover: #a82535;
-  --color-danger-text: #b02536;
+  --color-danger-text: #a11f30;
   --color-danger-soft: #fae1e2;
   --color-on-danger: #ffffff;
   --color-info: #2a6bc9;
   --color-info-text: #1f57a8;
   --color-info-soft: #e0eaf8;
 
-  /* ── Confidentiality levels (rank 0 → 30) ─────────────────── */
+  /* Confidentiality levels (rank 0 to 30): always opaque, on paper and on glass */
   --level-public: #4a5852;
   --level-public-soft: #e6ece7;
   --level-internal: #0d5c4b;
   --level-internal-soft: #d9eae2;
-  --level-restricted: #855600;
+  --level-restricted: #744a00;
   --level-restricted-soft: #faeccb;
-  --level-confidential: #a82238;
+  --level-confidential: #9c1d32;
   --level-confidential-soft: #fae1e2;
 
-  /* ── Sources: one hue each, for small marks ───────────────── */
+  /* Sources: one hue each, for small marks */
   --source-github: #6b45c9;
   --source-github-soft: #ece6fa;
   --source-jira: #2468d6;
@@ -102,7 +105,7 @@
   --source-generic: #5c6a63;
   --source-generic-soft: #e8eee9;
 
-  /* ── Identity: avatars, project marks, live cursors ───────── */
+  /* Identity: avatars, project marks, live cursors */
   --identity-1: #24735e;
   --identity-2: #b8456f;
   --identity-3: #8f6410;
@@ -111,99 +114,92 @@
   --identity-6: #4e6272;
   --color-on-identity: #ffffff;
 
-  /* ── Focus ────────────────────────────────────────────────── */
+  /* Focus */
   --color-focus: #0d5c4b;
   --color-focus-soft: rgba(13, 92, 75, 0.2);
-  --focus-ring-width: 2px;
-  --focus-ring-offset: 2px;
+  --focus-ring-inner: #ffffff; /* NEW: gap colour, keeps the ring readable on pine and on glass */
 
-  /* ── Elevation ────────────────────────────────────────────── */
-  --shadow-control: 0 1px 1px rgba(23, 34, 30, 0.05);
-  --shadow-pop: 0 1px 2px rgba(23, 34, 30, 0.08), 0 6px 16px -6px rgba(23, 34, 30, 0.18);
-  --shadow-dialog: 0 2px 4px rgba(23, 34, 30, 0.08), 0 18px 40px -14px rgba(23, 34, 30, 0.3);
+  /* Elevation on solid surfaces */
+  --shadow-control: 0 1px 1px rgba(16, 38, 30, 0.06);
+  --shadow-pop: 0 1px 2px rgba(16, 38, 30, 0.1), 0 12px 32px -8px rgba(16, 38, 30, 0.22);
+  --shadow-dialog: 0 2px 4px rgba(16, 38, 30, 0.1), 0 28px 64px -16px rgba(16, 38, 30, 0.36);
+  --shadow-sheet:
+    0 0 0 1px rgba(16, 38, 30, 0.08), 0 1px 2px rgba(16, 38, 30, 0.06),
+    0 14px 32px -18px rgba(16, 38, 30, 0.3); /* NEW: paper resting on the canvas */
 
-  /* ── Typography ───────────────────────────────────────────── */
-  --font-display:
-    'Bricolage Grotesque Variable', 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
-  --font-text:
-    'Figtree Variable', 'Figtree', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
+  /* NEW · Ambient canvas: a static light field for glass to sit on */
+  --canvas-ambient:
+    radial-gradient(80% 62% at 0% 0%, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0) 62%),
+    radial-gradient(70% 65% at 0% 100%, rgba(13, 92, 75, 0.26) 0%, rgba(13, 92, 75, 0) 64%),
+    radial-gradient(56% 52% at 100% 0%, rgba(244, 150, 108, 0.16) 0%, rgba(244, 150, 108, 0) 62%),
+    radial-gradient(80% 75% at 100% 100%, rgba(13, 92, 75, 0.24) 0%, rgba(13, 92, 75, 0) 64%),
+    linear-gradient(180deg, #dde8e1 0%, #ccdbd2 100%);
+  --canvas-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .06 0 0 0 0 .14 0 0 0 0 .11 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 
-  --text-2xs: 0.6875rem; /* 11px  avatar initials, tiny counts */
-  --text-xs: 0.75rem; /* 12px  meta, badges, table headers */
-  --text-sm: 0.8125rem; /* 13px  dense UI: sidebar, menus, buttons */
-  --text-md: 0.875rem; /* 14px  UI default, chat */
-  --text-lg: 1rem; /* 16px  page body */
-  --text-xl: 1.125rem; /* 18px  block and dialog titles */
-  --text-2xl: 1.375rem; /* 22px  page section heading */
-  --text-3xl: 1.75rem; /* 28px  view title */
-  --text-4xl: 2.5rem; /* 40px  page title */
+  /* NEW · Glass tints: sage white, one alpha per weight */
+  --glass-tint-chrome: rgba(246, 250, 247, 0.56);
+  --glass-tint-float: rgba(248, 251, 249, 0.86);
+  --glass-tint-modal: rgba(248, 251, 249, 0.7);
+  --glass-tint-bar: rgba(
+    252,
+    253,
+    251,
+    0.86
+  ); /* the top bar: paper-coloured, so it vanishes at rest */
+  --glass-solid-chrome: #e9f0eb; /* opaque stand-ins used by the fallbacks */
+  --glass-solid-float: #ffffff;
+  --glass-solid-modal: #ffffff;
+  --glass-solid-bar: #fcfdfb;
+  --glass-veil: rgba(214, 226, 218, 0.5); /* scrim: pulls the backdrop toward the canvas tone */
 
-  --weight-regular: 400;
-  --weight-medium: 500;
-  --weight-semibold: 600;
-  --weight-bold: 700;
+  /* NEW · Glass light: sheen, hairline, inner highlight */
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0) 42%);
+  --glass-border: rgba(16, 38, 30, 0.11);
+  --glass-highlight: rgba(255, 255, 255, 0.9);
+  --glass-rim: rgba(255, 255, 255, 0.38);
+  --glass-divider: rgba(16, 38, 30, 0.09);
 
-  --leading-none: 1;
-  --leading-tight: 1.15; /* display */
-  --leading-snug: 1.35; /* UI labels, two-line items */
-  --leading-normal: 1.5; /* UI copy */
-  --leading-relaxed: 1.65; /* page body */
+  /* NEW · Glass shadows: tight contact plus soft ambient, three levels */
+  --glass-shadow-1: 0 1px 1px rgba(16, 38, 30, 0.05), 0 8px 22px -12px rgba(16, 38, 30, 0.2);
+  --glass-shadow-2: 0 1px 2px rgba(16, 38, 30, 0.12), 0 12px 28px -10px rgba(16, 38, 30, 0.26);
+  --glass-shadow-3: 0 2px 5px rgba(16, 38, 30, 0.12), 0 28px 56px -18px rgba(16, 38, 30, 0.42);
 
-  --tracking-display: -0.025em;
-  --tracking-heading: -0.015em;
+  /* NEW · Fills and text for things that sit on glass */
+  --glass-fill-hover: rgba(16, 38, 30, 0.06);
+  --glass-fill-active: rgba(16, 38, 30, 0.09);
+  --glass-fill-selected: rgba(255, 255, 255, 0.74); /* the lifted row: current page, current tab */
+  --glass-fill-accent: rgba(13, 92, 75, 0.09); /* keyboard selection in menus and palette */
+  --glass-fill-control: rgba(255, 255, 255, 0.58); /* inset fields on glass */
+  --glass-fg-subtle: #44524c; /* replaces --color-fg-subtle on glass */
+  --glass-dim: 1; /* brightness applied to the backdrop */
 
-  /* ── Spacing (4px base) ───────────────────────────────────── */
-  --space-0-5: 2px;
-  --space-1: 4px;
-  --space-1-5: 6px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-8: 32px;
-  --space-10: 40px;
-  --space-12: 48px;
-  --space-16: 64px;
-
-  /* ── Radii ────────────────────────────────────────────────── */
-  --radius-xs: 4px; /* badges, checkboxes, kbd, inline chips */
-  --radius-sm: 6px; /* buttons, inputs, sidebar rows */
-  --radius-md: 8px; /* cards, popovers, menus, callouts */
-  --radius-lg: 12px; /* the app sheet, dialogs */
-  --radius-full: 999px; /* avatars, switches, counts */
-
-  /* ── Sizing ───────────────────────────────────────────────── */
-  --control-xs: 24px;
-  --control-sm: 28px;
-  --control-md: 32px;
-  --control-lg: 40px;
-  --row-height: 30px; /* sidebar and menu rows */
-  --sidebar-width: 248px;
-  --panel-width: 340px;
-  --topbar-height: 48px;
-  --measure: 660px; /* page text column */
-
-  /* ── Motion ───────────────────────────────────────────────── */
-  --duration-fast: 120ms;
-  --duration-base: 180ms;
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Component elevations, from the reference components */
+  --shadow-bar:
+    0 1px 0 var(--glass-rim), 0 6px 16px -12px rgba(16, 38, 30, 0.3); /* top bar with content under it */
+  --shadow-lifted:
+    inset 0 1px 0 var(--glass-highlight), inset 0 0 0 1px var(--glass-rim),
+    0 1px 2px rgba(16, 38, 30, 0.08); /* the current row on glass, the chosen segment */
+  --shadow-button:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 1px 2px rgba(16, 38, 30, 0.22); /* solid pine, coral and danger buttons */
+  --shadow-tooltip: 0 1px 2px rgba(0, 0, 0, 0.2), 0 6px 14px -6px rgba(0, 0, 0, 0.4);
+  --color-mark-tile: #17221e; /* the ink tile of the brand mark, the same in both themes */
+  --color-on-mark-tile: #e3ece6;
 }
 
-:root[data-theme='dark'] {
+[data-theme='dark'] {
   color-scheme: dark;
 
-  /* Surfaces: a pine-black base, each step up a little lighter */
-  --color-canvas: #0e1412;
+  /* Surfaces: green-black, each step up a little lighter */
+  --color-canvas: #0a0f0d;
   --color-canvas-hover: #19221f;
-  --color-surface: #151c1a;
+  --color-surface: #151d1a;
   --color-panel: #111816;
   --color-subtle: #1a2320;
   --color-muted: #222d29;
-  --color-raised: #1d2723;
+  --color-raised: #1f2925;
   --color-inverse: #e6ede8;
-  --color-overlay: rgba(4, 8, 7, 0.64);
+  --color-overlay: rgba(6, 10, 9, 0.6);
   --color-selection: #1f4a3d;
 
   --color-border: #26322d;
@@ -224,7 +220,7 @@
   --color-on-accent: #2a0d05;
 
   --color-secondary: #1b7f65;
-  --color-secondary-hover: #209173;
+  --color-secondary-hover: #17705a;
   --color-secondary-soft: #13322a;
   --color-secondary-text: #74d1b5;
   --color-on-secondary: #f3faf7;
@@ -236,22 +232,22 @@
   --color-warning-text: #e8ba55;
   --color-warning-soft: #382a0c;
   --color-danger: #c93b4e;
-  --color-danger-hover: #d64d5f;
-  --color-danger-text: #f0808d;
+  --color-danger-hover: #b53245;
+  --color-danger-text: #f59aa4;
   --color-danger-soft: #3a161b;
   --color-on-danger: #ffffff;
   --color-info: #4f8fe8;
   --color-info-text: #86b4f5;
   --color-info-soft: #152740;
 
-  --level-public: #a9b6af;
-  --level-public-soft: #222d29;
+  --level-public: #b5c2bb;
+  --level-public-soft: #26312d;
   --level-internal: #74d1b5;
-  --level-internal-soft: #13322a;
+  --level-internal-soft: #13362c;
   --level-restricted: #e8ba55;
-  --level-restricted-soft: #382a0c;
-  --level-confidential: #f0808d;
-  --level-confidential-soft: #3a161b;
+  --level-restricted-soft: #3a2c0c;
+  --level-confidential: #f59aa4;
+  --level-confidential-soft: #3d171c;
 
   --source-github: #a48aee;
   --source-github-soft: #261e42;
@@ -277,9 +273,265 @@
 
   --color-focus: #74d1b5;
   --color-focus-soft: rgba(116, 209, 181, 0.26);
+  --focus-ring-inner: #0a0f0d;
 
-  /* On dark, a hairline does most of the lifting; shadows only deepen it */
+  /* On dark the luminous hairline does the lifting; shadows only deepen it */
   --shadow-control: 0 1px 1px rgba(0, 0, 0, 0.3);
-  --shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 18px -6px rgba(0, 0, 0, 0.55);
-  --shadow-dialog: 0 2px 4px rgba(0, 0, 0, 0.4), 0 20px 44px -14px rgba(0, 0, 0, 0.7);
+  --shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.45), 0 14px 36px -10px rgba(0, 0, 0, 0.6);
+  --shadow-dialog: 0 2px 5px rgba(0, 0, 0, 0.45), 0 32px 72px -18px rgba(0, 0, 0, 0.8);
+  --shadow-sheet:
+    0 0 0 1px rgba(255, 255, 255, 0.075), 0 1px 2px rgba(0, 0, 0, 0.4),
+    0 12px 32px -18px rgba(0, 0, 0, 0.7);
+
+  /* Ambient canvas: a pine glow from the top left, an ember far right */
+  --canvas-ambient:
+    radial-gradient(100% 75% at 0% 0%, rgba(44, 148, 118, 0.26) 0%, rgba(44, 148, 118, 0) 60%),
+    radial-gradient(80% 70% at 0% 100%, rgba(27, 127, 101, 0.1) 0%, rgba(27, 127, 101, 0) 62%),
+    radial-gradient(60% 55% at 100% 0%, rgba(255, 122, 84, 0.09) 0%, rgba(255, 122, 84, 0) 62%),
+    radial-gradient(90% 80% at 100% 100%, rgba(27, 127, 101, 0.11) 0%, rgba(27, 127, 101, 0) 62%),
+    linear-gradient(180deg, #0b110f 0%, #070b0a 100%);
+  --canvas-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .8 0 0 0 0 1 0 0 0 0 .92 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+
+  /* Glass tints: deep green-black; floating layers are lighter than paper */
+  --glass-tint-chrome: rgba(30, 42, 37, 0.52);
+  --glass-tint-float: rgba(32, 44, 39, 0.87);
+  --glass-tint-modal: rgba(30, 41, 36, 0.6);
+  --glass-tint-bar: rgba(21, 29, 26, 0.8);
+  --glass-solid-chrome: #131b18;
+  --glass-solid-float: #212c27;
+  --glass-solid-modal: #1f2925;
+  --glass-solid-bar: #151d1a;
+  --glass-veil: rgba(6, 10, 9, 0.6);
+
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0) 42%);
+  --glass-border: rgba(0, 0, 0, 0.6);
+  --glass-highlight: rgba(255, 255, 255, 0.16);
+  --glass-rim: rgba(255, 255, 255, 0.075);
+  --glass-divider: rgba(255, 255, 255, 0.08);
+
+  --glass-shadow-1: 0 1px 1px rgba(0, 0, 0, 0.3), 0 8px 22px -12px rgba(0, 0, 0, 0.6);
+  --glass-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 28px -10px rgba(0, 0, 0, 0.7);
+  --glass-shadow-3: 0 2px 5px rgba(0, 0, 0, 0.45), 0 28px 56px -18px rgba(0, 0, 0, 0.85);
+
+  --glass-fill-hover: rgba(255, 255, 255, 0.06);
+  --glass-fill-active: rgba(255, 255, 255, 0.08);
+  --glass-fill-selected: rgba(255, 255, 255, 0.1);
+  --glass-fill-accent: rgba(116, 209, 181, 0.1);
+  --glass-fill-control: rgba(0, 0, 0, 0.24);
+  --glass-fg-subtle: #b0bcb5;
+  --glass-dim: 0.5; /* dark glass dims what is behind it, so a white image cannot wash it out */
+
+  --shadow-bar: 0 1px 0 var(--glass-rim), 0 6px 16px -12px rgba(0, 0, 0, 0.6);
+  --shadow-lifted:
+    inset 0 1px 0 var(--glass-highlight), inset 0 0 0 1px var(--glass-rim),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-button:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(0, 0, 0, 0.2),
+    0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-tooltip: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 14px -6px rgba(0, 0, 0, 0.5);
+  --color-mark-tile: #17221e;
+  --color-on-mark-tile: #e3ece6;
+}
+
+/* Theme-independent tokens */
+:root {
+  /* Focus ring geometry */
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+
+  /* Typography */
+  --font-display:
+    'Bricolage Grotesque Variable', 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
+  --font-text:
+    'Figtree Variable', 'Figtree', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
+
+  --text-2xs: 0.6875rem; /* 11px  avatar initials, tiny counts */
+  --text-xs: 0.75rem; /* 12px  meta, tags, table headers */
+  --text-sm: 0.8125rem; /* 13px  dense UI: sidebar, menus, buttons */
+  --text-md: 0.875rem; /* 14px  UI default, chat */
+  --text-lg: 1rem; /* 16px  page body */
+  --text-xl: 1.125rem; /* 18px  block and dialog titles */
+  --text-2xl: 1.375rem; /* 22px  page section heading */
+  --text-3xl: 1.75rem; /* 28px  view title */
+  --text-4xl: 2.5rem; /* 40px  page title */
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --leading-none: 1;
+  --leading-tight: 1.15; /* display */
+  --leading-snug: 1.35; /* UI labels, two-line items */
+  --leading-normal: 1.5; /* UI copy */
+  --leading-relaxed: 1.65; /* page body */
+
+  --tracking-display: -0.025em;
+  --tracking-heading: -0.015em;
+
+  /* Spacing (4px base) */
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px; /* NEW */
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Radii: one step added for floating layers */
+  --radius-xs: 4px; /* tags, checkboxes, kbd, inline chips */
+  --radius-sm: 6px; /* buttons, inputs, rows */
+  --radius-md: 8px; /* callouts, rows inside floating layers */
+  --radius-lg: 12px; /* panes: sidebar, paper, panels, menus, popovers */
+  --radius-xl: 16px; /* NEW: palette, dialogs, sheets */
+  --radius-full: 999px; /* avatars, switches */
+
+  /* Sizing */
+  --control-xs: 24px;
+  --control-sm: 28px;
+  --control-md: 32px;
+  --control-lg: 40px;
+  --row-height: 30px;
+  --sidebar-width: 252px;
+  --panel-width: 372px;
+  --topbar-height: 48px;
+  --measure: 640px;
+  --shell-gap: 8px; /* NEW: canvas showing between panes */
+
+  /* NEW · Glass optics: blur per weight, one saturation */
+  --glass-blur-chrome: 28px;
+  --glass-blur-float: 20px;
+  --glass-blur-modal: 22px;
+  --glass-saturate: 1.8;
+
+  /* Motion: 120 to 220 ms, one family (exponential ease-out), spring where things are physical */
+  --duration-fast: 120ms; /* hover, press, colour */
+  --duration-base: 180ms; /* menus, popovers, tooltips, toasts */
+  --duration-slow: 220ms; /* NEW: palette, dialogs, sheets */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0); /* NEW: exits, at --duration-fast */
+  --ease-spring: cubic-bezier(0.3, 1.3, 0.5, 1); /* NEW: palette, sheet, popover entrance */
+  --press-scale: 0.97; /* NEW: pressed controls */
+
+  /* NEW · Layers */
+  --z-bar: 10;
+  --z-float: 30;
+  --z-modal: 50;
+  --z-toast: 60;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    /* A lightly damped spring: 1.7% overshoot, settles inside the duration */
+    --ease-spring: linear(
+      0,
+      0.006,
+      0.025 2.8%,
+      0.101 6.1%,
+      0.539 18.9%,
+      0.721 25.3%,
+      0.849 31.5%,
+      0.937 38.1%,
+      0.968 41.8%,
+      0.991 45.7%,
+      1.006 50.1%,
+      1.015 55%,
+      1.017 63.9%,
+      1.001 85.9%,
+      1
+    );
+  }
+}
+
+/* Derived tokens, recomputed wherever a theme is set */
+:root,
+[data-theme] {
+  --glass-filter-chrome: blur(var(--glass-blur-chrome)) saturate(var(--glass-saturate));
+  --glass-filter-float: blur(var(--glass-blur-float)) saturate(var(--glass-saturate))
+    brightness(var(--glass-dim));
+  --glass-filter-modal: blur(var(--glass-blur-modal)) saturate(var(--glass-saturate))
+    brightness(var(--glass-dim));
+  --glass-edge: inset 0 1px 0 var(--glass-highlight), inset 0 0 0 1px var(--glass-rim);
+  --focus-ring:
+    0 0 0 var(--focus-ring-offset) var(--focus-ring-inner),
+    0 0 0 calc(var(--focus-ring-offset) + var(--focus-ring-width)) var(--color-focus);
+}
+
+/* Fallback · people who ask for less motion */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0.01ms;
+    --duration-base: 0.01ms;
+    --duration-slow: 0.01ms;
+    --ease-spring: linear;
+    --press-scale: 1;
+  }
+}
+
+/* Fallback · people who ask for less transparency: glass turns into solid tone steps */
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  [data-theme] {
+    --glass-tint-chrome: var(--glass-solid-chrome);
+    --glass-tint-float: var(--glass-solid-float);
+    --glass-tint-modal: var(--glass-solid-modal);
+    --glass-tint-bar: var(--glass-solid-bar);
+    --glass-filter-chrome: none;
+    --glass-filter-float: none;
+    --glass-filter-modal: none;
+    --glass-sheen: none;
+    --canvas-grain: none;
+  }
+}
+
+/* Fallback · people who ask for more contrast get the same solid tone steps */
+@media (prefers-contrast: more) {
+  :root,
+  [data-theme] {
+    --glass-tint-chrome: var(--glass-solid-chrome);
+    --glass-tint-float: var(--glass-solid-float);
+    --glass-tint-modal: var(--glass-solid-modal);
+    --glass-tint-bar: var(--glass-solid-bar);
+    --glass-filter-chrome: none;
+    --glass-filter-float: none;
+    --glass-filter-modal: none;
+    --glass-sheen: none;
+    --canvas-grain: none;
+  }
+}
+
+/* Fallback · browsers without backdrop-filter get the same solid look */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root,
+  [data-theme] {
+    --glass-tint-chrome: var(--glass-solid-chrome);
+    --glass-tint-float: var(--glass-solid-float);
+    --glass-tint-modal: var(--glass-solid-modal);
+    --glass-tint-bar: var(--glass-solid-bar);
+    --glass-filter-chrome: none;
+    --glass-filter-float: none;
+    --glass-filter-modal: none;
+    --glass-sheen: none;
+  }
+}
+
+/* The same fallback on demand (a user setting, or the switcher on the reference pages) */
+[data-transparency='reduced'],
+[data-transparency='reduced'] [data-theme] {
+  --glass-tint-chrome: var(--glass-solid-chrome);
+  --glass-tint-float: var(--glass-solid-float);
+  --glass-tint-modal: var(--glass-solid-modal);
+  --glass-tint-bar: var(--glass-solid-bar);
+  --glass-filter-chrome: none;
+  --glass-filter-float: none;
+  --glass-filter-modal: none;
+  --glass-sheen: none;
+  --canvas-grain: none;
 }

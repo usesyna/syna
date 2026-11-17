@@ -10,14 +10,30 @@ export function TabsList({ className, ...props }: ComponentProps<typeof TabsPrim
   )
 }
 
+const tabBase = cn(
+  'relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 text-sm font-medium whitespace-nowrap text-fg-muted',
+  'transition-colors duration-(--duration-fast) ease-out hover:text-fg',
+  // The ring sits around the label, inside the bar, so the underline stays clean.
+  'focus-visible:outline-none focus-visible:before:absolute focus-visible:before:inset-x-[-7px] focus-visible:before:inset-y-1.25 focus-visible:before:rounded-sm focus-visible:before:outline-2 focus-visible:before:outline-focus',
+)
+
+/**
+ * A tab that is a link, for section navigation (settings, account, admin):
+ * the current one, marked aria-current="page", is underlined in pine.
+ */
+export const navTabClasses = cn(
+  tabBase,
+  'aria-[current=page]:font-semibold aria-[current=page]:text-fg',
+  'aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-0 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.5 aria-[current=page]:after:rounded-t-xs aria-[current=page]:after:bg-secondary-text',
+)
+
 export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsPrimitive.Trigger>) {
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        'relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 text-sm font-medium whitespace-nowrap text-fg-subtle',
-        'hover:not-disabled:text-fg',
+        tabBase,
         'data-[state=active]:font-semibold data-[state=active]:text-fg',
-        'data-[state=active]:after:absolute data-[state=active]:after:inset-x-0 data-[state=active]:after:-bottom-px data-[state=active]:after:h-0.5 data-[state=active]:after:bg-fg',
+        'data-[state=active]:after:absolute data-[state=active]:after:inset-x-0 data-[state=active]:after:-bottom-px data-[state=active]:after:h-0.5 data-[state=active]:after:rounded-t-xs data-[state=active]:after:bg-secondary-text',
         'disabled:cursor-not-allowed disabled:text-fg-disabled',
         className,
       )}

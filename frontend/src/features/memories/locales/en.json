@@ -62,6 +62,7 @@
     "source": "Source",
     "project": "Project",
     "level": "Level",
+    "checked": "Checked",
     "updated": "Updated",
     "untitled": "Untitled",
     "loadMore": "Show more",

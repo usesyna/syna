@@ -223,7 +223,7 @@ function ChoiceRow({
               aria-expanded={open}
               aria-label={t(open ? 'tree.collapse' : 'tree.expand', { name })}
               onClick={() => setOpen(!open)}
-              className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-xs text-fg-subtle hover:bg-muted hover:text-fg"
+              className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-xs text-fg-subtle hover:bg-glass-hover hover:text-fg"
             >
               <Chevron aria-hidden className="size-3.5" />
             </button>

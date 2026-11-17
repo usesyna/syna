@@ -8,6 +8,11 @@
     "dark": "Scuro",
     "system": "Sistema"
   },
+  "transparency": {
+    "label": "Trasparenza",
+    "system": "Come il sistema",
+    "reduced": "Ridotta"
+  },
   "language": {
     "label": "Lingua",
     "en": "English",

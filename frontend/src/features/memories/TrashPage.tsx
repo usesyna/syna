@@ -83,8 +83,8 @@ export function TrashPage() {
   })
 
   return (
-    <div className="h-full overflow-y-auto">
-      <header className="px-5 pt-8 pb-5 sm:px-8 sm:pt-10">
+    <div>
+      <header className="px-4 pt-4 pb-5 sm:px-8 sm:pt-6">
         <Link
           to={paths.memories(workspace.slug)}
           className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-fg-muted hover:text-fg"
@@ -109,7 +109,7 @@ export function TrashPage() {
           {items.map((item) => (
             <li
               key={item.id}
-              className="flex items-center gap-3 border-b border-border px-5 py-2.5 text-sm sm:px-8"
+              className="flex items-center gap-3 border-b border-border px-4 py-2.5 text-sm sm:px-8"
             >
               <ItemIcon item={item} className={iconSm} />
               <div className="min-w-0 flex-1">
@@ -150,7 +150,7 @@ export function TrashPage() {
           ) : null}
         </ul>
       ) : (
-        <div className="border-t border-border px-5 py-12 sm:px-8">
+        <div className="border-t border-border px-4 py-12 sm:px-8">
           <EmptyState
             icon={Trash2}
             titleAs="h2"

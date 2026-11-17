@@ -51,10 +51,10 @@ let dragging: (DropRow & { title: string }) | null = null
 
 /** A row of the sidebar tree; other kinds of content in a project use it too. */
 export const rowClasses = cn(
-  'group/row relative flex h-(--row-height) items-center gap-2 rounded-sm border border-transparent pr-1',
+  'group/row relative flex h-(--row-height) items-center gap-2 rounded-sm pr-1',
   'text-sm font-medium whitespace-nowrap text-fg-muted',
   'transition-colors duration-(--duration-fast) ease-out hover:bg-canvas-hover hover:text-fg',
-  'has-[a[aria-current=page]]:border-border-canvas has-[a[aria-current=page]]:bg-surface has-[a[aria-current=page]]:font-semibold has-[a[aria-current=page]]:text-fg',
+  'has-[a[aria-current=page]]:bg-glass-selected has-[a[aria-current=page]]:font-semibold has-[a[aria-current=page]]:text-fg has-[a[aria-current=page]]:shadow-lifted',
 )
 // Shown on hover and while the row has keyboard focus, so Tab reaches them.
 export const hoverActions =
@@ -487,7 +487,7 @@ function PageRow({
         <PageIcon
           kind={page.kind}
           icon={page.icon}
-          className="text-fg-subtle group-has-[a[aria-current=page]]/row:text-fg"
+          className="text-fg-subtle group-has-[a[aria-current=page]]/row:text-secondary-text"
         />
         {renaming ? (
           <RenameField page={page} onDone={() => setRenaming(false)} />

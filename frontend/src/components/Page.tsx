@@ -16,7 +16,7 @@ interface PageProps {
 /** The frame of an app page inside the shell: title, lead and content. */
 export function Page({ title, lead, actions, eyebrow, children, className }: PageProps) {
   return (
-    <div className={cn('mx-auto w-full max-w-200 px-5 pt-8 pb-16 sm:px-10 sm:pt-12', className)}>
+    <div className={cn('mx-auto w-full max-w-200 px-5 pt-6 pb-16 sm:px-10 sm:pt-8', className)}>
       <header className="flex flex-wrap items-start gap-x-6 gap-y-4">
         <div className="min-w-0 flex-1 basis-80">
           {eyebrow ? (

@@ -1,9 +1,8 @@
 import { useMutation } from '@tanstack/react-query'
-import { Dialog as DialogPrimitive } from 'radix-ui'
-import { Keyboard, PenLine, Plug, SearchX, Trash2, Upload } from 'lucide-react'
+import { Keyboard, PenLine, Plug, Trash2, Upload } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { useMe } from '@/api/hooks'
 import { LoadError } from '@/components/LoadError'
@@ -14,9 +13,10 @@ import { Tooltip } from '@/components/ui/Tooltip'
 import { DropOverlay, useFileDrag } from '@/features/files/FileDrop'
 import { UploadDialog } from '@/features/files/UploadDialog'
 import type { Arrival } from '@/features/files/UploadDialog'
-import { useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
+import { DockedPanel } from '@/features/shell/DockedPanel'
+import { useShell } from '@/features/shell/ShellContext'
+import { TopBarSlot, useCurrentWorkspace, usePageTitle } from '@/features/shell/WorkspaceContext'
 import { paths } from '@/lib/paths'
-import { NARROW_SCREEN, useMediaQuery } from '@/lib/useMediaQuery'
 import { useInvalidateMemory, useMemoryItems, useWritableProjects } from './api'
 import type { MemoryItem } from './api'
 import { FilterBar } from './FilterBar'
@@ -31,23 +31,18 @@ import type { ShortcutGroup } from './ShortcutsDialog'
 import { UndoToast } from './UndoToast'
 import type { UndoMessage } from './UndoToast'
 
-// The detail docks beside the list from this width, and floats over it below.
-const PANEL_DOCKED = '(min-width: 80rem)'
-
 export function MemoriesPage() {
   const { t } = useTranslation('memories')
   const { t: tFiles } = useTranslation('files')
   const workspace = useCurrentWorkspace()
   const me = useMe().data
-  const navigate = useNavigate()
   const invalidate = useInvalidateMemory()
   const [params, setParams] = useSearchParams()
   const filters = readFilters(params)
   const selectedId = params.get('item')
-  const narrow = useMediaQuery(NARROW_SCREEN)
-  const docked = useMediaQuery(PANEL_DOCKED)
   const writable = useWritableProjects(workspace)
-  const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
+  // The list scrolls with the sheet, under the top bar; the detail opens in the docked panel.
+  const scroller = useShell().scrollElement
   const [writing, setWriting] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [arrival, setArrival] = useState<Arrival | null>(null)
@@ -106,8 +101,7 @@ export function MemoriesPage() {
     next.set('item', itemId)
     return `?${next.toString()}`
   }
-  const hrefFor = (item: MemoryItem) =>
-    narrow ? paths.memory(workspace.slug, item.id) : panelHref(item.id)
+  const hrefFor = (item: MemoryItem) => panelHref(item.id)
 
   const closePanel = useCallback(() => {
     const id = params.get('item')
@@ -175,7 +169,7 @@ export function MemoriesPage() {
     },
   ]
 
-  const showPanel = Boolean(selectedId) && !narrow
+  const showPanel = Boolean(selectedId)
   const detail = selectedId ? (
     <MemoryDetail
       key={selectedId}
@@ -188,55 +182,55 @@ export function MemoriesPage() {
   ) : null
 
   return (
-    <div className="relative flex h-full min-h-0">
+    <>
+      {/* Files can be dropped anywhere on the window while this screen is open. */}
       <DropOverlay
         visible={dragging && !uploadingOpen}
         title={writable.length ? tFiles('drop.title') : tFiles('drop.viewerTitle')}
         hint={writable.length ? tFiles('drop.hint') : tFiles('drop.viewerHint')}
+        className="fixed"
       />
-      <div ref={setScroller} className="relative min-w-0 flex-1 overflow-y-auto">
-        <header className="flex flex-wrap items-end gap-x-6 gap-y-3 px-5 pt-8 pb-5 sm:px-8 sm:pt-10">
-          <div className="min-w-0 flex-1 basis-80">
-            <h1 className="font-display text-3xl leading-tight font-bold tracking-display">
-              {t('title')}
-            </h1>
-            <p className="mt-1.5 max-w-(--measure) text-fg-muted">{t('leadShort')}</p>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Tooltip content={t('shortcuts.title')} shortcut="?">
-              <IconButton
-                tooltip={false}
-                label={t('shortcuts.title')}
-                icon={<Keyboard aria-hidden />}
-                onClick={() => setShowKeys(true)}
-                className="hidden sm:inline-flex"
-              />
-            </Tooltip>
-            <Button asChild variant="ghost">
-              <Link to={paths.memoryTrash(workspace.slug)}>
-                <Trash2 aria-hidden />
-                {t('trash.link')}
-              </Link>
+      <TopBarSlot slot="actions">
+        <Tooltip content={t('shortcuts.title')} shortcut="?">
+          <IconButton
+            tooltip={false}
+            label={t('shortcuts.title')}
+            icon={<Keyboard aria-hidden />}
+            onClick={() => setShowKeys(true)}
+            className="hidden sm:inline-flex"
+          />
+        </Tooltip>
+        <Button asChild variant="ghost" size="sm" className="max-sm:hidden">
+          <Link to={paths.memoryTrash(workspace.slug)}>
+            <Trash2 aria-hidden />
+            {t('trash.link')}
+          </Link>
+        </Button>
+        {writable.length ? (
+          <Tooltip content={tFiles('dialog.title')} shortcut="U">
+            <Button size="sm" onClick={() => setUploading(true)}>
+              <Upload aria-hidden />
+              {tFiles('dialog.title')}
             </Button>
-            {writable.length ? (
-              <Tooltip content={tFiles('dialog.title')} shortcut="U">
-                <Button onClick={() => setUploading(true)}>
-                  <Upload aria-hidden />
-                  {tFiles('dialog.title')}
-                </Button>
-              </Tooltip>
-            ) : null}
-            {writable.length ? (
-              <Tooltip content={t('note.title')} shortcut="N">
-                <Button variant="primary" onClick={() => setWriting(true)}>
-                  <PenLine aria-hidden />
-                  {t('note.new')}
-                </Button>
-              </Tooltip>
-            ) : null}
-          </div>
+          </Tooltip>
+        ) : null}
+        {writable.length ? (
+          <Tooltip content={t('note.title')} shortcut="N">
+            <Button variant="primary" size="sm" onClick={() => setWriting(true)}>
+              <PenLine aria-hidden />
+              {t('note.new')}
+            </Button>
+          </Tooltip>
+        ) : null}
+      </TopBarSlot>
+      <div className="relative min-w-0">
+        <header className="px-4 pt-4 sm:px-8 sm:pt-6">
+          <h1 className="font-display text-3xl leading-tight font-bold tracking-display">
+            {t('title')}
+          </h1>
+          <p className="mt-1.5 max-w-[62ch] text-fg-muted max-sm:hidden">{t('leadShort')}</p>
         </header>
-        <div className="px-5 pb-4 sm:px-8">
+        <div className="px-4 pt-5 pb-4 sm:px-8">
           <FilterBar filters={filters} onChange={setFilters} searchRef={searchRef} />
         </div>
 
@@ -283,44 +277,21 @@ export function MemoriesPage() {
         )}
       </div>
 
-      {showPanel && docked ? (
-        <aside
-          aria-label={t('detail.label')}
-          className="w-120 shrink-0 overflow-y-auto border-l border-border bg-panel transition-[opacity,translate] duration-(--duration-base) ease-out starting:translate-x-3 starting:opacity-0 motion-reduce:transition-none"
-        >
-          {detail}
-        </aside>
-      ) : null}
-      {!docked && !narrow ? (
-        <DialogPrimitive.Root
-          open={showPanel}
-          onOpenChange={(open) => {
-            if (!open) closePanel()
-          }}
-        >
-          <DialogPrimitive.Portal>
-            <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-overlay" />
-            <DialogPrimitive.Content
-              data-memory-sheet
-              aria-describedby={undefined}
-              className="fixed inset-y-0 right-0 z-40 w-120 max-w-full overflow-y-auto bg-panel shadow-dialog outline-none transition-[opacity,translate] duration-(--duration-base) ease-out starting:translate-x-4 starting:opacity-0 motion-reduce:transition-none"
-            >
-              <DialogPrimitive.Title className="sr-only">{t('detail.label')}</DialogPrimitive.Title>
-              {detail}
-            </DialogPrimitive.Content>
-          </DialogPrimitive.Portal>
-        </DialogPrimitive.Root>
-      ) : null}
+      <DockedPanel
+        label={t('detail.label')}
+        open={showPanel}
+        onOpenChange={(open) => {
+          if (!open) closePanel()
+        }}
+      >
+        {detail}
+      </DockedPanel>
 
       <NoteDialog
         open={writingOpen}
         onOpenChange={setWritingOpen}
         projectSlug={filters.project}
-        onSaved={(note) =>
-          narrow
-            ? void navigate(paths.memory(workspace.slug, note.id))
-            : setParams(new URLSearchParams(panelHref(note.id).slice(1)))
-        }
+        onSaved={(note) => setParams(new URLSearchParams(panelHref(note.id).slice(1)))}
       />
       <UploadDialog
         open={uploadingOpen}
@@ -330,7 +301,7 @@ export function MemoriesPage() {
       />
       <ShortcutsDialog open={showKeys} onOpenChange={setShowKeys} groups={shortcutGroups} />
       <UndoToast message={undo} onDismiss={() => setUndo(null)} />
-    </div>
+    </>
   )
 }
 
@@ -348,7 +319,7 @@ function FirstRun({
   const { t: tFiles } = useTranslation('files')
   const workspace = useCurrentWorkspace()
   return (
-    <div className="border-t border-border px-5 py-12 sm:px-8">
+    <div className="border-t border-border px-4 py-12 sm:px-8">
       <div className="grid max-w-(--measure) gap-8">
         <EmptyState
           titleAs="h2"
@@ -408,9 +379,8 @@ function NoMatches({
 }) {
   const { t } = useTranslation('memories')
   return (
-    <div className="border-t border-border px-5 py-12 sm:px-8">
+    <div className="border-t border-border px-4 py-12 sm:px-8">
       <EmptyState
-        icon={SearchX}
         titleAs="h2"
         title={t('noMatch.title')}
         description={more ? t('noMatch.bodyMore') : t('noMatch.body')}

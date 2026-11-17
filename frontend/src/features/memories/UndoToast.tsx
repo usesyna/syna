@@ -30,7 +30,7 @@ export function UndoToast({ message, onDismiss, duration = 6000 }: UndoToastProp
     <div
       key={message.id}
       role="status"
-      className="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-md bg-inverse py-2 pr-2 pl-4 text-sm text-fg-inverse shadow-dialog transition-[opacity,translate] duration-(--duration-base) ease-out starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none"
+      className="glass fixed bottom-5 left-1/2 z-(--z-toast) flex min-h-11 -translate-x-1/2 items-center gap-2 rounded-lg py-1.5 pr-1.5 pl-4 text-sm font-medium text-fg anim-pop"
     >
       <span>{message.text}</span>
       <button
@@ -39,10 +39,10 @@ export function UndoToast({ message, onDismiss, duration = 6000 }: UndoToastProp
           message.undo()
           onDismiss()
         }}
-        className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-sm px-2 font-semibold hover:bg-fg-inverse/10"
+        className="press inline-flex h-(--control-sm) cursor-pointer items-center gap-1.5 rounded-md px-2 font-semibold text-secondary-text transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover focus-visible:shadow-focus focus-visible:outline-none"
       >
         {t('undo.action')}
-        <Kbd tone="inverse">z</Kbd>
+        <Kbd>z</Kbd>
       </button>
     </div>
   )

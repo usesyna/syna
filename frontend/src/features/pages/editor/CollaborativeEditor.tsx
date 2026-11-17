@@ -3,7 +3,11 @@ import { en, it } from '@blocknote/core/locales'
 import { withCollaboration } from '@blocknote/core/yjs'
 import { BlockNoteView } from '@blocknote/mantine'
 import '@blocknote/mantine/style.css'
-import { SuggestionMenuController, useCreateBlockNote } from '@blocknote/react'
+import {
+  PortalElementOverride,
+  SuggestionMenuController,
+  useCreateBlockNote,
+} from '@blocknote/react'
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { identityFor } from '@/components/ui/Avatar'
@@ -25,6 +29,15 @@ interface AwarenessUser {
   id?: string
   name?: string
   canEdit?: boolean
+}
+
+// Toolbars and panels float above the sheet, so it never clips them. The side
+// menu and table handles stay in the editor, beside the blocks they act on.
+const FLOATING_ON_BODY = {
+  formattingToolbar: 'body',
+  linkToolbar: 'body',
+  filePanel: 'body',
+  emojiPicker: 'body',
 }
 
 /** The identity colour of a person as a concrete value, for the cursors drawn by the editor. */
@@ -124,21 +137,24 @@ function BoundEditor({
       theme={editorTheme}
       slashMenu={false}
       sideMenu={false}
+      portalElements={FLOATING_ON_BODY}
       className="syna-editor"
     >
       <BlockSideMenu />
-      <SuggestionMenuController
-        triggerCharacter="/"
-        getItems={async (query) => filterSuggestionItems(slashMenuItems(editor, t), query)}
-      />
-      <ReferenceMenu />
-      {suggestionMenus.map((menu) => (
+      <PortalElementOverride target={document.body}>
         <SuggestionMenuController
-          key={menu.triggerCharacter}
-          triggerCharacter={menu.triggerCharacter}
-          getItems={(query) => menu.getItems(editor, query)}
+          triggerCharacter="/"
+          getItems={async (query) => filterSuggestionItems(slashMenuItems(editor, t), query)}
         />
-      ))}
+        <ReferenceMenu />
+        {suggestionMenus.map((menu) => (
+          <SuggestionMenuController
+            key={menu.triggerCharacter}
+            triggerCharacter={menu.triggerCharacter}
+            getItems={(query) => menu.getItems(editor, query)}
+          />
+        ))}
+      </PortalElementOverride>
     </BlockNoteView>
   )
 }

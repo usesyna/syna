@@ -28,7 +28,7 @@ export function TableRow({ selected, className, ...props }: TableRowProps) {
       aria-selected={selected}
       className={cn(
         'transition-colors duration-(--duration-fast) ease-out',
-        '[tbody_&]:hover:bg-subtle aria-selected:bg-secondary-soft [tbody_&]:aria-selected:hover:bg-secondary-soft',
+        '[tbody_&]:hover:bg-subtle aria-selected:bg-[color-mix(in_srgb,var(--color-secondary-soft)_62%,var(--color-surface))] [tbody_&]:aria-selected:hover:bg-secondary-soft',
         className,
       )}
       {...props}
@@ -52,7 +52,7 @@ export function TableHead({ icon, sort, numeric, className, children, ...props }
       aria-sort={sort}
       className={cn(
         cellPadding,
-        'h-8 border-y border-border text-xs font-semibold text-fg-subtle',
+        'h-8 border-b border-border-strong text-xs font-semibold text-fg-subtle',
         numeric && 'text-right',
         className,
       )}
@@ -87,7 +87,7 @@ const cellVariants = {
 export function TableCell({ variant = 'default', className, ...props }: TableCellProps) {
   return (
     <td
-      className={cn(cellPadding, 'h-9.5 border-b border-border', cellVariants[variant], className)}
+      className={cn(cellPadding, 'h-11 border-b border-border', cellVariants[variant], className)}
       {...props}
     />
   )

@@ -1,5 +1,8 @@
 import { createContext, useContext } from 'react'
 
+/** Where docked panels go: beside the sheet, over it from the right, or as a phone sheet. */
+export type PanelMode = 'docked' | 'overlay' | 'sheet'
+
 export interface ShellContextValue {
   /** True when the sidebar is a drawer instead of a column. */
   sidebarIsDrawer: boolean
@@ -11,6 +14,13 @@ export interface ShellContextValue {
   setPanelOpen: (open: boolean) => void
   panelLabel: string
   openCommandPalette: () => void
+  /** The element that scrolls the page, under the top bar. For virtual lists and sticky headers. */
+  scrollElement: HTMLElement | null
+  panelMode: PanelMode
+  /** Where <DockedPanel> renders when docked. */
+  dockTarget: HTMLElement | null
+  /** Reserves the docked column while a panel is open; returns the release. */
+  claimDock: () => () => void
 }
 
 const noop = () => {}
@@ -24,6 +34,10 @@ const fallback: ShellContextValue = {
   setPanelOpen: noop,
   panelLabel: '',
   openCommandPalette: noop,
+  scrollElement: null,
+  panelMode: 'docked',
+  dockTarget: null,
+  claimDock: () => noop,
 }
 
 export const ShellContext = createContext<ShellContextValue>(fallback)

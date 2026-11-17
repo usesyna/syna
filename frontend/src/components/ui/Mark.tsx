@@ -36,7 +36,7 @@ export function MarkTile({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        'grid size-6 shrink-0 place-items-center rounded-sm bg-fg text-canvas',
+        'grid size-6 shrink-0 place-items-center rounded-sm bg-mark-tile text-on-mark-tile shadow-button',
         className,
       )}
     >

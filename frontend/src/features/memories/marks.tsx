@@ -14,6 +14,7 @@ export function ItemLevel({
   rank,
   plain = false,
   workspaceId,
+  chevron = false,
   className,
 }: {
   rank: number
@@ -21,6 +22,8 @@ export function ItemLevel({
   plain?: boolean
   /** The workspace the item lives in, when it is not the current one. */
   workspaceId?: string
+  /** With a chevron, inside a button that changes the level. */
+  chevron?: boolean
   className?: string
 }) {
   const { t } = useTranslation()
@@ -37,7 +40,7 @@ export function ItemLevel({
   if (plain && key) {
     return <LevelBadge level={key} plain className={cn('text-xs', className)} />
   }
-  return <LevelTag level={level} className={className} />
+  return <LevelTag level={level} plain={plain} chevron={chevron} className={className} />
 }
 
 /** The name of a source, in its own words for products and in plain words otherwise. */
@@ -90,12 +93,12 @@ export function TrustMark({
   if (item.kind !== 'fact') return null
   if (item.verified) {
     return compact ? (
-      <span className="inline-flex text-secondary-text" title={t('trust.verified')}>
+      <span className="inline-flex text-success-text" title={t('trust.verified')}>
         <BadgeCheck aria-hidden className={iconSm} />
         <span className="sr-only">{t('trust.verified')}</span>
       </span>
     ) : (
-      <span className="inline-flex items-center gap-1 text-xs font-semibold text-secondary-text">
+      <span className="inline-flex items-center gap-1 text-xs font-semibold whitespace-nowrap text-success-text">
         <BadgeCheck aria-hidden className={iconSm} />
         {t('trust.verified')}
       </span>
