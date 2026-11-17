@@ -26,7 +26,6 @@ from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna import jobs, weblinks
-from syna.auth.models import PersonalAccessToken
 from syna.auth.principal import principal_of_token, principal_of_user
 from syna.db import SessionLocal
 from syna.errors import ApiError
@@ -308,12 +307,7 @@ async def _sender(session: AsyncSession, row: ScheduledMessage) -> Principal | N
     cannot be revoked while its message is posted."""
     if row.token_id is None:
         return await principal_of_user(session, row.author_id)
-    await session.execute(
-        select(PersonalAccessToken.id)
-        .where(PersonalAccessToken.id == row.token_id)
-        .with_for_update(read=True)
-    )
-    principal = await principal_of_token(session, row.token_id)
+    principal = await principal_of_token(session, row.token_id, lock=True)
     if (
         principal is None
         or principal.user_id != row.author_id

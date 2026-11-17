@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from syna.auth.models import PersonalAccessToken
@@ -368,4 +368,57 @@ async def test_a_token_revoked_while_the_send_waits_posts_nothing(
 
     assert (await history(world.editor, channel))["items"] == []
     failed = (await world.editor.client.get(f"/scheduled-messages/{response.json()['id']}")).json()
+    assert (failed["state"], failed["failure"]) == ("failed", "no_access")
+
+
+async def _scheduled_with_a_token(api: Api, world: World, channel: dict) -> tuple[str, str]:
+    """A message the editor's token scheduled in the channel: its id and the token's."""
+    client, created = await api.token(world.editor, include_conversations=True)
+    response = await client.post(
+        f"/conversations/{channel['id']}/scheduled-messages",
+        json={"body": "from the script", "send_at": later()},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"], created["id"]
+
+
+async def _due(db: AsyncSession, scheduled_id: str) -> None:
+    await db.execute(
+        update(ScheduledMessage)
+        .where(ScheduledMessage.id == uuid.UUID(scheduled_id))
+        .values(send_at=datetime.now(UTC) - timedelta(seconds=5))
+    )
+    await db.commit()
+
+
+async def test_a_token_expiring_while_the_send_waits_posts_nothing(
+    api: Api, db: AsyncSession, world: World
+) -> None:
+    """Expiry is read from the clock once the send has its locks, not from the moment its
+    transaction started."""
+    channel = await create_channel(world.editor, world.general, "launch")
+    scheduled_id, token_id = await _scheduled_with_a_token(api, world, channel)
+
+    async with SessionLocal() as holder:
+        await holder.execute(
+            select(Conversation.id)
+            .where(Conversation.id == uuid.UUID(channel["id"]))
+            .with_for_update(key_share=True)
+        )
+        await _due(db, scheduled_id)
+        sending = asyncio.create_task(scheduled.send_due(uuid.UUID(scheduled_id)))
+        await wait_until_blocked(sending)
+        assert not sending.done()
+        async with SessionLocal() as other:
+            await other.execute(
+                update(PersonalAccessToken)
+                .where(PersonalAccessToken.id == uuid.UUID(token_id))
+                .values(expires_at=func.clock_timestamp())
+            )
+            await other.commit()
+        await holder.commit()
+        await sending
+
+    assert (await history(world.editor, channel))["items"] == []
+    failed = (await world.editor.client.get(f"/scheduled-messages/{scheduled_id}")).json()
     assert (failed["state"], failed["failure"]) == ("failed", "no_access")
