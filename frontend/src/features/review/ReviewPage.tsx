@@ -24,6 +24,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { iconSm, iconXs } from '@/components/ui/icon'
 import { Input, Textarea } from '@/components/ui/Input'
 import { Kbd } from '@/components/ui/Kbd'
+import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { memoryKeys, usePeopleNames, useWritableProjects } from '@/features/memories/api'
 import type { RelatedItem } from '@/features/memories/api'
@@ -399,10 +400,10 @@ function ReviewSkeleton() {
       <span className="sr-only">{t('ui.loading')}</span>
       {[0, 1].map((column) => (
         <div key={column} className="grid gap-3 rounded-lg border border-border p-5">
-          <span className="h-3 w-32 rounded-xs bg-muted" />
-          <span className="h-6 w-4/5 rounded-xs bg-muted" />
-          <span className="h-3 w-full rounded-xs bg-muted" />
-          <span className="h-3 w-2/3 rounded-xs bg-muted" />
+          <Skeleton className="h-3 w-32" />
+          <Skeleton className="h-6 w-4/5" />
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="h-3 w-2/3" />
         </div>
       ))}
     </div>
@@ -543,7 +544,7 @@ function EntryView({
             <p className="text-sm text-fg-subtle">{t('noEvidence')}</p>
           )
         ) : (
-          <div className="rounded-md border border-border bg-panel px-4 py-3 text-sm text-fg-muted">
+          <div className="rounded-md border border-border bg-subtle px-4 py-3 text-sm text-fg-muted">
             <p>
               {sourceName(item.source_type)}
               {item.url ? (
@@ -612,7 +613,7 @@ function Evidence({ evidence, words }: { evidence: RelatedItem; words: string[] 
   return (
     <article
       className={cn(
-        'rounded-md border border-border bg-panel px-4 py-3',
+        'rounded-md border border-border bg-subtle px-4 py-3',
         sourceVars(evidence.source_type ?? ''),
       )}
     >

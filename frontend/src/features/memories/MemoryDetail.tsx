@@ -24,6 +24,7 @@ import { useMe, useProjects } from '@/api/hooks'
 import { ListLoading } from '@/components/ListLoading'
 import { LoadError } from '@/components/LoadError'
 import { Button, IconButton, buttonVariants } from '@/components/ui/Button'
+import { Skeleton } from '@/components/ui/Skeleton'
 import { Tooltip } from '@/components/ui/Tooltip'
 import {
   DropdownMenu,
@@ -82,14 +83,19 @@ export function MemoryDetail({ itemId, ...props }: MemoryDetailProps) {
 function DetailSkeleton({ variant }: { variant: 'panel' | 'page' }) {
   const { t } = useTranslation()
   return (
-    <div aria-busy className={cn('grid gap-3', variant === 'panel' ? 'px-5 pt-4' : '')}>
+    <div aria-busy className={cn('grid gap-3', variant === 'panel' ? 'px-4' : '')}>
       <span className="sr-only">{t('ui.loading')}</span>
-      <span className="h-3 w-40 rounded-xs bg-muted" />
-      <span className={cn('rounded-xs bg-muted', variant === 'page' ? 'h-8 w-3/4' : 'h-6 w-4/5')} />
-      <span className="h-5 w-24 rounded-xs bg-muted" />
-      <span className="mt-4 h-3 w-full rounded-xs bg-muted" />
-      <span className="h-3 w-11/12 rounded-xs bg-muted" />
-      <span className="h-3 w-3/5 rounded-xs bg-muted" />
+      {/* Shaped like the panel head, so nothing moves when the memory arrives. */}
+      <span
+        className={cn('flex items-center', variant === 'panel' ? 'h-(--topbar-height)' : 'h-9')}
+      >
+        <Skeleton className="h-3 w-40" />
+      </span>
+      <Skeleton className={variant === 'page' ? 'h-8 w-3/4' : 'h-6 w-4/5'} />
+      <Skeleton className="h-5 w-24" />
+      <Skeleton className="mt-4 h-3 w-full" />
+      <Skeleton className="h-3 w-11/12" />
+      <Skeleton className="h-3 w-3/5" />
     </div>
   )
 }
