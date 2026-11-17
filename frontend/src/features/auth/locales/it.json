@@ -1,0 +1,12 @@
+{
+  "title": "Accedi a Syna",
+  "lead": "Usa l'email e la password del tuo account.",
+  "email": "Email",
+  "password": "Password",
+  "submit": "Accedi",
+  "emailRequired": "Inserisci l'email del tuo account.",
+  "emailInvalid": "Non sembra un indirizzo email. Controlla che sia scritto bene.",
+  "passwordRequired": "Inserisci la password.",
+  "noAccount": "Non hai ancora un account? Gli account si creano su invito: chiedi a un amministratore dello spazio di lavoro di mandarti un link.",
+  "forgot": "Password dimenticata? Chi gestisce Syna può reimpostarla per te."
+}

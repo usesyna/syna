@@ -1,0 +1,12 @@
+{
+  "title": "Sign in to Syna",
+  "lead": "Welcome back. Use the email and password of your account.",
+  "email": "Email",
+  "password": "Password",
+  "submit": "Sign in",
+  "emailRequired": "Enter the email of your account.",
+  "emailInvalid": "This doesn't look like an email address. Check it for typos.",
+  "passwordRequired": "Enter your password.",
+  "noAccount": "No account yet? Accounts are created by invitation: ask a workspace admin to send you an invite link.",
+  "forgot": "Forgot your password? Whoever runs Syna can reset it for you."
+}
