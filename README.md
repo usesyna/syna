@@ -103,8 +103,8 @@ Facts carry `origin` (`auto` or `manual`), `review_status` (`approved`, `pending
 
 ### Capture, import and living pages
 
-- **Files:** PDF, Word, Markdown and plain-text files can be uploaded to a project. Their text is extracted and becomes a source item, with the original kept as an attachment.
-- **Import:** a Notion export or an Obsidian folder becomes pages, with structure, links and attachments preserved as far as the format allows.
+- **Files:** files can be uploaded to a project at a level within the uploader's clearance. Each becomes a source item with the original kept as an attachment that follows the item's level, trash and purge. Text is extracted in the background from PDF, Word, Markdown, plain text, HTML and CSV, with a state per file in plain language (done, no text found, unsupported, too large, failed) and a retry; other files stay findable by name. The type is recognized from the content, not the name.
+- **Import:** a Notion export or a zipped Obsidian vault becomes pages, with structure, links and attachments preserved as far as the format allows. The upload is analyzed first (pages, attachments, what will be skipped or degraded, who will be able to read the result, earlier imports of the same archive); the import runs after confirmation, ends with a report, and can be undone as a whole for 7 days.
 - **Quick capture:** a bookmarklet and the share target of the installed web app save a web page or a selection into a personal inbox, to be filed into a project later.
 - **Living pages:** a page can be generated and kept up to date from memory ("everything we know about customer X", the status of a project). Every statement cites its sources, the page follows the derived-content rule, and it stays marked as automatic until a person verifies it.
 - **Knowledge graph:** a visual map of how pages, memory items, sources and people are linked, limited to what the viewer can access.
