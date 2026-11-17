@@ -177,6 +177,17 @@ def _ensure_not_page(item: MemoryItem) -> None:
         raise RuleViolation("This item mirrors a page: change the page instead")
 
 
+# Source items that mirror a conversation (``syna.messaging.mirror``): their project,
+# level and audience are the conversation's, changed only through it.
+CONVERSATION_SOURCE_TYPE = "messaging"
+
+
+def _ensure_not_mirror(item: MemoryItem) -> None:
+    _ensure_not_page(item)
+    if item.source_type == CONVERSATION_SOURCE_TYPE and item.kind is MemoryKind.SOURCE:
+        raise RuleViolation("This item mirrors a conversation: change the conversation instead")
+
+
 def _ensure_fact(item: MemoryItem) -> None:
     if item.kind is not MemoryKind.FACT:
         raise RuleViolation("Only facts can be reviewed and verified")
@@ -1203,7 +1214,7 @@ async def _load_for_level_change(
     session: AsyncSession, principal: Principal, item_id: uuid.UUID, level_rank: int
 ) -> tuple[MemoryItem, ProjectAccess]:
     item, access = await get_manageable(session, principal, item_id)
-    _ensure_not_page(item)
+    _ensure_not_mirror(item)
     await ensure_level_exists(session, item.workspace_id, level_rank)
     return item, access
 

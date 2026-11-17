@@ -16,6 +16,7 @@ from syna.search.models import EmbeddingState, IndexedItem
 
 from .conftest import Actor, Api, World
 from .messaging import add_member, create_channel, join, mention, open_direct, post
+from .migration_support import run_migration
 from .search_support import install_embeddings, run_jobs, search
 
 
@@ -174,6 +175,54 @@ async def test_a_thread_is_one_item_and_the_rest_of_a_day_another(
         uuid.UUID(world.general),
         channel["level_rank"],
     )
+
+
+async def test_a_mirrored_item_follows_its_conversation_only(
+    world: World, db: AsyncSession
+) -> None:
+    channel = await create_channel(world.owner, world.general, "Board", level_rank=20)
+    await post(world.owner, channel, "the falcon budget")
+    await mirror_now(channel)
+    item = (await items(db, channel))["day"]
+    url = f"/memory/items/{item.id}/level"
+
+    # An admin of the project cleared for the channel cannot lower or raise its mirror.
+    for actor, payload in (
+        (world.admin, {"level_rank": 0, "lowering": True}),
+        (world.owner, {"level_rank": 30}),
+    ):
+        refused = await actor.client.put(url, json=payload)
+        assert refused.status_code == 422, refused.text
+        preview = await actor.client.get(f"{url}-change", params={"level_rank": 0})
+        assert preview.status_code == 422, preview.text
+    assert (await items(db, channel))["day"].level_rank == 20
+
+    # An item that drifted before is put back where the conversation is at the next write.
+    for drifted in ({"level_rank": 0}, {"level_rank": 30}, {"project_id": uuid.UUID(world.secret)}):
+        await db.execute(update(MemoryItem).where(MemoryItem.id == item.id).values(**drifted))
+        await db.commit()
+        await post(world.owner, channel, f"more about the falcon {drifted}")
+        await mirror_now(channel)
+        current = (await items(db, channel))["day"]
+        assert (current.project_id, current.level_rank) == (uuid.UUID(world.general), 20)
+        item = current
+    assert await found(world.viewer.client) == []
+    assert await found(world.admin.client) == ["#Board"]
+
+
+async def test_a_migration_raises_mirrors_lowered_before(world: World, db: AsyncSession) -> None:
+    channel = await create_channel(world.owner, world.general, "Board", level_rank=20)
+    await post(world.owner, channel, "the falcon budget")
+    await mirror_now(channel)
+    item = (await items(db, channel))["day"]
+    await db.execute(update(MemoryItem).where(MemoryItem.id == item.id).values(level_rank=0))
+    await db.commit()
+    assert await found(world.viewer.client) == ["#Board"]
+
+    await run_migration("57804b7f5f53")
+
+    assert (await items(db, channel))["day"].level_rank == 20
+    assert await found(world.viewer.client) == []
 
 
 async def test_edits_and_deletions_reach_the_memory_promptly(

@@ -274,14 +274,11 @@ async def _write(
     name = None
     if author and first.author_id is not None:
         name = await session.scalar(select(User.name).where(User.id == first.author_id))
-    await memory.upsert_source_item(
+    await _upsert(
         session,
-        connection_id=conversation.id,
-        project_id=placement.project_id,
-        level_rank=placement.level_rank,
-        audience_id=placement.audience_id,
-        source_type=SOURCE_TYPE,
-        item=SourceItem(
+        conversation,
+        placement,
+        SourceItem(
             external_id=external_id,
             type="thread" if author else "messages",
             title=title,
@@ -291,6 +288,40 @@ async def _write(
             metadata={"conversation_id": str(conversation.id), "message_id": str(first.id)},
         ),
     )
+
+
+async def _upsert(
+    session: AsyncSession, conversation: Conversation, placement: _Placement, item: SourceItem
+) -> None:
+    """Write an item where the conversation puts it now, whatever happened to it before.
+
+    ``memory.upsert_source_item`` keeps the placement of an existing item: one
+    that drifted from the conversation is raised to its level, or written again
+    when its project or audience differ or its level is higher.
+    """
+
+    async def upsert() -> MemoryItem:
+        result = await memory.upsert_source_item(
+            session,
+            connection_id=conversation.id,
+            project_id=placement.project_id,
+            level_rank=placement.level_rank,
+            audience_id=placement.audience_id,
+            source_type=SOURCE_TYPE,
+            item=item,
+        )
+        return result.item
+
+    stored = await upsert()
+    if (stored.project_id, stored.audience_id) != (placement.project_id, placement.audience_id) or (
+        stored.level_rank > placement.level_rank
+    ):
+        await memory.delete_source_item(
+            session, connection_id=conversation.id, external_id=item.external_id, purge=True
+        )
+        await upsert()
+    elif stored.level_rank < placement.level_rank:
+        await memory.restrict_source_item(session, stored.id, placement.level_rank)
 
 
 async def _mirror_thread(
