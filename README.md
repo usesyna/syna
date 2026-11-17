@@ -110,7 +110,7 @@ Facts carry `origin` (`auto` or `manual`), `review_status` (`approved`, `pending
 - **Quick capture:** a bookmarklet and the share target of the installed web app save a web page or a selection into a personal inbox, to be filed into a project later.
 - **Living pages:** a page can be generated and kept up to date from memory ("everything we know about customer X", the status of a project). Every statement cites its sources, the page follows the derived-content rule, and it stays marked as automatic until a person verifies it.
 - **Knowledge graph:** a visual map of how pages, memory items, sources and people are linked, limited to what the viewer can access.
-- **Sample workspace:** a fresh instance offers a demo workspace with sample content, removable in one click, so that people see how Syna works before connecting anything.
+- **Sample workspace:** a fresh instance offers a demo workspace with sample content, removable in one click, so that people see how Syna works before connecting anything. It has fictional people (a writer, a reader, a support lead) as members without credentials, so that mentions, authorship, pickers and conversations look real; only `syna demo seed` gives accounts a password.
 
 ### Messaging
 
@@ -337,6 +337,8 @@ A schema change is a new revision: `uv run --directory backend alembic revision 
 ### Try it with sample data
 
 `make demo` (`syna demo seed`) turns a fresh database into an instance to explore: the instance admin if there is none yet, demo accounts at `demo.example` for every persona (workspace owner, writer, reader, a writer of one project, a solo user), a sample company they belong to, with projects, levels, connected sources, facts and cited pages, a feedback database, comment threads, automation rules with a living block that waits for a model, two saved answers, and a read-only agent token. The passwords and the token are printed once; `--password` sets one password for every new account, `--json <path>` also writes them to a file readable only by you, `--language it` writes the company in Italian. Running it again changes nothing unless `--reset-passwords` is given. `syna demo remove` deactivates the demo accounts and removes their workspace. Both refuse an instance configured for production unless `--force` is given.
+
+The sample company also has team conversations (four channels, one private and one Confidential, a direct conversation, a bot that posts release notices and a scheduled message), a launch tasks database and a customers database (select, person, date, relation, rollup and formula properties, board, calendar and table views with calculations), a whiteboard nested under a page and pages that embed it and views of the tasks. A sample created before those existed is brought up to date with `syna sample top-up [--workspace ID]`: it adds only what is missing, once (each part is recorded), never modifies or deletes anything that is there, one transaction per part, and prints what was added and what was already there. The people it adds are fictional members without credentials. Removing the sample removes what the top-up added.
 
 ## Conventions
 
