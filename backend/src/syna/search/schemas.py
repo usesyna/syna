@@ -1,0 +1,152 @@
+import uuid
+from datetime import datetime
+from typing import Annotated, Literal, Self
+
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
+
+from syna.memory.models import FactOrigin, MemoryKind
+from syna.search import service
+from syna.search.service import MAX_QUERY_LENGTH, Mode, Notice, SearchFilters
+
+Query = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_QUERY_LENGTH)
+]
+
+
+class SearchParams(BaseModel):
+    q: Query = Field(description="What to look for. Quotes, -word and or work as on the web.")
+    project_id: list[uuid.UUID] | None = Field(default=None, description="Only these projects.")
+    kind: list[MemoryKind] = Field(default_factory=list, description="Only these kinds.")
+    source_type: list[str] = Field(
+        default_factory=list, description="Only these sources (github, jira, manual, page...)."
+    )
+    connection_id: uuid.UUID | None = None
+    author: str | None = Field(default=None, description="Author name in the source, any case.")
+    author_user_id: uuid.UUID | None = None
+    since: AwareDatetime | None = Field(default=None, description="Happened at or after.")
+    until: AwareDatetime | None = Field(default=None, description="Happened before.")
+    verified: bool = Field(default=False, description="Only facts confirmed by a person.")
+    cursor: str | None = None
+    limit: int = Field(default=20, ge=1, le=50)
+
+    def filters(self) -> SearchFilters:
+        return SearchFilters(
+            kinds=tuple(self.kind),
+            source_types=tuple(self.source_type),
+            connection_id=self.connection_id,
+            author_user_id=self.author_user_id,
+            author=self.author,
+            since=self.since,
+            until=self.until,
+            verified_only=self.verified,
+        )
+
+
+class AllWorkspacesSearchParams(SearchParams):
+    workspace_id: list[uuid.UUID] | None = Field(
+        default=None, description="Only these workspaces; by default every workspace of the caller."
+    )
+
+
+class SnippetPartOut(BaseModel):
+    """Plain text: render it as text, emphasising the parts that match."""
+
+    text: str
+    match: bool
+
+
+class SearchHitOut(BaseModel):
+    item_id: uuid.UUID
+    chunk_id: uuid.UUID
+    kind: MemoryKind
+    workspace_id: uuid.UUID
+    workspace_name: str
+    project_id: uuid.UUID
+    project_name: str
+    title: str | None
+    url: str | None = Field(description="Link to the item in its source.")
+    page_id: uuid.UUID | None = Field(description="Set when the item mirrors a page: open it.")
+    source_type: str
+    item_type: str
+    level_rank: int
+    private: bool = Field(
+        description="Only the participants of a conversation the caller is part of can read it."
+    )
+    author_name: str | None
+    occurred_at: datetime
+    origin: FactOrigin | None = Field(description="Facts only: auto-extracted or written by hand.")
+    verified: bool
+    snippet: list[SnippetPartOut] = Field(description="The best matching passage.")
+    score: float
+
+    @classmethod
+    def of(cls, hit: service.SearchHit) -> Self:
+        fields = {name: getattr(hit, name) for name in cls.model_fields if name != "snippet"}
+        snippet = [SnippetPartOut(text=part.text, match=part.match) for part in hit.snippet]
+        return cls(**fields, snippet=snippet)
+
+
+class FacetOut(BaseModel):
+    value: str
+    count: int
+    label: str | None = Field(description="Name of the project or workspace.")
+
+
+class SearchFacetsOut(BaseModel):
+    """Results per kind, source, project and workspace, over all pages."""
+
+    kinds: list[FacetOut]
+    source_types: list[FacetOut]
+    projects: list[FacetOut]
+    workspaces: list[FacetOut]
+
+
+class SearchPage(BaseModel):
+    hits: list[SearchHitOut]
+    mode: Mode = Field(
+        description="hybrid: words and meaning; text: words only (no embedding model available)."
+    )
+    notice: Notice | None = Field(
+        description="Why the search used words only: no_model or provider_error."
+    )
+    next_cursor: str | None
+    facets: SearchFacetsOut
+
+    @classmethod
+    def of(cls, results: service.SearchResults) -> Self:
+        def facets(values: list[service.Facet]) -> list[FacetOut]:
+            return [FacetOut(value=f.value, count=f.count, label=f.label) for f in values]
+
+        return cls(
+            hits=[SearchHitOut.of(hit) for hit in results.hits],
+            mode=results.mode,
+            notice=results.notice,
+            next_cursor=results.next_cursor,
+            facets=SearchFacetsOut(
+                kinds=facets(results.facets.kinds),
+                source_types=facets(results.facets.source_types),
+                projects=facets(results.facets.projects),
+                workspaces=facets(results.facets.workspaces),
+            ),
+        )
+
+
+class SearchIndexStatus(BaseModel):
+    """Indexing of what the caller can read in a workspace."""
+
+    semantic: Literal["available", "not_configured"] = Field(
+        description="Whether an embedding model is configured for the workspace."
+    )
+    model: str | None
+    embedded: int
+    pending: int
+    failed: int
+    above_ceiling: int = Field(description="Above the external processing ceiling: words only.")
+    not_configured: int
+    last_error: str | None = Field(description="Last provider error, for an administrator.")
+
+
+class ReindexRequest(BaseModel):
+    embeddings: bool = Field(
+        default=False, description="Also compute every embedding again (costs model usage)."
+    )

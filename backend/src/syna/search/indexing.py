@@ -1,0 +1,631 @@
+"""Keeping the index in step with the memory.
+
+Text: in the transaction of the change
+--------------------------------------
+:func:`on_memory_event` subscribes to the memory events that can change what
+an item says or whether it may be embedded (create, update, restore, approve,
+raise and lower level). It calls :func:`index_item` inside the transaction of
+the change, so an item is found by full text as soon as it is committed and
+the index can never be ahead of, or lost behind, a committed change. Chunks
+whose title and text did not change keep their row and their vector.
+
+Nothing is done for trash and purge: queries read ``trashed_at`` from the item,
+and a purge deletes the chunks with the item (``ON DELETE CASCADE``).
+
+The entry of an item (``search_indexed_items``) records the content hash and
+the ``INDEX_VERSION`` its chunks were built from. Whatever bypasses the events
+(a bulk SQL update, a failure of the subscriber, a new version) is caught by
+:func:`sweep`, which rebuilds the entries that disagree with their item.
+
+Embeddings: in the worker
+-------------------------
+The entry carries ``embedding_state``. An item whose level is within the
+workspace's external processing ceiling, in a workspace with an embedding
+model, becomes ``pending`` and the job ``search.embed_pending`` of its
+workspace is enqueued (at most one waits per workspace). The job embeds the
+chunks that have no vector of the current model, batch after batch, through
+``syna.llm.embed`` (which records the usage), and sets ``embedded``. Above the
+ceiling an item is ``above_ceiling``: its text is never sent and the vectors it
+may have had are dropped. Retryable provider errors are retried with backoff by
+the job, then by the sweeper; a refusal that retrying cannot fix (a rejected
+key) sets ``failed`` with the reason, retried hourly or when the model changes.
+
+Same model
+----------
+A query compares vectors of the workspace's current model and dimensions only.
+:func:`reconcile_embeddings` runs when the embedding model or the ceiling of a
+workspace changes, and hourly for changes made in the environment: entries
+with vectors of another model become ``pending`` again. Until they are
+re-embedded, search uses full text plus what already has current vectors.
+"""
+
+import logging
+import time
+import uuid
+from datetime import timedelta
+
+from sqlalchemy import Select, and_, delete, exists, func, insert, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from syna import events, jobs, llm
+from syna.db import SessionLocal
+from syna.llm import config as llm_config
+from syna.llm import settings as llm_settings
+from syna.memory.models import MemoryItem
+from syna.search.models import EmbeddingState, IndexedItem, MemoryChunk
+from syna.search.text import chunk_hash, chunk_text, document_vector, embedding_input
+from syna.workspaces.models import Workspace
+from syna.workspaces.settings import get_settings
+
+logger = logging.getLogger("syna.search")
+
+# Bump when chunking or text analysis changes: older entries are rebuilt.
+INDEX_VERSION = 1
+
+EMBED_TASK = "search.embed_pending"
+INDEX_TASK = "search.index_stale"
+RECONCILE_TASK = "search.reconcile_embeddings"
+
+ITEMS_PER_BATCH = 32
+CHUNKS_PER_BATCH = 256
+# A job hands over to a fresh one after this long, so one workspace cannot hold a worker.
+JOB_BUDGET_SECONDS = 60
+SWEEP_LIMIT = 200
+# Pending this long means its job was lost or gave up.
+PENDING_GRACE = timedelta(minutes=10)
+FAILED_RETRY_AFTER = timedelta(hours=1)
+
+MEMORY_ACTIONS = frozenset(
+    f"memory_item.{verb}"
+    for verb in ("create", "update", "restore", "approve", "raise_level", "lower_level")
+)
+WORKSPACE_ACTIONS = frozenset({"workspace.change_models", "workspace.change_settings"})
+
+
+# --- Model and ceiling of a workspace --------------------------------------
+
+
+async def current_model(session: AsyncSession, workspace: Workspace) -> tuple[str, int] | None:
+    """The embedding model and dimensions of a workspace, or None without one."""
+    try:
+        model_config = await llm_settings.resolve(session, workspace, "embedding")
+    except llm.NotConfigured:
+        return None
+    return model_config.model, llm_config.embedding_dimensions()
+
+
+def ceiling_of(workspace: Workspace) -> int | None:
+    return get_settings(workspace).external_processing_max_rank
+
+
+def _above(level_rank: int, ceiling: int | None) -> bool:
+    return ceiling is not None and level_rank > ceiling
+
+
+# --- Text -------------------------------------------------------------------
+
+
+async def _rebuild_chunks(session: AsyncSession, item: MemoryItem, *, refresh: bool) -> None:
+    """Make the chunks match the item; unchanged chunks keep their row and vector."""
+    title = item.title or ""
+    reusable: dict[str, list[uuid.UUID]] = {}
+    for chunk_id, digest in await session.execute(
+        select(MemoryChunk.id, MemoryChunk.content_hash).where(MemoryChunk.item_id == item.id)
+    ):
+        reusable.setdefault(digest, []).append(chunk_id)
+    new_rows = []
+    for ordinal, body in enumerate(chunk_text(item.body)):
+        digest = chunk_hash(title, body)
+        if reusable.get(digest):
+            values: dict = {"ordinal": ordinal}
+            if refresh:
+                values["search_vector"] = document_vector(title, body)
+            await session.execute(
+                update(MemoryChunk).where(MemoryChunk.id == reusable[digest].pop()).values(values)
+            )
+            continue
+        new_rows.append(
+            {
+                "item_id": item.id,
+                "ordinal": ordinal,
+                "body": body,
+                "content_hash": digest,
+                "search_vector": document_vector(title, body),
+            }
+        )
+    leftover = [chunk_id for ids in reusable.values() for chunk_id in ids]
+    if leftover:
+        await session.execute(delete(MemoryChunk).where(MemoryChunk.id.in_(leftover)))
+    if new_rows:
+        await session.execute(insert(MemoryChunk).values(new_rows))
+
+
+def _mark_pending(entry: IndexedItem) -> None:
+    entry.embedding_state = EmbeddingState.PENDING
+    entry.embedding_requested_at = func.now()
+    entry.embedding_attempts = 0
+    entry.embedding_error = None
+
+
+async def _clear_vectors(session: AsyncSession, item_ids: Select | list[uuid.UUID]) -> None:
+    await session.execute(
+        update(MemoryChunk)
+        .where(MemoryChunk.item_id.in_(item_ids), MemoryChunk.embedding_model.is_not(None))
+        .values(embedding=None, embedding_model=None, embedding_dimensions=None)
+    )
+
+
+async def enqueue_embedding(session: AsyncSession, workspace_id: uuid.UUID) -> None:
+    await jobs.enqueue(
+        session,
+        EMBED_TASK,
+        workspace_id=workspace_id,
+        idempotency_key=f"{EMBED_TASK}:{workspace_id}",
+    )
+
+
+async def _plan_embedding(
+    session: AsyncSession, item: MemoryItem, entry: IndexedItem, *, rebuilt: bool
+) -> None:
+    workspace = await session.get(Workspace, item.workspace_id)
+    if _above(item.level_rank, ceiling_of(workspace)):
+        if entry.embedding_state is not EmbeddingState.ABOVE_CEILING:
+            await _clear_vectors(session, [item.id])
+        entry.embedding_state = EmbeddingState.ABOVE_CEILING
+        entry.embedding_error = None
+        return
+    if await current_model(session, workspace) is None:
+        if rebuilt or entry.embedding_state is not EmbeddingState.EMBEDDED:
+            entry.embedding_state = EmbeddingState.NOT_CONFIGURED
+            entry.embedding_error = None
+        return
+    if rebuilt or entry.embedding_state in (
+        EmbeddingState.NOT_CONFIGURED,
+        EmbeddingState.ABOVE_CEILING,
+    ):
+        _mark_pending(entry)
+    if entry.embedding_state is EmbeddingState.PENDING and item.trashed_at is None:
+        await enqueue_embedding(session, item.workspace_id)
+
+
+async def index_item(session: AsyncSession, item_id: uuid.UUID) -> None:
+    """Bring the index of one item in line with it. Idempotent; the caller commits."""
+    item = await session.scalar(
+        select(MemoryItem).where(MemoryItem.id == item_id).with_for_update()
+    )
+    if item is None:
+        return
+    entry = await session.scalar(
+        select(IndexedItem).where(IndexedItem.item_id == item_id).with_for_update()
+    )
+    stale = (
+        entry is None
+        or entry.content_hash != item.content_hash
+        or entry.index_version != INDEX_VERSION
+    )
+    if stale:
+        await _rebuild_chunks(
+            session, item, refresh=entry is None or entry.index_version != INDEX_VERSION
+        )
+        if entry is None:
+            entry = IndexedItem(item_id=item.id, embedding_state=EmbeddingState.PENDING)
+            session.add(entry)
+        entry.content_hash = item.content_hash
+        entry.index_version = INDEX_VERSION
+    await _plan_embedding(session, item, entry, rebuilt=stale)
+    await session.flush()
+
+
+async def on_memory_event(session: AsyncSession, event: events.Event) -> None:
+    """Subscriber: index the item in the transaction of its change.
+
+    A failure here never fails the change: it is logged, and the sweeper
+    repairs the entry later.
+    """
+    if event.target_id is None:
+        return
+    # The change's own pending writes must not end up inside the savepoint below.
+    await session.flush()
+    try:
+        async with session.begin_nested():
+            await index_item(session, uuid.UUID(event.target_id))
+    except Exception:
+        logger.exception("Could not index memory item %s; the sweeper will retry", event.target_id)
+
+
+async def on_workspace_event(session: AsyncSession, event: events.Event) -> None:
+    """Subscriber: a new embedding model or ceiling means reconciling the workspace."""
+    if event.workspace_id is None:
+        return
+    if event.action == "workspace.change_models":
+        relevant = event.metadata.get("slot") == "embedding"
+    else:
+        relevant = "external_processing_max_rank" in event.metadata.get("changes", {})
+    if relevant:
+        await jobs.enqueue(
+            session,
+            RECONCILE_TASK,
+            workspace_id=event.workspace_id,
+            idempotency_key=f"{RECONCILE_TASK}:{event.workspace_id}",
+        )
+
+
+def _stale_items(workspace_id: uuid.UUID | None, limit: int) -> Select:
+    """Items whose entry is missing or disagrees with them, locked; locked rows are skipped."""
+    stmt = (
+        select(MemoryItem.id)
+        .outerjoin(IndexedItem, IndexedItem.item_id == MemoryItem.id)
+        .where(
+            or_(
+                IndexedItem.id.is_(None),
+                IndexedItem.content_hash != MemoryItem.content_hash,
+                IndexedItem.index_version != INDEX_VERSION,
+            )
+        )
+        .order_by(MemoryItem.updated_at, MemoryItem.id)
+        .limit(limit)
+        .with_for_update(of=MemoryItem, skip_locked=True)
+    )
+    if workspace_id is not None:
+        stmt = stmt.where(MemoryItem.workspace_id == workspace_id)
+    return stmt
+
+
+async def index_stale(session: AsyncSession, *, workspace_id: uuid.UUID | None, limit: int) -> int:
+    """Rebuild up to ``limit`` stale entries. Returns how many; the caller commits."""
+    item_ids = list(await session.scalars(_stale_items(workspace_id, limit)))
+    for item_id in item_ids:
+        await index_item(session, item_id)
+    return len(item_ids)
+
+
+async def drain_stale(workspace_id: uuid.UUID | None) -> None:
+    """Rebuild every stale entry (of one workspace or all), in batches; hand over when long."""
+    deadline = time.monotonic() + JOB_BUDGET_SECONDS
+    while time.monotonic() < deadline:
+        async with SessionLocal() as session:
+            done = await index_stale(session, workspace_id=workspace_id, limit=SWEEP_LIMIT)
+            await session.commit()
+        if done < SWEEP_LIMIT:
+            return
+    async with SessionLocal() as session:
+        await enqueue_reindex(session, workspace_id)
+        await session.commit()
+
+
+async def enqueue_reindex(session: AsyncSession, workspace_id: uuid.UUID | None) -> None:
+    key = f"{INDEX_TASK}:{workspace_id or 'all'}"
+    await jobs.enqueue(session, INDEX_TASK, workspace_id=workspace_id, idempotency_key=key)
+
+
+async def request_reindex(
+    session: AsyncSession, workspace_id: uuid.UUID | None = None, *, embeddings: bool = False
+) -> None:
+    """Rebuild the index of a workspace (or of the instance) in the worker.
+
+    With ``embeddings``, vectors are dropped and computed again; otherwise the
+    chunks that do not change keep theirs. The caller commits.
+    """
+    items = select(MemoryItem.id)
+    if workspace_id is not None:
+        items = items.where(MemoryItem.workspace_id == workspace_id)
+    await session.execute(
+        update(IndexedItem).where(IndexedItem.item_id.in_(items)).values(index_version=0)
+    )
+    if embeddings:
+        await _clear_vectors(session, items)
+    await enqueue_reindex(session, workspace_id)
+
+
+# --- Embeddings -------------------------------------------------------------
+
+
+async def _set_state(
+    session: AsyncSession, entry_ids: list[uuid.UUID], state: EmbeddingState, **values: object
+) -> None:
+    if entry_ids:
+        await session.execute(
+            update(IndexedItem)
+            .where(IndexedItem.id.in_(entry_ids))
+            .values(embedding_state=state, **values)
+        )
+
+
+def _pending_of(workspace_id: uuid.UUID) -> Select:
+    return (
+        select(IndexedItem.id)
+        .join(MemoryItem, MemoryItem.id == IndexedItem.item_id)
+        .where(
+            MemoryItem.workspace_id == workspace_id,
+            IndexedItem.embedding_state == EmbeddingState.PENDING,
+        )
+    )
+
+
+async def _set_all_pending(
+    session: AsyncSession, workspace_id: uuid.UUID, state: EmbeddingState, error: str | None
+) -> None:
+    await session.execute(
+        update(IndexedItem)
+        .where(IndexedItem.id.in_(_pending_of(workspace_id)))
+        .values(embedding_state=state, embedding_error=error, embedding_requested_at=func.now())
+    )
+
+
+async def _embed_batch(workspace_id: uuid.UUID) -> bool:
+    """Embed one batch of pending items of a workspace. False when nothing is left."""
+    async with SessionLocal() as session:
+        workspace = await session.get(Workspace, workspace_id)
+        if workspace is None:
+            return False
+        target = await current_model(session, workspace)
+        ceiling = ceiling_of(workspace)
+        rows = (
+            await session.execute(
+                select(
+                    IndexedItem.id,
+                    IndexedItem.content_hash,
+                    MemoryItem.id.label("item_id"),
+                    MemoryItem.level_rank,
+                    MemoryItem.title,
+                )
+                .join(MemoryItem, MemoryItem.id == IndexedItem.item_id)
+                .where(
+                    MemoryItem.workspace_id == workspace_id,
+                    MemoryItem.trashed_at.is_(None),
+                    IndexedItem.embedding_state == EmbeddingState.PENDING,
+                )
+                .order_by(IndexedItem.embedding_requested_at, IndexedItem.id)
+                .limit(ITEMS_PER_BATCH)
+            )
+        ).all()
+        if not rows:
+            return False
+        if target is None:
+            await _set_all_pending(session, workspace_id, EmbeddingState.NOT_CONFIGURED, None)
+            await session.commit()
+            return False
+        model, dimensions = target
+        above = [row for row in rows if _above(row.level_rank, ceiling)]
+        if above:
+            await _clear_vectors(session, [row.item_id for row in above])
+            await _set_state(
+                session,
+                [row.id for row in above],
+                EmbeddingState.ABOVE_CEILING,
+                embedding_error=None,
+            )
+        eligible = {row.item_id: row for row in rows if not _above(row.level_rank, ceiling)}
+        chunks = (
+            await session.execute(
+                select(MemoryChunk.id, MemoryChunk.item_id, MemoryChunk.body)
+                .where(
+                    MemoryChunk.item_id.in_(list(eligible)),
+                    or_(
+                        MemoryChunk.embedding_model.is_distinct_from(model),
+                        MemoryChunk.embedding_dimensions.is_distinct_from(dimensions),
+                    ),
+                )
+                .order_by(MemoryChunk.item_id, MemoryChunk.ordinal)
+            )
+        ).all()
+        # Whole items only, as many as fit in a batch (at least one).
+        by_item: dict[uuid.UUID, list] = {item_id: [] for item_id in eligible}
+        for chunk in chunks:
+            by_item[chunk.item_id].append(chunk)
+        batch: dict[uuid.UUID, list] = {}
+        size = 0
+        for item_id, item_chunks in by_item.items():
+            if batch and size + len(item_chunks) > CHUNKS_PER_BATCH:
+                break
+            batch[item_id] = item_chunks
+            size += len(item_chunks)
+        await session.commit()
+
+    texts, targets = [], []
+    for item_id, item_chunks in batch.items():
+        for chunk in item_chunks:
+            text = embedding_input(eligible[item_id].title or "", chunk.body)
+            if text:
+                texts.append(text)
+                targets.append(chunk.id)
+    entry_ids = [eligible[item_id].id for item_id in batch]
+    vectors: list[list[float]] = []
+    if texts:
+        try:
+            result = await llm.embed(
+                texts,
+                feature="search.index",
+                max_level_rank=max(eligible[item_id].level_rank for item_id in batch),
+                workspace_id=workspace_id,
+            )
+        except llm.NotConfigured:
+            async with SessionLocal() as session:
+                await _set_all_pending(session, workspace_id, EmbeddingState.NOT_CONFIGURED, None)
+                await session.commit()
+            return False
+        except llm.CeilingExceeded:
+            async with SessionLocal() as session:
+                await _clear_vectors(session, list(batch))
+                await _set_state(session, entry_ids, EmbeddingState.ABOVE_CEILING)
+                await session.commit()
+            return True
+        except llm.ProviderError as error:
+            async with SessionLocal() as session:
+                await session.execute(
+                    update(IndexedItem)
+                    .where(IndexedItem.id.in_(entry_ids))
+                    .values(
+                        embedding_attempts=IndexedItem.embedding_attempts + 1,
+                        embedding_error=str(error),
+                        embedding_requested_at=func.now(),
+                    )
+                )
+                if not error.retryable:
+                    await _set_all_pending(session, workspace_id, EmbeddingState.FAILED, str(error))
+                await session.commit()
+            if error.retryable:
+                raise
+            return False
+        vectors, model, dimensions = result.vectors, result.model, result.dimensions
+
+    async with SessionLocal() as session:
+        current = {
+            entry.id: entry
+            for entry in await session.scalars(
+                select(IndexedItem).where(IndexedItem.id.in_(entry_ids)).with_for_update()
+            )
+        }
+        written = set()
+        for item_id in batch:
+            entry = current.get(eligible[item_id].id)
+            # Changed meanwhile: its new chunks wait for the next batch.
+            if (
+                entry is None
+                or entry.embedding_state is not EmbeddingState.PENDING
+                or entry.content_hash != eligible[item_id].content_hash
+            ):
+                continue
+            written.add(item_id)
+            entry.embedding_state = EmbeddingState.EMBEDDED
+            entry.embedding_error = None
+            entry.embedding_attempts = 0
+        vector_of = dict(zip(targets, vectors, strict=True))
+        for item_id in written:
+            for chunk in batch[item_id]:
+                await session.execute(
+                    update(MemoryChunk)
+                    .where(MemoryChunk.id == chunk.id)
+                    .values(
+                        embedding=vector_of.get(chunk.id),
+                        embedding_model=model,
+                        embedding_dimensions=dimensions,
+                    )
+                )
+        await session.commit()
+    return True
+
+
+async def embed_pending(workspace_id: uuid.UUID) -> None:
+    """The job of a workspace: embed its pending items, then hand over if some remain."""
+    deadline = time.monotonic() + JOB_BUDGET_SECONDS
+    while time.monotonic() < deadline:
+        if not await _embed_batch(workspace_id):
+            return
+    async with SessionLocal() as session:
+        await enqueue_embedding(session, workspace_id)
+        await session.commit()
+
+
+async def reconcile_embeddings(session: AsyncSession, workspace_id: uuid.UUID) -> None:
+    """Align the embedding states of a workspace with its model and ceiling. The caller commits."""
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None:
+        return
+    ceiling = ceiling_of(workspace)
+    target = await current_model(session, workspace)
+    in_workspace = MemoryItem.workspace_id == workspace_id
+    if ceiling is not None:
+        above = select(MemoryItem.id).where(in_workspace, MemoryItem.level_rank > ceiling)
+        await _clear_vectors(session, above)
+        await session.execute(
+            update(IndexedItem)
+            .where(
+                IndexedItem.item_id.in_(above),
+                IndexedItem.embedding_state != EmbeddingState.ABOVE_CEILING,
+            )
+            .values(embedding_state=EmbeddingState.ABOVE_CEILING, embedding_error=None)
+        )
+    within = select(MemoryItem.id).where(in_workspace)
+    if ceiling is not None:
+        within = within.where(MemoryItem.level_rank <= ceiling)
+    if target is None:
+        await session.execute(
+            update(IndexedItem)
+            .where(
+                IndexedItem.item_id.in_(within),
+                IndexedItem.embedding_state.in_(
+                    [EmbeddingState.PENDING, EmbeddingState.FAILED, EmbeddingState.ABOVE_CEILING]
+                ),
+            )
+            .values(embedding_state=EmbeddingState.NOT_CONFIGURED, embedding_error=None)
+        )
+        return
+    model, dimensions = target
+    outdated = exists().where(
+        MemoryChunk.item_id == IndexedItem.item_id,
+        or_(
+            MemoryChunk.embedding_model.is_distinct_from(model),
+            MemoryChunk.embedding_dimensions.is_distinct_from(dimensions),
+        ),
+    )
+    marked = await session.execute(
+        update(IndexedItem)
+        .where(
+            IndexedItem.item_id.in_(within),
+            or_(
+                IndexedItem.embedding_state.in_(
+                    [
+                        EmbeddingState.NOT_CONFIGURED,
+                        EmbeddingState.ABOVE_CEILING,
+                        EmbeddingState.FAILED,
+                    ]
+                ),
+                and_(IndexedItem.embedding_state == EmbeddingState.EMBEDDED, outdated),
+            ),
+        )
+        .values(
+            embedding_state=EmbeddingState.PENDING,
+            embedding_requested_at=func.now(),
+            embedding_attempts=0,
+            embedding_error=None,
+        )
+    )
+    pending = marked.rowcount or await session.scalar(select(exists(_pending_of(workspace_id))))
+    if pending:
+        await enqueue_embedding(session, workspace_id)
+
+
+async def reconcile_all() -> None:
+    """Reconcile every workspace that has indexed items, each in its own transaction."""
+    async with SessionLocal() as session:
+        workspace_ids = list(
+            await session.scalars(
+                select(MemoryItem.workspace_id)
+                .join(IndexedItem, IndexedItem.item_id == MemoryItem.id)
+                .distinct()
+            )
+        )
+    for workspace_id in workspace_ids:
+        async with SessionLocal() as session:
+            await reconcile_embeddings(session, workspace_id)
+            await session.commit()
+
+
+async def sweep(session: AsyncSession) -> int:
+    """Repair what the events missed and re-enqueue embeddings whose job was lost."""
+    repaired = await index_stale(session, workspace_id=None, limit=SWEEP_LIMIT)
+    retried = await session.scalars(
+        update(IndexedItem)
+        .where(
+            IndexedItem.item_id == MemoryItem.id,
+            IndexedItem.embedding_state == EmbeddingState.FAILED,
+            IndexedItem.embedding_requested_at < func.now() - FAILED_RETRY_AFTER,
+        )
+        .values(embedding_state=EmbeddingState.PENDING, embedding_requested_at=func.now())
+        .returning(MemoryItem.workspace_id)
+    )
+    workspaces = set(retried.all())
+    lost = (
+        select(MemoryItem.workspace_id)
+        .join(IndexedItem, IndexedItem.item_id == MemoryItem.id)
+        .where(
+            MemoryItem.trashed_at.is_(None),
+            IndexedItem.embedding_state == EmbeddingState.PENDING,
+            IndexedItem.embedding_requested_at < func.now() - PENDING_GRACE,
+        )
+    )
+    workspaces |= set(await session.scalars(lost.distinct()))
+    for workspace_id in workspaces:
+        await enqueue_embedding(session, workspace_id)
+    return repaired + len(workspaces)
