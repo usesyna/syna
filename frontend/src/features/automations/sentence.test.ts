@@ -132,7 +132,7 @@ describe('the sentence of a rule', () => {
   it('joins the conditions after the trigger', () => {
     const shape = rule(
       memory,
-      { type: 'notify', user_ids: ['u1', 'u2'] },
+      { type: 'notify', user_ids: ['u1', 'u2'], conversation_id: null },
       {
         kinds: ['source'],
         project_ids: ['p1'],

@@ -67,12 +67,13 @@ export function defaultAction(type: ActionType, pageId?: string): Action {
         type,
         target: 'page',
         page_id: null,
+        conversation_id: null,
         per_project: false,
         title: 'Weekly digest',
         max_items: 40,
       }
     case 'notify':
-      return { type, user_ids: [] }
+      return { type, user_ids: [], conversation_id: null }
     case 'connection_action':
       return { type, connection_id: '', action: '', inputs: {}, model_text_inputs: [] }
     case 'living_block':
