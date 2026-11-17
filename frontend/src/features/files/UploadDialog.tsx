@@ -26,6 +26,7 @@ import { cn } from '@/lib/cn'
 import { formatBytes } from '@/lib/format'
 import type { Dropped } from './FileDrop'
 import { FileKindIcon } from './FileKindIcon'
+import { dropZoneFocus, lastInputWasKeyboard } from './modality'
 import { checkFiles, kindOfName, MAX_FILE_MB, MAX_FILES } from './limits'
 import type { Refusal } from './limits'
 import { useUploadManager } from './UploadsProvider'
@@ -100,6 +101,8 @@ function UploadForm({
   const [levelRank, setLevelRank] = useState<number | undefined>(undefined)
   const [over, setOver] = useState(false)
   const [seen, setSeen] = useState<number | null>(null)
+  // The drop zone takes focus as the dialog opens: its ring shows only for the keyboard.
+  const [ring, setRing] = useState(lastInputWasKeyboard)
 
   function add(incoming: File[], droppedFolders = 0) {
     const checked = checkFiles(files, incoming)
@@ -159,6 +162,7 @@ function UploadForm({
         event.preventDefault()
         submit()
       }}
+      onKeyDown={() => setRing(true)}
       className="flex min-h-0 flex-col"
     >
       <DialogHeader title={t('dialog.title')} />
@@ -184,11 +188,12 @@ function UploadForm({
             onDragLeave={() => setOver(false)}
             onDrop={() => setOver(false)}
             className={cn(
-              'grid w-full cursor-pointer justify-items-center gap-1 rounded-lg border-2 border-dashed px-6 py-9 text-center',
-              'transition-[background-color,border-color] duration-(--duration-fast) ease-out motion-reduce:transition-none',
+              'grid w-full cursor-pointer justify-items-center gap-1 rounded-lg border-[1.5px] border-dashed px-6 py-9 text-center outline-none',
+              'transition-[background-color,border-color,box-shadow] duration-(--duration-fast) ease-out motion-reduce:transition-none',
+              ring && dropZoneFocus,
               over
-                ? 'border-secondary bg-secondary-soft'
-                : 'border-border-strong bg-subtle hover:border-border-control hover:bg-muted',
+                ? 'border-secondary bg-glass-accent'
+                : 'border-border-control bg-glass-control hover:border-secondary hover:bg-glass-hover',
             )}
           >
             <span className="mb-1 grid size-10 place-items-center rounded-full bg-surface text-secondary-text shadow-control">
@@ -206,12 +211,12 @@ function UploadForm({
           <div className="grid gap-2">
             <ul
               aria-label={t('dialog.chosen')}
-              className="max-h-56 divide-y divide-border overflow-y-auto rounded-md border border-border bg-surface"
+              className="-mx-2 grid max-h-56 gap-px overflow-y-auto"
             >
               {files.map((file) => (
                 <li
                   key={`${file.name}-${file.size}-${file.lastModified}`}
-                  className="flex items-center gap-2.5 py-1.5 pr-1.5 pl-3"
+                  className="flex items-center gap-2.5 rounded-md py-1.5 pr-1 pl-2 transition-colors duration-(--duration-fast) ease-out hover:bg-glass-hover"
                 >
                   <FileKindIcon kind={kindOfName(file.name)} className="shrink-0 text-fg-subtle" />
                   <span className="min-w-0 flex-1">
@@ -230,7 +235,7 @@ function UploadForm({
                 </li>
               ))}
             </ul>
-            <div className="flex items-center justify-between gap-2 text-xs text-fg-subtle">
+            <div className="flex items-center justify-between gap-2 border-t border-glass-divider pt-2 text-xs text-fg-subtle">
               <span>
                 {t('dialog.summary', { count: files.length })} ·{' '}
                 {formatBytes(totalBytes, i18n.language)}
@@ -294,7 +299,7 @@ function UploadForm({
         </div>
 
         {project ? (
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-subtle px-3 py-2 text-sm text-fg-muted">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-glass-control px-3 py-2 text-sm text-fg-muted">
             {isPersonal ? (
               t('dialog.whoPersonal')
             ) : (
