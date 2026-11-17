@@ -295,3 +295,17 @@ async def test_local_storage_rejects_keys_outside_its_root(tmp_path: Path) -> No
             await storage.delete(key)
     with pytest.raises(BlobNotFound):
         await storage.open("missing/key")
+
+
+async def test_local_storage_lists_its_keys_but_not_files_being_written(tmp_path: Path) -> None:
+    storage = LocalStorage(tmp_path / "store")
+    assert [key async for key in storage.list_keys()] == []
+
+    async def chunks() -> AsyncIterator[bytes]:
+        yield b"data"
+
+    await storage.write("w1/a", chunks())
+    await storage.write("exports/b", chunks())
+    (tmp_path / "store" / "w1" / ".a.0123.part").write_bytes(b"partial")
+
+    assert sorted([key async for key in storage.list_keys()]) == ["exports/b", "w1/a"]
