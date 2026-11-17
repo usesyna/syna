@@ -5,7 +5,7 @@ description: Invite people, choose their role and clearance, see who can reach w
 
 This page is for the owners and admins of a company workspace. It covers how people join, how you decide what they can do and read, how you check who has access to what, and how you take access away. For the ideas behind roles and levels, read [roles, levels and projects](../concepts/access.md).
 
-Everything here is in **Settings** (account menu at the bottom of the sidebar), tab **People**, and tab **Access** for the overview. Every member can open **People** and see who is in the workspace; only owners and admins change anything. People from outside the company who only take part in some channels are [guests](guests.md).
+Everything here is in **Settings** (account menu at the bottom of the sidebar), tab **People**, and tab **Access** for the overview. Every member can see who is in the workspace: members who are not admins open **People** from the account menu, as a plain list where they change nothing. People from outside the company who only take part in some channels are [guests](guests.md).
 
 ## Roles
 

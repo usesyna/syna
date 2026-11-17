@@ -37,7 +37,7 @@ And three things to know:
 
 ## Create a token
 
-The quickest way is the web app: **Settings**, **Connect an agent**. It creates a token with the reach you choose, gives the exact setup for your client with the address of your instance filled in, and checks the connection. Every member can use it. Your tokens are listed, with when each was last used and how many agent server calls it made, under your profile, **Access tokens**.
+The quickest way is the web app: **Connect an agent** in the account menu at the bottom of the sidebar (owners and admins find it in **Settings**, tab **Agents**). It creates a token with the reach you choose, gives the exact setup for your client with the address of your instance filled in, and checks the connection. Every member can use it. Your tokens are listed, with when each was last used and how many agent server calls it made, under your profile, **Access tokens**.
 
 Through the API, a signed-in browser session creates one with `POST /api/v1/auth/tokens`:
 

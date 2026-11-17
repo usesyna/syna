@@ -7,7 +7,7 @@ Syna uses language models to answer questions, to run rules such as summaries an
 
 Syna works without any model: pages, imports, connections and full-text search keep working, and what needs a model says so. See [what leaves the instance](../concepts/what-leaves.md).
 
-In the app, all of this is **Settings**, **Models and usage**: the three models (**Answers model**, **Automations model** and **Search model**, the slots `chat`, `fast` and `embedding` below) with **Provider**, **Model**, **Base URL** and **API key**, a test button, the **External processing limit** and the **Usage** of the workspace. A warning at the top says what is missing while no model is set up. Every route below is under `/api/v1`, and all need the admin role of the workspace.
+In the app, all of this is **Settings**, **Models**: the three models (**Answers model**, **Automations model** and **Search model**, the slots `chat`, `fast` and `embedding` below) with **Provider**, **Model**, **Base URL** and **API key**, a test button, the **External processing limit** and the **Usage** of the workspace. A warning at the top says what is missing while no model is set up. Every route below is under `/api/v1`, and all need the admin role of the workspace.
 
 ## Slots and providers
 
