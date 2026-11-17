@@ -42,12 +42,16 @@ function useOpen(href: string | null) {
 }
 
 /** Waiting for the server to resolve a reference just written: the title if this person picked it. */
-function PendingChip({ id, title }: { id: string; title?: string }) {
+function PendingChip({ id, title, href }: { id: string; title?: string; href: string }) {
   const { t } = useTranslation('pages')
   const references = useReferences()
+  const open = useOpen(href)
   useEffect(() => references?.expect(id), [references, id])
   return (
     <CitationChip
+      // Only who picked the target knows its title, and may open it.
+      href={title ? href : undefined}
+      onClick={title ? open : undefined}
       source="generic"
       citeKey={title ?? t('references.loading')}
       aria-busy
@@ -60,7 +64,15 @@ function MemoryCitationView({ itemId }: { itemId: string }) {
   const references = useReferences()
   const citation = references?.data?.citations.find((entry) => entry.item_id === itemId)
   if (!references) return <CitationUnavailable />
-  if (!citation) return <PendingChip id={itemId} title={references.known(itemId)?.title} />
+  if (!citation) {
+    return (
+      <PendingChip
+        id={itemId}
+        title={references.known(itemId)?.title}
+        href={paths.memory(references.workspace.slug, itemId)}
+      />
+    )
+  }
   if (citation.item.state === 'restricted') return <CitationUnavailable />
   if (citation.item.state === 'removed') return <CitationUnavailable removed />
   return <AvailableCitation citation={citation} />
@@ -202,7 +214,9 @@ function PageMentionView({ pageId }: { pageId: string }) {
   const href = references ? pagePaths.page(references.workspace.slug, '-', pageId) : null
   const open = useOpen(href)
   if (!references) return <CitationUnavailable />
-  if (!mention) return <PendingChip id={pageId} title={references.known(pageId)?.title} />
+  if (!mention) {
+    return <PendingChip id={pageId} title={references.known(pageId)?.title} href={href!} />
+  }
   if (mention.state === 'restricted') return <CitationUnavailable />
   if (mention.state === 'removed') return <CitationUnavailable removed />
   const title = mention.title || t('untitled')

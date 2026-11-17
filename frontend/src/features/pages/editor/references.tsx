@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api, unwrap } from '@/api/client'
 import type { Schemas } from '@/api/client'
@@ -70,8 +70,8 @@ export function PageReferencesProvider({
 }) {
   const query = usePageReferences(pageId)
   const [known, setKnown] = useState<Map<string, KnownTarget>>(() => new Map())
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const retries = useRef(0)
+  const [waiting, setWaiting] = useState<ReadonlySet<string>>(() => new Set())
+  const [attempt, setAttempt] = useState(0)
   const { refetch, data } = query
 
   const listed = useMemo(
@@ -82,24 +82,25 @@ export function PageReferencesProvider({
       ]),
     [data],
   )
+  // Something new was listed: the next reference gets the full set of retries.
+  const [listedSize, setListedSize] = useState(listed.size)
+  if (listed.size !== listedSize) {
+    setListedSize(listed.size)
+    setAttempt(0)
+  }
 
-  const expect = useCallback(
-    (id: string) => {
-      if (listed.has(id) || timer.current || retries.current >= MAX_RETRIES) return
-      const delay = FIRST_RETRY_MS * 1.5 ** retries.current
-      retries.current += 1
-      timer.current = setTimeout(() => {
-        timer.current = undefined
-        void refetch()
-      }, delay)
-    },
-    [listed, refetch],
-  )
-  // Every reference found again: the next new one gets the full set of retries.
+  const expect = useCallback((id: string) => {
+    setWaiting((current) => (current.has(id) ? current : new Set(current).add(id)))
+  }, [])
+  const missing = [...waiting].some((id) => !listed.has(id))
   useEffect(() => {
-    retries.current = 0
-  }, [listed])
-  useEffect(() => () => clearTimeout(timer.current), [])
+    if (!missing || attempt >= MAX_RETRIES) return
+    const timer = setTimeout(
+      () => void refetch().finally(() => setAttempt((current) => current + 1)),
+      FIRST_RETRY_MS * 1.5 ** attempt,
+    )
+    return () => clearTimeout(timer)
+  }, [missing, attempt, refetch])
 
   const remember = useCallback((id: string, target: KnownTarget) => {
     setKnown((current) => new Map(current).set(id, target))
