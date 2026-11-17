@@ -32,6 +32,7 @@ from syna.db import SessionLocal
 from syna.memory import service
 from syna.memory.content import Author, SourceItem
 from syna.memory.models import FactOrigin
+from syna.search import indexing
 from syna.workspaces.models import Project
 
 JIRA = uuid.UUID("00000000-0000-4000-8000-00000000a001")
@@ -121,6 +122,9 @@ async def main(project_id: uuid.UUID) -> None:
                 origin=FactOrigin.AUTO,
             )
             created["facts"].append(str(fact.id))
+        await session.commit()
+        # The memory events index in the API process: make the items searchable here.
+        await indexing.index_stale(session, workspace_id=project.workspace_id, limit=100)
         await session.commit()
     print(json.dumps(created))
 
