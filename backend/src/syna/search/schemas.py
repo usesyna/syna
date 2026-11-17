@@ -161,7 +161,9 @@ class SuggestionOut(BaseModel):
     kind: MemoryKind
     title: str
     workspace_id: uuid.UUID
+    workspace_name: str
     project_id: uuid.UUID
+    project_name: str
     page_id: uuid.UUID | None = Field(description="Set when the item mirrors a page: open it.")
     url: str | None
     source_type: str

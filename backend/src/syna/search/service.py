@@ -1107,7 +1107,9 @@ class Suggestion:
     kind: MemoryKind
     title: str
     workspace_id: uuid.UUID
+    workspace_name: str
     project_id: uuid.UUID
+    project_name: str
     page_id: uuid.UUID | None
     url: str | None
     source_type: str
@@ -1132,7 +1134,8 @@ async def suggest(
 
     For pickers and the command palette: titles starting with the text come
     first, then shorter titles, then recent ones. Items without a title are
-    not suggested. No model call, no snippet, no count.
+    not suggested. No model call, no snippet, no count. Each names its workspace
+    and project: the caller reads the item, so reaches both.
     """
     prefixes = prefix_query(text[:MAX_QUERY_LENGTH])
     workspaces = await _workspaces(session, principal, workspace_ids)
@@ -1158,13 +1161,26 @@ async def suggest(
         )
         .limit(min(limit, MAX_SUGGESTIONS))
     )
+    items = list(rows)
+    workspace_names = {workspace.id: workspace.name for workspace in workspaces}
+    project_names = dict(
+        (
+            await session.execute(
+                select(Project.id, Project.name).where(
+                    Project.id.in_({item.project_id for item in items})
+                )
+            )
+        ).all()
+    )
     return [
         Suggestion(
             item_id=item.id,
             kind=item.kind,
             title=item.title,
             workspace_id=item.workspace_id,
+            workspace_name=workspace_names[item.workspace_id],
             project_id=item.project_id,
+            project_name=project_names[item.project_id],
             page_id=_page_id(item),
             url=item.url,
             source_type=item.source_type,
@@ -1174,5 +1190,5 @@ async def suggest(
             origin=item.origin,
             verified=item.verified,
         )
-        for item in rows
+        for item in items
     ]
