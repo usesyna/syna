@@ -8,7 +8,9 @@ from syna_connector_sdk import (
     PermissionLostError,
     TransientError,
 )
+from syna_connector_sdk.testing import target_finds
 from syna_connector_slack import PostedMessage, SlackConnector
+from syna_connector_slack.actions import PostMessageInput
 
 POSTED = at("2026-03-15", "11:00", 7)
 
@@ -125,3 +127,25 @@ def test_the_action_is_described_for_the_interface():
     described = action.describe()
     assert action.name == "post_message"
     assert described["input_schema"]["required"] == ["channel", "text"]
+
+
+async def test_a_reply_names_the_imported_message_it_goes_under():
+    slack = Slack()
+    root = slack.post(at("2026-03-02", "09:00"), "Who reviews?")
+    slack.reply(root["ts"], at("2026-03-02", "09:10"), "Me")
+    lone = slack.post(at("2026-03-02", "12:00"), "lunch?")
+    items = (await slack.tester().pull()).upserts
+    (post,) = SlackConnector.actions()
+
+    def found(channel: str, thread_ts: str | None) -> list[str]:
+        payload = PostMessageInput(channel=channel, text="Hi", thread_ts=thread_ts)
+        targets = post.targets(payload)
+        return [i.external_id for i in items if any(target_finds(t, i) for t in targets)]
+
+    # The day of a thread is found too: the same channel, so the same readers.
+    thread = [f"{GENERAL}:day:2026-03-02", f"{GENERAL}:thread:{root['ts']}"]
+    assert sorted(found(GENERAL, root["ts"])) == thread
+    assert sorted(found("#general", root["ts"])) == thread
+    assert found(GENERAL, lone["ts"]) == [f"{GENERAL}:day:2026-03-02"]
+    assert found("#random", root["ts"]) == []
+    assert post.targets(PostMessageInput(channel=GENERAL, text="Hi")) == ()

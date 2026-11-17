@@ -37,6 +37,7 @@ from .actions import (
     AddedComment,
     CreatedIssue,
     CreateIssueInput,
+    commented,
 )
 from .config import LinearConfig, LinearSecrets
 from .mapping import (
@@ -462,7 +463,7 @@ class LinearConnector(Connector[LinearConfig, LinearSecrets]):
         issue = created["issue"]
         return CreatedIssue(id=issue["id"], identifier=issue["identifier"], url=issue["url"])
 
-    @action(description="Add a comment to an issue of the connection.")
+    @action(description="Add a comment to an issue of the connection.", target=commented)
     async def add_comment(self, ctx: LinearContext, input: AddCommentInput) -> AddedComment:
         _in_connection(ctx, input.issue.rsplit("-", 1)[0])
         data = await self._graphql(

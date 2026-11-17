@@ -1,6 +1,7 @@
 """Inputs and outputs of the write-back actions."""
 
 from pydantic import BaseModel, Field
+from syna_connector_sdk import ItemType, Target
 
 from .config import Repository
 
@@ -28,3 +29,9 @@ class AddCommentInput(BaseModel):
 class AddedComment(BaseModel):
     id: int
     url: str = Field(description="Address of the comment on GitHub.")
+
+
+def commented(input: AddCommentInput) -> list[Target]:
+    """The issue or pull request a comment goes to, as the connection imported it."""
+    found = {"repository": input.repository, "number": input.number}
+    return [Target(metadata=found, type=kind) for kind in (ItemType.ISSUE, ItemType.PULL_REQUEST)]

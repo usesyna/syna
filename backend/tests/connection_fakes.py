@@ -23,6 +23,7 @@ from syna_connector_sdk import (
     ItemUpsert,
     Manifest,
     Resource,
+    Target,
     UnsupportedOperationError,
     WebhookRejectedError,
     WebhookRequest,
@@ -65,6 +66,11 @@ class NoteOutput(BaseModel):
     id: str
 
 
+class CommentInput(BaseModel):
+    item: str = Field(description="External id of the item to comment on.")
+    text: str = Field(min_length=1)
+
+
 def item(n: int | str, **fields) -> Item:
     return Item(
         external_id=str(n),
@@ -93,6 +99,9 @@ class Scenario:
     # Set while a pull is under way; the pull waits for ``release`` when given.
     started: asyncio.Event = field(default_factory=asyncio.Event)
     release: asyncio.Event | None = None
+    # The pull waits for the event before reading the given page, after setting ``holding``.
+    hold_at: dict[int, asyncio.Event] = field(default_factory=dict)
+    holding: asyncio.Event = field(default_factory=asyncio.Event)
     cursors: list[dict] = field(default_factory=list)
     actions_run: list[str] = field(default_factory=list)
 
@@ -141,6 +150,9 @@ class FakeConnector(Connector[FakeConfig, FakeSecrets]):
             await scenario.release.wait()
         start = ctx.cursor.get("page", 0)
         for index in range(start, len(scenario.pages)):
+            if index in scenario.hold_at:
+                scenario.holding.set()
+                await scenario.hold_at.pop(index).wait()
             if index in scenario.fail_at:
                 raise scenario.fail_at.pop(index)
             for position, entry in enumerate(scenario.pages[index]):
@@ -167,6 +179,14 @@ class FakeConnector(Connector[FakeConfig, FakeSecrets]):
             raise self.scenario.action_error
         self.scenario.actions_run.append(input.title)
         return NoteOutput(id=f"note-{len(self.scenario.actions_run)}")
+
+    @action(
+        description="Comment on an item of the source.",
+        target=lambda input: Target(external_id=input.item),
+    )
+    async def comment(self, ctx: Context, input: CommentInput) -> NoteOutput:
+        self.scenario.actions_run.append(f"comment on {input.item}")
+        return NoteOutput(id=f"comment-{len(self.scenario.actions_run)}")
 
 
 def install(monkeypatch, scenario: Scenario | None = None) -> Scenario:

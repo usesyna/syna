@@ -162,7 +162,7 @@ A connector is a Python package that registers itself in the `syna.connectors` e
 
 A connection is a configured instance of a connector. It is either shared (created by an admin for a workspace or project) or personal (owned by one user). Each connection defines the target project, the default confidentiality level of what it imports, the sync interval and its encrypted secrets. A generic webhook connector and an authenticated ingest API accept arbitrary content.
 
-First-party connectors are members of the uv workspace and dependencies of the backend, so they are installed with it; a new one is added to `connectors/` and to the dependencies and `[tool.uv.sources]` of `backend/pyproject.toml`. Each connection receives webhooks at `POST /api/v1/hooks/{hook_id}`, an unguessable address shown in its settings.
+First-party connectors are members of the uv workspace and dependencies of the backend, so they are installed with it; a new one is added to `connectors/` and to the dependencies and `[tool.uv.sources]` of `backend/pyproject.toml`. Each connection receives webhooks at `POST /api/v1/hooks/{hook_id}`, an unguessable address shown in its settings. Connectors reach their sources through `syna.net`: https on public addresses only, every redirect checked, unless the operator allows a host on a private network such as an internal Jira (`SYNA_CONNECTOR_ALLOWED_HOSTS`).
 
 ### Automations
 

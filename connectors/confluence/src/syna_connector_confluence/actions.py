@@ -4,6 +4,7 @@ import html
 import re
 
 from pydantic import BaseModel, Field
+from syna_connector_sdk import Target
 
 from .config import SpaceKey
 
@@ -44,3 +45,17 @@ def text_to_storage(text: str) -> str:
         if any(lines):
             paragraphs.append("<p>" + "<br />".join(lines) + "</p>")
     return "".join(paragraphs)
+
+
+def parent_page(input: CreatePageInput) -> Target | None:
+    """The page a new page goes under, as the connection imported it; None at the top."""
+    if input.parent is None:
+        return None
+    if input.parent.isdigit():
+        return Target(external_id=input.parent)
+    return Target(title=input.parent, metadata={"space": input.space, "kind": "page"})
+
+
+def commented(input: AddCommentInput) -> Target:
+    """The page or blog post a comment goes to, as the connection imported it."""
+    return Target(external_id=input.page)

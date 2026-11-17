@@ -1,6 +1,6 @@
 """Syna connector SDK: the contract between a source connector and the Syna core."""
 
-from .connector import Action, CheckResult, Connector, Estimate, Resource, action
+from .connector import Action, CheckResult, Connector, Estimate, Resource, Target, action
 from .context import Context, next_link, open_context
 from .errors import (
     AuthenticationError,
@@ -64,6 +64,7 @@ __all__ = [
     "RateLimitedError",
     "Registry",
     "Resource",
+    "Target",
     "TransientError",
     "UnsupportedOperationError",
     "WebhookRejectedError",

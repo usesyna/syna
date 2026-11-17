@@ -28,7 +28,7 @@ from syna_connector_sdk import (
     action,
 )
 
-from .actions import CreateDraftReplyInput, DraftReply, encode, reply_message
+from .actions import CreateDraftReplyInput, DraftReply, encode, replied, reply_message
 from .config import GmailConfig, GmailSecrets
 from .mapping import is_body, parts, thread_item, thread_url, visible_messages
 from .version import __version__
@@ -249,7 +249,8 @@ class GmailConnector(Connector[GmailConfig, GmailSecrets]):
         description=(
             "Save a draft reply in a conversation of the connection. The draft is never "
             "sent: the owner of the mailbox reviews and sends it from Gmail."
-        )
+        ),
+        target=replied,
     )
     async def create_draft_reply(
         self, ctx: GmailContext, input: CreateDraftReplyInput

@@ -1,15 +1,27 @@
 import pytest
-from confluence_fakes import API, V2, body_of, comment, confluence, connect, page, space
+from confluence_fakes import (
+    API,
+    SITE,
+    V2,
+    body_of,
+    comment,
+    confluence,
+    connect,
+    page,
+    page_id,
+    space,
+)
 from pydantic import ValidationError
 from syna_connector_confluence import AddedComment, ConfluenceConnector, CreatedPage
-from syna_connector_confluence.actions import text_to_storage
+from syna_connector_confluence.actions import AddCommentInput, CreatePageInput, text_to_storage
+from syna_connector_confluence.mapping import content_item
 from syna_connector_sdk import (
     ConnectorError,
     InvalidConfigurationError,
     PermissionLostError,
     TransientError,
 )
-from syna_connector_sdk.testing import MockSource
+from syna_connector_sdk.testing import MockSource, target_finds
 
 PAGES = f"{V2}/pages"
 COMMENTS = f"{V2}/footer-comments"
@@ -228,3 +240,22 @@ def test_inputs_are_validated():
     for data in ({"page": "abc", "body": "x"}, {"page": "1", "body": ""}):
         with pytest.raises(ValidationError):
             AddCommentInput(**data)
+
+
+def test_comments_and_child_pages_name_the_imported_page_they_go_to():
+    actions = {spec.name: spec for spec in ConfluenceConnector.actions()}
+    imported = content_item(SITE, page(3), {})
+    elsewhere = content_item(SITE, page(3, space="OPS"), {})
+
+    def finds(name, payload):
+        return [target_finds(t, imported) for t in actions[name].targets(payload)]
+
+    assert finds("add_comment", AddCommentInput(page=page_id(3), body="Hi")) == [True]
+    assert finds("add_comment", AddCommentInput(page=page_id(4), body="Hi")) == [False]
+    by_id = CreatePageInput(space="DOCS", title="Child", parent=page_id(3))
+    assert finds("create_page", by_id) == [True]
+    by_title = CreatePageInput(space="DOCS", title="Child", parent="page 3")
+    assert finds("create_page", by_title) == [True]
+    (target,) = actions["create_page"].targets(by_title)
+    assert not target_finds(target, elsewhere)
+    assert actions["create_page"].targets(CreatePageInput(space="DOCS", title="Top")) == ()

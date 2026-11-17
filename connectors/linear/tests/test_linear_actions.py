@@ -2,7 +2,7 @@ import json
 
 import httpx
 import pytest
-from linear_fakes import URL, connect, team
+from linear_fakes import URL, connect, issue, team
 from pydantic import ValidationError
 from syna_connector_linear import (
     AddCommentInput,
@@ -11,13 +11,14 @@ from syna_connector_linear import (
     CreateIssueInput,
     LinearConnector,
 )
+from syna_connector_linear.mapping import issue_item
 from syna_connector_sdk import (
     ConnectorError,
     InvalidConfigurationError,
     PermissionLostError,
     TransientError,
 )
-from syna_connector_sdk.testing import MockSource
+from syna_connector_sdk.testing import MockSource, target_finds
 
 
 def api(**answers) -> MockSource:
@@ -246,3 +247,11 @@ def test_inputs_are_validated():
     for data in ({"issue": "12", "body": "x"}, {"issue": "ENG-1", "body": ""}):
         with pytest.raises(ValidationError):
             AddCommentInput(**data)
+
+
+def test_a_comment_names_the_imported_issue_it_goes_to():
+    actions = {spec.name: spec for spec in LinearConnector.actions()}
+    (target,) = actions["add_comment"].targets(AddCommentInput(issue="eng-12", body="Hi"))
+    assert target_finds(target, issue_item(issue(12)))
+    assert not target_finds(target, issue_item(issue(13)))
+    assert actions["create_issue"].targets(CreateIssueInput(team="ENG", title="x")) == ()
